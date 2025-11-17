@@ -519,3 +519,15 @@ message ScopedUserListInRoles{
   string owner_user = 1;
   repeated RoleUser role_user_list = 2;
 }
+
+message GetOrgUnitStatisticReq{
+  aipilot.v2.common.Header header = 1;
+
+  string org_unit_type = 11 [(validate.rules).string = {in: ["platform", "organization"]}];
+  // org_unit_id  - only required when org_unit_type is "organization"
+  string org_unit_id = 12 [(validate.rules).string = {uuid: true, ignore_empty: true}];
+}
+
+message OrgUnitStatistic{
+  map<string,int64> statusNumCount = 1;
+}

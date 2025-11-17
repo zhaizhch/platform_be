@@ -798,6 +798,43 @@ class TestProjectManager:
         assert role_user_counts.get("组织管理员") == 3
         assert role_user_counts.get("组织普通用户") == 2
 
+    @pytest.mark.smoke
+    def test_query_statistics(self, ctx, platform_auth_headers):
+        client,header_admin,header_guest = start_and_init(ctx,platform_auth_headers)
+
+        status, _, res_body = client.get(f"/api/v2/org-units/statistics?org_unit_type=platform", headers=header_admin)
+        assert status == 200
+        print(f"✅查询平台的组织状态统计成功: {res_body}")
+        assert res_body.statusNumCount.active=='2'
+
+        organizationID="f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
+        status, _, res_body = client.get(f"/api/v2/org-units/statistics?org_unit_type=organization&org_unit_id={organizationID}", headers=header_admin)
+        assert status == 200
+        print(f"✅查询组织1的项目状态统计成功: {res_body}")
+        assert res_body.statusNumCount.active=='2'
+
+        status, _, res_body = client.put(f"/api/v2/org-units/organizations/{organizationID}/freeze",
+        headers=header_admin)
+        assert status == 200
+        status, _, res_body = client.get(f"/api/v2/org-units/statistics?org_unit_type=platform", headers=header_admin)
+        assert status == 200
+        print(f"✅查询冻结组织1后组织状态统计成功: {res_body}")
+        assert res_body.statusNumCount.active=='1'
+        assert res_body.statusNumCount.frozen=='1'
+
+        projectID_A = "1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
+        projectID_B = "a1b2c3d4-e5f6-4789-b0c1-d2e3f4a5b6c7"
+        status, _, res_body = client.put(f"/api/v2/org-units/projects/{projectID_A}/freeze",
+        headers=header_admin)
+        assert status == 200
+        status, _, res_body = client.put(f"/api/v2/org-units/projects/{projectID_B}/freeze",
+        headers=header_admin)
+        assert status == 200
+        status, _, res_body = client.get(f"/api/v2/org-units/statistics?org_unit_type=organization&org_unit_id={organizationID}", headers=header_admin)
+        assert status == 200
+        print(f"✅冻结项目后查询组织1的项目状态统计成功: {res_body}")
+        assert res_body.statusNumCount.frozen=='2'
+
 def validate_my_projects(got_org_projs, expected_data):
     # 验证组织信息
     organization_info = got_org_projs.organization_info

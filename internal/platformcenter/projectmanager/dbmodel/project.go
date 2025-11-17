@@ -102,3 +102,10 @@ func (dbm *pmDBModel) GetProjectsInOrg(
 func (dbm *pmDBModel) GetProjects(queryParams *api.QueryOrgUnitsParam) ([]*api.Project, int64, error) {
 	return getOrgUnits(dbm.db, queryParams, &api.Project{})
 }
+
+// GetProjectsStatusCount query an organization's all projects count by status
+func (dbm *pmDBModel) GetProjectsStatusCount(organizationID types.UUID) (map[string]int64, error) {
+	queryColumns := make(map[string]interface{}, 1)
+	queryColumns["organization_id"] = organizationID
+	return getOrgUnitsStatusCount(dbm.db, queryColumns, &api.Project{})
+}

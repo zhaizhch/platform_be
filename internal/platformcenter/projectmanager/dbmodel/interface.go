@@ -18,6 +18,7 @@ type ProjectManagementDBModel interface {
 	GetOrganizationList(queryParams *api.OrganizationQuery) ([]*api.OrganizationInfo, int64, error)
 	// GetOrganizationsWithIDs get organization list with ID list
 	GetOrganizationsWithIDs([]types.UUID) ([]*api.SimplifiedOrgUnitInfo, error)
+	GetOrganizationsStatusCount() (map[string]int64, error)
 
 	// GetProjectList get project list with query params
 	GetProjectList(queryParams *api.ProjectQuery) ([]*api.ProjectInfo, int64, error)
@@ -25,6 +26,7 @@ type ProjectManagementDBModel interface {
 	GetProjectsWithIDs(ids []types.UUID) ([]*api.SimplifiedOrgUnitInfo, error)
 	// GetProjectsInOrg get project list with organization id
 	GetProjectsInOrg(ctx context.Context, organizationID types.UUID) (projectIDs []types.UUID, err error)
+	GetProjectsStatusCount(organizationID types.UUID) (map[string]int64, error)
 
 	// GetUserLocatedOrganizations get user located organizations
 	GetUserLocatedOrganizations(

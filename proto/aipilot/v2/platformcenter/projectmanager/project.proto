@@ -160,6 +160,12 @@ service ProjectService {
      };
    }
 
+  rpc GetOrgUnitStatusStatistics(GetOrgUnitStatisticReq)returns(OrgUnitStatistic){
+    option (google.api.http) = {
+      get : "/api/v2/org-units/statistics"
+    };
+  }
+
   //following are APIs used in normal user's angle
 
   //GetUserQueueList - get queues which the current user belongs to

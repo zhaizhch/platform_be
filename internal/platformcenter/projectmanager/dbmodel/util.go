@@ -108,3 +108,34 @@ func getOrgUnits[T any](db *gorm.DB, queryParams *api.QueryOrgUnitsParam, model 
 	}
 	return results, total, nil
 }
+
+func getOrgUnitsStatusCount[T any](db *gorm.DB, filterColumns map[string]interface{}, model T) (map[string]int64,
+	error,
+) {
+	type StatusCount struct {
+		Status string `gorm:"column:status"`
+		Count  int64  `gorm:"column:count"`
+	}
+
+	tx := db.Model(&model).
+		Select("status, COUNT(*) as count").
+		Where("deleted_at IS NULL")
+
+	for k, v := range filterColumns {
+		tx = tx.Where(k+" = ?", v)
+	}
+
+	var results []StatusCount
+	err := tx.Group("status").
+		Find(&results).Error
+	if err != nil {
+		return nil, err
+	}
+
+	statusCountMap := make(map[string]int64)
+	for _, result := range results {
+		statusCountMap[result.Status] = result.Count
+	}
+
+	return statusCountMap, nil
+}
