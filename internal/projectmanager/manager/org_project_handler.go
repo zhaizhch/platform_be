@@ -213,7 +213,7 @@ func (m *PMCManager) DeleteOrganization(
 	err = m.pmcDBModel.UpdateOrganization(id,
 		map[dbmodel.OrgUnitCommonColumn]interface{}{
 			dbmodel.OrgUnitStatus:       apicommon.DELETING,
-			dbmodel.KeepStorageOnDelete: true,
+			dbmodel.KeepStorageOnDelete: keepStorage,
 		}, false)
 	if err != nil {
 		errMsg := fmt.Sprintf("failed on update organization status DB operations, detail: %s", err)
@@ -271,7 +271,7 @@ func (m *PMCManager) DeleteProject(
 	err = m.pmcDBModel.UpdateProject(id,
 		map[dbmodel.OrgUnitCommonColumn]interface{}{
 			dbmodel.OrgUnitStatus:       apicommon.DELETING,
-			dbmodel.KeepStorageOnDelete: true,
+			dbmodel.KeepStorageOnDelete: keepStorage,
 		}, false)
 	if err != nil {
 		errMsg := fmt.Sprintf("failed on update project status DB operations, detail: %s", err)
