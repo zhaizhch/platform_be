@@ -1,5 +1,12 @@
 # 推理中心配置
 infercenter:
+  runtime:
+    genService: false
+    definitions:
+      nvidia: "rt25.2-py3.12-infer-cuda"
+      iluvatar: "rt25.2-py3.10-infer-tianshu"
+      cpu: "rt25.2-py3.12-infer"
+
   leaderElection:
     enabled: true
     lockName: "infercenter-leader-election"

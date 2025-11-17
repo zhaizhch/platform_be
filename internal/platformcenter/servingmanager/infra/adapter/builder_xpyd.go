@@ -47,7 +47,7 @@ func (a *PDSeparationBuilder) BuildObjects(ctx *ServingContext) ([]types.Wrapped
 	if err != nil {
 		return nil, fmt.Errorf("failed to fill runtime env: %w", err)
 	}
-	err = addRuntimeEnv(ctx, &StormService.Spec.Template.Spec.Roles[1].Template.Spec.Containers[0], "decoder")
+	err = addRuntimeEnv(ctx, &StormService.Spec.Template.Spec.Roles[1].Template.Spec.Containers[0], "decode")
 	if err != nil {
 		return nil, fmt.Errorf("failed to fill runtime env: %w", err)
 	}
@@ -58,7 +58,7 @@ func (a *PDSeparationBuilder) BuildObjects(ctx *ServingContext) ([]types.Wrapped
 		return nil, fmt.Errorf("failed to fill runtime resources: %w", err)
 	}
 	StormService.Spec.Template.Spec.Roles[0].Replicas = &ctx.Task.Resources.Roleset.PReplicas
-	err = addRuntimeResources(ctx, &StormService.Spec.Template.Spec.Roles[1].Template.Spec.Containers[0], "decoder")
+	err = addRuntimeResources(ctx, &StormService.Spec.Template.Spec.Roles[1].Template.Spec.Containers[0], "decode")
 	if err != nil {
 		return nil, fmt.Errorf("failed to fill runtime resources: %w", err)
 	}
@@ -92,11 +92,11 @@ func (a *PDSeparationBuilder) BuildObjects(ctx *ServingContext) ([]types.Wrapped
 		return nil, fmt.Errorf("failed to add shared memory volume in prefill role: %w", err)
 	}
 
-	err = addSharedMemoryVolume(ctx.GetSharedMemorySize("decoder"),
+	err = addSharedMemoryVolume(ctx.GetSharedMemorySize("decode"),
 		&StormService.Spec.Template.Spec.Roles[1].Template.Spec,
 	)
 	if err != nil {
-		return nil, fmt.Errorf("failed to add shared memory volume in decoder role: %w", err)
+		return nil, fmt.Errorf("failed to add shared memory volume in decode role: %w", err)
 	}
 
 	// 设置实例数量
@@ -114,13 +114,15 @@ func (a *PDSeparationBuilder) BuildObjects(ctx *ServingContext) ([]types.Wrapped
 		},
 	}
 
-	// 构建Service
-	svc := BuildService(StormService.Namespace, StormService.Name, servedModelName(ctx.Task))
-	k8sObjs = append(k8sObjs, types.WrappedK8sObject{
-		Type:      types.JobK8sObjectTypeService,
-		IsCrucial: false,
-		K8sObject: svc,
-	})
+	// 根据配置决定是否创建Service
+	if ctx.InferCenterCfg != nil && ctx.InferCenterCfg.Runtime.GenService {
+		svc := BuildService(StormService.Namespace, StormService.Name, servedModelName(ctx.Task))
+		k8sObjs = append(k8sObjs, types.WrappedK8sObject{
+			Type:      types.JobK8sObjectTypeService,
+			IsCrucial: false,
+			K8sObject: svc,
+		})
+	}
 
 	return k8sObjs, nil
 }

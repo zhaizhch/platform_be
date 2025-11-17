@@ -6,6 +6,7 @@ import (
 	"math"
 
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
+	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/runtime"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
@@ -57,6 +58,7 @@ type ServingContext struct {
 	RuntimeSpec  *runtimemanager.RuntimeSpec
 
 	ResourceMetaMap *types.AcceleratorResourceMap
+	InferCenterCfg  *config.InferCenterConfig
 }
 
 // GetResourceMeta returns the resource meta for the given machine model.
@@ -90,7 +92,7 @@ func (c *ServingContext) GetComputingResourceSpec(role string) *commonapi.Comput
 		if role == "prefill" {
 			return c.Task.Resources.Roleset.Prefill.ResourcePerNode
 		}
-		if role == "decoder" {
+		if role == "decode" {
 			return c.Task.Resources.Roleset.Decoder.ResourcePerNode
 		}
 	}
@@ -135,6 +137,12 @@ func NewBuilder(
 		Task:            task,
 		RuntimeSpec:     runtimeSpec,
 		ResourceMetaMap: resourceMetaMap,
+	}
+
+	// 加载配置
+	cfg := config.GetConfig()
+	if cfg != nil {
+		ctx.InferCenterCfg = &cfg.InferCenter
 	}
 
 	// 创建模型存储

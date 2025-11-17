@@ -86,13 +86,15 @@ func (a *SingleNodeBuilder) BuildObjects(ctx *ServingContext) ([]types.WrappedK8
 		},
 	}
 
-	// 构建Service
-	svc := BuildService(deployment.Namespace, deployment.Name, servedModelName(ctx.Task))
-	k8sObjs = append(k8sObjs, types.WrappedK8sObject{
-		Type:      types.JobK8sObjectTypeService,
-		IsCrucial: false,
-		K8sObject: svc,
-	})
+	// 根据配置决定是否创建Service
+	if ctx.InferCenterCfg != nil && ctx.InferCenterCfg.Runtime.GenService {
+		svc := BuildService(deployment.Namespace, deployment.Name, servedModelName(ctx.Task))
+		k8sObjs = append(k8sObjs, types.WrappedK8sObject{
+			Type:      types.JobK8sObjectTypeService,
+			IsCrucial: false,
+			K8sObject: svc,
+		})
+	}
 
 	return k8sObjs, nil
 }
