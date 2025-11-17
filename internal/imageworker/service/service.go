@@ -32,6 +32,25 @@ type workerInternalService interface {
 	HandleOperation(context.Context, internalservice.OperationType, []byte) error
 }
 
+const (
+	defaultMaxParallelTasks = 20
+	queueCapacityMultiplier = 4
+	minQueueCapacity        = 64
+)
+
+type operationEnvelope struct {
+	OperationType string `json:"operation_type"`
+	OperationID   string `json:"operation_id"`
+	TraceID       string `json:"trace_id"`
+}
+
+type queuedOperation struct {
+	payload  []byte
+	envelope operationEnvelope
+	done     chan error
+	source   string
+}
+
 // Service 是 ImageWorkerService 的 gRPC 处理器。
 type Service struct {
 	server.PlatformServiceBase
@@ -52,6 +71,15 @@ type Service struct {
 
 	failoverInterval         time.Duration
 	pendingAutoStartInterval time.Duration
+	maxParallelTasks         int
+
+	taskQueue chan *queuedOperation
+	semaphore chan struct{}
+
+	queueMu           sync.Mutex
+	queuedOperations  map[string]struct{}
+	runningOperations map[string]struct{}
+	waiters           map[string][]chan error
 }
 
 var (
@@ -65,7 +93,8 @@ var (
 	) workerInternalService {
 		return internalservice.NewInternalService(quota, image, op)
 	}
-	mqRetryBackoff = 5 * time.Second
+	mqRetryBackoff     = 5 * time.Second
+	errServiceStopping = errors.New("image worker service stopping")
 )
 
 // NewService 创建 Service 实例。
@@ -117,7 +146,15 @@ func NewService(
 		return nil
 	}
 
-	failoverInterval, pendingAutoStartInterval := resolveWorkerIntervals(cfg)
+	failoverInterval, pendingAutoStartInterval, maxParallelTasks := resolveWorkerIntervals(cfg)
+	if maxParallelTasks <= 0 {
+		maxParallelTasks = defaultMaxParallelTasks
+	}
+
+	queueCapacity := maxParallelTasks * queueCapacityMultiplier
+	if queueCapacity < minQueueCapacity {
+		queueCapacity = minQueueCapacity
+	}
 
 	internalSvc := internalServiceFactory(quotaClient, imageRepo, opRepo)
 
@@ -128,12 +165,19 @@ func NewService(
 		stopCh:                   make(chan struct{}),
 		failoverInterval:         failoverInterval,
 		pendingAutoStartInterval: pendingAutoStartInterval,
+		maxParallelTasks:         maxParallelTasks,
+		taskQueue:                make(chan *queuedOperation, queueCapacity),
+		semaphore:                make(chan struct{}, maxParallelTasks),
+		queuedOperations:         make(map[string]struct{}),
+		runningOperations:        make(map[string]struct{}),
+		waiters:                  make(map[string][]chan error),
 	}
 
 	zap.S().Infow(
 		"image worker service initialized",
 		"failover_interval", failoverInterval,
 		"pending_auto_start_interval", pendingAutoStartInterval,
+		"max_parallel_tasks", maxParallelTasks,
 	)
 
 	s.startDaemons()
@@ -259,14 +303,17 @@ func resolveQuotaEndpoint(cfg *config.Configuration, override string) (string, e
 // 返回值:
 // - time.Duration: 故障恢复扫描间隔
 // - time.Duration: pending 操作自动拉起间隔
+// - int: 并发任务上限
 //
 // 处理流程:
 // 1. 设置默认的守护间隔
 // 2. 若配置提供有效值则替换默认间隔
 // 3. 返回最终决定的两个时间间隔
-func resolveWorkerIntervals(cfg *config.Configuration) (time.Duration, time.Duration) {
+
+func resolveWorkerIntervals(cfg *config.Configuration) (time.Duration, time.Duration, int) {
 	failoverInterval := time.Minute
 	pendingAutoStartInterval := 2 * time.Minute
+	maxParallelTasks := defaultMaxParallelTasks
 	workerCfg := cfg.Image.Worker
 	if workerCfg.FailoverScanInterval > 0 {
 		failoverInterval = workerCfg.FailoverScanInterval
@@ -274,7 +321,10 @@ func resolveWorkerIntervals(cfg *config.Configuration) (time.Duration, time.Dura
 	if workerCfg.PendingOperationAutoStartAfter > 0 {
 		pendingAutoStartInterval = workerCfg.PendingOperationAutoStartAfter
 	}
-	return failoverInterval, pendingAutoStartInterval
+	if workerCfg.MaxParallelTasks > 0 {
+		maxParallelTasks = workerCfg.MaxParallelTasks
+	}
+	return failoverInterval, pendingAutoStartInterval, maxParallelTasks
 }
 
 // startDaemons 启动服务内的所有后台守护协程。
@@ -291,6 +341,7 @@ func resolveWorkerIntervals(cfg *config.Configuration) (time.Duration, time.Dura
 // 2. 启动消息队列消费协程
 // 3. 启动周期性故障恢复协程
 func (s *Service) startDaemons() {
+	s.spawn("operation scheduler", s.startOperationScheduler)
 	s.spawn("startup failover worker", s.runStartupFailover)
 	s.spawn("message queue daemon", s.startMessageQueueDaemon)
 	s.spawn("failover daemon", s.startFailoverDaemon)
@@ -319,6 +370,350 @@ func (s *Service) spawn(name string, fn func()) {
 	}()
 }
 
+func (s *Service) isStopping() bool {
+	select {
+	case <-s.stopCh:
+		return true
+	default:
+		return false
+	}
+}
+
+// enqueueAndWait 将操作放入内存队列并等待执行完成。
+// 通过阻塞等待执行结果来确保与消息队列 ACK 的生命周期保持一致。
+//
+// 参数:
+// - payload: 操作对应的原始消息体
+// - source: 触发来源标识，便于日志排查
+//
+// 返回值:
+// - error: 操作调度或执行过程中的错误，成功时返回 nil
+//
+// 处理流程:
+// 1. 将操作包装为队列元素并入队
+// 2. 等待执行结果或服务停止信号
+// 3. 返回执行结果给调用方
+func (s *Service) enqueueAndWait(payload []byte, source string) error {
+	done := make(chan error, 1)
+	if err := s.enqueueOperation(payload, source, done); err != nil {
+		return err
+	}
+	select {
+	case err := <-done:
+		return err
+	case <-s.stopCh:
+		return errServiceStopping
+	}
+}
+
+// enqueueOperation 将操作放入内存中的先来先服务队列。
+// 支持同一 OperationID 的去重与等待者复用，避免并发执行。
+//
+// 参数:
+// - payload: 操作的原始消息内容
+// - source: 调度来源标识
+// - done: 可选的完成通知通道，用于同步等待
+//
+// 返回值:
+// - error: 入队或校验失败时返回错误，成功入队返回 nil
+//
+// 处理流程:
+// 1. 解析消息头部获取操作标识
+// 2. 根据当前运行/排队状态决定是否加入等待队列
+// 3. 将操作推入缓冲队列，供调度器逐个拉取执行
+func (s *Service) enqueueOperation(payload []byte, source string, done chan error) error {
+	envelope, err := parseOperationEnvelope(payload)
+	if err != nil {
+		zap.S().Errorw(
+			"failed to parse operation envelope",
+			"error", err,
+		)
+		return err
+	}
+
+	if s.isStopping() {
+		return errServiceStopping
+	}
+
+	cloned := append([]byte(nil), payload...)
+	op := &queuedOperation{
+		payload:  cloned,
+		envelope: envelope,
+		done:     done,
+		source:   source,
+	}
+
+	s.queueMu.Lock()
+	if _, running := s.runningOperations[envelope.OperationID]; running {
+		if done != nil {
+			s.waiters[envelope.OperationID] = append(s.waiters[envelope.OperationID], done)
+		}
+		s.queueMu.Unlock()
+		zap.S().Infow(
+			"operation already running, attaching waiter",
+			"operation_id", envelope.OperationID,
+			"operation_type", envelope.OperationType,
+			"source", source,
+		)
+		return nil
+	}
+	if _, queued := s.queuedOperations[envelope.OperationID]; queued {
+		if done != nil {
+			s.waiters[envelope.OperationID] = append(s.waiters[envelope.OperationID], done)
+		}
+		s.queueMu.Unlock()
+		zap.S().Infow(
+			"operation already queued, attaching waiter",
+			"operation_id", envelope.OperationID,
+			"operation_type", envelope.OperationType,
+			"source", source,
+		)
+		return nil
+	}
+	s.queuedOperations[envelope.OperationID] = struct{}{}
+	s.queueMu.Unlock()
+
+	select {
+	case <-s.stopCh:
+		s.queueMu.Lock()
+		delete(s.queuedOperations, envelope.OperationID)
+		s.queueMu.Unlock()
+		return errServiceStopping
+	case s.taskQueue <- op:
+		zap.S().Infow(
+			"operation enqueued",
+			"operation_id", envelope.OperationID,
+			"operation_type", envelope.OperationType,
+			"source", source,
+		)
+		return nil
+	}
+}
+
+// markOperationRunning 将操作从等待队列移动到运行集中。
+//
+// 参数:
+// - operationID: 当前开始执行的操作 ID
+//
+// 返回值:
+// - 无
+//
+// 处理流程:
+// 1. 从排队集合删除操作记录
+// 2. 将操作 ID 标记为运行中
+func (s *Service) markOperationRunning(operationID string) {
+	s.queueMu.Lock()
+	delete(s.queuedOperations, operationID)
+	s.runningOperations[operationID] = struct{}{}
+	s.queueMu.Unlock()
+}
+
+// finishQueuedOperation 在操作执行结束后清理状态。
+// 会通知所有等待者并释放运行中的并发令牌。
+//
+// 参数:
+// - op: 已完成的排队操作
+// - err: 执行结果
+//
+// 返回值:
+// - 无
+//
+// 处理流程:
+// 1. 从运行集合移除操作 ID，并获取等待者列表
+// 2. 将结果返回给主调方及所有等待者
+// 3. 释放并发限制信号量
+func (s *Service) finishQueuedOperation(op *queuedOperation, err error) {
+	if op == nil {
+		return
+	}
+
+	s.queueMu.Lock()
+	delete(s.runningOperations, op.envelope.OperationID)
+	waiters := s.waiters[op.envelope.OperationID]
+	delete(s.waiters, op.envelope.OperationID)
+	s.queueMu.Unlock()
+
+	if op.done != nil {
+		select {
+		case op.done <- err:
+		default:
+		}
+	}
+
+	for _, waiter := range waiters {
+		if waiter == nil {
+			continue
+		}
+		select {
+		case waiter <- err:
+		default:
+		}
+	}
+
+	<-s.semaphore
+}
+
+// failQueuedOperation 在操作无法入队或执行前终止时清理状态。
+//
+// 参数:
+// - op: 待清理的队列元素
+// - err: 错误原因
+//
+// 返回值:
+// - 无
+//
+// 处理流程:
+// 1. 移除排队状态，收集等待者
+// 2. 将错误广播给所有等待通道
+func (s *Service) failQueuedOperation(op *queuedOperation, err error) {
+	if op == nil {
+		return
+	}
+
+	s.queueMu.Lock()
+	delete(s.queuedOperations, op.envelope.OperationID)
+	waiters := s.waiters[op.envelope.OperationID]
+	delete(s.waiters, op.envelope.OperationID)
+	s.queueMu.Unlock()
+
+	if op.done != nil {
+		select {
+		case op.done <- err:
+		default:
+		}
+	}
+
+	for _, waiter := range waiters {
+		if waiter == nil {
+			continue
+		}
+		select {
+		case waiter <- err:
+		default:
+		}
+	}
+}
+
+// failPendingQueue 将队列中剩余的待执行操作全部标记为失败。
+//
+// 参数:
+// - err: 统一的失败原因，一般为服务停止信号
+//
+// 返回值:
+// - 无
+//
+// 处理流程:
+// 1. 循环消费 taskQueue 中的所有元素
+// 2. 对每个元素调用 failQueuedOperation 进行清理
+func (s *Service) failPendingQueue(err error) {
+	for {
+		select {
+		case op := <-s.taskQueue:
+			s.failQueuedOperation(op, err)
+		default:
+			return
+		}
+	}
+}
+
+// startOperationScheduler 负责从队列中取出任务，并受限于最大并发度执行。
+//
+// 参数:
+// - 无
+//
+// 返回值:
+// - 无
+//
+// 处理流程:
+// 1. 循环监听 stopCh 与 taskQueue
+// 2. 在可用并发度内启动操作执行 goroutine
+// 3. 服务停止时清理剩余队列
+func (s *Service) startOperationScheduler() {
+	defer func() {
+		if r := recover(); r != nil {
+			zap.S().Errorf("panic recovered in operation scheduler: %v", r)
+		}
+		zap.S().Info("Operation scheduler exited")
+	}()
+
+	zap.S().Info("Operation scheduler started")
+
+	for {
+		select {
+		case <-s.stopCh:
+			s.failPendingQueue(errServiceStopping)
+			return
+		case op := <-s.taskQueue:
+			if op == nil {
+				continue
+			}
+			select {
+			case s.semaphore <- struct{}{}:
+				s.markOperationRunning(op.envelope.OperationID)
+				go s.executeQueuedOperation(op)
+			case <-s.stopCh:
+				s.failQueuedOperation(op, errServiceStopping)
+				s.failPendingQueue(errServiceStopping)
+				return
+			}
+		}
+	}
+}
+
+// executeQueuedOperation 在独立 goroutine 中执行单个排队任务。
+//
+// 参数:
+// - op: 待执行的队列元素
+//
+// 返回值:
+// - 无
+//
+// 处理流程:
+// 1. 调用 dispatchOperation 执行具体业务逻辑
+// 2. 捕获 panic 并转换为错误
+// 3. 完成后通知等待者并释放并发资源
+func (s *Service) executeQueuedOperation(op *queuedOperation) {
+	defer func() {
+		if r := recover(); r != nil {
+			err := fmt.Errorf("panic recovered while processing operation %s: %v", op.envelope.OperationID, r)
+			zap.S().Errorw(
+				"operation execution panic",
+				"operation_id", op.envelope.OperationID,
+				"operation_type", op.envelope.OperationType,
+				"source", op.source,
+				"panic", r,
+			)
+			s.finishQueuedOperation(op, err)
+		}
+	}()
+
+	zap.S().Infow(
+		"operation execution started",
+		"operation_id", op.envelope.OperationID,
+		"operation_type", op.envelope.OperationType,
+		"source", op.source,
+	)
+
+	err := s.dispatchOperation(op.envelope, op.payload)
+	if err != nil {
+		zap.S().Errorw(
+			"operation execution failed",
+			"operation_id", op.envelope.OperationID,
+			"operation_type", op.envelope.OperationType,
+			"source", op.source,
+			"error", err,
+		)
+	} else {
+		zap.S().Infow(
+			"operation execution finished",
+			"operation_id", op.envelope.OperationID,
+			"operation_type", op.envelope.OperationType,
+			"source", op.source,
+		)
+	}
+	s.finishQueuedOperation(op, err)
+}
+
 // startMessageQueueDaemon 监听 MQ 消息并处理异步操作请求。
 // 为每条消息包装 panic 保护，确保守护协程稳定运行。
 //
@@ -343,7 +738,15 @@ func (s *Service) startMessageQueueDaemon() {
 
 	zap.S().Info("Message queue daemon entering consume loop")
 
-	// 将 processMessage 包装一层，捕获 panic 并记录错误，确保 handler 不会导致消费者 goroutine 退出
+	options := s.buildMQConsumptionOptions()
+	zap.S().Infow(
+		"Message queue consumer options resolved",
+		"mode", options.Mode,
+		"concurrency", options.Concurrency,
+		"prefetch_count", options.PrefetchCount,
+	)
+
+	// 将消息推入内部队列，并等待执行结果后再返回，保证ACK与执行状态一致
 	handler := func(msg []byte) error {
 		defer func() {
 			if r := recover(); r != nil {
@@ -351,7 +754,20 @@ func (s *Service) startMessageQueueDaemon() {
 			}
 		}()
 		zap.S().Infow("Message received from queue", "message_size", len(msg))
-		return s.processMessage(msg)
+		err := s.enqueueAndWait(msg, "mq")
+		if err != nil {
+			if errors.Is(err, errServiceStopping) {
+				zap.S().Infow(
+					"message handling interrupted due to service stop",
+				)
+			} else {
+				zap.S().Errorw(
+					"message handling failed",
+					"error", err,
+				)
+			}
+		}
+		return err
 	}
 
 	for {
@@ -362,7 +778,7 @@ func (s *Service) startMessageQueueDaemon() {
 		default:
 		}
 
-		if err := s.mqClient.Consume(utils.QueueName, handler); err != nil {
+		if err := s.mqClient.Consume(utils.QueueName, handler, options); err != nil {
 			zap.S().Errorf("failed to start message queue consumer: %v", err)
 			select {
 			case <-s.stopCh:
@@ -379,6 +795,23 @@ func (s *Service) startMessageQueueDaemon() {
 
 	<-s.stopCh
 	zap.S().Info("Message queue daemon stopping due to stop signal")
+}
+
+// buildMQConsumptionOptions 根据当前配置构建消息队列消费参数。
+// 始终启用并行模式，并将并发度与任务最大上限对齐。
+
+func (s *Service) buildMQConsumptionOptions() *mq.ConsumptionOptions {
+	concurrency := s.maxParallelTasks
+	if concurrency <= 0 {
+		concurrency = defaultMaxParallelTasks
+	}
+
+	options := &mq.ConsumptionOptions{
+		Mode:        mq.ParallelMode,
+		Concurrency: concurrency,
+	}
+	options.OptimizePrefetchCount()
+	return options
 }
 
 // startFailoverDaemon 周期性触发故障恢复逻辑。
@@ -449,7 +882,13 @@ func (s *Service) recoverPendingOperations() error {
 	)
 	err := s.internalService.RecoverPendingOperations(
 		s.pendingAutoStartInterval,
-		internalservice.OperationHandler(s.processMessage),
+		func(payload []byte) error {
+			err := s.enqueueOperation(payload, "pending_recovery", nil)
+			if errors.Is(err, errServiceStopping) {
+				return nil
+			}
+			return err
+		},
 	)
 	if err != nil {
 		zap.S().Errorf("Service layer pending recovery failed: %v", err)
@@ -481,9 +920,13 @@ func (s *Service) runStartupFailover() {
 
 	zap.S().Info("Service layer startup failover triggered")
 
-	if err := s.internalService.RecoverRunningOperations(
-		internalservice.OperationHandler(s.processMessage),
-	); err != nil {
+	if err := s.internalService.RecoverRunningOperations(func(payload []byte) error {
+		err := s.enqueueOperation(payload, "running_recovery", nil)
+		if errors.Is(err, errServiceStopping) {
+			return nil
+		}
+		return err
+	}); err != nil {
 		zap.S().Errorf("startup failover: %v", err)
 	}
 	zap.S().Info("Service layer startup failover finished")
@@ -503,16 +946,59 @@ func (s *Service) runStartupFailover() {
 // 2. 根据类型调用内部服务对应的 handler
 // 3. 将执行结果返回给调用方
 func (s *Service) processMessage(msg []byte) error {
-	// 先解析 operation_type 再分支处理具体消息类型
-	var envelope struct {
-		OperationType string `json:"operation_type"`
-		OperationID   string `json:"operation_id"`
-		TraceID       string `json:"trace_id"`
-	}
-	if err := json.Unmarshal(msg, &envelope); err != nil {
+	envelope, err := parseOperationEnvelope(msg)
+	if err != nil {
 		zap.S().Errorf("Failed to parse message operation_type: %v", err)
 		return err
 	}
+	return s.dispatchOperation(envelope, msg)
+}
+
+// parseOperationEnvelope 解析操作消息中的元信息。
+// 正规化操作类型与标识，为调度与日志提供统一格式。
+//
+// 参数:
+// - msg: 原始消息体
+//
+// 返回值:
+// - operationEnvelope: 解析后的操作信息
+// - error: 解析失败时返回错误
+//
+// 处理流程:
+// 1. 解码 JSON 获取操作类型、ID、TraceID
+// 2. 去除多余空格并统一大小写
+// 3. 校验必要字段非空
+func parseOperationEnvelope(msg []byte) (operationEnvelope, error) {
+	var envelope operationEnvelope
+	if err := json.Unmarshal(msg, &envelope); err != nil {
+		return operationEnvelope{}, err
+	}
+	envelope.OperationType = strings.ToLower(strings.TrimSpace(envelope.OperationType))
+	envelope.OperationID = strings.TrimSpace(envelope.OperationID)
+	envelope.TraceID = strings.TrimSpace(envelope.TraceID)
+	if envelope.OperationType == "" {
+		return operationEnvelope{}, fmt.Errorf("operation_type is required")
+	}
+	if envelope.OperationID == "" {
+		return operationEnvelope{}, fmt.Errorf("operation_id is required")
+	}
+	return envelope, nil
+}
+
+// dispatchOperation 根据操作类型分发处理逻辑。
+//
+// 参数:
+// - envelope: 操作元信息
+// - payload: 原始操作消息
+//
+// 返回值:
+// - error: 内部处理失败时返回错误，成功时返回 nil
+//
+// 处理流程:
+// 1. 记录操作上下文日志
+// 2. 根据 operation_type 调用内部服务的对应处理函数
+// 3. 返回内部处理结果
+func (s *Service) dispatchOperation(envelope operationEnvelope, payload []byte) error {
 	zap.S().Infow(
 		"Processing image worker message",
 		"operation_type", envelope.OperationType,
@@ -524,7 +1010,7 @@ func (s *Service) processMessage(msg []byte) error {
 
 	switch envelope.OperationType {
 	case "import":
-		if err := s.internalService.HandleOperation(ctx, internalservice.OperationImport, msg); err != nil {
+		if err := s.internalService.HandleOperation(ctx, internalservice.OperationImport, payload); err != nil {
 			zap.S().Errorw(
 				"Failed to handle import operation",
 				"operation_id", envelope.OperationID,
@@ -534,7 +1020,7 @@ func (s *Service) processMessage(msg []byte) error {
 			return err
 		}
 	case "share":
-		if err := s.internalService.HandleOperation(ctx, internalservice.OperationShare, msg); err != nil {
+		if err := s.internalService.HandleOperation(ctx, internalservice.OperationShare, payload); err != nil {
 			zap.S().Errorw(
 				"Failed to handle share operation",
 				"operation_id", envelope.OperationID,
@@ -544,8 +1030,7 @@ func (s *Service) processMessage(msg []byte) error {
 			return err
 		}
 	case "delete":
-		err := s.internalService.HandleOperation(ctx, internalservice.OperationDelete, msg)
-		if err != nil {
+		if err := s.internalService.HandleOperation(ctx, internalservice.OperationDelete, payload); err != nil {
 			zap.S().Errorw(
 				"Failed to handle delete operation",
 				"operation_id", envelope.OperationID,
@@ -561,7 +1046,9 @@ func (s *Service) processMessage(msg []byte) error {
 			"operation_id", envelope.OperationID,
 			"trace_id", envelope.TraceID,
 		)
+		return nil
 	}
+
 	zap.S().Infow(
 		"Message handled successfully",
 		"operation_type", envelope.OperationType,
