@@ -584,8 +584,9 @@ func (m *ModelMapper) createBaseEntity(modelInfo *api.ModelInfo) (*domain.ModelE
 			}
 			return "" // Default to empty string for not null constraint
 		}(),
-		// Newly created models default to importing state
-		State: string(types.ModelStateImporting),
+		// Newly created models default to created state
+		// Model state will be updated based on revision states during revision creation
+		State: string(types.ModelStateCreated),
 	}
 
 	// Debug logging removed - using trace package for logging

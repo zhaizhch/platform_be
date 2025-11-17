@@ -389,7 +389,7 @@ class TestModelRepo:
                     "description": "测试用大语言模型",
                     "readme": "# 测试模型\n这是一个用于测试的模型",
                     "source_website": "HUGGINGFACE_MIRROR",
-                    "source_model_id": "deepseek/deepseek-r1",
+                    "source_model_id": "deepseek-ai/DeepSeek-R1",
                     "specs": {
                         "max_context_length": 4096,
                         "model_family": "DEEPSEEK"

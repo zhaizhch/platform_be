@@ -75,6 +75,7 @@ func BuildServices(platformServer server.PlatformServer, args *Arguments) ([]ser
 		platformServer.GetComponents(),
 		args.QuotaManagerEndpoint,
 		args.ServicePort,
+		args.FakeModelWorkerClient,
 	)
 	if err != nil {
 		zap.S().Errorf("failed to create model repo service: %v", err)

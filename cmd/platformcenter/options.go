@@ -19,6 +19,7 @@ type Arguments struct {
 	InternalJobManagerEndpoint string `json:"internalJobManagerEndpoint"`
 	FakeDataWorkerClient       bool   `json:"fakeDataWorkerClient"`
 	DataWorkerEndpoint         string `json:"dataWorkerEndpoint"`
+	FakeModelWorkerClient      bool   `json:"fakeModelWorkerClient"`
 }
 
 func NewServerOptions() *Arguments {
@@ -53,4 +54,7 @@ func (args *Arguments) AddFlags(flag *pflag.FlagSet) {
 	flag.StringVar(
 		&args.DataWorkerEndpoint,
 		"data-worker-endpoint", "http://localhost:8081", "Endpoint of data worker service.")
+	flag.BoolVar(
+		&args.FakeModelWorkerClient,
+		"fake-model-worker-client", false, "Use fake worker client instead of real worker client for model repo.")
 }

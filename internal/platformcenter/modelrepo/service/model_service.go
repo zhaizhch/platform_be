@@ -25,11 +25,12 @@ import (
 
 // ModelRepoServiceConfig 服务配置结构
 type ModelRepoServiceConfig struct {
-	DB                   *gorm.DB
-	QuotaManagerEndpoint string
-	ServicePort          int
-	QuotaManagerConn     *grpc.ClientConn // 如果提供则直接使用，否则根据 QuotaManagerEndpoint 创建
-	TicketManagerConn    *grpc.ClientConn // 如果提供则直接使用，否则根据 ServicePort 创建
+	DB                    *gorm.DB
+	QuotaManagerEndpoint  string
+	ServicePort           int
+	QuotaManagerConn      *grpc.ClientConn // 如果提供则直接使用，否则根据 QuotaManagerEndpoint 创建
+	TicketManagerConn     *grpc.ClientConn // 如果提供则直接使用，否则根据 ServicePort 创建
+	FakeModelWorkerClient bool             // 是否使用 fake worker client
 }
 
 // Validate 验证配置
@@ -139,7 +140,15 @@ func (f *DependencyFactory) CreateClients() (*Clients, error) {
 	}
 
 	// 创建必需的外部客户端
-	workerClient := clients.NewWorkerClient()
+	// 根据配置决定使用 fake worker 还是真实 worker（参考 dataset 的实现）
+	var workerClient clients.WorkerClient
+	if f.config.FakeModelWorkerClient {
+		zap.S().Info("Using fake model worker client for testing")
+		workerClient = clients.NewFakeWorkerClient()
+	} else {
+		// 使用真实 worker client，从环境变量 WORKER_SERVICE_URL 读取，默认值为 http://localhost:8081
+		workerClient = clients.NewWorkerClient()
+	}
 	externalClient := clients.NewExternalClient(f.config.DB)
 
 	// 创建必需的配额管理客户端
@@ -233,6 +242,7 @@ func NewModelRepoService(
 	comp components.PlatformComponents,
 	quotaManagerEndpoint string,
 	servicePort int,
+	fakeModelWorkerClient bool,
 ) (server.PlatformService, error) {
 	// 1. 获取数据库连接并立即检查
 	db := comp.GetDB()
@@ -245,11 +255,12 @@ func NewModelRepoService(
 
 	// 2. 构建配置
 	config := &ModelRepoServiceConfig{
-		DB:                   db,
-		QuotaManagerEndpoint: quotaManagerEndpoint,
-		ServicePort:          servicePort,
-		QuotaManagerConn:     nil, // 内部创建
-		TicketManagerConn:    nil, // 内部创建
+		DB:                    db,
+		QuotaManagerEndpoint:  quotaManagerEndpoint,
+		ServicePort:           servicePort,
+		QuotaManagerConn:      nil, // 内部创建
+		TicketManagerConn:     nil, // 内部创建
+		FakeModelWorkerClient: fakeModelWorkerClient,
 	}
 
 	// 3. 验证配置
@@ -273,12 +284,12 @@ func NewModelRepoService(
 
 	mappers := factory.CreateMappers()
 
-	clients, err := factory.CreateClients()
+	clientsInst, err := factory.CreateClients()
 	if err != nil {
 		return nil, fmt.Errorf("failed to create clients: %w", err)
 	}
 
-	businesses, err := factory.CreateBusinesses(repos, mappers, clients)
+	businesses, err := factory.CreateBusinesses(repos, mappers, clientsInst)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create businesses: %w", err)
 	}
@@ -287,8 +298,8 @@ func NewModelRepoService(
 	return &ModelRepoService{
 		modelBusiness:        businesses.ModelBusiness,
 		revisionBusiness:     businesses.RevisionBusiness,
-		authClient:           clients.ExternalClient,
-		projectManagerClient: clients.ExternalClient,
+		authClient:           clientsInst.ExternalClient,
+		projectManagerClient: clientsInst.ExternalClient,
 	}, nil
 }
 

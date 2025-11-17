@@ -20,7 +20,6 @@ type WorkerClient interface {
 	//   - header: 请求头信息
 	//   - modelID: 模型ID
 	//   - revisionID: 版本ID
-	//   - importMethod: 导入方法
 	//   - sourceInfo: 源信息（包含源网站、模型ID等）
 	// 返回:
 	//   - error: 错误信息，如果成功则为nil
@@ -28,7 +27,6 @@ type WorkerClient interface {
 		ctx context.Context,
 		header *common.Header,
 		modelID, revisionID *types.UUID,
-		importMethod string,
 		sourceInfo map[string]interface{},
 	) error
 
@@ -49,20 +47,20 @@ type WorkerClient interface {
 
 	// CopyModel 复制模型文件
 	// 用于save as模式，调用worker的copy作业接口异步复制模型版本文件
+	// 注意：targetPath由worker服务根据revisionID自动计算，无需传入
 	// 参数:
 	//   - ctx: 上下文
 	//   - header: 请求头信息
 	//   - modelID: 模型ID
 	//   - revisionID: 版本ID
 	//   - sourcePath: 源文件路径
-	//   - targetPath: 目标文件路径
 	// 返回:
 	//   - error: 错误信息，如果成功则为nil
 	CopyModel(
 		ctx context.Context,
 		header *common.Header,
 		modelID, revisionID *types.UUID,
-		sourcePath, targetPath string,
+		sourcePath string,
 	) error
 
 	// GetLocalModelSize 获取本地模型的大小
@@ -80,15 +78,16 @@ type WorkerClient interface {
 		sourcePath string,
 	) (int64, error)
 
-	// UnmountModel 调用worker服务卸载模型挂载路径
+	// DeleteRevision 调用worker服务删除模型版本
+	// 该方法会删除文件挂载路径、软删除revision，以及如果revision是source的唯一关联则删除source
 	// 参数:
 	//   - ctx: 上下文
 	//   - header: 请求头信息
+	//   - modelID: 模型ID
 	//   - revisionID: 版本ID
-	//   - mountPath: 挂载路径
 	// 返回:
 	//   - error: 错误信息，如果成功则为nil
-	UnmountModel(ctx context.Context, header *common.Header, revisionID *types.UUID, mountPath string) error
+	DeleteRevision(ctx context.Context, header *common.Header, modelID, revisionID *types.UUID) error
 
 	// DeleteSourceFiles 调用worker服务删除源文件存储路径
 	// 参数:
@@ -99,6 +98,52 @@ type WorkerClient interface {
 	// 返回:
 	//   - error: 错误信息，如果成功则为nil
 	DeleteSourceFiles(ctx context.Context, header *common.Header, sourceID *types.UUID, storagePath string) error
+
+	// RedownloadModel 重新下载已存在的模型版本
+	// 参数:
+	//   - ctx: 上下文
+	//   - header: 请求头信息
+	//   - modelID: 模型ID
+	//   - revisionID: 版本ID（必须已存在）
+	//   - sourceInfo: 源信息（包含源网站、模型ID等）
+	// 返回:
+	//   - error: 错误信息，如果成功则为nil
+	RedownloadModel(
+		ctx context.Context,
+		header *common.Header,
+		modelID, revisionID *types.UUID,
+		sourceInfo map[string]interface{},
+	) error
+
+	// StopModel 终止模型的下载或复制任务
+	// 参数:
+	//   - ctx: 上下文
+	//   - header: 请求头信息
+	//   - modelID: 模型ID
+	//   - revisionID: 版本ID
+	// 返回:
+	//   - error: 错误信息，如果成功则为nil
+	StopModel(
+		ctx context.Context,
+		header *common.Header,
+		modelID, revisionID *types.UUID,
+	) error
+
+	// CompleteUpload 完成手动上传，更新源文件统计信息并更新版本/模型状态
+	// 参数:
+	//   - ctx: 上下文
+	//   - header: 请求头信息
+	//   - modelID: 模型ID
+	//   - revisionID: 版本ID
+	//   - readmeFilename: README文件名（可选，默认为"README.md"）
+	// 返回:
+	//   - error: 错误信息，如果成功则为nil
+	CompleteUpload(
+		ctx context.Context,
+		header *common.Header,
+		modelID, revisionID *types.UUID,
+		readmeFilename string,
+	) error
 }
 
 // ExternalClient 统一的外部服务客户端接口

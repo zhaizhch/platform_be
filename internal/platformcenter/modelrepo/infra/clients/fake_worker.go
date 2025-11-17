@@ -1,0 +1,136 @@
+package clients
+
+import (
+	"context"
+
+	"gitlab.bjuci.io/platform-be/internal/common/trace"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+)
+
+const (
+	// DefaultDownloadModelSize 默认下载模型大小（1GB）
+	DefaultDownloadModelSize = 1024 * 1024 * 1024
+	// DefaultLocalModelSize 默认本地模型大小（200MB）
+	DefaultLocalModelSize = 1024 * 1024 * 200
+)
+
+// fakeWorkerClient 是 WorkerClient 的测试替代实现，供测试使用
+// 与生产实现不同，它不会连接真实的 worker 服务
+type fakeWorkerClient struct{}
+
+// NewFakeWorkerClient 创建一个新的 fake worker client 实例
+func NewFakeWorkerClient() WorkerClient {
+	return &fakeWorkerClient{}
+}
+
+// DownloadModel 在测试环境中模拟模型下载
+func (f *fakeWorkerClient) DownloadModel(
+	ctx context.Context,
+	_ *common.Header,
+	modelID, revisionID *types.UUID,
+	sourceInfo map[string]interface{},
+) error {
+	logger := trace.GetLogger(ctx)
+	logger.Debugf("[FAKE] DownloadModel called: modelID=%s, revisionID=%s, sourceInfo=%v",
+		modelID.String(), revisionID.String(), sourceInfo)
+	return nil
+}
+
+// GetDownloadModelSize 在测试环境中返回固定大小，便于测试
+func (f *fakeWorkerClient) GetDownloadModelSize(
+	ctx context.Context,
+	_ *common.Header,
+	sourceInfo map[string]interface{},
+) (int64, error) {
+	logger := trace.GetLogger(ctx)
+	logger.Debugf("[FAKE] GetDownloadModelSize called: sourceInfo=%v", sourceInfo)
+	return DefaultDownloadModelSize, nil
+}
+
+// CopyModel 在测试环境中模拟模型复制
+func (f *fakeWorkerClient) CopyModel(
+	ctx context.Context,
+	_ *common.Header,
+	modelID, revisionID *types.UUID,
+	sourcePath string,
+) error {
+	logger := trace.GetLogger(ctx)
+	logger.Debugf("[FAKE] CopyModel called: modelID=%s, revisionID=%s, sourcePath=%s",
+		modelID.String(), revisionID.String(), sourcePath)
+	return nil
+}
+
+// GetLocalModelSize 在测试环境中返回固定大小，便于测试
+func (f *fakeWorkerClient) GetLocalModelSize(
+	ctx context.Context,
+	_ *common.Header,
+	sourcePath string,
+) (int64, error) {
+	logger := trace.GetLogger(ctx)
+	logger.Debugf("[FAKE] GetLocalModelSize called: sourcePath=%s", sourcePath)
+	return DefaultLocalModelSize, nil
+}
+
+// DeleteRevision 在测试环境中模拟删除模型版本
+func (f *fakeWorkerClient) DeleteRevision(
+	ctx context.Context,
+	_ *common.Header,
+	modelID, revisionID *types.UUID,
+) error {
+	logger := trace.GetLogger(ctx)
+	logger.Debugf("[FAKE] DeleteRevision called: modelID=%s, revisionID=%s",
+		modelID.String(), revisionID.String())
+	return nil
+}
+
+// DeleteSourceFiles 在测试环境中模拟删除源文件
+func (f *fakeWorkerClient) DeleteSourceFiles(
+	ctx context.Context,
+	_ *common.Header,
+	sourceID *types.UUID,
+	storagePath string,
+) error {
+	logger := trace.GetLogger(ctx)
+	logger.Debugf("[FAKE] DeleteSourceFiles called: sourceID=%s, storagePath=%s",
+		sourceID.String(), storagePath)
+	return nil
+}
+
+// RedownloadModel 在测试环境中模拟重新下载模型
+func (f *fakeWorkerClient) RedownloadModel(
+	ctx context.Context,
+	_ *common.Header,
+	modelID, revisionID *types.UUID,
+	sourceInfo map[string]interface{},
+) error {
+	logger := trace.GetLogger(ctx)
+	logger.Debugf("[FAKE] RedownloadModel called: modelID=%s, revisionID=%s, sourceInfo=%v",
+		modelID.String(), revisionID.String(), sourceInfo)
+	return nil
+}
+
+// StopModel 在测试环境中模拟停止模型任务
+func (f *fakeWorkerClient) StopModel(
+	ctx context.Context,
+	_ *common.Header,
+	modelID, revisionID *types.UUID,
+) error {
+	logger := trace.GetLogger(ctx)
+	logger.Debugf("[FAKE] StopModel called: modelID=%s, revisionID=%s",
+		modelID.String(), revisionID.String())
+	return nil
+}
+
+// CompleteUpload 在测试环境中模拟完成上传
+func (f *fakeWorkerClient) CompleteUpload(
+	ctx context.Context,
+	_ *common.Header,
+	modelID, revisionID *types.UUID,
+	readmeFilename string,
+) error {
+	logger := trace.GetLogger(ctx)
+	logger.Debugf("[FAKE] CompleteUpload called: modelID=%s, revisionID=%s, readmeFilename=%s",
+		modelID.String(), revisionID.String(), readmeFilename)
+	return nil
+}

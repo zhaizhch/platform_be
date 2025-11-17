@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/api"
 
 	"github.com/stretchr/testify/suite"
@@ -42,7 +43,7 @@ func (suite *TicketRepoSuite) TestCreateTicket() {
 	ctx := context.Background()
 	ticket := &api.Ticket{
 		Title:       "Test Ticket",
-		Description: stringPtr("Test Description"),
+		Description: util.StringPtr("Test Description"),
 		Status:      "TO_BE_PROCESSED",
 		Type:        api.TicketTypeDataImport.String(),
 		CreatorID:   1,
@@ -71,7 +72,7 @@ func (suite *TicketRepoSuite) TestCreateTicketLog() {
 		OperatorID: 1,
 		Action:     "CREATE",
 		NewStatus:  "TO_BE_PROCESSED",
-		Comment:    stringPtr("Test comment"),
+		Comment:    util.StringPtr("Test comment"),
 	}
 
 	err := suite.repo.CreateTicketLog(ctx, suite.DB(), ticketLog)
@@ -96,7 +97,7 @@ func (suite *TicketRepoSuite) TestListTickets() {
 	tickets := []*api.Ticket{
 		{
 			Title:       "Ticket 1",
-			Description: stringPtr("Description 1"),
+			Description: util.StringPtr("Description 1"),
 			Status:      "TO_BE_PROCESSED",
 			Type:        api.TicketTypeDataImport.String(),
 			CreatorID:   1,
@@ -104,7 +105,7 @@ func (suite *TicketRepoSuite) TestListTickets() {
 		},
 		{
 			Title:       "Ticket 2",
-			Description: stringPtr("Description 2"),
+			Description: util.StringPtr("Description 2"),
 			Status:      "PROCESSING",
 			Type:        api.TicketTypeModelImport.String(),
 			CreatorID:   2,
@@ -112,7 +113,7 @@ func (suite *TicketRepoSuite) TestListTickets() {
 		},
 		{
 			Title:       "Ticket 3",
-			Description: stringPtr("Description 3"),
+			Description: util.StringPtr("Description 3"),
 			Status:      "TO_BE_PROCESSED",
 			Type:        api.TicketTypeDataImport.String(),
 			CreatorID:   1,
@@ -182,7 +183,7 @@ func (suite *TicketRepoSuite) TestListTickets() {
 
 	// Test title search
 	params = &api.ListTicketsParams{
-		Title: stringPtr("Ticket 1"),
+		Title: util.StringPtr("Ticket 1"),
 		Paging: types.Paging{
 			Page:     1,
 			PageSize: 10,
@@ -219,7 +220,7 @@ func (suite *TicketRepoSuite) TestGetTicketByID() {
 	// Create a test ticket
 	ticket := &api.Ticket{
 		Title:       "Test Ticket",
-		Description: stringPtr("Test Description"),
+		Description: util.StringPtr("Test Description"),
 		Status:      "TO_BE_PROCESSED",
 		Type:        api.TicketTypeDataImport.String(),
 		CreatorID:   1,
@@ -252,7 +253,7 @@ func (suite *TicketRepoSuite) TestGetTicketLogs() {
 	// Create a test ticket
 	ticket := &api.Ticket{
 		Title:       "Test Ticket",
-		Description: stringPtr("Test Description"),
+		Description: util.StringPtr("Test Description"),
 		Status:      "TO_BE_PROCESSED",
 		Type:        api.TicketTypeDataImport.String(),
 		CreatorID:   1,
@@ -269,23 +270,23 @@ func (suite *TicketRepoSuite) TestGetTicketLogs() {
 			OperatorID: 1,
 			Action:     "CREATE",
 			NewStatus:  "TO_BE_PROCESSED",
-			Comment:    stringPtr("Initial creation"),
+			Comment:    util.StringPtr("Initial creation"),
 		},
 		{
 			TicketID:   ticket.ID,
 			OperatorID: 2,
 			Action:     "ACCEPT",
-			OldStatus:  stringPtr("TO_BE_PROCESSED"),
+			OldStatus:  util.StringPtr("TO_BE_PROCESSED"),
 			NewStatus:  "PROCESSING",
-			Comment:    stringPtr("Accepted by admin"),
+			Comment:    util.StringPtr("Accepted by admin"),
 		},
 		{
 			TicketID:   ticket.ID,
 			OperatorID: 2,
 			Action:     "COMPLETE",
-			OldStatus:  stringPtr("PROCESSING"),
+			OldStatus:  util.StringPtr("PROCESSING"),
 			NewStatus:  "TO_BE_ACCEPTED",
-			Comment:    stringPtr("Completed by admin"),
+			Comment:    util.StringPtr("Completed by admin"),
 		},
 	}
 
@@ -304,7 +305,10 @@ func (suite *TicketRepoSuite) TestGetTicketLogs() {
 
 	// Verify logs are ordered by created_at DESC (most recent first)
 	for i := 0; i < len(foundLogs)-1; i++ {
-		suite.True(foundLogs[i].CreatedAt.After(foundLogs[i+1].CreatedAt) || foundLogs[i].CreatedAt.Equal(foundLogs[i+1].CreatedAt))
+		suite.True(
+			foundLogs[i].CreatedAt.After(foundLogs[i+1].CreatedAt) ||
+				foundLogs[i].CreatedAt.Equal(foundLogs[i+1].CreatedAt),
+		)
 	}
 
 	// Verify log content
@@ -325,7 +329,7 @@ func (suite *TicketRepoSuite) TestUpdateTicketStatus() {
 	// Create a test ticket
 	ticket := &api.Ticket{
 		Title:       "Test Ticket",
-		Description: stringPtr("Test Description"),
+		Description: util.StringPtr("Test Description"),
 		Status:      "TO_BE_PROCESSED",
 		Type:        api.TicketTypeDataImport.String(),
 		CreatorID:   1,
@@ -368,9 +372,4 @@ func (suite *TicketRepoSuite) TestUpdateTicketStatus() {
 	suite.NoError(err)
 	suite.Equal("TO_BE_ACCEPTED", updatedTicket.Status) // Should remain unchanged
 	suite.Equal(adminOperatorID, updatedTicket.AdminOperatorID)
-}
-
-// Helper function to create string pointer
-func stringPtr(s string) *string {
-	return &s
 }

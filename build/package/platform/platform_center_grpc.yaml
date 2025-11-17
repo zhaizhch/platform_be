@@ -64,3 +64,4 @@ localfvt:
       target: commands.start.flags
       values:
         log-level: 0
+        fake-model-worker-client: true

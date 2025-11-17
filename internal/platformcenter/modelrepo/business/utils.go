@@ -17,7 +17,6 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/mapper"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/repo"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
@@ -853,47 +852,43 @@ func (b *modelBusiness) getModelUnitLackedIDs(
 // 模型版本工具函数
 // ============================================================================
 
-// unmountModelWithRetry 调用unmount model同步函数，带重试逻辑
-// 用于卸载已挂载的模型文件，支持重试机制以提高成功率
+// deleteRevisionWithRetry 调用worker的DeleteRevision接口，带重试逻辑
+// 用于删除模型版本，包括删除文件挂载路径、软删除revision，以及如果revision是source的唯一关联则删除source
+// 支持重试机制以提高成功率
 // 对于500错误不进行重试，因为这通常表示服务器端问题
-func (b *modelRevisionBusiness) unmountModelWithRetry(ctx context.Context, revision *domain.ModelRevisionEntity) error {
-	// 检查是否有挂载路径
-	if revision.FileMountPath == nil || *revision.FileMountPath == "" {
-		return nil // 没有挂载路径，无需卸载
-	}
-
+func (b *modelRevisionBusiness) deleteRevisionWithRetry(
+	ctx context.Context,
+	modelID *types.UUID,
+	revisionID *types.UUID,
+) error {
 	// 获取header信息
 	header, ok := types.HeaderFromContext(ctx)
 	if !ok || header == nil {
-		return fmt.Errorf("header is required for unmount operation")
+		return fmt.Errorf("header is required for delete revision operation")
 	}
-
-	// 将相对路径格式化为完整路径（带协议前缀）供 worker client 使用
-	// FileMountPath 在数据库中存储的是相对路径，但 worker client 需要完整路径
-	mountPath := mapper.FormatProtocolPathForAPI(*revision.FileMountPath, mapper.ModelPathTypeMount)
 
 	// 重试逻辑
 	const maxRetries = 3
 	var lastErr error
 
 	for i := 0; i < maxRetries; i++ {
-		// 调用worker client的UnmountModel方法，使用revisionID和完整路径
-		unmountErr := b.workerClient.UnmountModel(ctx, header, &revision.ID, mountPath)
-		if unmountErr == nil {
+		// 调用worker client的DeleteRevision方法
+		deleteErr := b.workerClient.DeleteRevision(ctx, header, modelID, revisionID)
+		if deleteErr == nil {
 			return nil // 成功
 		}
 
-		lastErr = unmountErr
+		lastErr = deleteErr
 
 		// 使用 retryhandler.IsRecoverable 检查错误是否可恢复
 		// 对于500错误，将其包装为不可恢复的错误
-		if isInternalServerError(unmountErr) {
-			return retryhandler.Unrecoverable(unmountErr) // 500错误标记为不可恢复
+		if isInternalServerError(deleteErr) {
+			return retryhandler.Unrecoverable(deleteErr) // 500错误标记为不可恢复
 		}
 
 		// 检查错误是否可恢复
-		if !retryhandler.IsRecoverable(unmountErr) {
-			return unmountErr // 不可恢复的错误直接返回
+		if !retryhandler.IsRecoverable(deleteErr) {
+			return deleteErr // 不可恢复的错误直接返回
 		}
 
 		// 如果不是最后一次重试，等待一段时间后重试
@@ -902,7 +897,7 @@ func (b *modelRevisionBusiness) unmountModelWithRetry(ctx context.Context, revis
 		}
 	}
 
-	return fmt.Errorf("unmount model failed after %d retries: %w", maxRetries, lastErr)
+	return fmt.Errorf("delete revision failed after %d retries: %w", maxRetries, lastErr)
 }
 
 // isInternalServerError 检查错误是否为500内部服务器错误

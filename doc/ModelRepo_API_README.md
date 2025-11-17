@@ -205,6 +205,22 @@ enum Ownership {
 **版本信息（RevisionInfo）**：
 创建版本时使用的版本信息结构，包含版本基本信息、导入方法、存储路径、另存为存储路径、手动上传预估大小、手动上传模型ID、文件信息和版本源信息。
 
+**字段说明**：
+- `name`：版本名称，必填，1-32字符，支持字母、数字、点、下划线
+- `description`：版本描述，可选，最大1000字符
+- `import_method`：导入方法，必填，支持 `DOWNLOAD`、`MANUAL_UPLOAD`、`SAVE_AS`
+- `readme`：模型文档，可选
+- `source_version`：**源版本标识符**，可选，最大100字符，格式：`^[a-zA-Z0-9._-]+$`
+  - **使用场景**：仅在 `DOWNLOAD` 导入方法时使用
+  - **作用**：指定从外部平台下载的具体版本（如 git commit hash、分支名或版本号）
+  - **默认行为**：如果不设置或设置为空，worker 会自动获取最新的 source version
+  - **限制**：`SAVE_AS` 和 `MANUAL_UPLOAD` 方法不允许设置此字段（验证时会报错）
+  - **示例值**：`"main"`、`"master"`、`"v1.0"`、`"abc123def"`（commit hash）
+- `saveas_storage_path`：另存为存储路径，仅在 `SAVE_AS` 方法时使用
+- `upload_estimated_size`：手动上传预估大小（字节），仅在 `MANUAL_UPLOAD` 方法时使用，必须大于0
+- `upload_model_id`：手动上传模型ID，格式为 `{repo}/{name}`，仅在 `MANUAL_UPLOAD` 方法时使用
+- `extra_info`：扩展元数据，可选
+
 **更新模型信息（UpdateModelInfo）**：
 更新模型时使用的信息结构，所有字段均为可选，支持部分更新。注意：README字段已移除，改由专门的更新README接口处理。
 
@@ -1005,12 +1021,31 @@ Business 层实现了基于模型所有权类型的细粒度权限控制，与 S
    - **SAVE_AS**：从现有版本另存为
 2. **创建版本源记录**：记录来源信息和下载状态
 3. **参数验证**：
-   - **MANUAL_UPLOAD**：验证 `upload_estimated_size` 必须大于0，`upload_model_id` 必须存在且不为空
-   - **其他方法**：根据相应的业务规则进行验证
+   - **DOWNLOAD**：
+     - 验证 `source_website` 和 `source_model_id` 必须存在（在模型信息中设置）
+     - 验证 `source_version` 字段：如果设置，必须是有效的版本标识符格式；如果不设置，worker 会自动获取最新版本
+     - **注意**：`source_version` 不能用于 `SAVE_AS` 和 `MANUAL_UPLOAD` 方法（验证时会报错）
+   - **MANUAL_UPLOAD**：
+     - 验证 `upload_estimated_size` 必须大于0
+     - 验证 `upload_model_id` 必须存在且不为空
+     - 验证 `source_version` 必须为空（不允许设置）
+   - **SAVE_AS**：
+     - 验证 `saveas_storage_path` 必须存在
+     - 验证 `source_version` 必须为空（不允许设置）
 4. **执行导入操作**：根据方法执行相应的导入逻辑
 5. **文件处理**：验证文件完整性，生成校验和
 6. **更新状态**：导入完成后更新版本和源的状态
 7. **通知完成**：通过作业状态更新接口通知结果
+
+**source_version 使用说明**：
+- **DOWNLOAD 方法**：
+  - 可以设置 `source_version` 指定要下载的具体版本（如分支名、标签或 commit hash）
+  - 如果不设置 `source_version`，系统会自动获取外部平台的最新版本
+  - 示例：`"source_version": "main"` 或 `"source_version": "v1.0"` 或 `"source_version": "abc123def456"`
+- **SAVE_AS 方法**：
+  - 不允许设置 `source_version`（验证时会返回错误：`"source_version should be empty for save-as import method"`）
+- **MANUAL_UPLOAD 方法**：
+  - 不允许设置 `source_version`（验证时会返回错误：`"source_version should be empty for manual upload import method"`）
 
 ### 模型分享流程
 1. **验证权限**：检查用户是否有分享权限

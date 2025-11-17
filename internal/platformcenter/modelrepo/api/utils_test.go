@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/common/util"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -273,7 +274,7 @@ func TestValidateModelInfo_SourceModelID(t *testing.T) {
 				Usage:         types.UsageTextGeneration,
 				Language:      types.LanguageCNEN,
 				SourceWebsite: types.SourceWebsiteHuggingface,
-				SourceModelID: "deepseek/deepseek-r1",
+				SourceModelID: "deepseek-ai/DeepSeek-R1",
 			},
 			revisionInfo: &RevisionInfo{
 				Name:         "v1.0.0",
@@ -643,6 +644,110 @@ func TestValidateModelSpecs(t *testing.T) {
 				}
 			} else {
 				assert.NoError(t, err)
+			}
+		})
+	}
+}
+
+// TestValidateRevisionInfoByImportMethod_SourceVersion 测试source_version字段的验证逻辑
+func TestValidateRevisionInfoByImportMethod_SourceVersion(t *testing.T) {
+	tests := []struct {
+		name        string
+		revision    *RevisionInfo
+		expectError bool
+		errorMsg    string
+		description string
+	}{
+		{
+			name: "DOWNLOAD方式允许设置source_version",
+			revision: &RevisionInfo{
+				Name:          "v1.0.0",
+				ImportMethod:  types.ImportMethodDownload,
+				SourceVersion: util.StringPtr("main"),
+			},
+			expectError: false,
+			description: "DOWNLOAD方式可以设置source_version，应该通过验证",
+		},
+		{
+			name: "DOWNLOAD方式不设置source_version也允许",
+			revision: &RevisionInfo{
+				Name:          "v1.0.0",
+				ImportMethod:  types.ImportMethodDownload,
+				SourceVersion: nil,
+			},
+			expectError: false,
+			description: "DOWNLOAD方式不设置source_version（可选），应该通过验证",
+		},
+		{
+			name: "DOWNLOAD方式设置空字符串source_version也允许",
+			revision: &RevisionInfo{
+				Name:          "v1.0.0",
+				ImportMethod:  types.ImportMethodDownload,
+				SourceVersion: util.StringPtr(""),
+			},
+			expectError: false,
+			description: "DOWNLOAD方式设置空字符串source_version（可选），应该通过验证",
+		},
+		{
+			name: "SAVE_AS方式不允许设置source_version",
+			revision: &RevisionInfo{
+				Name:              "v1.0.0",
+				ImportMethod:      types.ImportMethodSaveAs,
+				SaveAsStoragePath: "/path/to/model",
+				SourceVersion:     util.StringPtr("main"),
+			},
+			expectError: true,
+			errorMsg:    "source_version should be empty for save-as import method",
+			description: "SAVE_AS方式设置了source_version，应该被拦截",
+		},
+		{
+			name: "SAVE_AS方式不设置source_version允许",
+			revision: &RevisionInfo{
+				Name:              "v1.0.0",
+				ImportMethod:      types.ImportMethodSaveAs,
+				SaveAsStoragePath: "/path/to/model",
+				SourceVersion:     nil,
+			},
+			expectError: false,
+			description: "SAVE_AS方式不设置source_version，应该通过验证",
+		},
+		{
+			name: "MANUAL_UPLOAD方式不允许设置source_version",
+			revision: &RevisionInfo{
+				Name:                "v1.0.0",
+				ImportMethod:        types.ImportMethodManualUpload,
+				UploadModelID:       util.StringPtr("test/model"),
+				UploadEstimatedSize: util.Int64Ptr(1024),
+				SourceVersion:       util.StringPtr("main"),
+			},
+			expectError: true,
+			errorMsg:    "source_version should be empty for manual upload import method",
+			description: "MANUAL_UPLOAD方式设置了source_version，应该被拦截",
+		},
+		{
+			name: "MANUAL_UPLOAD方式不设置source_version允许",
+			revision: &RevisionInfo{
+				Name:                "v1.0.0",
+				ImportMethod:        types.ImportMethodManualUpload,
+				UploadModelID:       util.StringPtr("test/model"),
+				UploadEstimatedSize: util.Int64Ptr(1024),
+				SourceVersion:       nil,
+			},
+			expectError: false,
+			description: "MANUAL_UPLOAD方式不设置source_version，应该通过验证",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := ValidateRevisionInfoByImportMethod(tt.revision)
+			if tt.expectError {
+				assert.Error(t, err, tt.description)
+				if tt.errorMsg != "" {
+					assert.Contains(t, err.Error(), tt.errorMsg, "错误信息应该包含期望的内容")
+				}
+			} else {
+				assert.NoError(t, err, tt.description)
 			}
 		})
 	}
