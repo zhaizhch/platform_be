@@ -521,10 +521,8 @@ func (s *ModelRepoService) SetModelRecommend(
 	trace.GetLogger(ctx).Infof("SetModelRecommend: userID=%d, orgID=%s, projectID=%s, modelID=%s, recommend=%v",
 		userID, orgID, projectID, req.ModelId, req.Recommend)
 
-	// 检查组织和项目状态必须是active
-	if err := checkOrgUnitActive(ctx, s.projectManagerClient, orgUUID, projectUUID); err != nil {
-		return nil, err
-	}
+	// 注意：对于平台共享模型的推荐操作，不需要检查组织和项目状态
+	// 因为平台共享模型没有组织和项目ID，且只能在管理员模式下操作
 
 	// 获取管理模式
 	inManagementMode := false
