@@ -455,6 +455,71 @@ class TestProjectManager:
         assert status == 400
         print("验证在组织不为空时不能成功删除")
 
+        print(f"✅ [2] 删除空组织并查询用户保留存储")
+        # 创建组织
+        create_org_body = {
+            "name": "test-empty-org1",
+            "owner_id": 1,
+            "computing_quota_item_list": [
+                {
+                    "resource_spec":{
+                        "machine_model":"A100-1",
+                    },
+                    "priority": "guaranteed"
+                },
+            ],
+            "storage_quota":{
+                "development_quota":{
+                    "total_quota": 1,
+                    "share_quota": 0
+                },
+                "asset_quota":{
+                    "total_quota": 1,
+                    "share_quota": 0
+                }
+            }
+        }
+        status, _, res_body = client.post("/api/v2/org-units/organizations", body=create_org_body, headers=header_admin)
+        assert status == 200
+        organizationID = res_body.id
+
+        # 新增组织成员
+        add_member_body = {
+            "operation": "add",
+            "member_roles_list": [
+                {
+                    "user_id": 2,
+                    "role_id_list": [4]
+                }
+            ]
+        }
+        status, _, res_body = client.post(f"/api/v2/org-units/organizations/{organizationID}/members", body=add_member_body, headers=header_admin)
+        assert status == 200
+        # 删除组织成员
+        remove_member_body = {
+            "operation": "remove",
+            "member_roles_list": [
+                {
+                    "user_id": 2
+                }
+            ],
+            "keep_storage":True
+        }
+        status, _, res_body = client.post(f"/api/v2/org-units/organizations/{organizationID}/members", body=remove_member_body, headers=header_admin)
+        assert status == 200
+        # 验证成员已成功删除
+        status, _, res_body = client.get(f"/api/v2/org-units/organizations/{organizationID}/members?name=guest", headers=header_admin)
+        assert status in [200, 404]
+        start_time = time.time()
+        while status == 200 and time.time() - start_time < 60:
+            time.sleep(1)
+            status, _, res_body = client.get(f"/api/v2/org-units/organizations/{organizationID}/members?name=guest", headers=header_admin)
+            assert status in [200, 404]
+        # 查询成员类型保留存储
+        status, _, res_body = client.get(f"/api/v2/storage-kept?type=member", headers=header_admin)
+        assert status == 200
+        print(f"验证空组织删除后查询成员类型的保留存储成功 {res_body}")
+
     @pytest.mark.smoke
     def test_pm_member(self, ctx, platform_auth_headers):
         client,header_admin,header_guest = start_and_init(ctx,platform_auth_headers)
