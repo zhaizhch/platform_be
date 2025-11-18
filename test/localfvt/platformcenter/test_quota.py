@@ -214,3 +214,21 @@ class TestQuotaManager:
         status, _, res_body = client.get("/api/v2/physical_storage_size",  headers=basic_auth_header)
         assert status == 200
         assert res_body.physical_storage_size_gib == '1000'
+
+    @pytest.mark.smoke
+    def test_get_user_storage_quota(self, ctx):
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+        quotamanager = ctx.grpc_server("QuotaManagerServer")
+        quotamanager.start()
+
+        client = platformcenter.client(endpoint="restful")
+
+        basic_auth_header = header.get_basic_auth_header("testuser-3","testuser-3")
+        basic_auth_header["In-Management-Mode"] = True
+        status, _, res_body = client.get("/api/v2/storage_quota/b2c3d4e5-f6a7-4891-bcde-f23456789012/user/5",
+                                         headers=basic_auth_header)
+        assert status == 200
+        assert res_body.quota.development_storage_quota_gib == '100'
+        assert res_body.quota.asset_storage_quota_gib == '200'
+        assert res_body.used.asset_storage_quota_gib == '16'

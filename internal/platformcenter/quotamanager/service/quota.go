@@ -233,3 +233,15 @@ func (s *QuotaManagerService) GetPhysicalStorageSize(ctx context.Context,
 		PhysicalStorageSizeGib: int64(config.GetConfig().Common.SharefsTotalSize),
 	}, nil
 }
+
+// GetUserStorageUsage get the user storage usage for a given request.
+func (s *QuotaManagerService) GetUserStorageUsage(ctx context.Context,
+	request *pbcenter.GetUserStorageQuotaRequest,
+) (*pbcenter.GetUserStorageQuotaResponse, error) {
+	// 鉴权，只能查询自己的storage quota
+	if request.UserId != request.GetHeader().User.Id {
+		return nil, errors.NewRPCErrorf(codes.PermissionDenied,
+			"user has no permission to view other user's storage quota")
+	}
+	return s.quotaClient.GetUserStorageUsage(ctx, request)
+}

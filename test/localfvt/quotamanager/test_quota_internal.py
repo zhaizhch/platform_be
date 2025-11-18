@@ -826,3 +826,26 @@ class TestQuotaGrpcManager:
             assert response.items[0].computing_quota_map["A100-1"].priority_quota_map["high"].accelerator_count == 8
         else:
             assert response.items[0].computing_quota_map["V100-1"].priority_quota_map["high"].accelerator_count == 8
+
+    @pytest.mark.smoke
+    def test_get_user_storage_quota(self,ctx):
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+        quotamanager = ctx.grpc_server("QuotaManagerServer")
+        quotamanager.start()
+        grpc_client = quotamanager.client(endpoint="grpc", service="QuotaManagerService")
+
+        import aipilot.v2.common.header_pb2 as header_pb2
+        import aipilot.v2.common.quota_meta_pb2 as quota_meta_pb2
+        import aipilot.v2.platformcenter.quotamanager.quota_pb2 as quota_center_pb2
+        import aipilot.v2.quotamanager.quota_pb2 as quota_manager_pb2
+
+        project_id = "b2c3d4e5-f6a7-4891-bcde-f23456789012"
+        request = quota_center_pb2.GetUserStorageQuotaRequest(
+            user_id=5,
+            project_id=project_id,
+        )
+        response = grpc_client.GetUserStorageUsage(request)
+        assert response.quota.development_storage_quota_gib == 100
+        assert response.quota.asset_storage_quota_gib == 200
+        assert response.used.asset_storage_quota_gib == 16
