@@ -707,17 +707,26 @@ func (dm *datasetManager) getDatasetListItemsWithNames(
 	orgIDList := dm.convertUUIDMapToSlice(orgIDs)
 	projectIDList := dm.convertUUIDMapToSlice(projectIDs)
 
+	// Debug: log ID lists for batch queries
+	logger.Debugf(
+		"Batch query ID lists - creatorIDs: %v, orgIDs: %v, projectIDs: %v",
+		creatorIDList, orgIDList, projectIDList,
+	)
+
 	// Batch get creator names
 	creatorNames, err := dm.getCreatorNames(ctx, creatorIDList)
 	if err != nil {
-		logger.Errorf("Failed to get creator names: %v", err)
+		logger.Errorf("Failed to get creator names for IDs %v: %v", creatorIDList, err)
 		return nil, err
 	}
 
 	// Batch get organization and project names
 	orgUnitNames, err := dm.getOrgUnitNames(ctx, orgIDList, projectIDList)
 	if err != nil {
-		logger.Errorf("Failed to get organization and project names: %v", err)
+		logger.Errorf(
+			"Failed to get organization and project names for orgIDs %v, projectIDs %v: %v",
+			orgIDList, projectIDList, err,
+		)
 		return nil, err
 	}
 
@@ -739,8 +748,13 @@ func (dm *datasetManager) collectUniqueIDs(datasets []*api.Dataset) (
 
 	for _, dataset := range datasets {
 		creatorIDs[dataset.CreatorID] = true
-		orgIDs[dataset.OrganizationID] = true
-		projectIDs[dataset.ProjectID] = true
+		// Only collect non-empty UUIDs
+		if !dataset.OrganizationID.IsEmpty() {
+			orgIDs[dataset.OrganizationID] = true
+		}
+		if !dataset.ProjectID.IsEmpty() {
+			projectIDs[dataset.ProjectID] = true
+		}
 	}
 
 	return creatorIDs, orgIDs, projectIDs
