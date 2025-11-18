@@ -368,6 +368,13 @@ func (r *InferServiceRepo) applyBasicFilters(q *gorm.DB, params *api.InferServic
 			q = q.Where("model_info->>'served_name' ILIKE ?", "%"+modelID+"%")
 		}
 	}
+	if len(params.ModelTypes) > 0 {
+		if hasTableAlias {
+			q = q.Where("s.model_info->>'type' IN ?", params.ModelTypes)
+		} else {
+			q = q.Where("model_info->>'type' IN ?", params.ModelTypes)
+		}
+	}
 	return q
 }
 

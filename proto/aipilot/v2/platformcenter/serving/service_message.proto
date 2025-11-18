@@ -10,6 +10,7 @@ import "aipilot/v2/common/header.proto";
 import "aipilot/v2/common/paging.proto";
 import "aipilot/v2/common/scope.proto";
 import "aipilot/v2/platformcenter/serving/task_message.proto";
+import "aipilot/v2/platformcenter/modelrepo/types.proto";
 
 // 推理服务发布列表请求
 message ListInferenceServiceRequest {
@@ -31,6 +32,10 @@ message ListInferenceServiceRequest {
   }]; // 归属类型列表，必须设置平台、组织、项目、个人
   string model_id = 16 [(validate.rules).string = {max_len: 128}]; // 服务的模型名称(模糊匹配)
   bool include_ancestor_shared = 17; // 仅用于项目级别，同时返回组织和平台共享
+  repeated aipilot.v2.platformcenter.modelrepo.ModelType model_type = 18 [(validate.rules).repeated = {
+    items: {enum: {defined_only: true, in: [1, 2, 3, 4]}},
+    ignore_empty: true
+  }]; // 模型类型列表，支持LLM，EMBEDDING，RERANK，MLLM
 }
 
 // 推理服务发布列表响应

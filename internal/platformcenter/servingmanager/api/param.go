@@ -102,6 +102,7 @@ type InferServiceQueryParams struct {
 	States         []InferServiceState   // 状态
 	HealthStatuses []ServingHealthStatus // 健康状态
 	ModelID        string                // 模型ID（不是UUID，而是served name）
+	ModelTypes     []types.ModelType     // 模型类型
 
 	IncludeAncestorShared bool            // 仅用于项目级别，同时返回组织和平台共享
 	ScopeType             types.OwnerType // 当前的查询范围（平台，组织或项目）
@@ -139,6 +140,10 @@ func (p *InferServiceQueryParams) DebugString() string {
 
 	if len(p.OwnerTypes) > 0 {
 		fmt.Fprintf(&b, "  - ownerTypes: %v\n", p.OwnerTypes)
+	}
+
+	if len(p.ModelTypes) > 0 {
+		fmt.Fprintf(&b, "  - modelTypes: %v\n", p.ModelTypes)
 	}
 
 	if len(p.HealthStatuses) > 0 {
