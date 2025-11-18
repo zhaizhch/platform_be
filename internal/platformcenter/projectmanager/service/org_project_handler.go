@@ -728,3 +728,66 @@ func (s *PlatformPMService) GetManageableTree(
 		OrganizationProjectList: resultList,
 	}, nil
 }
+
+// GetOrgUnitStatusStatistics get platform's organizations or an organization's projects numbers by status
+func (s *PlatformPMService) GetOrgUnitStatusStatistics(
+	ctx context.Context,
+	request *pb.GetOrgUnitStatisticReq,
+) (*pb.OrgUnitStatistic, error) {
+	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+	inManagementMode := request.Header.GetContext().GetInManagementMode()
+
+	var orgUnitID types.UUID
+	if request.OrgUnitType == types.OrganizationLevel {
+		orgUnitID = types.MustParseUUIDContainEmptyStr(request.OrgUnitId)
+		if orgUnitID.IsEmpty() {
+			return nil, errorsrpc.NewRPCError(codes.InvalidParams, "organization's id cannot be empty")
+		}
+	}
+	if !inManagementMode {
+		return nil, errorsrpc.NewRPCError(codes.PermissionDenied, "no permission in non-management mode")
+	}
+
+	// check permissions
+	if !isGlobalAdmin(s.pmDBModel.GetDB(), userID) {
+		if request.OrgUnitType == types.PlatformLevel {
+			return nil, errorsrpc.NewRPCError(codes.PermissionDenied, "no permission")
+		}
+
+		err := verifyPermissionInternal(
+			s.pmDBModel.GetDB(),
+			logger,
+			&permissionItemInternal{
+				UserID: userID,
+				OrgUnit: &internalapi.OrgUnit{
+					Type: types.OrganizationLevel,
+					ID:   orgUnitID,
+				},
+				Permissions: []apicommon.PlatformPermission{
+					apicommon.PermissionViewProject,
+				},
+				InManagementMode: true,
+				FailOnNoneActive: false,
+			})
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	var statusNumMap map[string]int64
+	var err error
+	if request.OrgUnitType == types.PlatformLevel {
+		statusNumMap, err = s.pmDBModel.GetOrganizationsStatusCount()
+	} else {
+		statusNumMap, err = s.pmDBModel.GetProjectsStatusCount(orgUnitID)
+	}
+	if err != nil {
+		return nil, errorsrpc.NewRPCError(codes.FailOnDBOperations,
+			fmt.Sprintf("failed to query status count:%s", err.Error()))
+	}
+	return &pb.OrgUnitStatistic{
+		StatusNumCount: statusNumMap,
+	}, nil
+}

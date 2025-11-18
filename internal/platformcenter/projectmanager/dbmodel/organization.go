@@ -79,3 +79,8 @@ func (dbm *pmDBModel) GetOrganizationsWithIDs(ids []types.UUID) ([]*api.Simplifi
 func (dbm *pmDBModel) GetOrganizations(queryParams *api.QueryOrgUnitsParam) ([]*api.Organization, int64, error) {
 	return getOrgUnits(dbm.db, queryParams, &api.Organization{})
 }
+
+// GetOrganizationsStatusCount query all organizations' count by status
+func (dbm *pmDBModel) GetOrganizationsStatusCount() (map[string]int64, error) {
+	return getOrgUnitsStatusCount(dbm.db, nil, &api.Organization{})
+}
