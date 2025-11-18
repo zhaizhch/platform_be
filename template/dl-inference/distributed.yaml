@@ -82,6 +82,11 @@ spec:
                     done &&
                     echo "[SUCCESS] Ray dashboard is available!" && /opt/uci/ai-platform/launcher/dlserv.sh
                 env:
+                  - name: GLOO_SOCKET_IFNAME
+                    value: eth0
+                  # https://github.com/vllm-project/aibrix/issues/1407
+                  - name: UCX_TLS
+                    value: ^gga
                   - name: DL_PROJECT_ID
                     valueFrom:
                       fieldRef:
@@ -113,6 +118,10 @@ spec:
                     name: client
                   - containerPort: 8000
                     name: service
+                securityContext:
+                  capabilities:
+                    add:
+                      - IPC_LOCK
                 volumeMounts:
                   - name: aipilot-tools
                     mountPath: /opt/uci/ai-platform
@@ -159,6 +168,11 @@ spec:
                 - name: ray-worker
                   image: {{.runtime_image}}
                   env:
+                    - name: GLOO_SOCKET_IFNAME
+                      value: eth0
+                    # https://github.com/vllm-project/aibrix/issues/1407
+                    - name: UCX_TLS
+                      value: ^gga
                     - name: MY_POD_IP
                       valueFrom:
                         fieldRef:
@@ -191,6 +205,10 @@ spec:
                       ulimit -n 65536 &&
                       eval "$KUBERAY_GEN_RAY_START_CMD --node-ip-address=$MY_POD_IP" &&
                       tail -f /dev/null
+                  securityContext:
+                    capabilities:
+                      add:
+                        - IPC_LOCK
                   volumeMounts:
                     - name: aipilot-tools
                       mountPath: /opt/uci/ai-platform
