@@ -27,7 +27,7 @@ class TestAuthManager:
 
         status, _, res_body = client.get("/api/v2/iam/roles/1/permissions", headers=basic_auth_header)
         assert status == 200
-        assert len(res_body.permission_info_list) == 36
+        assert len(res_body.permission_info_list) == 52
 
 
     @pytest.mark.smoke
