@@ -2,14 +2,16 @@
 package db
 
 import (
+	"os"
 	"path/filepath"
-	"runtime"
+	"strings"
 	"sync"
 
-	commonComponents "gitlab.bjuci.io/platform-be/internal/common/components"
-	commonConfig "gitlab.bjuci.io/platform-be/internal/common/config"
+	"gitlab.bjuci.io/platform-be/internal/common/components"
+	"gitlab.bjuci.io/platform-be/internal/common/config"
+	"gitlab.bjuci.io/platform-be/internal/common/env"
 
-	"github.com/aranw/yamlcfg"
+	"github.com/spf13/viper"
 	"gorm.io/gorm"
 )
 
@@ -21,7 +23,7 @@ var once1, once2 sync.Once
 func Prime() *gorm.DB {
 	if primeDb == nil {
 		once1.Do(func() {
-			primeDb = initialize(&configure().Prime.Master)
+			primeDb = initialize(&read[_PrimeConfig]("pgsql-client.yaml").Db.Master)
 		})
 	}
 	return primeDb
@@ -31,37 +33,60 @@ func Prime() *gorm.DB {
 func Report() *gorm.DB {
 	if reportDb == nil {
 		once2.Do(func() {
-			reportDb = initialize(&configure().Report.Master)
+			reportDb = initialize(&read[_ReportConfig]("reportdb.yaml").Reportdb.Master)
 		})
 	}
 	return reportDb
 }
 
-func initialize(dbConfig *commonConfig.DBConfig) *gorm.DB {
-	db, err := commonComponents.InitDB(dbConfig)
+func initialize(dbConfig *config.DBConfig) *gorm.DB {
+	db, err := components.InitDB(dbConfig)
 	if err != nil {
 		panic(err)
 	}
 	return db
 }
 
-type config struct {
-	Default commonConfig.DBConfig
-	Prime   struct{ Master commonConfig.DBConfig }
-	Report  struct{ Master commonConfig.DBConfig }
+type _PrimeConfig struct {
+	Db struct {
+		Master config.DBConfig
+	}
 }
 
-var configp *config
-
-func configure() *config {
-	if configp == nil {
-		_, filename, _, _ := runtime.Caller(0)
-		path := filepath.Join(filename, "..", "..", "..", "..", "configs", "platform", "database.yaml")
-		c, err := yamlcfg.Parse[config](path)
-		if err != nil {
-			panic(err)
-		}
-		configp = c
+type _ReportConfig struct {
+	Reportdb struct {
+		Master config.DBConfig
 	}
-	return configp
+}
+
+func read[T _PrimeConfig | _ReportConfig](filename string) *T {
+	dir := env.GetEnvOrDefault("DB_CONFIG_DIR", filepath.Join(root(), "configs", "platform", "pgsql"))
+	viperNew := viper.New()
+	viperNew.SetConfigFile(filepath.Join(dir, filename))
+	viperNew.AutomaticEnv()
+	viperNew.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
+	viperNew.SetEnvPrefix("CONFIG")
+	if err := viperNew.ReadInConfig(); err != nil {
+		panic(err)
+	}
+	config := new(T)
+	if err := viperNew.Unmarshal(config); err != nil {
+		panic(err)
+	}
+	return config
+}
+
+func root() string {
+	dir, _ := os.Getwd()
+	for {
+		if files, _ := filepath.Glob(filepath.Join(dir, "go.mod")); len(files) > 0 {
+			return dir
+		}
+		if parent := filepath.Dir(dir); parent != dir {
+			dir = parent
+		} else {
+			break
+		}
+	}
+	return ""
 }
