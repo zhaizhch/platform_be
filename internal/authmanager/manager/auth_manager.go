@@ -103,14 +103,20 @@ func (s *AuthManager) UpdateUser(req *pb.UpdateUserRequest) error {
 		colValues = append(colValues, req.DisplayName)
 	}
 	if req.Password != "" {
-		hashedPassword, err := util.BcryptHash(req.Password)
+		raw, err := util.DecodeIncomingPassword(req.Password)
 		if err != nil {
-			zap.S().Errorf("hash password for user failed, error: %s", err.Error())
+			zap.S().Errorf("failed to decode updated password for user %v: %v", req.UserId, err)
+			return errorsrpc.NewRPCError(codes.FailedHashPassword,
+				"failed to decode password for user")
+		}
+		hashed, err := util.BcryptHash(raw)
+		if err != nil {
+			zap.S().Errorf("failed to hash updated password for user %v: %v", req.UserId, err)
 			return errorsrpc.NewRPCError(codes.FailedHashPassword,
 				"failed to hash password for user")
 		}
 		colNames = append(colNames, dbmodel.Password)
-		colValues = append(colValues, hashedPassword)
+		colValues = append(colValues, hashed)
 	}
 	if req.Phone != "" {
 		colNames = append(colNames, dbmodel.Phone)

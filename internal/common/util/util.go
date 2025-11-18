@@ -65,6 +65,18 @@ func VerifyBcryptHashedString(hashString, inputString string) error {
 	return bcrypt.CompareHashAndPassword([]byte(hashString), []byte(inputString))
 }
 
+// DecodeIncomingPassword decode the password
+func DecodeIncomingPassword(s string) (string, error) {
+	if s == "" {
+		return "", nil
+	}
+	decoded, err := base64.StdEncoding.DecodeString(s)
+	if err != nil {
+		return "", fmt.Errorf("failed to decode incoming password: %w", err)
+	}
+	return string(decoded), nil
+}
+
 // DerefString 获取字符串指针的值，如果指针为nil则返回空字符串
 func DerefString(s *string) string {
 	if s == nil {

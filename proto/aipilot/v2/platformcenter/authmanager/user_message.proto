@@ -122,7 +122,8 @@ message UpdateUserRequest{
   //phone, phone number
   string phone = 15 [(validate.rules).string = {
       max_len: 63,
-      pattern: "^[0-9-]+$"}];
+      pattern: "^[0-9-]+$",
+      ignore_empty: true}];
   //email, must specify email from 2.0
   string email = 16 [(validate.rules).string = {min_len: 1, email: true}];
 }
