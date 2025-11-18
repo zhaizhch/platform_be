@@ -7,6 +7,7 @@ import (
 	"strings" // 添加 strings 包导入
 	"time"
 
+	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/env"
 	"gitlab.bjuci.io/platform-be/internal/common/runtime"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
@@ -249,29 +250,25 @@ func (s *servingTaskMgr) preCheckRuntime(ctx context.Context, task *api.ServingT
 		return api.NewErrInternalWithMessage("task cannot be nil")
 	}
 
-	// 校验部署模式是否在有效范围内
+	// 校验部署模式和资源配置
 	if !s.isSupportedDeployMode(task.DeployMode) {
 		return api.NewErrValidation("deployMode", fmt.Sprintf("unsupported deploy mode: %d", task.DeployMode))
 	}
 
-	// 校验部署模式与资源配置的匹配性
-	_, err := ValidateResourceDemand(api.ServingDeployMode(task.DeployMode), task.Resources)
-	if err != nil {
+	if _, err := ValidateResourceDemand(api.ServingDeployMode(task.DeployMode), task.Resources); err != nil {
 		return err
 	}
 
-	// 2. 客户端校验 - 使用更具体的错误类型
-	if s.client == nil {
-		return api.NewErrInternalWithMessage("external client not initialized")
-	}
-
-	// 3. 获取header - 添加错误处理
+	// 校验配额
 	header, _ := types.HeaderFromContext(ctx)
 	if header == nil {
 		return api.NewErrInternalWithMessage("header not found in context")
 	}
 
-	// 调用QM校验用户资源配置是否满足
+	if s.client == nil {
+		return api.NewErrInternalWithMessage("external client not initialized")
+	}
+
 	ok, err := s.client.PreCheckQuota(ctx, header, task.Resources, task.DesiredReplicas)
 	if !ok {
 		if errors.Is(err, api.ErrValidation) {
@@ -280,28 +277,101 @@ func (s *servingTaskMgr) preCheckRuntime(ctx context.Context, task *api.ServingT
 		return api.NewErrInternal(err)
 	}
 
-	// 从缓存获取加速卡型号，如果缓存没命中，从QM获取并缓存
-	// TODO - 目前仅支持1种机型
-
-	// 根据加速卡型号，选择对应的运行时模版
-	config := task.ServingConfig
-	if config == nil {
-		config = &api.ServingConfig{}
-		task.ServingConfig = config
+	// 自动选择运行时（如果未指定）
+	if task.ServingConfig == nil {
+		task.ServingConfig = &api.ServingConfig{}
 	}
-	// FIXME: fallback to default when using fake client
-	// Using rt25.2 when it is available
-	if config.RuntimeName == "" {
-		config.RuntimeName = "rt25.2-py3.12-infer-cuda"
-		if task.DeployMode == int32(api.ServingDeployModeSingleCPU) {
-			task.ServingConfig.RuntimeName = "rt25.2-py3.12-infer"
+
+	if task.ServingConfig.RuntimeName == "" {
+		machineModels := s.extractMachineModels(task)
+		runtimeName, err := s.selectRuntimeByAccelerator(ctx, header, machineModels, task.DeployMode)
+		if err != nil {
+			return api.NewErrValidation("runtime", fmt.Sprintf("failed to select runtime: %v", err))
 		}
-		// TODO - 天数和华为
+		task.ServingConfig.RuntimeName = runtimeName
 	}
 
-	_, err = s.validateRuntime(ctx, config)
-
+	// 校验运行时定义
+	_, err = s.validateRuntime(ctx, task.ServingConfig)
 	return err
+}
+
+// selectRuntimeByAccelerator 根据加速卡vendor从配置中选择运行时
+func (s *servingTaskMgr) selectRuntimeByAccelerator(
+	ctx context.Context,
+	header *commonpb.Header,
+	machineModels []string,
+	deployMode int32,
+) (string, error) {
+	// 获取配置
+	cfg := config.GetConfig()
+	if cfg == nil || cfg.InferCenter.Runtime.Definitions == nil {
+		return "", fmt.Errorf("infer center config not available")
+	}
+
+	// CPU模式直接返回CPU运行时
+	if deployMode == int32(api.ServingDeployModeSingleCPU) {
+		if runtimeName, ok := cfg.InferCenter.Runtime.Definitions["cpu"]; ok {
+			return runtimeName, nil
+		}
+		return "", fmt.Errorf("cpu runtime not configured")
+	}
+
+	// 如果没有机型信息，返回错误
+	if len(machineModels) == 0 {
+		return "", fmt.Errorf("no machine model found")
+	}
+
+	// 获取第一个机型的加速卡vendor（通常所有机型使用相同的加速卡）
+	mmodel := machineModels[0]
+	meta, err := s.getOrFetchResourceMeta(ctx, header, mmodel)
+	if err != nil {
+		return "", fmt.Errorf("failed to get resource meta for machine model %s: %w", mmodel, err)
+	}
+
+	if meta == nil {
+		return "", fmt.Errorf("resource meta not found for machine model %s", mmodel)
+	}
+
+	// 根据vendor选择运行时
+	vendor := meta.AcceleratorVendor
+	var runtimeKey string
+	if strings.HasPrefix(vendor, types.AccelVendorNvidia) {
+		runtimeKey = "nvidia"
+	} else if strings.HasPrefix(vendor, types.AccelVendorIluvatar) {
+		runtimeKey = "iluvatar"
+	} else {
+		return "", fmt.Errorf("unsupported accelerator vendor: %s", vendor)
+	}
+
+	runtimeName, ok := cfg.InferCenter.Runtime.Definitions[runtimeKey]
+	if !ok {
+		return "", fmt.Errorf("runtime not configured for vendor %s", runtimeKey)
+	}
+
+	return runtimeName, nil
+}
+
+// extractMachineModels 从资源配置中提取机型列表
+func (s *servingTaskMgr) extractMachineModels(task *api.ServingTaskPO) []string {
+	var machineModels []string
+
+	switch api.ServingDeployMode(task.DeployMode) {
+	case api.ServingDeployModeSingle, api.ServingDeployModeMulti:
+		if task.Resources != nil && task.Resources.Resource != nil {
+			if mmodel := task.Resources.Resource.AcceleratorMachineModel(); mmodel != "" {
+				machineModels = append(machineModels, mmodel)
+			}
+		}
+	case api.ServingDeployModeXpYdMulti, api.ServingDeployModeXpYdPool:
+		if task.Resources != nil && task.Resources.Roleset != nil {
+			if mmodels, err := task.Resources.Roleset.AcceleratorMachineModel(); err == nil {
+				machineModels = append(machineModels, mmodels...)
+			}
+		}
+	}
+
+	return machineModels
 }
 
 // CreateServingTask 新建在线推理任务
@@ -808,7 +878,11 @@ func (s *servingTaskMgr) UpdateServingTask(ctx context.Context, id types.UUID, u
 
 // scaleServingTask 对指定ID的推理任务进行扩缩容
 // 目前JM的scale接口需要调用方生成完整的CR对象（包括辅助对象，如service等与scale无关的对象）
-func (s *servingTaskMgr) scaleServingTask(ctx context.Context, header *commonpb.Header, task *api.ServingTaskPO) error {
+func (s *servingTaskMgr) scaleServingTask(
+	ctx context.Context,
+	header *commonpb.Header,
+	task *api.ServingTaskPO,
+) error {
 	logger := trace.GetLogger(ctx).With(zap.String("task_id", task.ID.String()))
 
 	// 1. 验证任务状态和运行时配置
@@ -1329,7 +1403,7 @@ func (s *servingTaskMgr) PublishServingTask(
 		// 检测repo层返回的约束冲突错误
 		if errors.Is(err, repo.ErrConstraintViolation) {
 			return nil, api.NewErrConflict(
-				"publishing failed due to constraint violation: task already published to this scope or service name already exists",
+				"publishing failed: task already published to this scope or service name already exists",
 			)
 		}
 

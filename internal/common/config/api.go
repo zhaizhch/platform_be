@@ -162,6 +162,10 @@ type RuntimeConfig struct {
 
 // InferCenterConfig 推理中心配置
 type InferCenterConfig struct {
+	Runtime struct {
+		GenService  bool              `mapstructure:"genService"`
+		Definitions map[string]string `mapstructure:"definitions"`
+	} `mapstructure:"runtime"`
 	LeaderElection struct {
 		Enabled       bool          `mapstructure:"enabled"`
 		LockName      string        `mapstructure:"lockName"`

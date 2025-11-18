@@ -7,7 +7,6 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 
 	orchestration "github.com/vllm-project/aibrix/api/orchestration/v1alpha1"
-	"go.uber.org/zap"
 )
 
 // MultiNodeBuilder implements ServingTaskBuilder for multi-node RayClusters.
@@ -117,17 +116,14 @@ func (a *MultiNodeBuilder) BuildObjects(ctx *ServingContext) ([]types.WrappedK8s
 		},
 	}
 
-	// 构建Service
-	svc := BuildService(RayCluster.Namespace, RayCluster.Name, servedModelName(ctx.Task))
-	k8sObjs = append(k8sObjs, types.WrappedK8sObject{
-		Type:      types.JobK8sObjectTypeService,
-		IsCrucial: false,
-		K8sObject: svc,
-	})
-
-	// 打印Service对象
-	if err := printObjectJSON(svc, "Service"); err != nil {
-		zap.S().Errorf("Failed to print service JSON: %v", err)
+	// 根据配置决定是否创建Service
+	if ctx.InferCenterCfg != nil && ctx.InferCenterCfg.Runtime.GenService {
+		svc := BuildService(RayCluster.Namespace, RayCluster.Name, servedModelName(ctx.Task))
+		k8sObjs = append(k8sObjs, types.WrappedK8sObject{
+			Type:      types.JobK8sObjectTypeService,
+			IsCrucial: false,
+			K8sObject: svc,
+		})
 	}
 
 	return k8sObjs, nil
