@@ -102,6 +102,13 @@ service QuotaManagerService{
       body : "*"
     };
   }
+
+  // 获取物理存储大小
+  rpc GetPhysicalStorageSize(GetPhysicalStorageSizeRequest) returns (GetPhysicalStorageSizeResponse) {
+    option (google.api.http) = {
+      get : "/api/v2/physical_storage_size"
+    };
+  }
 }
 
 message CreateQuotaRequest{ // 创建配额请求
@@ -274,7 +281,15 @@ message ListQueueComputingQuotaResponse{
   repeated QueueComputingQuotaDetail items = 1; //多个队列计算配额响应
 }
 
+// physical storage size response
+message GetPhysicalStorageSizeRequest{
+  aipilot.v2.common.Header header= 1;
+}
 
+// physical storage size response
+message GetPhysicalStorageSizeResponse{
+  int64 physical_storage_size_gib = 1; // 物理存储大小，单位GiB
+}
 
 
 
