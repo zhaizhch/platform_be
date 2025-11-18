@@ -2078,6 +2078,7 @@ func (vm *versionManager) createVersionRecord(
 			Status:         types.DatasetVersionStateEmpty, // Set to empty state
 			ImportMethod:   requestVersion.ImportMethod,
 			StoragePath:    requestVersion.StoragePath,
+			SourceID:       versionSource.ID,
 		}
 		if err := vm.versionRepo.Create(ctx, tx, newVersion); err != nil {
 			logger.Errorf("Failed to create version record: %v", err)

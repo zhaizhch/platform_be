@@ -133,7 +133,7 @@ class TestDatasetManager:
                 }
             },
             "version": {
-                "name": "v2.0",
+                "name": "v.2",
                 "description": "Initial version",
                 "import_method": "SAVE_AS",
                 "size": 1024,
@@ -756,6 +756,36 @@ class TestDatasetManager:
         assert list_files_status == 200
         print(f"列出版本文件成功: {list_files_res_body}")
 
+
+        # 添加第二个版本
+        add_version_request = {
+            "version": {
+                "name": "v2test",
+                "description": "Second version for testing list files",
+                "import_method": "UPLOAD",
+                "size": 2048000
+            }
+        }
+
+        # 调用AddVersion添加版本
+        add_status, _, add_res_body = client.post(f"/api/v2/datasets/{dataset_id}/versions",
+                                                body=add_version_request,
+                                                headers=headers)
+        
+        # 验证添加版本成功
+        assert add_status == 200
+        version_id_2 = add_res_body.id
+        print(f"添加版本成功: version_id={version_id_2}, response={add_res_body}")
+
+        # 调用ListFiles列出新添加版本的文件
+        list_files_status, _, list_files_res_body = client.get(
+            f"/api/v2/datasets/{dataset_id}/versions/{version_id_2}/files",
+            headers=headers
+        )
+        
+        # 验证列出文件成功
+        assert list_files_status == 200
+        print(f"列出新版本文件成功: {list_files_res_body}")
 
          # 测试检查上传前提条件
         checkheaders = {
