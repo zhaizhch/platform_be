@@ -326,6 +326,20 @@ class TestServiceManager:
         assert int(res_body.paging.total) == 6, f"应该看到6个推理服务，实际: {res_body.paging.total}"
         print(f"✅ 查询平台可见推理服务列表测试通过，用户testuser-5可见的所有服务共 {res_body.paging.total} 个")
 
+        # 测试model类型为LLM的
+        status, _, res_body = client.get("/api/v2/inferenceservices?model_type=LLM", headers=platform_headers)
+        assert status == 200, f"查询推理服务列表失败, 响应: {res_body}"
+        assert int(res_body.paging.total) == 6, f"应该看到6个推理服务，实际: {res_body.paging.total}"
+        print(f"✅ 查询平台可见推理服务列表测试通过，用户testuser-5可见的所有服务共 {res_body.paging.total} 个")
+
+        # 测试model类型为EMBEDDING的
+        status, _, res_body = client.get("/api/v2/inferenceservices?model_type=EMBEDDING", headers=platform_headers)
+        assert status == 200, f"查询推理服务列表失败, 响应: {res_body}"
+        paging = getattr(res_body, "paging", None)
+        total = getattr(paging, "total", 0) if paging else 0
+        assert total == 0, f"应该看到0个推理服务，实际: {res_body.paging}"
+        print(f"✅ 查询平台可见推理服务列表测试通过，用户testuser-5可见的所有服务共 {res_body.paging} 个")
+
         status, _, res_body = client.get(
             f"/api/v2/inferenceservices?owner_type={OWNER_TYPE_PLATFORM}", headers=platform_headers
         )

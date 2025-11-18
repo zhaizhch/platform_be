@@ -558,6 +558,7 @@ func buildInferenceServiceQueryParams(req *pb.ListInferenceServiceRequest) (*api
 	}
 
 	setOwnerTypes(params, req.OwnerType)
+	setModelTypes(params, req.ModelType)
 
 	if len(req.State) > 0 {
 		params.States = make([]api.InferServiceState, 0, len(req.State))
@@ -711,4 +712,25 @@ func convertInferServices2InUseModels(
 	}
 
 	return results, nil
+}
+
+// setModelTypes convert int modelType to string modelType
+func setModelTypes(params *api.InferServiceQueryParams, modelTypes []pbcenter.ModelType) {
+	if len(modelTypes) == 0 {
+		return
+	}
+
+	params.ModelTypes = make([]types.ModelType, 0, len(modelTypes))
+	for _, modelType := range modelTypes {
+		switch modelType {
+		case pbcenter.ModelType_LLM:
+			params.ModelTypes = append(params.ModelTypes, types.ModelTypeLLM)
+		case pbcenter.ModelType_EMBEDDING:
+			params.ModelTypes = append(params.ModelTypes, types.ModelTypeEmbedding)
+		case pbcenter.ModelType_RERANK:
+			params.ModelTypes = append(params.ModelTypes, types.ModelTypeRerank)
+		case pbcenter.ModelType_MLLM:
+			params.ModelTypes = append(params.ModelTypes, types.ModelTypeMLLM)
+		}
+	}
 }
