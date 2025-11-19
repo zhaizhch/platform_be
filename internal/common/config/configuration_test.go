@@ -77,3 +77,23 @@ func Test_ParseCommonFromBytes(t *testing.T) {
 	ast.Equal("/public", cfg.Common.SharefsRoot)
 	ast.Equal("hostpath", cfg.Common.SharefsMethod)
 }
+
+func init() {
+	names := []string{
+		"CONFIG_DB_MASTER_HOST",
+		"CONFIG_DB_MASTER_PORT",
+		"CONFIG_DB_MASTER_USER",
+		"CONFIG_DB_MASTER_PASSWORD",
+		"CONFIG_DB_MASTER_DBNAME",
+		"CONFIG_DB_MASTER_MAXOPENCONNS",
+		"CONFIG_DB_MASTER_MAXIDLECONNS",
+		"CONFIG_DB_MASTER_CONNMAXLIFETIME",
+		"CONFIG_DB_MASTER_DEBUG",
+		"CONFIG_DB_MASTER_LOGSQL",
+		"CONFIG_COMMON_SHAREFS_ROOT",
+		"CONFIG_COMMON_SHAREFS_METHOD",
+	}
+	for _, name := range names {
+		os.Unsetenv(name)
+	}
+}

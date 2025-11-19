@@ -82,6 +82,11 @@ func parseConfigFromBytes(content *bytes.Buffer) (*Configuration, error) {
 
 	viper.SetConfigType("yaml")
 
+	// Accept environment variables overridding, e.g. CONFIG_DB_MASTER_USER for master database user.
+	viper.AutomaticEnv()
+	viper.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
+	viper.SetEnvPrefix("CONFIG")
+
 	err = viper.ReadConfig(content)
 	if err != nil {
 		return nil, err
