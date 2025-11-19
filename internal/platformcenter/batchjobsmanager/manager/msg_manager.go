@@ -2,8 +2,10 @@ package manager
 
 import (
 	"context"
+	"errors"
 	"time"
 
+	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/check"
 	"gitlab.bjuci.io/platform-be/internal/common/offlinejob"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -46,6 +48,10 @@ func (m *MsgManager) HandleJobManagerMessage(ctx context.Context, msg []byte) er
 	// 使用lite函数查询批处理任务
 	batchJob, err := m.batchMgr.GetBatchJobDetailLite(ctx, jobID)
 	if err != nil {
+		if errors.Is(err, api.ErrNotFound) {
+			zap.S().Warnf("Job  %s not found, skipping update", jobID.String())
+			return nil
+		}
 		zap.S().Errorf("Failed to get batch job with ID %s: %v", jobID.String(), err)
 		return err
 	}

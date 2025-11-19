@@ -2,8 +2,10 @@ package manager
 
 import (
 	"context"
+	"errors"
 	"time"
 
+	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/check"
 	"gitlab.bjuci.io/platform-be/internal/common/offlinejob"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -44,6 +46,10 @@ func (m *MsgManager) HandleJobManagerMessage(ctx context.Context, msg []byte) er
 	// 使用lite函数查询训练任务
 	trainTask, err := m.taskMgr.GetTrainDetailLite(ctx, trainID)
 	if err != nil {
+		if errors.Is(err, api.ErrNotFound) {
+			zap.S().Warnf("Train task %s not found, skipping update", trainID.String())
+			return nil
+		}
 		zap.S().Errorf("Failed to get train task with ID %s: %v", trainID.String(), err)
 		return err
 	}
