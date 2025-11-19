@@ -331,6 +331,40 @@ func (r *InferServiceRepo) List(
 	return list, total, nil
 }
 
+// InferServiceOwnerInfo 模型发布服务owner信息
+type InferServiceOwnerInfo struct {
+	ScopeType      types.OwnerType `gorm:"column:scope_type"`      // 作用域类型
+	OrganizationID types.UUID      `gorm:"column:organization_id"` // 所属组织ID
+	ProjectID      types.UUID      `gorm:"column:project_id"`      // 所属项目ID
+	OwnerID        int64           `gorm:"column:owner_id"`        // 所属用户ID
+}
+
+// GetByModel 查询发布服务列表, model_id/state精确匹配
+func (r *InferServiceRepo) GetByModel(
+	ctx context.Context,
+	tx *gorm.DB,
+	modelID string,
+	state api.InferServiceState,
+) ([]*InferServiceOwnerInfo, error) {
+	if tx == nil {
+		return nil, gorm.ErrInvalidDB
+	}
+
+	// 查询列表
+	var list []*InferServiceOwnerInfo
+	err := tx.WithContext(ctx).
+		Model(&api.InferServicePO{}).
+		Where("state = ?", state).
+		Where("deleted_at is NULL").
+		Where("model_info->>'served_name' = ?", modelID).
+		Select("scope_type,organization_id,project_id,owner_id").Find(&list).Error
+	if err != nil {
+		return nil, err
+	}
+
+	return list, nil
+}
+
 // applyBasicFilters 应用基础过滤条件
 func (r *InferServiceRepo) applyBasicFilters(q *gorm.DB, params *api.InferServiceQueryParams) *gorm.DB {
 	// 检查是否使用了表别名（通过检查查询是否包含 JOIN）

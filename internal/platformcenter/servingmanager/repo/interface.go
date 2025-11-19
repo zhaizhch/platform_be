@@ -163,6 +163,17 @@ type InferServiceRepoInterface interface {
 	// 返回：发布服务列表、满足条件的总数、错误信息。
 	List(ctx context.Context, tx *gorm.DB, params *api.InferServiceQueryParams) ([]*api.InferServicePO, int64, error)
 
+	// GetByModel 按model_id/state查询发布服务列表总数。
+	// - ctx: 上下文
+	// - tx: 事务/DB句柄
+	// 返回：满足条件的列表、错误信息。
+	GetByModel(
+		ctx context.Context,
+		tx *gorm.DB,
+		modelID string,
+		state api.InferServiceState,
+	) ([]*InferServiceOwnerInfo, error)
+
 	// ReportCounts 统计某个范围内的总数量与指定 owner 的数量（高效单次查询）。
 	// - ctx: 上下文
 	// - tx: 事务/DB句柄

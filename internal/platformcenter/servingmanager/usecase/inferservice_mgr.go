@@ -2,12 +2,16 @@ package usecase
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"time"
 
+	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	authz "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
+	apipm "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/infra/client"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/repo"
@@ -116,6 +120,63 @@ func (s *inferServiceMgr) ListInferService(
 	logger.Debugw("filled names for infer service list", "total", total, "return", len(results))
 
 	return results, total, nil
+}
+
+// AuthorizeInferenceService 发布推理服务权限校验，ModelID/state精确匹配，返回校验结果
+func (s *inferServiceMgr) AuthorizeInferenceService(
+	ctx context.Context,
+	header *common.Header,
+	params *api.InferServiceQueryParams,
+) (bool, error) {
+	// 1. 参数都有保证，仅做防御性校验
+	if header == nil || header.Context == nil || params == nil {
+		return false, api.NewErrInternalWithMessage("invalid header which is nil or contains nil object")
+	}
+
+	// 2. 根据过滤条件从数据库获取列表
+	logger := trace.GetLogger(ctx)
+	logger.Debugf("start GetByModel from DB: \n%s", params.DebugString())
+	list, err := s.svcRepo.GetByModel(ctx, s.db, params.ModelID, api.InferServiceStateOn)
+	if err != nil {
+		return false, api.NewErrInternal(err)
+	}
+
+	// 3. 权限校验，先校验platform和ownerid，校验不过再校验project和organization
+	permissions := make([]authz.VerifyPermissionItem, 0)
+	for _, ownerInfo := range list {
+		if isUserHasInferServicePermission(ownerInfo, params) {
+			return true, nil
+		}
+
+		if params.ProjectID.IsEmpty() && ownerInfo.ScopeType == types.OwnerTypeProject &&
+			!ownerInfo.ProjectID.IsEmpty() {
+			permissions = append(permissions, authz.VerifyPermissionItem{
+				OrgUnit: apipm.OrgUnit{
+					Type: types.ProjectLevel,
+					ID:   ownerInfo.ProjectID,
+				},
+				PermissionIDs: []int64{commonapi.PermissionIDMap[commonapi.PermissionViewSharedInferenceService]},
+			})
+		} else if params.OrganizationID.IsEmpty() && ownerInfo.ScopeType == types.OwnerTypeOrganization && !ownerInfo.OrganizationID.IsEmpty() {
+			permissions = append(permissions, authz.VerifyPermissionItem{
+				OrgUnit: apipm.OrgUnit{
+					Type: types.OrganizationLevel,
+					ID:   ownerInfo.OrganizationID,
+				},
+				PermissionIDs: []int64{commonapi.PermissionIDMap[commonapi.PermissionViewSharedInferenceService]},
+			})
+		}
+	}
+
+	// 4. 调用IAM的接口验证权限
+	if len(permissions) > 0 {
+		hasPermission, _, err := authz.VerifyPermissions(s.db, params.CreatorID, permissions, false, false)
+		buf, _ := json.Marshal(permissions)
+		logger.Debugf("VerifyPermissions from DB: \n params:[%s] "+
+			"\npermissions: %s\nerr: [%v], hasPermission[%v]", params.DebugString(), string(buf), err, hasPermission)
+		return hasPermission, err
+	}
+	return false, nil
 }
 
 // ListOnlineInference2 查询在线推理服务发布列表，返回服务列表和总数（新接口，简化版）
@@ -919,4 +980,26 @@ func fillInferServiceNames(
 	if projName, exists := entityNames.GetEntityName(types.OwnerTypeProject, item.ProjectID); exists {
 		item.Project = projName
 	}
+}
+
+// isUserHasInferServicePermission 判断用户是否有模型服务的使用权限
+func isUserHasInferServicePermission(
+	ownerInfo *repo.InferServiceOwnerInfo,
+	params *api.InferServiceQueryParams,
+) bool {
+	if ownerInfo.ScopeType == types.OwnerTypePlatform || ownerInfo.OwnerID == params.GetOwnerID() {
+		return true
+	}
+
+	if ownerInfo.ScopeType == types.OwnerTypeProject && !params.ProjectID.IsEmpty() &&
+		!ownerInfo.ProjectID.IsEmpty() && params.ProjectID == ownerInfo.ProjectID {
+		return true
+	}
+
+	if ownerInfo.ScopeType == types.OwnerTypeOrganization && params.OrganizationID.IsEmpty() &&
+		!ownerInfo.OrganizationID.IsEmpty() && params.OrganizationID == ownerInfo.OrganizationID {
+		return true
+	}
+
+	return false
 }

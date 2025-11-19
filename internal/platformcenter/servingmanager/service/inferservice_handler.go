@@ -133,6 +133,58 @@ func (s *Service) ListInferenceServiceByOpenai(
 	}, nil
 }
 
+// AuthorizeInferenceService 验证用户是否可以使用模型推理服务。
+// 请求：AuthorizeInferenceServiceRequest。
+// 返回：AuthorizeInferenceServiceResponse。
+// 可能的错误：
+//   - 400 InvalidArguments：请求参数不合法
+//   - 401 Unauthorized：未通过认证 （一般是上层拦截器负责，但调用IAM接口也可能返回该错误）
+//   - 403 PermissionDenied：无权限
+//   - 500 Internal：系统内部错误
+func (s *Service) AuthorizeInferenceService(
+	ctx context.Context,
+	req *pb.AuthorizeInferenceServiceRequest,
+) (*pb.AuthorizeInferenceServiceResponse, error) {
+	if req.Header.Context.InManagementMode {
+		return nil, errors.NewRPCError(codes.InvalidArguments,
+			"InferenceServicePermissionVerify is not supported in management mode")
+	}
+
+	userID, _, _, traceID := types.GetHeaderInfo(req.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	// 1，如果是在header里指定了项目， 需要先鉴权，其他在业务层鉴权
+	if s.client.CheckAuth(ctx, req.Header, "ViewService", nil) != nil {
+		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "permission denied")
+	}
+
+	// 2, 解析请求对象
+	params, err := buildAuthorizeInferenceServiceRequestQueryParams(req)
+	if err != nil {
+		logger.Errorf("failed to buildAuthorizeInferenceServiceRequestQueryParams: %v", err)
+		return nil, err
+	}
+	logger.Debugf("inference service permission verify query params:\n%s", params.DebugString())
+
+	// 3，查发布列表
+	success, err := s.svcMgr.AuthorizeInferenceService(ctx, req.Header, params)
+	if err != nil {
+		logger.Error(err)
+		code := codes.ListServingTaskFailed
+		if stderrors.Is(err, api.ErrPermissionDenied) {
+			code = codes.PermissionDenied
+		}
+		return nil, errors.NewRPCErrorf(code, "failed to AuthorizeInferenceService: %v", err)
+	}
+
+	if !success {
+		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "permission denied")
+	}
+
+	return &pb.AuthorizeInferenceServiceResponse{Success: true}, nil
+}
+
 // GetInferenceService 处理发布的推理服务的详情查询请求（包括共享）。
 // 权限：需要指定组织单元下的 ViewService 操作权限。
 //
@@ -610,6 +662,27 @@ func buildInferenceServiceByOpenaiQueryParams(
 		params.HealthStatuses = convertToServingHealthStatuses(req.HealthStatus)
 	}
 
+	return params, nil
+}
+
+func buildAuthorizeInferenceServiceRequestQueryParams(
+	req *pb.AuthorizeInferenceServiceRequest,
+) (*api.InferServiceQueryParams, error) {
+	// 拦截器已经处理， 这里仅做防御性校验
+	if req == nil || req.Header == nil || req.Header.Context == nil {
+		return nil, errors.NewRPCError(codes.UnknownInternalError, "invalid request")
+	}
+
+	orgID, projID, _, err := setOrgAndProjectIDs(req.Header)
+	if err != nil {
+		return nil, err
+	}
+
+	params := &api.InferServiceQueryParams{}
+	params.ProjectID = projID
+	params.ModelID = req.ModelId
+	params.OrganizationID = orgID
+	params.CreatorID = req.Header.GetUser().Id
 	return params, nil
 }
 

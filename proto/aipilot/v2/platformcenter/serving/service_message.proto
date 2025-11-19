@@ -148,3 +148,12 @@ message DeleteFailureItem {
   string error_message = 2; // 错误信息
   string error_code = 3; // 错误码（如：NOT_FOUND, PERMISSION_DENIED, CONFLICT等）
 }
+
+message AuthorizeInferenceServiceRequest {
+  aipilot.v2.common.Header header = 1;
+  string model_id = 2 [(validate.rules).string = {min_len: 9, max_len: 128}]; // 服务的模型名称(精确匹配)
+}
+
+message AuthorizeInferenceServiceResponse {
+  bool success = 1; // 是否验证成功
+}

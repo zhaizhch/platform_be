@@ -149,4 +149,6 @@ service OnlineInferenceService {
       get: "/api/v2/inferenceservices/byopenai"
     };
   }
+  // 推理模型权限校验
+  rpc AuthorizeInferenceService(AuthorizeInferenceServiceRequest) returns (AuthorizeInferenceServiceResponse) {}
 }
