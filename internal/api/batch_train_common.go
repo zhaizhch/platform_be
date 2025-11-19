@@ -19,9 +19,9 @@ import (
 type ResourceIdentifier struct {
 	// 资源的唯一标识符,必填
 	ID string `json:"id"`
-	// 项目空间名,可选
+	// 资源名,可选
 	Name string `json:"name,omitempty"`
-	// 资源的版本,可选 必须为数字
+	// 资源的版本, 必填
 	Rev string `json:"rev,omitempty"`
 }
 

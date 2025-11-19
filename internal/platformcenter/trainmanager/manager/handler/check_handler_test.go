@@ -103,7 +103,7 @@ func TestCheckDataset(t *testing.T) {
 		},
 		ValSize: 10,
 	}
-	err := checkDataset(validDataset, true)
+	err := checkDataset(validDataset)
 	assert.NoError(t, err, "Expected no error for valid dataset")
 
 	// 测试空数据集
@@ -111,7 +111,7 @@ func TestCheckDataset(t *testing.T) {
 		Datasets: []*commonpb.ResourceIdentifier{},
 		ValSize:  10,
 	}
-	err = checkDataset(emptyDataset, false)
+	err = checkDataset(emptyDataset)
 	assert.Error(t, err, "Expected error for empty dataset")
 
 	// 测试负验证大小
@@ -124,7 +124,7 @@ func TestCheckDataset(t *testing.T) {
 		},
 		ValSize: -1,
 	}
-	err = checkDataset(negativeValSizeDataset, true)
+	err = checkDataset(negativeValSizeDataset)
 	assert.Error(t, err, "Expected error for negative val size")
 
 	// 测试无效的数据集ID或版本
@@ -137,7 +137,7 @@ func TestCheckDataset(t *testing.T) {
 		},
 		ValSize: 10,
 	}
-	err = checkDataset(invalidDataset, true)
+	err = checkDataset(invalidDataset) // 改为false，因为我们期望检查资源ID
 	assert.Error(t, err, "Expected error for invalid dataset ID")
 
 	// 测试验证大小超出范围
@@ -150,7 +150,7 @@ func TestCheckDataset(t *testing.T) {
 		},
 		ValSize: 101,
 	}
-	err = checkDataset(outOfRangeValSizeDataset, true)
+	err = checkDataset(outOfRangeValSizeDataset)
 	assert.Error(t, err, "Expected error for out of range val size")
 }
 
@@ -449,16 +449,12 @@ func TestCheckImage(t *testing.T) {
 		Name: "image_name",
 		Rev:  "rev1",
 	}
-	err := offlinejob.CheckResourceList([]*commonpb.ResourceIdentifier{validImage}, false)
+	err := offlinejob.CheckResourceList([]*commonpb.ResourceIdentifier{validImage})
 	assert.NoError(t, err, "Expected no error for valid image")
 
 	// 测试nil镜像
-	err = offlinejob.CheckResourceList(nil, true)
-	assert.NoError(t, err, "Expected no error for nil image when allowNil is true")
-
-	// 测试nil镜像但不允许为空
-	err = offlinejob.CheckResourceList(nil, false)
-	assert.Error(t, err, "Expected error for nil image when allowNil is false")
+	err = offlinejob.CheckResourceList(nil)
+	assert.Error(t, err, "Expected error for nil image")
 
 	// 测试无效的镜像ID
 	invalidImageID := &commonpb.ResourceIdentifier{
@@ -466,7 +462,7 @@ func TestCheckImage(t *testing.T) {
 		Name: "image_name",
 		Rev:  "rev1",
 	}
-	err = offlinejob.CheckResourceList([]*commonpb.ResourceIdentifier{invalidImageID}, true)
+	err = offlinejob.CheckResourceList([]*commonpb.ResourceIdentifier{invalidImageID})
 	assert.Error(t, err, "Expected error for invalid image ID")
 
 	// 测试无效的镜像名称 - 注意CheckResourceList实际上并不检查名称字段
@@ -475,7 +471,7 @@ func TestCheckImage(t *testing.T) {
 		Name: "",
 		Rev:  "rev1",
 	}
-	err = offlinejob.CheckResourceList([]*commonpb.ResourceIdentifier{invalidImageName}, true)
+	err = offlinejob.CheckResourceList([]*commonpb.ResourceIdentifier{invalidImageName})
 	assert.NoError(t, err, "CheckResourceList does not validate name field, so this should not error")
 
 	// 测试无效的镜像版本
@@ -484,7 +480,7 @@ func TestCheckImage(t *testing.T) {
 		Name: "image_name",
 		Rev:  "",
 	}
-	err = offlinejob.CheckResourceList([]*commonpb.ResourceIdentifier{invalidImageRev}, true)
+	err = offlinejob.CheckResourceList([]*commonpb.ResourceIdentifier{invalidImageRev})
 	assert.Error(t, err, "Expected error for invalid image rev")
 }
 

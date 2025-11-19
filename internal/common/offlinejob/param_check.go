@@ -36,9 +36,9 @@ func CheckJobName(name string) error {
 }
 
 // CheckResourceList validates resource parameters based on resource type
-func CheckResourceList(resourceList []*pbcommon.ResourceIdentifier, allowNil bool) error {
-	// 检查长度 允许为空是true 不允许为空是false
-	if len(resourceList) == 0 && !allowNil {
+func CheckResourceList(resourceList []*pbcommon.ResourceIdentifier) error {
+	// 检查长度
+	if len(resourceList) == 0 {
 		return errors.New("resource is empty")
 	}
 	// 校验每个资源的id和rev字段

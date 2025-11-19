@@ -21,3 +21,10 @@ var BatchJobTypeList = []string{
 	// 离线推理
 	"infer_offline",
 }
+
+// InferOfflineTypeList 离线推理类型列表
+var InferOfflineTypeList = []string{
+	"text",
+	"audio",
+	"video",
+}
