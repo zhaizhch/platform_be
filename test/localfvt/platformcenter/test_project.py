@@ -456,33 +456,9 @@ class TestProjectManager:
         assert status == 400
         print("验证在组织不为空时不能成功删除")
 
-        print(f"✅ [2] 删除空组织并查询用户保留存储")
+        print(f"✅ [2] 删除空组织中的成员并查询用户保留存储")
         # 创建组织
-        create_org_body = {
-            "name": "test-empty-org1",
-            "owner_id": 1,
-            "computing_quota_item_list": [
-                {
-                    "resource_spec":{
-                        "machine_model":"A100-1",
-                    },
-                    "priority": "guaranteed"
-                },
-            ],
-            "storage_quota":{
-                "development_quota":{
-                    "total_quota": 1,
-                    "share_quota": 0
-                },
-                "asset_quota":{
-                    "total_quota": 1,
-                    "share_quota": 0
-                }
-            }
-        }
-        status, _, res_body = client.post("/api/v2/org-units/organizations", body=create_org_body, headers=header_admin)
-        assert status == 200
-        organizationID = res_body.id
+        organizationID = create_simple_organization(ctx, header_admin,"test-empty-org1",1,1,0,1,0)
 
         # 新增组织成员
         add_member_body = {
@@ -519,7 +495,16 @@ class TestProjectManager:
         # 查询成员类型保留存储
         status, _, res_body = client.get(f"/api/v2/storage-kept?type=member", headers=header_admin)
         assert status == 200
-        print(f"验证空组织删除后查询成员类型的保留存储成功 {res_body}")
+        print(f"验证空组织中成员删除后查询成员类型的保留存储成功 {res_body}")
+
+        print(f"✅ [3] 删除组织后再次创建重名组织")
+        # 创建组织
+        organizationID = create_simple_organization(ctx,header_admin,"test-duplicated-org",1,0,0,0,0)
+        # 删除组织
+        delete_empty_organization(ctx,header_admin,organizationID)
+        # 创建组织
+        organizationID = create_simple_organization(ctx,header_admin,"test-duplicated-org",1,0,0,0,0)
+
 
     @pytest.mark.smoke
     def test_pm_member(self, ctx, platform_auth_headers):
@@ -1070,3 +1055,48 @@ def validate_user_storage_quota(quotamanager, project_id, user_id, expect_user_q
     res_body = qm_grpc_client.ListUserStorageQuota(request)
     assert len(res_body.storage_quota_map[project_id].user_storage_quota_map) == expect_user_quota_num
 
+def create_simple_organization(ctx, header, org_name, owner_id, dev_total_quota, dev_share_quota,
+asset_total_quota, asset_share_quota):
+        rest_client = ctx.grpc_server("PlatformCenter").client(endpoint="restful")
+        create_org_body = {
+            "name": org_name,
+            "owner_id": owner_id,
+            "computing_quota_item_list": [
+                {
+                    "resource_spec":{
+                        "machine_model":"A100-1",
+                    },
+                    "priority": "guaranteed"
+                },
+            ],
+            "storage_quota":{
+                "development_quota":{
+                    "total_quota": dev_total_quota,
+                    "share_quota": dev_share_quota
+                },
+                "asset_quota":{
+                    "total_quota": asset_total_quota,
+                    "share_quota": asset_share_quota
+                }
+            }
+        }
+        status, _, res_body = rest_client.post("/api/v2/org-units/organizations", body=create_org_body, headers=header)
+        assert status == 200
+        organizationID = res_body.id
+        return organizationID
+
+def delete_empty_organization(ctx,header,organizationID):
+        rest_client = ctx.grpc_server("PlatformCenter").client(endpoint="restful")
+
+        status, _, res_body = rest_client.delete(f"/api/v2/org-units/organizations/{organizationID}", headers=header)
+        assert status == 200
+
+        start_time = time.time()
+        while time.time() - start_time < 60:
+            status, _, res_body = rest_client.get(f"/api/v2/org-units/organizations?org_unit_id={organizationID}", headers=header)
+            assert status in [200, 404]
+            if status == 200:
+                time.sleep(1)
+            else:
+                print(f"组织已成功删除 {res_body}")
+                break
