@@ -1663,7 +1663,7 @@ func (s *servingTaskMgr) PostProcessTaskStateChange(
 		shouldDeleteInstance = true
 	}
 
-	// 4. 使用事务同时更新两个表
+	// 4. 使用事务同时更新多个表
 	return s.db.Transaction(func(tx *gorm.DB) error {
 		// 更新task状态
 		if err := s.taskRepo.UpdateStatus(ctx, tx, params.TaskID, taskUpdates); err != nil {
@@ -1680,6 +1680,19 @@ func (s *servingTaskMgr) PostProcessTaskStateChange(
 			// 正常情况：更新instance状态
 			if err := s.instanceRepo.UpdateStatus(ctx, tx, params.TaskID, instanceUpdates); err != nil {
 				return fmt.Errorf("failed to update instance status: %w", err)
+			}
+		}
+
+		// 根据任务状态更新推理服务状态
+		if newState == api.ServingTaskStateDeployed {
+			// 任务已部署，设置推理服务为启用
+			if err := s.svcRepo.UpdateStateByTaskID(ctx, tx, params.TaskID, api.InferServiceStateOn); err != nil {
+				return fmt.Errorf("failed to update inference service state to On: %w", err)
+			}
+		} else if newState == api.ServingTaskStateNotDeployed {
+			// 任务未部署，设置推理服务为停用
+			if err := s.svcRepo.UpdateStateByTaskID(ctx, tx, params.TaskID, api.InferServiceStateOff); err != nil {
+				return fmt.Errorf("failed to update inference service state to Off: %w", err)
 			}
 		}
 

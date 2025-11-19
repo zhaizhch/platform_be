@@ -3,6 +3,7 @@ package repo
 import (
 	"context"
 	"strings"
+	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
@@ -138,9 +139,30 @@ func (r *InferServiceRepo) DeleteByServingTask(ctx context.Context, tx *gorm.DB,
 	}
 
 	// 设置关联服务状态为已删除
+	return r.UpdateStateByTaskID(ctx, tx, taskID, api.InferServiceStateStale)
+}
+
+// UpdateStateByTaskID 根据推理任务ID批量更新关联的推理服务状态
+// 主要用于批量更新状态，比如在用、停用等
+func (r *InferServiceRepo) UpdateStateByTaskID(
+	ctx context.Context,
+	tx *gorm.DB,
+	taskID types.UUID,
+	state api.InferServiceState,
+) error {
+	if tx == nil {
+		return gorm.ErrInvalidDB
+	}
+	if taskID.IsEmpty() {
+		return ErrInvalidService
+	}
+
 	return tx.WithContext(ctx).Model(&api.InferServicePO{}).
-		Where("infer_serving_id = ?", taskID).
-		Update("state", api.InferServiceStateStale).Error
+		Where("infer_serving_id = ? AND deleted_at IS NULL", taskID).
+		Updates(map[string]interface{}{
+			"state":      state,
+			"updated_at": time.Now(),
+		}).Error
 }
 
 // Update 更新一条已发布推理服务记录。

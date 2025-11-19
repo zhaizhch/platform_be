@@ -205,6 +205,20 @@ type InferServiceRepoInterface interface {
 		ids []types.UUID,
 		organizationID, projectID types.UUID,
 	) ([]*api.InferServicePO, error)
+
+	// UpdateStateByTaskID 根据推理任务ID批量更新关联的推理服务状态
+	// 主要用于批量更新状态，比如在用、停用等
+	// - ctx: 上下文
+	// - tx: 事务/DB句柄
+	// - taskID: 推理任务ID
+	// - state: 目标状态
+	// 返回错误信息
+	UpdateStateByTaskID(
+		ctx context.Context,
+		tx *gorm.DB,
+		taskID types.UUID,
+		state api.InferServiceState,
+	) error
 }
 
 // ServingInstanceRepoInterface 推理服务实例仓库接口
