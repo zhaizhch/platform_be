@@ -144,6 +144,7 @@ class TestIam:
             body=update_user_body,
             headers=header_admin,
         )
+        print("res_body:", res_body)
         assert status == 200
         print(f"更新用户成功!")
 
@@ -174,7 +175,7 @@ class TestIam:
             "display_name": "TestUser13",
             "password": "VGVzdDEzIQ==",
             "email": "testuser-13@test.com",
-            "role_ids": [11]
+            "role_ids": [11],
         }
         status, _, res_body = client.post(
             "/api/v2/iam/users",
@@ -367,14 +368,110 @@ class TestIam:
         print(f"更新用户成功!")
 
         print(f"✅ 使用新密码登录用户 testuser-21：")
-        header_user21 = header.get_basic_auth_header("testuser-21",
-                                                      "ChandlerChandlerChandlerChandlerChandlerChandlerChandlerChandle")
+        header_user21 = header.get_basic_auth_header(
+            "testuser-21",
+            "ChandlerChandlerChandlerChandlerChandlerChandlerChandlerChandle",
+        )
         status, _, res_body = client.get(
             f"/api/v2/iam/users/{user_id_21}",
             headers=header_user21,
         )
         assert status == 200
         print(f"使用新密码登录成功！")
+
+        print("=================测试用户禁用/解禁功能 Start =================")
+        create_user_body = {
+            "user_name": "testuser-14",
+            "display_name": "TestUser14",
+            "password": "VGVzdDE0IQ==",
+            "email": "testuser-14@test.com",
+            "role_ids": [11],
+            "phone": "",
+        }
+
+        status, _, res_body = client.post(
+            "/api/v2/iam/users",
+            body=create_user_body,
+            headers=header_admin,
+        )
+        assert status == 200
+        user_id_14 = res_body.user_id
+        print("创建普通用户testuser-14成功，用户ID：", user_id_14)
+
+        updateUserStatusRequest = {}
+
+        print(f"✅ 禁用用户 testuser-14：")
+        status, _, res_body = client.put(
+            f"/api/v2/iam/users/{user_id_14}/block",
+            body=updateUserStatusRequest,
+            headers=header_admin,
+        )
+        assert status == 200
+        print(f"禁用用户成功！")
+
+        print(f"✅ 查询禁用后的testuser-14的status：")
+        user_id_guest = 105
+        status, _, res_body = client.get(
+            f"/api/v2/iam/users?user_name=testuser-14",
+            headers=header_admin,
+        )
+        print("res_body:", res_body)
+        assert status == 200
+        assert res_body.user_info_list[0].status == "disabled"
+        print(f"查询成功！")
+
+        print(f"✅ 更改禁用用户 testuser-14的phone：")
+        update_user_body = {
+            "user_name": "testuser-14",
+            "display_name": "TestUser14",
+            "email": "testuser-14@test.com",
+            "phone": "12345678914",
+        }
+        status, _, res_body = client.put(
+            f"/api/v2/iam/users/{user_id_14}",
+            body=update_user_body,
+            headers=header_admin,
+        )
+        assert status == 200
+        print(f"更新用户成功!")
+
+        print(f"✅ 被禁用的用户 testuser-14登录：")
+        header_user14 = header.get_basic_auth_header("testuser-14", "Test14!")
+        status, _, res_body = client.get(
+            f"/api/v2/iam/users/{user_id_14}",
+            headers=header_user14,
+        )
+        assert status == 412
+        print(f"被禁用的用户无法使用系统！")
+
+        print(f"✅ 解禁用户 testuser-14：")
+        status, _, res_body = client.put(
+            f"/api/v2/iam/users/{user_id_14}/unblock",
+            body=updateUserStatusRequest,
+            headers=header_admin,
+        )
+        assert status == 200
+        print(f"解禁用户成功！")
+
+        print(f"✅ 查询解禁后的testuser-14的status：")
+        user_id_guest = 105
+        status, _, res_body = client.get(
+            f"/api/v2/iam/users?user_name=testuser-14",
+            headers=header_admin,
+        )
+        assert status == 200
+        assert res_body.user_info_list[0].status == "active"
+        print(f"查询成功！")
+
+        print(f"✅ 解禁后的用户 testuser-14登录：")
+        header_user14 = header.get_basic_auth_header("testuser-14", "Test14!")
+        status, _, res_body = client.get(
+            f"/api/v2/iam/users/{user_id_14}",
+            headers=header_user14,
+        )
+        assert status == 200
+        print(f"解禁后的用户可以正常使用系统！")
+        print("=================测试用户禁用/解禁功能 End =================")
 
 
 def start_and_init(ctx, platform_auth_headers):

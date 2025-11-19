@@ -15,6 +15,7 @@ type AuthDBModel interface {
 	UpdateUserGlobalRole(db *gorm.DB, userID int64, RoleIDList []int64) error
 	UpdateUser(db *gorm.DB, userID int64, colNames []UserColumn, colValues []interface{}) error
 	DeleteUser(db *gorm.DB, userID int64) error
+	CheckUserStatus(db *gorm.DB, userID int64) (string, error)
 }
 
 // ErrOperationConstraintFailed fails due to unsatisfied operation constraints

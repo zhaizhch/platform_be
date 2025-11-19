@@ -133,4 +133,12 @@ var (
 		codes.Internal,
 		http.StatusInternalServerError,
 	)
+
+	// FailedPrecondition failed to meet preconditions
+	FailedPrecondition = Factory.RegisterCode(
+		"070169",
+		"FailedPrecondition",
+		codes.FailedPrecondition,
+		http.StatusPreconditionFailed,
+	)
 )

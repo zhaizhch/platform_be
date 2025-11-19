@@ -579,3 +579,52 @@ func (s *PlatformAuthService) DeleteUser(
 	}
 	return &common.SuccessResponse{}, nil
 }
+
+// BlockUser block a user in the system.
+func (s *PlatformAuthService) BlockUser(
+	ctx context.Context,
+	in *pb.UpdateUserStatusRequest,
+) (*common.SuccessResponse, error) {
+	userID, _, _, traceID := types.GetHeaderInfo(in.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+	inManagementMode := in.GetHeader().GetContext().GetInManagementMode()
+
+	// permission check: PermissionModifyUser
+	err := s.authUser(inManagementMode, userID, pbapi.PermissionModifyUser, "block user")
+	if err != nil {
+		return nil, err
+	}
+
+	_, err = s.authClient.BlockUser(ctx, in)
+	if err != nil {
+		logger.Errorf("failed to block user: %v", err)
+		return nil, err
+	}
+	return &common.SuccessResponse{}, nil
+}
+
+// UnBlockUser unblock a user in the system.
+func (s *PlatformAuthService) UnBlockUser(
+	ctx context.Context,
+	in *pb.UpdateUserStatusRequest,
+) (*common.SuccessResponse, error) {
+	userID, _, _, traceID := types.GetHeaderInfo(in.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	inManagementMode := in.GetHeader().GetContext().GetInManagementMode()
+
+	// permission check: PermissionModifyUser
+	err := s.authUser(inManagementMode, userID, pbapi.PermissionModifyUser, "block user")
+	if err != nil {
+		return nil, err
+	}
+
+	_, err = s.authClient.UnBlockUser(ctx, in)
+	if err != nil {
+		logger.Errorf("failed to block user: %v", err)
+		return nil, err
+	}
+	return &common.SuccessResponse{}, nil
+}

@@ -137,5 +137,21 @@ service AuthService {
       delete : "/api/v2/iam/users/{user_id}" //uri
     };
   }
+
+    //BlockUser, block a user 
+  rpc BlockUser(UpdateUserStatusRequest) returns (aipilot.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      put : "/api/v2/iam/users/{user_id}/block" //uri
+      body: "*"
+    };
+  }
+
+    //UnBlockUser, unblock a user 
+  rpc UnBlockUser(UpdateUserStatusRequest) returns (aipilot.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      put : "/api/v2/iam/users/{user_id}/unblock" //uri
+      body: "*"
+    };
+  }
 }
 

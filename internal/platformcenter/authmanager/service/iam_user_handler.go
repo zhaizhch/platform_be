@@ -131,3 +131,14 @@ func (iams *iamService) GetUserList(request *pb.GetUserListRequest) (*pb.UserBas
 	}
 	return resp, nil
 }
+
+func (iams *iamService) GetUserStatus(userID int64) (string, error) {
+	status, err := iams.IAMDB.GetUserStatus(iams.DB, userID)
+	if err != nil {
+		return "", errorsrpc.NewRPCError(
+			codes.FailOnDBOperations,
+			fmt.Sprintf("the DB operation fails with error: %s", err.Error()),
+		)
+	}
+	return status, nil
+}

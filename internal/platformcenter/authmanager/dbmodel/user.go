@@ -217,3 +217,22 @@ deleted_at IS NULL`, types.PlatformLevel).
 
 	return usersWithRole, nil
 }
+
+func (iamdb *iamDB) GetUserStatus(db *gorm.DB, userID int64) (string, error) {
+	platformType := types.PlatformLevel
+	platformID := types.MustParseUUID(types.PlatformEntityID)
+
+	var upr pbapi.UserPeerRelation
+	if err := db.Model(&pbapi.UserPeerRelation{}).
+		Where("user_id = ? AND peer_type = ? AND peer_id = ?", userID, platformType, platformID).
+		First(&upr).Error; err != nil {
+		// for testdata user that has no peer relation
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return apicommon.ACTIVE, nil
+		}
+		zap.S().Errorf("failed to get user peer relation for user %d, error: %v", userID, err)
+		return "", fmt.Errorf("failed to get user peer relation: %w", err)
+	}
+
+	return upr.Status, nil
+}
