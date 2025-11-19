@@ -4,6 +4,7 @@ import pytest
 from test.localfvt.infercenter.test_service import _help_creating_task_with_instance
 
 from test.localfvt.utils import get_queue_info, get_request_header, pretty_print_json
+from google.protobuf.json_format import MessageToDict
 
 class TestServingInternalManager:
 
@@ -206,7 +207,7 @@ class TestServingInternalManager:
         assert result.task.job_id, f"恢复在线推理任务3失败: {result}"
 
     @pytest.mark.smoke
-    def test_activeinferservices_basic(self, ctx, platform_auth_headers, precreated_orgs_and_projects, serving_test_task_template):
+    def test_listinferenceservicebyopenai_basic(self, ctx, platform_auth_headers, precreated_orgs_and_projects, serving_test_task_template):
         """ activeinferenceservices api test """
 
         platformcenter = ctx.grpc_server("PlatformCenter")
@@ -292,6 +293,22 @@ class TestServingInternalManager:
         assert type(response).__name__ == 'ListInferenceServiceByOpenaiResponse', str(response)
         assert len(response.data) == 1, f"管理员查询推理服务列表失败: {response}"
         assert response.data[0].inference_service_id == serving_id, f"普通用户查询推理服务列表id错误, 应该是{serving_id}: {response}"
+        print(pretty_print_json(MessageToDict(response)))
+
+        request = serving_pb2.ListInferenceServiceByOpenaiRequest(
+            header=header_pb2.Header(
+                token=platform_auth_headers["testuser-4"]['Authorization'],
+                user=header_pb2.User(id=6),
+                context=header_pb2.Context(
+                    organization_id=headers['Organization-ID'],
+                    project_id=headers['Project-ID'],
+                ),
+            ),
+        )
+        response = rpc_client.ListInferenceServiceByOpenai(request)
+        assert type(response).__name__ == 'ListInferenceServiceByOpenaiResponse', str(response)
+        assert len(response.data) == 1, f"管理员查询推理服务列表失败: {response}"
+        print(pretty_print_json(MessageToDict(response)))
 
         status, _, res_body = client.get(f"/api/v2/inferenceservices/byopenai?details_mode=true", headers=headers)
         assert status == 200, f"查询推理服务列表失败, 响应: {pretty_print_json(res_body)}"
@@ -336,7 +353,7 @@ class TestServingInternalManager:
         assert len(response.data) == 2, f"管理员查询推理服务列表失败: {response}"
 
     @pytest.mark.smoke
-    def test_activeinferservices_management(self, ctx, platform_auth_headers, precreated_orgs_and_projects, serving_test_task_template):
+    def test_listinferenceservicebyopenai_management(self, ctx, platform_auth_headers, precreated_orgs_and_projects, serving_test_task_template):
         """ activeinferenceservices api test """
 
         platformcenter = ctx.grpc_server("PlatformCenter")
@@ -466,3 +483,130 @@ class TestServingInternalManager:
         assert response.data[0].model != None, f"管理员查询推理服务列表失败: {request}\n{response}"
         print(request)
         print(response)
+
+    @pytest.mark.smoke
+    def test_infer_service_permission_verify(self, ctx, platform_auth_headers, precreated_orgs_and_projects, serving_test_task_template):
+        """ Inference Service Permission verify test """
+
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        infercenter = ctx.grpc_server("InferCenter")
+        infercenter.start()
+
+
+        client = infercenter.client(endpoint="restful")
+        rpc_client = infercenter.client(endpoint="grpc", service="InferService")
+
+        organization, project, queue_id = get_queue_info("queue121", precreated_orgs_and_projects)
+        headers = get_request_header(project=project, organization=organization)
+        headers.update(platform_auth_headers["testuser-4"])
+
+        # 创建一个在线推理任务
+        serving_id = _help_creating_task_with_instance(ctx, client, headers, queue_id, serving_test_task_template)
+
+        # 测试发布服务（项目范围）
+        publish_data = {
+            "name": "test-publish-service-project",
+            "description": "项目级共享（组织1-项目B）",
+            "scope_type": 2,  # PROJECT scope
+            "scope_id": project
+        }
+
+        status, _, res_body = client.post(f"/api/v2/onlineinference/{serving_id}/publish", body=publish_data, headers=headers)
+        assert status == 200, f"发布服务失败, 响应: {res_body}"
+        print(pretty_print_json(res_body))
+
+        status, _, res_body = client.get(f"/api/v2/inferenceservices/{res_body.id}", headers=headers)
+        assert status == 200, f"查询更新后的服务失败, 响应: {res_body}"
+        print(pretty_print_json(res_body))
+        print(pretty_print_json(res_body.service.model.served_name))
+
+        import aipilot.v2.common.header_pb2 as header_pb2
+        import aipilot.v2.platformcenter.serving.service_message_pb2 as serving_pb2
+        served_name = res_body.service.model.served_name
+        # 项目验证模型服务的访问权限
+        request = serving_pb2.AuthorizeInferenceServiceRequest(
+            header=header_pb2.Header(
+                token=platform_auth_headers["testuser-4"]['Authorization'],
+                user=header_pb2.User(id=6),
+                context=header_pb2.Context(
+                    project_id=headers['Project-ID'],
+                    organization_id=headers['Organization-ID'],
+                ),
+            ),
+            model_id = served_name
+        )
+        response = rpc_client.AuthorizeInferenceService(request)
+        assert type(response).__name__ == 'AuthorizeInferenceServiceResponse', str(response)
+        assert response.success == True, f"管理员查询推理服务列表失败: ({response})"
+
+        # 组织验证模型服务的访问权限
+        request = serving_pb2.AuthorizeInferenceServiceRequest(
+            header=header_pb2.Header(
+                token=platform_auth_headers["testuser-4"]['Authorization'],
+                user=header_pb2.User(id=6),
+                context=header_pb2.Context(
+                    organization_id=headers['Organization-ID'],
+                ),
+            ),
+            model_id = served_name
+        )
+        response = rpc_client.AuthorizeInferenceService(request)
+        assert type(response).__name__ == 'AuthorizeInferenceServiceResponse', str(response)
+        assert response.success == True, f"管理员查询推理服务列表失败: ({response})"
+
+        # 平台验证模型服务的访问权限
+        request = serving_pb2.AuthorizeInferenceServiceRequest(
+            header=header_pb2.Header(
+                token=platform_auth_headers["testuser-4"]['Authorization'],
+                user=header_pb2.User(id=6),
+            ),
+            model_id = served_name
+        )
+        response = rpc_client.AuthorizeInferenceService(request)
+        assert type(response).__name__ == 'AuthorizeInferenceServiceResponse', str(response)
+        assert response.success == True, f"管理员查询推理服务列表失败: ({response})"
+
+        # 普通用户验证不存在的模型服务的访问权限
+        try:
+            request = serving_pb2.AuthorizeInferenceServiceRequest(
+                header=header_pb2.Header(
+                    token=platform_auth_headers["testuser-4"]['Authorization'],
+                    user=header_pb2.User(id=6),
+                    context=header_pb2.Context(
+                        project_id=headers['Project-ID'],
+                        organization_id=headers['Organization-ID'],
+                    ),
+                ),
+                model_id = "13105-183-4005"
+            )
+            response = rpc_client.AuthorizeInferenceService(request)
+            # 如果没有抛出异常，说明测试失败
+            assert False, f"Expected an exception but got response: {response}"
+        except Exception as e:
+            # 验证异常类型和错误信息
+            assert "RPCException" in str(type(e).__name__) or "PermissionDenied" in str(e), f"Expected RPCException with PERMISSION_DENIED, but got: {type(e).__name__}: {e}"
+            print(f"负向测试通过，正确捕获到异常: {type(e).__name__}: {e}")
+
+        # 管理员模式
+        try:
+            request = serving_pb2.AuthorizeInferenceServiceRequest(
+                header=header_pb2.Header(
+                    token=platform_auth_headers["testuser-4"]['Authorization'],
+                    user=header_pb2.User(id=6),
+                    context=header_pb2.Context(
+                        project_id=headers['Project-ID'],
+                        organization_id=headers['Organization-ID'],
+                        in_management_mode=True,
+                    ),
+                ),
+                model_id = served_name
+            )
+            response = rpc_client.AuthorizeInferenceService(request)
+            # 如果没有抛出异常，说明测试失败
+            assert False, f"Expected an exception but got response: {response}"
+        except Exception as e:
+            # 验证异常类型和错误信息
+            assert "RPCException" in str(type(e).__name__) or "InvalidArguments" in str(e), f"Expected RPCException with InvalidArguments, but got: {type(e).__name__}: {e}"
+            print(f"负向测试通过，正确捕获到异常: {type(e).__name__}: {e}")
