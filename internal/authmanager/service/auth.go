@@ -119,3 +119,37 @@ func (s *AuthManagerService) DeleteUser(
 	// TODO：lijie
 	return &common.SuccessResponse{}, nil
 }
+
+// BlockUser block a user in the system.
+func (s *AuthManagerService) BlockUser(
+	ctx context.Context,
+	req *pb.UpdateUserStatusRequest,
+) (*common.SuccessResponse, error) {
+	userID, _, _, traceID := types.GetHeaderInfo(req.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	err := s.authManager.BlockUser(req)
+	if err != nil {
+		logger.Errorf("failed to bolck user: %v", err)
+		return nil, err
+	}
+	return &common.SuccessResponse{}, nil
+}
+
+// UnBlockUser unblock a user in the system.
+func (s *AuthManagerService) UnBlockUser(
+	ctx context.Context,
+	req *pb.UpdateUserStatusRequest,
+) (*common.SuccessResponse, error) {
+	userID, _, _, traceID := types.GetHeaderInfo(req.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	err := s.authManager.UnBlockUser(req)
+	if err != nil {
+		logger.Errorf("failed to unblock user: %v", err)
+		return nil, err
+	}
+	return &common.SuccessResponse{}, nil
+}

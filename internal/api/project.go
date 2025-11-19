@@ -5,6 +5,8 @@ const (
 	ACTIVE = "active"
 	// FROZEN is the frozen status
 	FROZEN = "frozen"
+	// DISABLED is the disabled (blocked) status for users
+	DISABLED = "disabled"
 	// DELETING is the deleting status
 	DELETING = "deleting"
 )

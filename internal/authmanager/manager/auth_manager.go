@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	apicommon "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/authmanager/dbmodel"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	errorsrpc "gitlab.bjuci.io/platform-be/internal/common/errors"
@@ -151,6 +152,60 @@ func (s *AuthManager) DeleteUser(req *pb.DeleteUserRequest) error {
 	}
 
 	// handle other errors
+	if err != nil {
+		return errorsrpc.NewRPCError(
+			codes.FailOnDBOperations,
+			fmt.Sprintf("the DB operation fails with error: %s", err.Error()),
+		)
+	}
+
+	return nil
+}
+
+// BlockUser block a user in the system.
+func (s *AuthManager) BlockUser(req *pb.UpdateUserStatusRequest) error {
+	// check current status
+	status, err := s.AuthDBModel.CheckUserStatus(s.DB, req.UserId)
+	if err != nil {
+		return err
+	}
+
+	// check if the user is active
+	if status != apicommon.ACTIVE {
+		return errorsrpc.NewRPCError(codes.FailedPrecondition, "failed to block a non-active user")
+	}
+
+	// update user status of user peer relation to disabled
+	column := []dbmodel.UserColumn{dbmodel.Status}
+	colValues := []interface{}{apicommon.DISABLED}
+	err = s.AuthDBModel.UpdateUser(s.DB, req.UserId, column, colValues)
+	if err != nil {
+		return errorsrpc.NewRPCError(
+			codes.FailOnDBOperations,
+			fmt.Sprintf("the DB operation fails with error: %s", err.Error()),
+		)
+	}
+
+	return nil
+}
+
+// UnBlockUser unblock a user in the system.
+func (s *AuthManager) UnBlockUser(req *pb.UpdateUserStatusRequest) error {
+	// check current status
+	status, err := s.AuthDBModel.CheckUserStatus(s.DB, req.UserId)
+	if err != nil {
+		return err
+	}
+
+	// check if the user is disabled
+	if status != apicommon.DISABLED {
+		return errorsrpc.NewRPCError(codes.FailedPrecondition, "failed to unblock a non-disabled user")
+	}
+
+	// update user status of user peer relation to active
+	column := []dbmodel.UserColumn{dbmodel.Status}
+	colValues := []interface{}{apicommon.ACTIVE}
+	err = s.AuthDBModel.UpdateUser(s.DB, req.UserId, column, colValues)
 	if err != nil {
 		return errorsrpc.NewRPCError(
 			codes.FailOnDBOperations,

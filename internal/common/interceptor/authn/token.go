@@ -3,6 +3,7 @@ package authn
 import (
 	"strings"
 
+	apicommon "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/auth"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
@@ -54,17 +55,47 @@ func ValidateAuth(checkInfo types.CheckTokenInfo) (*types.TokenUser, error) {
 				return nil, errors.NewRPCErrorf(codes.InvalidBearerToken, "invalid bearer token: %v", err)
 			}
 		}
+		// check if the user is disabled
+		if err := CheckUserStatus(tokenUser); err != nil {
+			return nil, err
+		}
 		return tokenUser, nil
 	case AuthzAPIKey:
 		tokenUser, err := CheckAPIKey(apiKeyService, splitToken[1])
 		if err != nil {
 			return nil, errors.NewRPCErrorf(codes.InvalidAPIKey, "invalid api key: %v", err)
 		}
+		// check if the user is disabled
+		if err := CheckUserStatus(tokenUser); err != nil {
+			return nil, err
+		}
 		return tokenUser, nil
 	case AuthzUserPass:
 		// CheckUserPass will return formated RPC error
-		return CheckUserPass(iamSrv, splitToken[1])
+		tokenUser, err := CheckUserPass(iamSrv, splitToken[1])
+		if err != nil {
+			return nil, err
+		}
+		// check if the user is disabled
+		if err := CheckUserStatus(tokenUser); err != nil {
+			return nil, err
+		}
+		return tokenUser, nil
 	default:
 	}
 	return nil, errors.NewRPCErrorf(codes.InvalidAuthorizationType, "the provided authorization type is not supported")
+}
+
+// CheckUserStatus checks if the user is disabled
+func CheckUserStatus(tokenUser *types.TokenUser) error {
+	if tokenUser != nil && tokenUser.ID > 0 {
+		status, err := iamSrv.GetUserStatus(tokenUser.ID)
+		if err != nil {
+			return err
+		}
+		if status == apicommon.DISABLED {
+			return errors.NewRPCErrorf(codes.FailedPrecondition, "user is disabled")
+		}
+	}
+	return nil
 }

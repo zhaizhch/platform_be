@@ -22,6 +22,7 @@ type IAMService interface {
 
 	GetUserDetail(userID int64) (*api.UserDetailResponse, error)
 	GetUserList(request *pb.GetUserListRequest) (*pb.UserBasicInfoList, error)
+	GetUserStatus(userID int64) (string, error)
 }
 
 type iamService struct {

@@ -1,6 +1,7 @@
 package dbmodel
 
 import (
+	"errors"
 	"fmt"
 
 	apicommon "gitlab.bjuci.io/platform-be/internal/api"
@@ -158,6 +159,19 @@ func (s *authDBModel) UpdateUser(
 	tx := db.Model(&pmapi.UserPeerRelation{}).
 		Where("user_id = ?", userID).
 		UpdateColumn("status", updatedValues["status"])
+	if tx.RowsAffected == 0 {
+		// normal user's role relation is not stored in DB, create a new record
+		up := &pmapi.UserPeerRelation{
+			UserID:   userID,
+			PeerType: types.PlatformLevel,
+			PeerID:   types.MustParseUUID(types.PlatformEntityID),
+			Status:   updatedValues["status"].(string),
+		}
+		if err := db.Model(&pmapi.UserPeerRelation{}).Create(up).Error; err != nil {
+			zap.S().Errorf("create user peer relation for user %v failed, error: %s", userID, err.Error())
+			return err
+		}
+	}
 	if tx.Error != nil {
 		zap.S().Errorf("update user peer relation status for user %v failed, error: %s", userID, tx.Error.Error())
 		return tx.Error
@@ -180,4 +194,19 @@ func filterOutNormalUserRole(roleIDs []int64) []int64 {
 		}
 	}
 	return result
+}
+
+func (s *authDBModel) CheckUserStatus(db *gorm.DB, userID int64) (string, error) {
+	var upr pmapi.UserPeerRelation
+	if err := db.Model(&pmapi.UserPeerRelation{}).
+		Where("user_id = ?", userID).
+		First(&upr).Error; err != nil {
+		// normal user's role relation is not stored in DB, retuen it as active
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return apicommon.ACTIVE, nil
+		}
+		zap.S().Errorf("query user peer relation for user %v failed, error: %s", userID, err.Error())
+		return "", err
+	}
+	return upr.Status, nil
 }
