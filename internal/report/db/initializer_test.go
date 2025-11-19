@@ -9,10 +9,10 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-func TestPrime(t *testing.T) {
+func TestPrimary(t *testing.T) {
 	var num int
-	db1 := Prime()
-	db2 := Prime()
+	db1 := Primary()
+	db2 := Primary()
 	db1.Raw("SELECT 1").Scan(&num)
 
 	ast := assert.New(t)
@@ -41,18 +41,18 @@ func TestMain(m *testing.M) {
 }
 
 func setup() {
-	Prime().Exec("DROP TABLE IF EXISTS " + FOOTABLENAME)
-	Prime().Exec("CREATE TABLE " + FOOTABLENAME + " (id bigserial PRIMARY KEY, name varchar(255), created_at timestamptz)")
+	Primary().Exec("DROP TABLE IF EXISTS " + FOOTABLENAME)
+	Primary().Exec("CREATE TABLE " + FOOTABLENAME + " (id bigint, name varchar, created_at timestamptz)")
 	foos := []Foo{}
 	for i := range FOOTABLELEN {
 		at := FOONOW.Add(time.Duration(i) * time.Second)
-		foos = append(foos, Foo{Name: fmt.Sprintf("%s %d", FOONAMEPREFIX, i+1), CreatedAt: at})
+		foos = append(foos, Foo{ID: i + 1, Name: fmt.Sprintf("%s %d", FOONAMEPREFIX, i+1), CreatedAt: at})
 	}
-	Prime().Create(&foos)
+	Primary().Create(&foos)
 }
 
 func teardown() {
-	Prime().Exec("DROP TABLE IF EXISTS " + FOOTABLENAME)
+	Primary().Exec("DROP TABLE IF EXISTS " + FOOTABLENAME)
 }
 
 func init() {

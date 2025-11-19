@@ -14,7 +14,7 @@ func TestRelation(t *testing.T) {
 	ast := assert.New(t)
 
 	ast.Equal(FOOTABLELEN, From[Foo]().Count())
-	ast.Equal(FOOTABLELEN, From[Foo](Prime()).Count())
+	ast.Equal(FOOTABLELEN, From[Foo](Primary()).Count())
 
 	ast.Equal(int64(1), From[Foo]().Find(1).ID)
 	ast.Nil(From[Foo]().Find(0))
@@ -72,7 +72,7 @@ func TestRelation(t *testing.T) {
 		ast.Equal(int64(1), ms[0]["id"])
 	})
 
-	ast.Equal(int64(1), From[Foo]().Select("1 id").Distinct().Pick1("id"))
+	ast.Equal(int32(1), From[Foo]().Distinct().Pick1("1"))
 
 	ast.Equal(int(FOOTABLELEN)-1, len(From[Foo]().Offset(1).Pluck("1")))
 

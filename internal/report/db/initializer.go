@@ -15,18 +15,18 @@ import (
 	"gorm.io/gorm"
 )
 
-var primeDb, reportDb *gorm.DB
+var primaryDb, reportDb *gorm.DB
 
 var once1, once2 sync.Once
 
-// Prime database as singleton.
-func Prime() *gorm.DB {
-	if primeDb == nil {
+// Primary database as singleton.
+func Primary() *gorm.DB {
+	if primaryDb == nil {
 		once1.Do(func() {
-			primeDb = initialize(&read[_PrimeConfig]("pgsql-client.yaml").Db.Master)
+			primaryDb = initialize(&read[_PrimaryConfig]("pgsql-client.yaml").Db.Master)
 		})
 	}
-	return primeDb
+	return primaryDb
 }
 
 // Report database as singleton.
@@ -47,7 +47,7 @@ func initialize(dbConfig *config.DBConfig) *gorm.DB {
 	return db
 }
 
-type _PrimeConfig struct {
+type _PrimaryConfig struct {
 	Db struct {
 		Master config.DBConfig
 	}
@@ -59,7 +59,7 @@ type _ReportConfig struct {
 	}
 }
 
-func read[T _PrimeConfig | _ReportConfig](filename string) *T {
+func read[T _PrimaryConfig | _ReportConfig](filename string) *T {
 	viperNew := viper.New()
 	paths, _ := filepath.Glob(config.Flags().ConfigPath)
 	// Re-glob using absolute path when the working directory is not the root of the project, e.g. in test.

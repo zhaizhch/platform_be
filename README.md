@@ -99,6 +99,8 @@ cd deploy/platform
 | `deploy/platform/init/` | 系统初始化数据 | 表结构创建后 |
 | `deploy/platform/testdata/` | 测试环境数据 | 功能测试时 |
 
+报表数据库文件存放于 `deploy/reportdb/`，结构与上述相似。
+
 ### 部署验证
 部署完成后，验证关键表是否创建成功：
 
@@ -270,6 +272,7 @@ make help
 │       ├── init/       # 初始化数据
 │       ├── testdata/   # 测试数据
 │       └── deploy_manual.sh # 自动部署脚本
+│   └── reportdb/       # 报表数据库脚本
 ├── internal/           # 内部业务逻辑
 │   ├── api/           # API 接口定义
 │   ├── common/        # 公共组件

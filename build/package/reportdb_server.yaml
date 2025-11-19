@@ -1,0 +1,17 @@
+name: ReportdbServer
+kind: pgsql-server
+meta:
+  hostname: localhost
+  port: 5432
+  username: postgres
+  password: 123456
+  maxOpenConns: 20
+  maxIdleConns: 2
+  connMaxLifetime: 10m
+  image: hub.bjuci.io/ai-platform/aipilot-timescaledb-ha:pg17-amd64
+
+localfvt:
+  scope: global
+  patches:
+    - action: allocate-port
+      target: meta.port

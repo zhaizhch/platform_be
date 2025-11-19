@@ -25,7 +25,7 @@ LOCAL_GOCACHE ?= $(CACHE_ROOT)/go-build
 export GOCACHE := $(LOCAL_GOCACHE)
 PYTHON_BIN := $(PYTHON_VENV_DIR)/bin/python
 
-PLATFORM_BINARIES = platformcenter jobmanager quotamanager infercenter imageworker traincenter
+PLATFORM_BINARIES = platformcenter jobmanager quotamanager infercenter imageworker traincenter reportetl
 PLATFORM_BINARIES_SRCS = $(foreach bin,${PLATFORM_BINARIES},./cmd/${bin}/)
 
 PLATFORM_DIST_DIR = ${OUTDIR}/platform
@@ -137,12 +137,12 @@ quick: ## Quick build without lint, ut and localfvt (for development)
 	@echo -e "${INFO}quick building...${EINFO}"
 	@mkdir -p ${OUTDIR}/platform/bin ${OUTDIR}/platform/secrets
 	${GOBUILD} -o ${OUTDIR}/platform/bin/ $(PLATFORM_BINARIES_SRCS)
-	@mkdir -p ${PLATFORM_DIST_DIR}/configs ${PLATFORM_DIST_DIR}/template ${PLATFORM_DIST_DIR}/database/platform/  \
+	@mkdir -p ${PLATFORM_DIST_DIR}/configs ${PLATFORM_DIST_DIR}/template ${PLATFORM_DIST_DIR}/database  \
 	${PLATFORM_DIST_DIR}/meta ${PLATFORM_DIST_DIR}/locales
 	@cp -r ./configs/platform/* ${OUTDIR}/platform/configs
 	@cp -r ./template/* ${OUTDIR}/platform/template
-	@cp -r ./deploy/platform/* ${OUTDIR}/platform/database/platform/
-	@cp -r ./build/package/platform/* ./build/package/platform_pgsqld.yaml ${OUTDIR}/platform/meta/
+	@cp -r ./deploy/* ${OUTDIR}/platform/database/
+	@cp -r ./build/package/platform/* ./build/package/*.yaml ${OUTDIR}/platform/meta/
 	@cp ./configs/platform/auth/key.sample ${OUTDIR}/platform/secrets/encryption.key
 	@cp ./internal/i18n/locales/active.*.json ${OUTDIR}/platform/locales
 	tar -cf ${OUTDIR}/bins.tar -C ${OUTDIR}/platform .
@@ -221,13 +221,13 @@ cmd: pbgen deps ut ## Build platform binaries
 
 pack_bins: cmd ## Packing all platform binaries
 	@echo -e "${INFO}packaging $@ file...${EINFO}"
-	@mkdir -p ${PLATFORM_DIST_DIR}/configs ${PLATFORM_DIST_DIR}/template ${PLATFORM_DIST_DIR}/database/platform/ \
+	@mkdir -p ${PLATFORM_DIST_DIR}/configs ${PLATFORM_DIST_DIR}/template ${PLATFORM_DIST_DIR}/database \
 	${PLATFORM_DIST_DIR}/meta ${PLATFORM_DIST_DIR}/secrets ${PLATFORM_DIST_DIR}/locales
 
 	@cp -r ./configs/platform/* ${OUTDIR}/platform/configs
 	@cp -r ./template/* ${OUTDIR}/platform/template
-	@cp -r ./deploy/platform/* ${OUTDIR}/platform/database/platform/
-	@cp -r ./build/package/platform/* ./build/package/platform_pgsqld.yaml ${OUTDIR}/platform/meta/
+	@cp -r ./deploy/* ${OUTDIR}/platform/database/
+	@cp -r ./build/package/platform/* ./build/package/*.yaml ${OUTDIR}/platform/meta/
 	@cp ./configs/platform/auth/key.sample ${OUTDIR}/platform/secrets/encryption.key
 	@cp ./internal/i18n/locales/active.*.json ${OUTDIR}/platform/locales
 
