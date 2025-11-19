@@ -802,6 +802,143 @@ class TestTrainManager:
 
         assert get_status_final == 404
 
+    # 单个删除
+    @pytest.mark.smoke
+    def test_single_delete_finetune_task(self, ctx, platform_auth_headers):
+        """Test deleting a single fine-tune task that is in final state"""
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        traincenter = ctx.grpc_server("TrainCenter")
+        traincenter.start()
+
+        # 准备测试数据
+        db = ctx.pgsql_database("PlatformPgsqlDB")
+        train_id_final = str(uuid.uuid4())  # 终态任务
+        train_id_running = str(uuid.uuid4())  # 运行中任务
+        
+        current_time = datetime.now(timezone.utc)
+
+        # 插入终态测试训练任务数据（状态设置为失败：8，终态）
+        db.execute(
+            """
+            INSERT INTO train_detail (
+                train_id, name, description, begin_time, end_time,
+                user_id, project_id, organization_id, job_type,
+                train_framework, fine_tune_type, fine_tune_parameter_strategy,
+                model, train_datasets, hyper_parameters, train_code,
+                runtime_config, scheduling_config, train_results,
+                train_status, retry_context, token, version,
+                retry_count, train_msg, created_at, updated_at, deleted_at
+            ) VALUES (
+                '{}', 'test_task_delete_final', 'Test task for deleting in final state description',
+                '{}', '{}', {}, '{}', '{}', 'finetunes',
+                'pytorch', 'sft', 'lora',
+                '[{{"id": "model1", "name": "test_model", "rev": "v1"}}]',
+                '{{"datasets": [{{"id": "dataset1", "name": "test_dataset", "rev": "v1"}}], "val_size": 10}}',
+                '{{"epochs": 3, "learning_rate": 0.001}}',
+                '{{"code_address": "/path/to/code", "launch_cmd": "python train.py"}}',
+                '{{"resource_groups": {{"Worker": {{"computing_resource_spec": {{"cpu_cores": 4, "host_mem_mib": 8192}}, "replica": 1}}}}, "queue_id": "{}", "priority": "{}", "strategy": "single"}}',
+                '{{"location": "/path/to/results"}}',
+                '{{"location": "/path/to/results"}}',
+                8, 'retry_context_info', 'auth_token', 1, 0,
+                'Task failed', '{}', '{}', NULL
+            )
+            """.format(
+                train_id_final, current_time, current_time,
+                self.user_id, self.project_id, self.organization,
+                self.queue_id, self.priority,
+                current_time, current_time
+            ), False)
+            
+        # 插入运行中状态测试训练任务数据（状态设置为运行中：3，非终态）
+        db.execute(
+            """
+            INSERT INTO train_detail (
+                train_id, name, description, begin_time, end_time,
+                user_id, project_id, organization_id, job_type,
+                train_framework, fine_tune_type, fine_tune_parameter_strategy,
+                model, train_datasets, hyper_parameters, train_code,
+                runtime_config, scheduling_config, train_results,
+                train_status, retry_context, token, version,
+                retry_count, train_msg, created_at, updated_at, deleted_at
+            ) VALUES (
+                '{}', 'test_task_delete_running', 'Test task for deleting in running state description',
+                '{}', '{}', {}, '{}', '{}', 'finetunes',
+                'pytorch', 'sft', 'lora',
+                '[{{"id": "model1", "name": "test_model", "rev": "v1"}}]',
+                '{{"datasets": [{{"id": "dataset1", "name": "test_dataset", "rev": "v1"}}], "val_size": 10}}',
+                '{{"epochs": 3, "learning_rate": 0.001}}',
+                '{{"code_address": "/path/to/code", "launch_cmd": "python train.py"}}',
+                '{{"resource_groups": {{"Worker": {{"computing_resource_spec": {{"cpu_cores": 4, "host_mem_mib": 8192}}, "replica": 1}}}}, "queue_id": "{}", "priority": "{}", "strategy": "single"}}',
+                '{{"location": "/path/to/results"}}',
+                '{{"location": "/path/to/results"}}',
+                3, 'retry_context_info', 'auth_token', 1, 0,
+                'Task running', '{}', '{}', NULL
+            )
+            """.format(
+                train_id_running, current_time, current_time,
+                self.user_id, self.project_id, self.organization,
+                self.queue_id, self.priority,
+                current_time, current_time
+            ), False)
+
+        client = traincenter.client(endpoint="restful")
+
+        # 准备请求头
+        basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
+        headers = header.get_request_header(project=self.project_id, organization=self.organization)
+        headers.update(basic_auth_header)
+
+        # 尝试删除处于运行中的任务（应该失败）
+        url_running = "/api/v2/finetunes/{}".format(train_id_running)
+        delete_request_running = {
+            "header": {
+                "user": {"id": self.user_id, "username": "testuser-7"},
+                "context": {"project_id": self.project_id, "organization_id": self.organization}
+            }
+        }
+        status_running, _, res_body_running = client.delete(url_running, body=delete_request_running, headers=headers)
+        print("删除运行中任务响应状态码: {}".format(status_running))
+        print("删除运行中任务响应体: {}".format(res_body_running))
+
+        # 验证删除操作失败（非终态任务不能被删除）
+        assert status_running == 409 and hasattr(res_body_running, 'reason')
+        
+        # 验证运行中的任务仍然存在
+        get_status_running, _, get_res_body_running = client.get("/api/v2/finetunes/{}".format(train_id_running),
+                                                 headers=headers)
+        print("删除运行中任务后获取任务详情状态码: {}".format(get_status_running))
+        print("删除运行中任务后获取任务详情响应体: {}".format(get_res_body_running))
+        
+        assert get_status_running == 200
+        assert get_res_body_running.train_id == train_id_running
+        # 验证任务状态仍然是运行中状态
+        assert get_res_body_running.train_detail.train_status == "Scheduling"
+
+        # 删除处于终态的微调任务
+        url_final = "/api/v2/finetunes/{}".format(train_id_final)
+        delete_request_final = {
+            "header": {
+                "user": {"id": self.user_id, "username": "testuser-7"},
+                "context": {"project_id": self.project_id, "organization_id": self.organization}
+            }
+        }
+        status_final, _, res_body_final = client.delete(url_final, body=delete_request_final, headers=headers)
+        print("删除终态任务响应状态码: {}".format(status_final))
+        print("删除终态任务响应体: {}".format(res_body_final))
+
+        # 验证删除操作成功
+        assert status_final == 200
+
+        # 验证终态任务已被软删除（再次查询应该找不到）
+        get_status_final, _, get_res_body_final = client.get("/api/v2/finetunes/{}".format(train_id_final),
+                                                 headers=headers)
+        print("删除终态任务后获取任务详情状态码: {}".format(get_status_final))
+        print("删除终态任务后获取任务详情响应体: {}".format(get_res_body_final))
+
+        assert get_status_final == 404
+
     # 单个取消
     @pytest.mark.smoke
     def test_single_cancel_finetune_task(self, ctx, platform_auth_headers):
