@@ -5,7 +5,7 @@
 -- 组织表
 CREATE TABLE IF NOT EXISTS organizations (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    name VARCHAR(255) NOT NULL UNIQUE,
+    name VARCHAR(255) NOT NULL,
     creator BIGINT NOT NULL,
     owner BIGINT NOT NULL,
     -- keep_storage_on_delete 用于标记用户是否选择保留正处于删除过程中的项目的存储
@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS organizations (
     deleted_at TIMESTAMP
 );
 
+CREATE UNIQUE INDEX IF NOT EXISTS organizations_name_unique ON organizations(name) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_organization_status ON organizations (status) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_organization_creator ON organizations (creator) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_organization_owner ON organizations (owner) WHERE deleted_at IS NULL;
