@@ -136,6 +136,7 @@ class TestProjectManager:
         print(f"创建项目成功: {res_body}")
         projectID = res_body.id
         print(f"项目ID: {projectID}")
+        validate_user_storage_quota(ctx.grpc_server("QuotaManagerServer"),projectID,3,1)
 
         # 在项目中创建队列
         print(f"✅ [3] 在项目test-org1-project1中创建队列test-org1-project1-queue1：")
@@ -1050,3 +1051,22 @@ def stop_servers(ctx,platform_auth_headers):
 
         infercenter = ctx.grpc_server("InferCenter")
         infercenter.stop()
+
+def validate_user_storage_quota(quotamanager, project_id, user_id, expect_user_quota_num):
+    qm_grpc_client = quotamanager.client(endpoint="grpc", service="QuotaManagerService")
+
+    import aipilot.v2.common.quota_meta_pb2 as quota_meta_pb2
+    import aipilot.v2.quotamanager.quota_pb2 as quota_manager_pb2
+
+    request = quota_manager_pb2.ListStorageQuotaRequest(
+        user_storage_info_list=[
+            quota_meta_pb2.UserStorageInfo(
+                user_id=user_id,
+                project_id=project_id,
+            ),
+        ]
+    )
+    print(f"{qm_grpc_client}")
+    res_body = qm_grpc_client.ListUserStorageQuota(request)
+    assert len(res_body.storage_quota_map[project_id].user_storage_quota_map) == expect_user_quota_num
+

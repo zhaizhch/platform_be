@@ -49,14 +49,38 @@ func (m *PMCManager) CreateOrgUnit(
 		}
 	}
 
+	// create quota for the created org-unit
 	createQuotaReq := &pbqm.CreateQuotaRequest{
 		Header:      request.Header,
 		EntityQuota: buildEntityQuota(request, orgUnitID),
 	}
-
-	rpcErr := m.callQMCreateQuota(ctx, createQuotaReq, logger)
+	_, rpcErr := m.qmcClient.CreateQuota(ctx, createQuotaReq)
 	if rpcErr != nil {
+		logger.Errorf("failed to create quota for %s %s: %s",
+			request.OrgUnitType, orgUnitID, rpcErr)
+		m.rollBackCreatedOrgUnit(request.OrgUnitType, types.MustParseUUIDContainEmptyStr(orgUnitID))
+
 		return nil, rpcErr
+	}
+
+	if request.OrgUnitType == api.OrgUnitTypeProjects {
+		// create storage quota for the owner
+		_, rpcErr = m.qmcClient.SaveUserStorageQuota(ctx, &pbqm.UserStorageQuotaRequest{
+			Header: request.Header,
+			UserStorageQuota: &pbqm.UserStorageQuota{
+				UserId:                     request.OwnerId,
+				DevelopmentStorageQuotaGib: 0,
+				AssetStorageQuotaGib:       0,
+				ProjectId:                  orgUnitID,
+				OrganizationId:             request.ParentId,
+			},
+		})
+		if rpcErr != nil {
+			logger.Errorf("failed to add storage quota for owner %d of project %v: %s",
+				request.OwnerId, orgUnitID, rpcErr)
+			m.rollBackCreatedOrgUnit(request.OrgUnitType, types.MustParseUUIDContainEmptyStr(orgUnitID))
+			return nil, err
+		}
 	}
 
 	return &pbcommon.SuccessResponse{Id: orgUnitID}, nil
@@ -114,40 +138,26 @@ func (m *PMCManager) createProjectInDB(
 	return project.ID.String(), nil
 }
 
-func (m *PMCManager) callQMCreateQuota(
-	ctx context.Context,
-	request *pbqm.CreateQuotaRequest,
-	logger *zap.SugaredLogger,
-) error {
-	_, rpcErr := m.qmcClient.CreateQuota(ctx, request)
-	if rpcErr != nil {
-		logger.Errorf("failed to create quota for %s %s: %s",
-			request.EntityQuota.EntityType, request.EntityQuota.EntityId, rpcErr)
-
-		// delete the created organization / project
-		retryCount := 0
-		var err error
-		for retryCount < 3 {
-			if request.EntityQuota.EntityType == types.OrganizationLevel {
-				err = m.pmcDBModel.DeleteOrganization(types.MustParseUUIDContainEmptyStr(
-					request.EntityQuota.EntityId))
-			} else {
-				err = m.pmcDBModel.DeleteProject(types.MustParseUUIDContainEmptyStr(request.EntityQuota.EntityId))
-			}
-			if err == nil {
-				break
-			}
-			retryCount++
-			time.Sleep(time.Millisecond * 100)
+func (m *PMCManager) rollBackCreatedOrgUnit(orgUnitType string, orgUnitID types.UUID) {
+	retryCount := 0
+	var err error
+	for retryCount < 3 {
+		if orgUnitType == types.OrganizationLevel {
+			err = m.pmcDBModel.DeleteOrganization(orgUnitID)
+		} else {
+			err = m.pmcDBModel.DeleteProject(orgUnitID)
 		}
-		if retryCount == 3 {
-			m.orgUnitsDelHandler.AddOrgUnitDelItem(
-				request.EntityQuota.EntityType,
-				types.MustParseUUID(request.EntityQuota.EntityId), false)
+		if err == nil {
+			break
 		}
-		return rpcErr
+		retryCount++
+		time.Sleep(time.Millisecond * 100)
 	}
-	return nil
+	if retryCount == 3 {
+		m.orgUnitsDelHandler.AddOrgUnitDelItem(
+			orgUnitType,
+			types.MustParseUUID(orgUnitType), false)
+	}
 }
 
 // DeleteOrgUnit delete an organization or project
