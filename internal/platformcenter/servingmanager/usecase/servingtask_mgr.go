@@ -998,13 +998,11 @@ func (s *servingTaskMgr) StartServingTask(ctx context.Context, task *api.Serving
 	}
 
 	// 3 构建K8s对象
-	k8sObjects, err := s.buildK8sObjects(runtimeDef, &resourceMap, task)
+	_, err = s.buildK8sObjects(runtimeDef, &resourceMap, task)
 	if err != nil {
 		logger.Errorf("failed to build k8s objects for %v: %v", task.ID, err)
 		return err
 	}
-
-	logger.Infof("generated %d k8s objects (workload type: %v)", len(k8sObjects), task.DeployMode)
 
 	// 4. 提交任务到JM
 	// 4.1 更新任务状态并生成jobID
@@ -1013,6 +1011,13 @@ func (s *servingTaskMgr) StartServingTask(ctx context.Context, task *api.Serving
 		logger.Errorf("failed to update task state when starting %v: %v", task.ID, err)
 		return err
 	}
+	// 重新按新的job id进行构建
+	k8sObjects, err := s.buildK8sObjects(runtimeDef, &resourceMap, updatedTask)
+	if err != nil {
+		logger.Errorf("failed to build k8s objects for %v: %v", updatedTask.ID, err)
+		return err
+	}
+	logger.Infof("generated %d k8s objects (workload type: %v)", len(k8sObjects), task.DeployMode)
 
 	// 4.2 根据情况调用JM的RPC接口
 	if updatedTask.State == int32(api.ServingTaskStateDeploying) &&

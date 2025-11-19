@@ -5,9 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
-	"time"
 
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
+	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/runtime"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
@@ -81,9 +81,20 @@ func buildCommonParams(ctx *ServingContext) (map[string]any, error) {
 }
 
 // workloadName 生成workload的名称
+// 根据task的id和job的uuid固定一个唯一名字，确保scale时名称一致
 func workloadName(ctx *ServingContext) string {
-	// 使用UUID的时候, PD分离的场景还是会出现过长的情况, 取UUID的后8位，再加上4位的当前时间
-	return fmt.Sprintf("s%s-%d", ctx.Task.ID.String()[len(ctx.Task.ID.String())-8:], time.Now().Unix()%10000)
+	taskIDStr := ctx.Task.ID.String()
+	taskIDSuffix := taskIDStr[len(taskIDStr)-8:]
+
+	// 如果JobID存在，使用Task ID和Job ID的后8位组合
+	if !ctx.Task.JobID.IsEmpty() {
+		jobIDStr := ctx.Task.JobID.String()
+		jobIDSuffix := jobIDStr[len(jobIDStr)-8:]
+		return fmt.Sprintf("s%s-%s", taskIDSuffix, jobIDSuffix)
+	}
+
+	// 如果JobID为空，只使用Task ID（这种情况理论上不应该发生）
+	return fmt.Sprintf("s%s", taskIDSuffix)
 }
 
 // servedModelName 生成serving model的名称
@@ -150,40 +161,59 @@ func isWrappedWithSingleQuotes(s string) bool {
 	return strings.HasPrefix(s, "'") && strings.HasSuffix(s, "'")
 }
 
+// setContainerResource 设置容器的资源请求和限制
+func setContainerResource(c *k8score.Container, resourceName k8score.ResourceName, value string) {
+	c.Resources.Requests[resourceName] = resource.MustParse(value)
+	c.Resources.Limits[resourceName] = resource.MustParse(value)
+}
+
 // addAcceleratorResources 添加加速器资源请求和限制
 func addAcceleratorResources(
 	c *k8score.Container,
 	rtRes *commonapi.ComputingResourceSpec,
 	resourceMeta *types.AcceleratorResourceMeta,
 ) {
-	// 设置资源请求和限制的辅助函数
-	setResource := func(resourceName k8score.ResourceName, value string) {
-		c.Resources.Requests[resourceName] = resource.MustParse(value)
-		c.Resources.Limits[resourceName] = resource.MustParse(value)
-	}
-
 	switch resourceMeta.AcceleratorVendor {
 	case types.AccelVendorNvidia:
 		gpuResource := k8score.ResourceName(resourceMeta.AcceleratorResourceName)
-		setResource(gpuResource, fmt.Sprintf("%d", rtRes.AcceleratorCount))
+		setContainerResource(c, gpuResource, fmt.Sprintf("%d", rtRes.AcceleratorCount))
 
 	case types.AccelVendorIluvatar:
 		gpuCoreResource := k8score.ResourceName(resourceMeta.AcceleratorResourceName)
 
 		if resourceMeta.DeviceMemUnitMiB == 0 || resourceMeta.DeviceMemResourceName == "" {
 			// 没有vGPU显存配置，非vGPU模式
-			setResource(gpuCoreResource, fmt.Sprintf("%d", rtRes.AcceleratorCount))
+			setContainerResource(c, gpuCoreResource, fmt.Sprintf("%d", rtRes.AcceleratorCount))
 		} else {
 			// 有vGPU显存配置，设置核心和显存资源
 			// iluvatar.ai/BI-V150.vCore: 100
 			// iluvatar.ai/BI-V150.vMem: 128
-			setResource(gpuCoreResource, fmt.Sprintf("%d", rtRes.AcceleratorCount*100))
+			setContainerResource(c, gpuCoreResource, fmt.Sprintf("%d", rtRes.AcceleratorCount*100))
 
 			gpuVMemResource := k8score.ResourceName(resourceMeta.DeviceMemResourceName)
-			setResource(gpuVMemResource,
+			setContainerResource(c, gpuVMemResource,
 				fmt.Sprintf("%d", rtRes.AcceleratorCount*resourceMeta.DeviceMemUnitMiB),
 			)
 		}
+	}
+}
+
+// addRDMAResources 添加RDMA资源请求和限制
+func addRDMAResources(
+	c *k8score.Container,
+	resourceMeta *types.AcceleratorResourceMeta,
+	rdmaCfg *config.CommonRDMAConfig,
+) {
+	// 添加RDMA资源，资源名和单位从config中获取
+	if resourceMeta.RDMASharedCount > 0 && rdmaCfg != nil && rdmaCfg.Resource != "" {
+		rdmaResource := k8score.ResourceName(rdmaCfg.Resource)
+		rdmaUnit := rdmaCfg.Unit
+		if rdmaUnit <= 0 {
+			rdmaUnit = 1 // 默认单位为1
+		}
+		rdmaCount := resourceMeta.RDMASharedCount * rdmaUnit
+		setContainerResource(c, rdmaResource, fmt.Sprintf("%d", rdmaCount))
+		// NCCL_IB_HCA 的配置， 目前无法从机型表获取，所以目前是自动探测，用户可以在UI指定env变量来配置
 	}
 }
 
@@ -360,6 +390,10 @@ func addRuntimeResources(ctx *ServingContext, c *k8score.Container, role string)
 			return fmt.Errorf("ResourceMeta is nil when AcceleratorCount > 0")
 		}
 		addAcceleratorResources(c, rtRes, meta)
+		// 添加RDMA资源
+		if ctx.CommonCfg != nil {
+			addRDMAResources(c, meta, &ctx.CommonCfg.RDMA)
+		}
 	}
 
 	return nil

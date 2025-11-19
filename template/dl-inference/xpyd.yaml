@@ -20,6 +20,7 @@ spec:
       roles:
         - name: prefill
           replicas: 1
+          podGroupSize: 1
           stateful: true
           template:
             metadata:
@@ -48,12 +49,6 @@ spec:
                       value: "0"
                     - name: GLOO_SOCKET_IFNAME
                       value: eth0
-                    - name: NCCL_SOCKET_IFNAME
-                      value: eth0
-                    - name: NCCL_IB_DISABLE
-                      value: "0"
-                    - name: NCCL_DEBUG
-                      value: "INFO"
                     # https://github.com/vllm-project/aibrix/issues/1407
                     - name: UCX_TLS
                       value: ^gga
@@ -113,6 +108,7 @@ spec:
                   name: cache-volume
         - name: decode
           replicas: 1
+          podGroupSize: 1
           stateful: true
           template:
             metadata:
@@ -141,12 +137,6 @@ spec:
                       value: "0"
                     - name: GLOO_SOCKET_IFNAME
                       value: eth0
-                    - name: NCCL_SOCKET_IFNAME
-                      value: eth0
-                    - name: NCCL_IB_DISABLE
-                      value: "0"
-                    - name: NCCL_DEBUG
-                      value: "INFO"
                     # https://github.com/vllm-project/aibrix/issues/1407
                     - name: UCX_TLS
                       value: ^gga

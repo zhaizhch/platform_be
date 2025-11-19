@@ -59,6 +59,7 @@ type ServingContext struct {
 
 	ResourceMetaMap *types.AcceleratorResourceMap
 	InferCenterCfg  *config.InferCenterConfig
+	CommonCfg       *config.CommonConfig
 }
 
 // GetResourceMeta returns the resource meta for the given machine model.
@@ -143,6 +144,7 @@ func NewBuilder(
 	cfg := config.GetConfig()
 	if cfg != nil {
 		ctx.InferCenterCfg = &cfg.InferCenter
+		ctx.CommonCfg = &cfg.Common
 	}
 
 	// 创建模型存储

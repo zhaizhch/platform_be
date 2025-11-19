@@ -11,7 +11,7 @@ type AcceleratorResourceMeta struct {
 	// AcceleratorResourceName is the name of the accelerator resource.eg. nvidia.com/gpu.
 	AcceleratorResourceName string `json:"accelerator_resource_name"`
 
-	// RDMASharedCount is the number of the RDMA resource per accelerator.
+	// RDMASharedCount is the total number of the RDMA resource per machine.
 	RDMASharedCount int32 `json:"rdma_shared_count"`
 
 	// DeviceMemResourceName is the name of the device memory resource. used for vGPU
