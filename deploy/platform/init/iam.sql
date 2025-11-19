@@ -131,6 +131,8 @@ WHERE r.name = 'Admin'
     -- 成员管理权限
         p.name LIKE '%Member' OR
         p.name = 'ViewRole' OR
+    -- 平台级别的共享资源管理权限
+        p.name LIKE '%Shared%' OR
     -- 报表与工单权限
         p.name IN ('ViewAnalytics', 'ProcessTicket') OR
     -- 运行时权限
