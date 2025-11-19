@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"regexp"
 	"testing"
-	"time"
 
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/runtime"
@@ -141,9 +140,9 @@ func TestBuildCommonParams(t *testing.T) {
 				assert.Equal(t, queueID.String(), params["queue_id"])
 				workloadName := params["workload_name"].(string)
 				assert.NotEqual(t, workloadName, "")
-				// 格式: s{后8位UUID}-{Unix时间戳秒数%10000}
-				matched, _ := regexp.MatchString(`^s[a-f0-9]{8}-\d{1,4}$`, workloadName)
-				assert.True(t, matched, "workload_name format should be s{8-char-uuid}-{timestamp%10000}")
+				// 格式: s{taskID后8位} 或 s{taskID后8位}-{jobID后8位}
+				matched, _ := regexp.MatchString(`^s[a-f0-9]{8}(-[a-f0-9]{8})?$`, workloadName)
+				assert.True(t, matched, "workload_name format should be s{8-char-uuid} or s{8-char-uuid}-{8-char-uuid}")
 				assert.Contains(t, workloadName, taskID.String()[len(taskID.String())-8:])
 			},
 		},
@@ -170,63 +169,98 @@ func TestBuildCommonParams(t *testing.T) {
 func TestWorkloadName(t *testing.T) {
 	taskID := types.NewUUID()
 	taskIDStr := taskID.String()
-	expectedSuffix := taskIDStr[len(taskIDStr)-8:]
+	expectedTaskSuffix := taskIDStr[len(taskIDStr)-8:]
+
+	jobID := types.NewUUID()
+	jobIDStr := jobID.String()
+	expectedJobSuffix := jobIDStr[len(jobIDStr)-8:]
 
 	tests := []struct {
-		name string
-		ctx  *ServingContext
+		name           string
+		ctx            *ServingContext
+		expectedFormat string
+		validate       func(t *testing.T, name string)
 	}{
 		{
-			name: "basic workload name",
+			name: "workload name without JobID",
 			ctx: &ServingContext{
 				Task: &api.ServingTaskPO{
 					ServingTaskInfo: api.ServingTaskInfo{
 						BaseModel: types.BaseModel{ID: taskID},
+						JobID:     types.UUID{}, // 空的 JobID
 					},
 				},
+			},
+			expectedFormat: `^s[a-f0-9]{8}$`,
+			validate: func(t *testing.T, name string) {
+				// 验证格式: s{taskID后8位}
+				matched, _ := regexp.MatchString(`^s[a-f0-9]{8}$`, name)
+				assert.True(t, matched, "workload_name format should be s{8-char-uuid}, got: %s", name)
+				// 验证前缀
+				assert.Equal(t, "s", name[:1])
+				// 验证包含Task ID的后8位
+				assert.Contains(t, name, expectedTaskSuffix)
+				assert.Equal(t, fmt.Sprintf("s%s", expectedTaskSuffix), name)
+			},
+		},
+		{
+			name: "workload name with JobID",
+			ctx: &ServingContext{
+				Task: &api.ServingTaskPO{
+					ServingTaskInfo: api.ServingTaskInfo{
+						BaseModel: types.BaseModel{ID: taskID},
+						JobID:     jobID,
+					},
+				},
+			},
+			expectedFormat: `^s[a-f0-9]{8}-[a-f0-9]{8}$`,
+			validate: func(t *testing.T, name string) {
+				// 验证格式: s{taskID后8位}-{jobID后8位}
+				matched, _ := regexp.MatchString(`^s[a-f0-9]{8}-[a-f0-9]{8}$`, name)
+				assert.True(t, matched, "workload_name format should be s{8-char-uuid}-{8-char-uuid}, got: %s", name)
+				// 验证前缀
+				assert.Equal(t, "s", name[:1])
+				// 验证包含Task ID和Job ID的后8位
+				assert.Contains(t, name, expectedTaskSuffix)
+				assert.Contains(t, name, expectedJobSuffix)
+				assert.Equal(t, fmt.Sprintf("s%s-%s", expectedTaskSuffix, expectedJobSuffix), name)
+			},
+		},
+		{
+			name: "workload name is deterministic",
+			ctx: &ServingContext{
+				Task: &api.ServingTaskPO{
+					ServingTaskInfo: api.ServingTaskInfo{
+						BaseModel: types.BaseModel{ID: taskID},
+						JobID:     jobID,
+					},
+				},
+			},
+			expectedFormat: `^s[a-f0-9]{8}-[a-f0-9]{8}$`,
+			validate: func(t *testing.T, name string) {
+				// 验证多次调用返回相同的名称（确定性）
+				ctx := &ServingContext{
+					Task: &api.ServingTaskPO{
+						ServingTaskInfo: api.ServingTaskInfo{
+							BaseModel: types.BaseModel{ID: taskID},
+							JobID:     jobID,
+						},
+					},
+				}
+				name1 := workloadName(ctx)
+				name2 := workloadName(ctx)
+				assert.Equal(t, name1, name2, "workload_name should be deterministic")
+				assert.Equal(t, name, name1)
 			},
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			beforeTime := time.Now().Unix()
 			name := workloadName(tt.ctx)
-			afterTime := time.Now().Unix()
-
-			// 验证格式: s{后8位UUID}-{Unix时间戳秒数%10000}
-			matched, _ := regexp.MatchString(`^s[a-f0-9]{8}-\d{1,4}$`, name)
-			assert.True(t, matched, "workload_name format should be s{8-char-uuid}-{timestamp%10000}, got: %s", name)
-
-			// 验证前缀
 			assert.NotEqual(t, name, "")
-			assert.Equal(t, "s", name[:1])
-
-			// 验证包含UUID的后8位
-			assert.Contains(t, name, expectedSuffix)
-
-			// 验证时间戳部分在合理范围内 (0-9999)
-			// 格式: s{后8位UUID}-{Unix时间戳秒数%10000}
-			parts := regexp.MustCompile(`^s[a-f0-9]{8}-(\d{1,4})$`).FindStringSubmatch(name)
-			assert.Len(t, parts, 2, "should match format s{8-char-uuid}-{timestamp}")
-			var timestampPart int64
-			_, err := fmt.Sscanf(parts[1], "%d", &timestampPart)
-			assert.NoError(t, err)
-			assert.GreaterOrEqual(t, timestampPart, int64(0))
-			assert.Less(t, timestampPart, int64(10000))
-
-			// 验证时间戳是当前时间（秒级精度）的模10000
-			// 由于是秒级精度，时间戳部分应该在 beforeTime%10000 和 afterTime%10000 之间
-			beforeMod := beforeTime % 10000
-			afterMod := afterTime % 10000
-			// 大多数情况下，beforeTime 和 afterTime 是相同的（同一秒内）
-			// 如果不同，时间戳应该在两者之间
-			if beforeMod <= afterMod {
-				assert.GreaterOrEqual(t, timestampPart, beforeMod)
-				assert.LessOrEqual(t, timestampPart, afterMod)
-			} else {
-				// 跨边界情况（虽然不太可能在同一秒内发生）
-				assert.True(t, timestampPart >= beforeMod || timestampPart <= afterMod)
+			if tt.validate != nil {
+				tt.validate(t, name)
 			}
 		})
 	}
