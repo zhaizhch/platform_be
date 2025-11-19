@@ -15,7 +15,7 @@ class TestIam:
         create_user_body = {
             "user_name": "testuser-11",
             "display_name": "TestUser11",
-            "password": "Test11!",
+            "password": "VGVzdDExIQ==",
             "email": "testuser-11@test.com",
             "role_ids": [2],
             "phone": "",
@@ -34,7 +34,7 @@ class TestIam:
         create_user_body = {
             "user_name": "testuser-12",
             "display_name": "TestUser12",
-            "password": "Test12!",
+            "password": "VGVzdDEyIQ==",
             "email": "testuser-12@test.com",
             "role_ids": [1],
         }
@@ -57,7 +57,7 @@ class TestIam:
         create_user_body = {
             "user_name": "testuser-13",
             "display_name": "TestUser13",
-            "password": "Test13!",
+            "password": "VGVzdDEzIQ==",
             "email": "testuser-12@test.com",
             "role_ids": [1],
         }
@@ -74,7 +74,7 @@ class TestIam:
         create_user_body = {
             "user_name": "testuser-12",
             "display_name": "TestUser13",
-            "password": "Test13!",
+            "password": "VGVzdDEzIQ==",
             "email": "testuser-13@test.com",
             "role_ids": [1],
         }
@@ -137,7 +137,7 @@ class TestIam:
             "display_name": "TestUser12",
             "email": "testuser-12@test.com",
             "phone": "12345678902",
-            "password": "password12",
+            "password": "cGFzc3dvcmQxMg==",
         }
         status, _, res_body = client.put(
             f"/api/v2/iam/users/{user_id_12}",
@@ -172,7 +172,7 @@ class TestIam:
         create_user_body = {
             "user_name": "testuser-13",
             "display_name": "TestUser13",
-            "password": "Test13!",
+            "password": "VGVzdDEzIQ==",
             "email": "testuser-13@test.com",
             "role_ids": [11]
         }
@@ -234,7 +234,7 @@ class TestIam:
         create_user_body = {
             "user_name": "testuser-14",
             "display_name": "TestUser14",
-            "password": "Test14!",
+            "password": "VGVzdDE0IQ==",
             "email": "testuser-14@test.com",
             "role_ids": [2],
         }
@@ -276,7 +276,7 @@ class TestIam:
             "display_name": "guest-updated",
             "email": "guest@test.com",
             "phone": "12345678902",
-            "password": "Letmein1234",
+            "password": "TGV0bWVpbjEyMzQ=",
         }
         status, _, res_body = client.put(
             f"/api/v2/iam/users/{user_id_guest}",
@@ -330,6 +330,51 @@ class TestIam:
         )
         assert status == 403
         print(f"guest用户无权限更新其他用户的全局角色！")
+
+        print(f"=================IAM用户生命周期测试 End =================")
+
+        print(f"=================修复密码bug测试 =================")
+        print(f"✅ 创建用户 testuser-21：")
+        create_user_body = {
+            "user_name": "testuser-21",
+            "display_name": "TestUser21",
+            "password": "dGVzdHVzZXItMjE=",
+            "email": "testuser-21@test.com",
+            "role_ids": [11],
+        }
+        status, _, res_body = client.post(
+            "/api/v2/iam/users",
+            body=create_user_body,
+            headers=header_admin,
+        )
+        assert status == 200
+        user_id_21 = res_body.user_id
+        print(f"创建用户成功，用户ID：{user_id_21}")
+
+        print(f"✅ 更新用户 testuser-21的password：")
+        update_user_body = {
+            "user_name": "testuser-21",
+            "display_name": "TestUser21",
+            "email": "testuser-21@test.com",
+            "password": "Q2hhbmRsZXJDaGFuZGxlckNoYW5kbGVyQ2hhbmRsZXJDaGFuZGxlckNoYW5kbGVyQ2hhbmRsZXJDaGFuZGxl",
+        }
+        status, _, res_body = client.put(
+            f"/api/v2/iam/users/{user_id_21}",
+            body=update_user_body,
+            headers=header_admin,
+        )
+        assert status == 200
+        print(f"更新用户成功!")
+
+        print(f"✅ 使用新密码登录用户 testuser-21：")
+        header_user21 = header.get_basic_auth_header("testuser-21",
+                                                      "ChandlerChandlerChandlerChandlerChandlerChandlerChandlerChandle")
+        status, _, res_body = client.get(
+            f"/api/v2/iam/users/{user_id_21}",
+            headers=header_user21,
+        )
+        assert status == 200
+        print(f"使用新密码登录成功！")
 
 
 def start_and_init(ctx, platform_auth_headers):

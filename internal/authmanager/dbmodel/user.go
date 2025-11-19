@@ -18,14 +18,19 @@ import (
 
 // CreateUser create a new user
 func (s *authDBModel) CreateUser(db *gorm.DB, user *api.User, globalRoleIDs []int64) error {
-	user.Password, _ = util.BcryptHash(user.Password)
-	if user.Password == "" {
-		err := fmt.Errorf("failed to hash password for user %v", user)
-		zap.S().Errorf(err.Error())
-
+	rawPwd, err := util.DecodeIncomingPassword(user.Password)
+	if err != nil {
+		zap.S().Errorf("failed to decode password for user %v: %v", user.Username, err)
 		return errorsrpc.NewRPCError(codes.FailedHashPassword,
-			fmt.Sprintf("failed to hash password for user %v", user))
+			fmt.Sprintf("failed to decode password for user %v", user.Username))
 	}
+	hashed, err := util.BcryptHash(rawPwd)
+	if err != nil {
+		zap.S().Errorf("failed to hash password for user %v: %v", user.Username, err)
+		return errorsrpc.NewRPCError(codes.FailedHashPassword,
+			fmt.Sprintf("failed to hash password for user %v", user.Username))
+	}
+	user.Password = hashed
 
 	globalRoleIDs = filterOutNormalUserRole(globalRoleIDs)
 	return db.Transaction(func(tx *gorm.DB) error {

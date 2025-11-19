@@ -60,7 +60,7 @@ func (s *AuthTestSuite) TestAuthUser() {
 	user1, err := s.authManager.CreateUser(&pb.CreateUserRequest{
 		UserName:    "test-user-1",
 		DisplayName: "Test User 1",
-		Password:    "password1",
+		Password:    "cGFzc3dvcmQx",
 		Phone:       &phone1,
 		Email:       "test-user-1@test.com",
 		GlobalRoleIdList: []int64{
@@ -91,7 +91,7 @@ func (s *AuthTestSuite) TestAuthUser() {
 	user2, err := s.authManager.CreateUser(&pb.CreateUserRequest{
 		UserName:    "test-user-2",
 		DisplayName: "Test User 2",
-		Password:    "password2",
+		Password:    "cGFzc3dvcmQy",
 		Phone:       &phone2,
 		Email:       "test-user-2@test.com",
 		GlobalRoleIdList: []int64{
@@ -120,7 +120,7 @@ func (s *AuthTestSuite) TestAuthUser() {
 	user3, err := s.authManager.CreateUser(&pb.CreateUserRequest{
 		UserName:    "test-user-2",
 		DisplayName: "Test User 3",
-		Password:    "password3",
+		Password:    "cGFzc3dvcmQz",
 		Phone:       &phone3,
 		Email:       "test-user-3@test.com",
 		GlobalRoleIdList: []int64{
@@ -145,7 +145,7 @@ func (s *AuthTestSuite) TestAuthUser() {
 	err = s.authManager.UpdateUser(&pb.UpdateUserRequest{
 		UserId:      user1.UserId,
 		DisplayName: "Updated User 1",
-		Password:    "pwd1",
+		Password:    "cHdkMQ==",
 		Phone:       "12345678909",
 		Email:       "updatedUser@test.com",
 	})
