@@ -291,5 +291,3 @@ message GetPhysicalStorageSizeResponse{
   int64 physical_storage_size_gib = 1; // 物理存储大小，单位GiB
 }
 
-
-

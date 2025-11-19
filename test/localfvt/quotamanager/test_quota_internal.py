@@ -192,6 +192,18 @@ class TestQuotaGrpcManager:
         assert response.items[0].result == quota_manager_pb2.Result.SUCCESS, str(response)
 
         request.job_quota_detail_list[0].priority = "low"
+        request.job_quota_detail_list[0].quota_items[0].replica = 5
+        response = client.PutJobQuota(request)
+        assert len(response.items) == 1, str(response)
+        assert response.items[0].result == quota_manager_pb2.Result.PRECHECK_FAILED, str(response)
+
+        request.job_quota_detail_list[0].job_id = str(uuid.uuid4())
+        request.job_quota_detail_list[0].quota_items[0].replica = 3
+        response = client.PutJobQuota(request)
+        assert len(response.items) == 1, str(response)
+        assert response.items[0].result == quota_manager_pb2.Result.FAILED, str(response)
+
+        request.job_quota_detail_list[0].quota_items[0].replica = 2
         response = client.PutJobQuota(request)
         assert len(response.items) == 1, str(response)
         assert response.items[0].result == quota_manager_pb2.Result.SUCCESS, str(response)
