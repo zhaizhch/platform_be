@@ -273,3 +273,55 @@ func (suite *ComputingQuotaCacheSuite) TestCache() {
 	suite.NotNil(err)
 	suite.Equal(true, strings.Contains(err.Error(), "no physical machines found"))
 }
+
+func (suite *ComputingQuotaCacheSuite) TestComputingSum() {
+	quotaID := types.NewUUID()
+	totalQuota := api.PriorityComputingQuotaMap{}
+	totalQuota[api.High] = api.ComputingQuotaMap{}
+	totalQuota[api.High]["A100"] = &api.ComputingQuotaDetail{
+		QuotaComputingItem: api.QuotaComputingItem{
+			QuotaID:          quotaID,
+			Priority:         api.High,
+			MachineModel:     "A100",
+			AcceleratorCount: 8,
+			CpuCores:         80,
+			HostMemMiB:       800,
+		},
+	}
+	totalQuota[api.Guaranteed] = api.ComputingQuotaMap{}
+	totalQuota[api.Guaranteed]["A100"] = &api.ComputingQuotaDetail{
+		QuotaComputingItem: api.QuotaComputingItem{
+			QuotaID:          quotaID,
+			Priority:         api.Guaranteed,
+			MachineModel:     "A100",
+			AcceleratorCount: 16,
+			CpuCores:         160,
+			HostMemMiB:       1600,
+		},
+	}
+	totalQuota[api.NonGuaranteed] = api.ComputingQuotaMap{}
+	totalQuota[api.NonGuaranteed]["A100"] = &api.ComputingQuotaDetail{
+		QuotaComputingItem: api.QuotaComputingItem{
+			QuotaID:          quotaID,
+			Priority:         api.NonGuaranteed,
+			MachineModel:     "A100",
+			AcceleratorCount: 8,
+			CpuCores:         80,
+			HostMemMiB:       800,
+		},
+	}
+	used := api.PriorityComputingQuotaMap{}
+	used[api.NonGuaranteed] = api.ComputingQuotaMap{}
+	used[api.NonGuaranteed]["A100"] = &api.ComputingQuotaDetail{
+		QuotaComputingItem: api.QuotaComputingItem{
+			QuotaID:          quotaID,
+			Priority:         api.NonGuaranteed,
+			MachineModel:     "A100",
+			AcceleratorCount: 4,
+			CpuCores:         40,
+			HostMemMiB:       400,
+		},
+	}
+	available := CalculateAvailableQuota(totalQuota, used)
+	suite.Equal(available[api.NonGuaranteed]["A100"].AcceleratorCount, int32(20))
+}

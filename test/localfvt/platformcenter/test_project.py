@@ -692,9 +692,9 @@ class TestProjectManager:
                         },
                         {
                             "machine_model": "A100-2",
-                            "accelerator_count": 4,
-                            "cpu_cores": 240,
-                            "host_mem_mib": "64000"
+                            "accelerator_count": 12,
+                            "cpu_cores": 720,
+                            "host_mem_mib": "192000"
                         }
                     ],
                     "total_computing_quota": [

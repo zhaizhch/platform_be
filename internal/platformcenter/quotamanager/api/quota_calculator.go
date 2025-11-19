@@ -152,10 +152,11 @@ func (pcqm PriorityComputingQuotaMap) SumGuaranteedAndNonGuaranteedQuota() Prior
 	if _, exist := res[NonGuaranteed]; !exist {
 		res[NonGuaranteed] = make(ComputingQuotaMap)
 	}
-	res[NonGuaranteed].Add(res[Guaranteed])
-	for _, quotaItem := range res[NonGuaranteed] {
+	guaranteedRes := res[Guaranteed].DeepCopy()
+	for _, quotaItem := range guaranteedRes {
 		quotaItem.Priority = NonGuaranteed
 	}
+	res[NonGuaranteed].Add(guaranteedRes)
 	return res
 }
 
