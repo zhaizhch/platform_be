@@ -48,8 +48,9 @@ class TestIam:
         assert res_body.user_name == "testuser-12"
         assert res_body.display_name == "TestUser12"
         assert res_body.email == "testuser-12@test.com"
-        assert res_body.global_role_name_list == ["Admin"]
-        assert res_body.global_role_display_name_list == ["平台管理员"]
+        assert res_body.global_role_list[0].id == '1'
+        assert res_body.global_role_list[0].name == "Admin"
+        assert res_body.global_role_list[0].display_name == "平台管理员"
         user_id_12 = res_body.user_id
         print(f"创建用户成功，用户ID：{user_id_12}")
 
@@ -187,8 +188,9 @@ class TestIam:
         assert res_body.user_name == "testuser-13"
         assert res_body.display_name == "TestUser13"
         assert res_body.email == "testuser-13@test.com"
-        assert res_body.global_role_name_list == ["User"]
-        assert res_body.global_role_display_name_list == ["平台用户"]
+        assert res_body.global_role_list[0].id == '11'
+        assert res_body.global_role_list[0].name == "User"
+        assert res_body.global_role_list[0].display_name == "平台用户"
         print(f"创建用户成功！")
 
         print(
@@ -208,10 +210,11 @@ class TestIam:
             headers=header_admin,
         )
         assert status == 200
-        assert res_body.user_info_list[0].global_role_name_list == [
-            "Admin",
-            "PlatformReportingAnalyst",
-        ]
+        assert len(res_body.user_info_list[0].global_role_list) == 2
+        assert res_body.user_info_list[0].global_role_list[0].id in['1','2']
+        assert res_body.user_info_list[0].global_role_list[0].name in ["Admin","PlatformReportingAnalyst"]
+        assert res_body.user_info_list[0].global_role_list[1].id in['1','2']
+        assert res_body.user_info_list[0].global_role_list[1].name in ["Admin","PlatformReportingAnalyst"]
         print(f"更新用户成功!")
 
         print(f"✅ 更新普通用户 testuser-13的全局角色为空：")
@@ -228,7 +231,7 @@ class TestIam:
             headers=header_admin,
         )
         assert status == 200
-        assert res_body.user_info_list[0].global_role_name_list == ["User"]
+        assert res_body.user_info_list[0].global_role_list[0].name == "User"
         print(f"更新用户成功!")
 
         print(f"✅ guest用户创建用户：")
@@ -331,6 +334,13 @@ class TestIam:
         )
         assert status == 403
         print(f"guest用户无权限更新其他用户的全局角色！")
+
+        # 查询指定用户，返回所有级别角色
+        status, _, res_body = client.get(
+            f"/api/v2/iam/users/5", headers=header_admin
+        )
+        assert set(res_body.role_name_list) == set(["User", "OrganizationAdmin", "ProjectAdmin","QueueUser"])
+        print(f"查询指定用户成功!")
 
         print(f"=================IAM用户生命周期测试 End =================")
 
