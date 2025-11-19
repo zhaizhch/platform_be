@@ -520,3 +520,32 @@ func (m *InternalQuotaManager) ListStorageQuotas(ctx context.Context,
 		StorageQuotaMap: reply,
 	}, nil
 }
+
+// GetUserStorageQuota get user's storage quota
+func (m *InternalQuotaManager) GetUserStorageQuota(ctx context.Context,
+	request *pbcenter.GetUserStorageQuotaRequest,
+) (*pbcenter.GetUserStorageQuotaResponse, error) {
+	logger := trace.GetLogger(ctx)
+	userNodeID := node.GetUserStorageID(types.MustParseUUID(request.ProjectId), request.UserId)
+	userCapabilityStorageNode := m.storageQuotaCache.GetCapabilityRootNode().FindNodeByID(userNodeID)
+	// 如果某个user的存储配额没找到，则直接跳过
+	if userCapabilityStorageNode == nil {
+		logger.Error("user storage quota node not found", zap.String("userNodeID", userNodeID))
+		return nil, errors.NewRPCErrorf(codes.QueryQuotaErr,
+			"user storage quota node not found, userNodeID: %s", userNodeID)
+	}
+	reply := &pbcenter.GetUserStorageQuotaResponse{
+		Quota: &pbcenter.UserStorageQuota{
+			DevelopmentStorageQuotaGib: userCapabilityStorageNode.GetQuota().DevelopmentStorageQuotaGiB,
+			AssetStorageQuotaGib:       userCapabilityStorageNode.GetQuota().AssetStorageQuotaGiB,
+		},
+	}
+	usedNode := m.storageQuotaCache.GetUsedRootNode().FindNodeByID(userNodeID)
+	if usedNode != nil {
+		reply.Used = &pbcenter.UserStorageQuota{
+			DevelopmentStorageQuotaGib: 0,
+			AssetStorageQuotaGib:       commonapi.BytesToGiB(usedNode.GetQuota().AssetStorageUsedBytes),
+		}
+	}
+	return reply, nil
+}

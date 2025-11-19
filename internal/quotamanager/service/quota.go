@@ -252,3 +252,10 @@ func (s *QuotaManagerService) ListQueueComputingQuota(ctx context.Context,
 ) (*pbcenter.ListQueueComputingQuotaResponse, error) {
 	return s.manager.ListQueueComputingQuota(ctx, request.ProjectId)
 }
+
+// GetUserStorageUsage gets the user storage usage for a given request.
+func (s *QuotaManagerService) GetUserStorageUsage(ctx context.Context,
+	req *pbcenter.GetUserStorageQuotaRequest,
+) (*pbcenter.GetUserStorageQuotaResponse, error) {
+	return s.manager.GetUserStorageQuota(ctx, req)
+}

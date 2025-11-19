@@ -109,6 +109,13 @@ service QuotaManagerService{
       get : "/api/v2/physical_storage_size"
     };
   }
+
+  // 获得个人的共享存储
+  rpc GetUserStorageUsage(GetUserStorageQuotaRequest)returns(GetUserStorageQuotaResponse){
+    option (google.api.http) = {
+      get : "/api/v2/storage_quota/{project_id}/user/{user_id}"
+    };
+  }
 }
 
 message CreateQuotaRequest{ // 创建配额请求
@@ -291,3 +298,16 @@ message GetPhysicalStorageSizeResponse{
   int64 physical_storage_size_gib = 1; // 物理存储大小，单位GiB
 }
 
+// 获取个人的共享存储请求
+message GetUserStorageQuotaRequest{
+  aipilot.v2.common.Header header= 1;
+
+  int64 user_id = 2 [(validate.rules).int64 = {gte : 1}]; // 用户ID
+  string project_id = 3 [(validate.rules).string = {uuid: true, ignore_empty: false}]; // 项目ID
+}
+
+// 获取个人的共享存储响应
+message GetUserStorageQuotaResponse{
+  UserStorageQuota quota = 1; // 用户存储配额信息
+  UserStorageQuota used = 2; // 用户已使用存储配额信息
+}

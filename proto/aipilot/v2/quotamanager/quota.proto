@@ -53,6 +53,9 @@ service QuotaManagerService{
   // 列举队列计算配额
   rpc ListQueueComputingQuota(platformcenter.quotamanager.ListQueueComputingQuotaRequest)
       returns (platformcenter.quotamanager.ListQueueComputingQuotaResponse){}
+  // 获得个人的共享存储
+  rpc GetUserStorageUsage(platformcenter.quotamanager.GetUserStorageQuotaRequest)
+      returns(platformcenter.quotamanager.GetUserStorageQuotaResponse){}
 }
 
 message PreCheckQuotaRequest{ // 预检测job的资源申请是否合规的请求

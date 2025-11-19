@@ -25,6 +25,17 @@ func build() *FakeQMClient {
 // FakeQMClient fake qm client
 type FakeQMClient struct{}
 
+// GetUserStorageUsage gets user storage usage
+func (fqm *FakeQMClient) GetUserStorageUsage(ctx context.Context,
+	in *quotamanager.GetUserStorageQuotaRequest,
+	opts ...grpc.CallOption,
+) (*quotamanager.GetUserStorageQuotaResponse, error) {
+	_ = ctx
+	_ = in
+	_ = opts
+	return nil, nil
+}
+
 // ListQueueComputingQuota lists queue computing quota
 func (fqm *FakeQMClient) ListQueueComputingQuota(ctx context.Context,
 	in *quotamanager.ListQueueComputingQuotaRequest,
