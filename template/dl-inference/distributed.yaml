@@ -43,7 +43,7 @@ spec:
       annotations:
         ray.io/overwrite-container-cmd: "true"
     spec:
-      rayVersion: "2.10.0"
+      rayVersion: "2.48.0"
       headGroupSpec:
         rayStartParams:
           dashboard-host: "0.0.0.0"
@@ -71,16 +71,11 @@ spec:
                 command: ["/bin/bash", "-c"]
                 args:
                   - >
-                    ulimit -n 65536 &&
-                    echo "[INFO] Starting Ray head node..." &&
-                    eval "$KUBERAY_GEN_RAY_START_CMD" &
+                    ulimit -n 65536;
+                    $KUBERAY_GEN_RAY_START_CMD &
 
-                    echo "[INFO] Waiting for Ray dashboard to be ready..." &&
-                    until curl --max-time 5 --fail http://127.0.0.1:8265 > /dev/null 2>&1; do
-                      echo "[WAITING] $(date -u +'%Y-%m-%dT%H:%M:%SZ') - Ray dashboard not ready yet...";
-                      sleep 2;
-                    done &&
-                    echo "[SUCCESS] Ray dashboard is available!" && /opt/uci/ai-platform/launcher/dlserv.sh
+                    sh -c "$KUBERAY_GEN_WAIT_FOR_RAY_NODES_CMDS";
+                    /opt/uci/ai-platform/launcher/dlserv.sh
                 env:
                   - name: GLOO_SOCKET_IFNAME
                     value: eth0
@@ -202,9 +197,8 @@ spec:
                   command: [ "/bin/bash", "-c" ]
                   args:
                     - >
-                      ulimit -n 65536 &&
-                      eval "$KUBERAY_GEN_RAY_START_CMD --node-ip-address=$MY_POD_IP" &&
-                      tail -f /dev/null
+                      ulimit -n 65536;
+                      $KUBERAY_GEN_RAY_START_CMD --node-ip-address=$MY_POD_IP
                   securityContext:
                     capabilities:
                       add:
