@@ -1,11 +1,13 @@
 -- 任务1(RUNNING)
-INSERT INTO jobs (id, owner_id, queue_id, project_id, organization_id, cluster_id, workload_type, 
+INSERT INTO jobs (id, name, owner_id, queue_id, queue_name, project_id, organization_id, cluster_id, workload_type, 
 workload_id, priority, created_at, updated_at, deleted_at, state, state_reason, state_message, 
 ready_replicas, started_at, finished_at, latest_op_id, k8s_objects, job_quota_request_detail)
  VALUES (
     '019a5d88-2a83-786c-bca8-e5ad25296bb9', 
+    'job1',
     5, 
     '4d5e6f7a-8b9c-4012-d3e4-f5a6b7c8d9e0', 
+    'queue112',
     'b2c3d4e5-f6a7-4891-bcde-f23456789012', 
     'a1b2c3d4-e5f6-4890-abcd-ef1234567890', 
     '00000000-0000-0000-0000-000000000000', 
@@ -61,13 +63,15 @@ VALUES (
 ) ON CONFLICT (id) DO NOTHING;
 
 -- 任务2(STOPPED)
-INSERT INTO jobs (id, owner_id, queue_id, project_id, organization_id, cluster_id, workload_type, 
+INSERT INTO jobs (id, name, owner_id, queue_id, queue_name, project_id, organization_id, cluster_id, workload_type, 
 workload_id, priority, created_at, updated_at, deleted_at, state, state_reason, state_message, 
 ready_replicas, started_at, finished_at, latest_op_id, k8s_objects, job_quota_request_detail)
 VALUES (
     '019a5dad-96b2-7673-9692-079f29bb9ca2', 
+    'job2',
     5, 
     '4d5e6f7a-8b9c-4012-d3e4-f5a6b7c8d9e0', 
+    'queue112',
     'b2c3d4e5-f6a7-4891-bcde-f23456789012', 
     'a1b2c3d4-e5f6-4890-abcd-ef1234567890', 
     '00000000-0000-0000-0000-000000000000', 

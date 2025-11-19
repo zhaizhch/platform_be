@@ -53,6 +53,10 @@ message JobMeta {
   string cluster_id = 15 [ (validate.rules).string = {ignore_empty : true, uuid : true} ];
   // 任务引用的资源(数据集/模型)列表，用于查询，可空
   repeated VersionedResource resource_refs = 16;
+  // 任务名称
+  string name = 17;
+  // 任务所属队列名称，内部生成，无需输入
+  string queue_name = 18 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // 有版本的资源
@@ -63,6 +67,8 @@ message VersionedResource {
   string version_id = 2 [(validate.rules).string = {uuid : true}];
   // 资源类型
   VersionedResourceType resource_type = 3 [(validate.rules).enum = { defined_only: true, not_in: [0] }];
+  // 模型资源的类型(资源类型为MODEL时有效)，内部生成，无需输入
+  string model_type = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // 资源类型

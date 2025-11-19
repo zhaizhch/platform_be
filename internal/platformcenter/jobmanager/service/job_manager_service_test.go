@@ -9,6 +9,7 @@ import (
 	"os"
 	"reflect"
 	"testing"
+	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/controller/framework"
@@ -20,6 +21,8 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/convert"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/domain"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/repo"
+	modeldomain "gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
 	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	internalpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/jobmanager"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
@@ -84,6 +87,8 @@ func setupDB(t *testing.T) {
 		&domain.Job{},
 		&domain.VersionedResource{},
 		&domain.JobOperation{},
+		&api.Queue{},
+		&modeldomain.ModelEntity{},
 	)
 	dbSuite.SetT(t)
 	dbSuite.SetupSuite()
@@ -91,6 +96,8 @@ func setupDB(t *testing.T) {
 	repo.InitDB(dbSuite.DB())
 	cache.Init()
 	svc.db = repo.DB()
+	createQueue(t)
+	createModel(t)
 }
 
 func cleanDB(t *testing.T) {
@@ -101,6 +108,44 @@ func cleanDB(t *testing.T) {
 	assert.Nil(t, err)
 	err = repo.DB().Exec("DELETE FROM job_resource_relations").Error
 	assert.Nil(t, err)
+}
+
+func createQueue(t *testing.T) *api.Queue {
+	q := &api.Queue{
+		BaseModel: types.BaseModel{
+			ID:        types.MustParseUUID("123e4567-e89b-12d3-a456-426614174016"),
+			CreatedAt: time.Now(),
+		},
+		Name:        "queue-001",
+		Creator:     1,
+		Description: "处于active状态的queue-001",
+		Status:      "active",
+		ProjectID:   types.NewUUID(),
+	}
+	err := svc.db.Create(q).Error
+	assert.Nil(t, err)
+	return q
+}
+
+func createModel(t *testing.T) *modeldomain.ModelEntity {
+	m := &modeldomain.ModelEntity{
+		BaseModel: types.BaseModel{
+			ID:        types.MustParseUUID("8b9c0d1e-2f3a-4456-b7c8-d9e0f1a2b3c4"),
+			CreatedAt: time.Now(),
+		},
+		Name:      "model1",
+		Type:      "LLM",
+		Usage:     "GENERAL",
+		Language:  "EN",
+		CreatorID: 1,
+		OwnerID:   nil,
+		OwnerType: 1, // USER
+		State:     "AVAILABLE",
+		Readme:    "Test model 1",
+	}
+	err := svc.db.Create(m).Error
+	assert.Nil(t, err)
+	return m
 }
 
 func createOneJob(t *testing.T) *domain.Job {
@@ -151,13 +196,14 @@ func basicJobSpecAPI(meta *pb.JobMeta) *pb.JobSpec {
 func basicJobMetaAPI() *pb.JobMeta {
 	return &pb.JobMeta{
 		Id:             types.NewUUID().String(),
+		Name:           "job1",
 		WorkloadType:   commonpb.WorkloadType_INFER,
 		WorkloadId:     types.NewUUID().String(),
 		Priority:       types.High,
 		ClusterId:      types.NewUUID().String(),
 		OrganizationId: types.NewUUID().String(),
 		ProjectId:      types.NewUUID().String(),
-		QueueId:        types.NewUUID().String(),
+		QueueId:        "123e4567-e89b-12d3-a456-426614174016",
 		OwnerId:        1001,
 		ResourceRefs: []*pb.VersionedResource{
 			{
@@ -166,7 +212,7 @@ func basicJobMetaAPI() *pb.JobMeta {
 				ResourceType: pb.VersionedResourceType_DATASET,
 			},
 			{
-				ResourceId:   types.NewUUID().String(),
+				ResourceId:   "8b9c0d1e-2f3a-4456-b7c8-d9e0f1a2b3c4",
 				VersionId:    types.NewUUID().String(),
 				ResourceType: pb.VersionedResourceType_MODEL,
 			},
@@ -466,6 +512,9 @@ func TestListJobs_Filters(t *testing.T) {
 	// 验证结果
 	assert.Nil(t, err)
 	assert.Equal(t, 1, len(resp.Jobs))
+	job1 := resp.Jobs[0]
+	assert.Equal(t, "job1", job1.Metadata.Name)
+	assert.Equal(t, "queue-001", job1.Metadata.QueueName)
 }
 
 func TestListJobs_ExcludeSpec(t *testing.T) {

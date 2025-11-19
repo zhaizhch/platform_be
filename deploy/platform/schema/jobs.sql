@@ -1,8 +1,10 @@
 CREATE TABLE IF NOT EXISTS jobs (
    -- metadata --
    id              uuid      PRIMARY KEY      NOT NULL,
+   name            VARCHAR(255),
    owner_id        BIGINT,
    queue_id        uuid NOT NULL,
+   queue_name      VARCHAR(255),
    project_id      uuid NOT NULL,
    organization_id uuid NOT NULL,
    cluster_id      uuid NOT NULL,
