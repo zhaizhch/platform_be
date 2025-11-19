@@ -2,3 +2,7 @@ common:
   sharefs_root: /public
   sharefs_method: hostpath
   sharefs_total_size: 1000
+
+  rdma:
+    resource: rdma/hca_shared_devices_m
+    unit: 1

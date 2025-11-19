@@ -202,7 +202,14 @@ type MinioConfig struct {
 
 // CommonConfig Platform通用配置
 type CommonConfig struct {
-	SharefsRoot      string `mapstructure:"sharefs_root"`
-	SharefsMethod    string `mapstructure:"sharefs_method"`
-	SharefsTotalSize int    `mapstructure:"sharefs_total_size"` // in GB
+	SharefsRoot      string           `mapstructure:"sharefs_root"`
+	SharefsMethod    string           `mapstructure:"sharefs_method"`
+	SharefsTotalSize int              `mapstructure:"sharefs_total_size"` // in GB
+	RDMA             CommonRDMAConfig `mapstructure:"rdma"`
+}
+
+// CommonRDMAConfig 通用RDMA配置
+type CommonRDMAConfig struct {
+	Resource string `mapstructure:"resource"`
+	Unit     int32  `mapstructure:"unit"`
 }
