@@ -11,10 +11,9 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/entity"
 	project "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
-	internalapi2 "gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/internalapi"
+	traininternal "gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/internalapi"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/batchmanager"
 
@@ -29,6 +28,7 @@ func CheckHeaderAndCreatePermissions(
 	header *pbcommon.Header,
 	queueID types.UUID,
 	jobType string,
+	priority string,
 ) (*api.HeaderAndPermissionCheckResult, error) {
 	// 1. 校验并解析请求对象，获得项目ID
 	if err := types.ValidateHeader(header, true, true, false, true); err != nil {
@@ -44,7 +44,7 @@ func CheckHeaderAndCreatePermissions(
 	permissionCode := api.PermissionViewProjectMeta
 
 	// 2. 对project/queue 进行鉴权 判断是否可以使用该队列
-	queueName, err := internalapi2.CheckQueueWithParentID(db,
+	queueName, err := traininternal.CheckQueueWithParentID(db,
 		types.MustParseUUID(header.GetContext().GetProjectId()),
 		queueID)
 	if err != nil {
@@ -53,7 +53,9 @@ func CheckHeaderAndCreatePermissions(
 	}
 
 	// 3. 对project/user 进行鉴权
-	allowManage, err := internalapi.CheckManagementPermissions(db, header, permissionCode)
+	permission := traininternal.CheckQueuePermission(queueID, priority)
+	allowManage, err := traininternal.CheckManagementPermissions(db, header, permissionCode,
+		&permission, true)
 	if err != nil {
 		logger.Errorf("check auth failed: %v", err)
 		return nil, errors.NewRPCErrorf(codes.TrainExternalServiceError, "auth service occurs error")
@@ -92,7 +94,8 @@ func CheckHeaderAndManagementPermissions(
 	}
 
 	// 2. 对project进行通用鉴权
-	allowManage, err := internalapi.CheckManagementPermissions(db, header, permissionCode)
+	allowManage, err := traininternal.CheckManagementPermissions(db, header, permissionCode,
+		nil, false)
 	if err != nil {
 		logger.Errorf("check auth failed: %v", err)
 		return nil, errors.NewRPCErrorf(codes.TrainExternalServiceError, "auth service occurs error")
@@ -131,7 +134,7 @@ func CheckHeaderAndListPermissions(
 	}
 
 	// 2. 对用户进行所拥有的权限进行的获取
-	projectList, err := internalapi2.CheckListPermissionsAndGetOrg(db, header, permissionCode)
+	projectList, err := traininternal.CheckListPermissionsAndGetOrg(db, header, permissionCode)
 	if err != nil {
 		logger.Errorf("check auth failed: %v", err)
 		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "permission denied")
@@ -166,7 +169,7 @@ func (h *BatchHandler) convertToPBBatchJobDetail(ctx context.Context,
 	var otherNamesMap map[string]*project.OrgUnitInTree
 	var err error
 
-	names, err = internalapi2.GetNamesByUserIDs(ctx, db, []int64{job.UserID})
+	names, err = traininternal.GetNamesByUserIDs(ctx, db, []int64{job.UserID})
 	if err != nil {
 		zap.S().Errorf("[TrainDetail] failed to get user name: %v", err)
 		return nil, errors.NewRPCErrorf(
@@ -192,7 +195,7 @@ func (h *BatchHandler) convertToPBBatchJobDetail(ctx context.Context,
 		},
 	}
 
-	otherNamesMap, err = internalapi2.GetNamesByTypeIDs(ctx, db, queryArray)
+	otherNamesMap, err = traininternal.GetNamesByTypeIDs(ctx, db, queryArray)
 	if err != nil {
 		zap.S().Errorf("[TrainDetail] failed to get other names: %v", err)
 		return nil, errors.NewRPCErrorf(
@@ -380,13 +383,13 @@ func FillAllNames(ctx context.Context,
 	userIDList []int64,
 	orgList []*project.OrgUnit,
 ) ([]*pb.BatchJobListResponse, error) {
-	names, err := internalapi2.GetNamesByUserIDs(ctx, db, userIDList)
+	names, err := traininternal.GetNamesByUserIDs(ctx, db, userIDList)
 	if err != nil {
 		zap.S().Errorf("[TrainDetail] failed to get user name: %v", err)
 		return nil, errors.NewRPCErrorf(codes.TrainExternalServiceError, "%s", "auth service occurs error:"+err.Error())
 	}
 
-	otherNamesMap, err := internalapi2.GetNamesByTypeIDs(ctx, db, orgList)
+	otherNamesMap, err := traininternal.GetNamesByTypeIDs(ctx, db, orgList)
 	if err != nil {
 		zap.S().Errorf("[TrainDetail] failed to get other names: %v", err)
 		return nil, errors.NewRPCErrorf(codes.TrainExternalServiceError, "%s", "auth service occurs error:"+err.Error())

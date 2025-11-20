@@ -515,7 +515,7 @@ func (h *TrainHandler) CreateFineTuneTask(
 		h.db,
 		req.Header,
 		types.MustParseUUID(req.GetRuntimeConfig().GetQueueId()),
-		jobType,
+		jobType, req.GetRuntimeConfig().GetPriority(),
 	)
 	if err != nil {
 		return nil, err
@@ -629,7 +629,7 @@ func (h *TrainHandler) CreateTrainTask(
 		h.db,
 		req.Header,
 		types.MustParseUUID(req.GetRuntimeConfig().GetQueueId()),
-		jobType,
+		jobType, req.GetRuntimeConfig().GetPriority(),
 	)
 	if err != nil {
 		return nil, err
