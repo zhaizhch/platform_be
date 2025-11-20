@@ -14,6 +14,8 @@ type (
 		JobID types.UUID
 		// ResourceType 资源类型
 		ResourceType ResourceType
+		// ModelType 模型类型，仅当资源类型为MODEL时有效
+		ModelType string
 	}
 
 	// ResourceType 资源类型

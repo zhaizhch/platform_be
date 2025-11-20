@@ -254,6 +254,9 @@ message ListHotModelsRequest {
   // 返回记录数上限，即返回top N的热门模型的N的值
   // 默认值：20
   optional int32 limit_total = 12[(validate.rules).int32.gte = 1];
+  // 仅返回特定类型的热门模型
+  // 参考值：LLM/EMBEDDING/RERANK/MLLM
+  optional string model_type = 13;
 }
 
 // ListHotModelsResponse 列出热门模型响应

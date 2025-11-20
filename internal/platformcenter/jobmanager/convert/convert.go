@@ -50,6 +50,7 @@ func VersionedResources(vrs []domain.VersionedResource) []*pb.VersionedResource 
 			ResourceId:   vrs[i].ResourceID.String(),
 			VersionId:    vrs[i].VersionID.String(),
 			ResourceType: pb.VersionedResourceType(pb.VersionedResourceType_value[string(vrs[i].ResourceType)]),
+			ModelType:    vrs[i].ModelType,
 		})
 	}
 	return output
@@ -59,6 +60,8 @@ func VersionedResources(vrs []domain.VersionedResource) []*pb.VersionedResource 
 func JobMeta(baseModel *types.BaseModel, meta *domain.JobMeta) *pb.JobMeta {
 	return &pb.JobMeta{
 		Id:           baseModel.ID.String(),
+		Name:         meta.Name,
+		QueueName:    meta.QueueName,
 		WorkloadType: commonpb.WorkloadType(commonpb.WorkloadType_value[string(meta.WorkloadType)]),
 		WorkloadId:   meta.WorkloadID.String(),
 		// QuotaId:        meta.QuotaID.String(),
@@ -177,6 +180,8 @@ func JobSpecAPI(specAPI *pb.JobSpec) domain.JobSpec {
 // JobMetaAPI converts JobMetaAPI
 func JobMetaAPI(meta *pb.JobMeta) domain.JobMeta {
 	return domain.JobMeta{
+		Name:         meta.Name,
+		QueueName:    meta.QueueName,
 		WorkloadType: domain.WorkloadType(meta.WorkloadType.String()),
 		WorkloadID:   types.MustParseUUIDContainEmptyStr(meta.WorkloadId),
 		// QuotaID:      types.MustParseUUIDContainEmptyStr(meta.QuotaId),
@@ -201,6 +206,7 @@ func VersionedResourcesAPI(jobID string, vrs []*pb.VersionedResource) []domain.V
 			ResourceID:   types.MustParseUUID(vr.ResourceId),
 			VersionID:    types.MustParseUUID(vr.VersionId),
 			ResourceType: domain.ResourceType(vr.ResourceType.String()),
+			ModelType:    vr.ModelType,
 		})
 	}
 	return output

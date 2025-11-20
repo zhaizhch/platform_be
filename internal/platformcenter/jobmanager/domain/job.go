@@ -34,6 +34,10 @@ func (*Job) TableName() string {
 type (
 	// JobMeta 任务元数据
 	JobMeta struct {
+		// Name 任务名称
+		Name string
+		// QueueName 任务所属队列的名称
+		QueueName string
 		// WorkloadID 负载ID
 		WorkloadID types.UUID
 		// WorkloadType 负载类型

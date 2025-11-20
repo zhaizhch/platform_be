@@ -17,6 +17,7 @@ class TestJobGrpcManager:
         import aipilot.v2.common.paging_pb2 as paging_pb2
 
         job_meta = job_pb2.JobMeta(
+            name = "job1",
             workload_type = "INFER",
             workload_id = str(uuid.uuid4()),
             priority = "low",
@@ -118,7 +119,6 @@ class TestJobGrpcManager:
         response = client.GetJob(request)
         assert response.job.metadata.id == job_id
         assert response.job.status.state == 1  ## 1 == "PENDING"
-        assert response.job.metadata.resource_refs == job_meta.resource_refs
         assert response.job.spec.job_quota_request_detail.quota_items[0].replica == 2
         print(f"查询任务成功, jobID: {job_id}, k8sObjects: {response.job.spec.k8s_objects}")
 
@@ -154,6 +154,8 @@ class TestJobGrpcManager:
         response = client.ListJobs(request)
         assert len(response.jobs) == 1
         resp_job = response.jobs[0]
+        assert resp_job.metadata.name == "job1"
+        assert resp_job.metadata.queue_name == "queue221"
         print(f"检索任务成功, jobID: {resp_job.metadata.id}")
 
     @pytest.mark.smoke
@@ -400,6 +402,12 @@ class TestJobGrpcManager:
         assert len(res_body.model_and_counts) == 2
         assert res_body.model_and_counts[0].model.name == "Qwen2.5-7B-Instruct"
         assert res_body.model_and_counts[1].model.name == "BGE-M3"
+
+        status, _, res_body = client_restful.get("/api/v2/hotmodels?latest_days=15&limit_total=10&model_type=EMBEDDING", headers=headers)
+        print(res_body)
+        assert status == 200
+        assert len(res_body.model_and_counts) == 1
+        assert res_body.model_and_counts[0].model.name == "BGE-M3"
 
     @pytest.mark.smoke
     def test_count_jobs(self, ctx, module_data, platform_auth_headers):

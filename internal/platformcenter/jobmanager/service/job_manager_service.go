@@ -12,6 +12,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/repo"
 	modelinterlnapi "gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/internalapi"
 	modelsvc "gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/service"
+	projectinternal "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	internalpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/jobmanager"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
@@ -40,6 +41,16 @@ func (s *JobManagerService) CreateJob(ctx context.Context, req *pb.CreateJobRequ
 		return nil, errors.NewRPCErrorf(codes.JobSpecInvalid, "CreateJob failed: %v", err)
 	}
 
+	queueName, err := s.getQueueName(types.MustParseUUID(req.Metadata.QueueId))
+	if err != nil {
+		return nil, err
+	}
+	req.Metadata.QueueName = queueName
+
+	if err := s.fillModelTypes(ctx, req.Metadata.ResourceRefs); err != nil {
+		return nil, err
+	}
+
 	resp, err := s.internalJMClient.CreateJob(ctx, req)
 	if err != nil {
 		zap.S().Errorf("CreateJob failed: %v", err)
@@ -47,6 +58,63 @@ func (s *JobManagerService) CreateJob(ctx context.Context, req *pb.CreateJobRequ
 	}
 	zap.S().Infof("CreateJob<%v>", req.Metadata.Id)
 	return resp, nil
+}
+
+func (s *JobManagerService) getQueueName(queueID types.UUID) (string, error) {
+	orgUnitMap, badIDs, err := projectinternal.GetOrgUnitsWithIDs(s.db, []*projectinternal.OrgUnit{
+		{
+			Type: types.QueueLevel,
+			ID:   queueID,
+		},
+	}, false)
+	if err != nil {
+		return "", errors.NewRPCErrorf(codes.CreateJobFailed, "getQueueName failed: %v", err)
+	}
+
+	orgUnit := orgUnitMap[queueID.String()]
+	if orgUnit == nil {
+		return "", errors.NewRPCErrorf(codes.InvalidArguments, "queue %s not found, badIDs: %v", queueID, badIDs)
+	}
+
+	return orgUnit.Name, nil
+}
+
+func (s *JobManagerService) fillModelTypes(ctx context.Context, resources []*pb.VersionedResource) error {
+	var modelIDs []types.UUID
+	for _, resource := range resources {
+		if resource.ResourceType == pb.VersionedResourceType_MODEL {
+			modelIDs = append(modelIDs, types.MustParseUUID(resource.ResourceId))
+		}
+	}
+	modelResp, err := modelinterlnapi.ListModels(ctx, s.db, modelIDs)
+	if err != nil {
+		return errors.NewRPCErrorf(codes.CreateJobFailed, "fillModelTypes failed: %v", err)
+	}
+	if len(modelResp.Models) < len(modelIDs) {
+		var invalidModelIDs []types.UUID
+		for _, modelID := range modelIDs {
+			var found bool
+			for _, model := range modelResp.Models {
+				if model.ID == modelID.String() {
+					found = true
+					break
+				}
+			}
+			if !found {
+				invalidModelIDs = append(invalidModelIDs, modelID)
+			}
+		}
+		return errors.NewRPCErrorf(codes.InvalidArguments, "modelRefs not found in db: %v", invalidModelIDs)
+	}
+
+	for _, resource := range resources {
+		for _, model := range modelResp.Models {
+			if resource.ResourceId == model.ID {
+				resource.ModelType = string(model.Type)
+			}
+		}
+	}
+	return nil
 }
 
 func validateJobSpecAPI(api *pb.JobSpec) error {

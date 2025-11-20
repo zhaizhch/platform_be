@@ -201,7 +201,13 @@ func (j *jobRepo) ListHotModels(ctx context.Context, tx *gorm.DB, req *pb.ListHo
 		limitTotal = int(*req.LimitTotal)
 	}
 	var modelCounts []ModelCount
-	if err := tx.WithContext(ctx).Raw(HotModelsSQL, latestDays, limitTotal).Find(&modelCounts).Error; err != nil {
+	tx = tx.WithContext(ctx).Table("job_resource_relations").Select("resource_id as model_id, count(*) as ref_count")
+	tx = tx.Where("created_at >= CURRENT_DATE - MAKE_INTERVAL(days => ?) and resource_type = ?", latestDays, "MODEL")
+	if req.ModelType != nil {
+		tx = tx.Where("model_type = ?", *req.ModelType)
+	}
+	tx = tx.Group("resource_id").Order("count(*) desc").Limit(limitTotal)
+	if err := tx.Find(&modelCounts).Error; err != nil {
 		return nil, err
 	}
 	return modelCounts, nil
