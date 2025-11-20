@@ -202,6 +202,14 @@ class TestQuotaManager:
         assert status == 200
         assert len(res_body.items) == 2
 
+    #     普通用户也可以查看自己所在项目的所有队列的计算配额（包括自己不在的队列）
+        basic_auth_header = header.get_basic_auth_header("testuser-4","testuser-4")
+        basic_auth_header["In-Management-Mode"] = False
+        status, _, res_body = client.get("/api/v2/queues/computing_quota?"
+                                         "project_id=b2c3d4e5-f6a7-4891-bcde-f23456789012",  headers=basic_auth_header)
+        assert status == 200
+        assert len(res_body.items) == 2
+
     @pytest.mark.smoke
     def test_get_physical_storage_size(self, ctx):
         platformcenter = ctx.grpc_server("PlatformCenter")

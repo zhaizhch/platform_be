@@ -212,7 +212,7 @@ func (s *QuotaManagerService) ListQueueComputingQuota(ctx context.Context,
 ) (*pbcenter.ListQueueComputingQuotaResponse, error) {
 	// 鉴权操作，只有管理员拥有权限
 	if !s.auth(request.GetHeader(), types.MustParseUUID(request.ProjectId),
-		types.ProjectLevel, ViewAction) {
+		types.ProjectLevel, ViewMetaAction) {
 		return nil, errors.NewRPCErrorf(codes.PermissionDenied,
 			"user has no permission to view queue's quota under project(%s)", request.ProjectId)
 	}
