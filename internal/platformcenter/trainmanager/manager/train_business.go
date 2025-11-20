@@ -12,7 +12,6 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
 	project "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 	api2 "gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
@@ -33,6 +32,7 @@ func CheckHeaderAndCreatePermissions(
 	header *pbcommon.Header,
 	queueID types.UUID,
 	jobType api2.JobType,
+	priority string,
 ) (*api.HeaderAndPermissionCheckResult, error) {
 	// 1. 校验并解析请求对象，获得项目ID
 	if err := types.ValidateHeader(header, true, true, false, true); err != nil {
@@ -57,7 +57,9 @@ func CheckHeaderAndCreatePermissions(
 	}
 
 	// 3. 对project/user 进行鉴权
-	allowManage, err := internalapi.CheckManagementPermissions(db, header, permissionCode)
+	permission := traininternal.CheckQueuePermission(queueID, priority)
+	allowManage, err := traininternal.CheckManagementPermissions(db, header, permissionCode,
+		&permission, true)
 	if err != nil {
 		logger.Errorf("check auth failed: %v", err)
 		return nil, errors.NewRPCErrorf(codes.TrainExternalServiceError, "auth service occurs error")
@@ -101,7 +103,8 @@ func CheckHeaderAndManagementPermissions(
 	}
 
 	// 2. 对project进行通用鉴权
-	allowManage, err := internalapi.CheckManagementPermissions(db, header, permissionCode)
+	allowManage, err := traininternal.CheckManagementPermissions(db, header, permissionCode,
+		nil, false)
 	if err != nil {
 		logger.Errorf("check auth failed: %v", err)
 		return nil, errors.NewRPCErrorf(codes.TrainExternalServiceError, "auth service occurs error")

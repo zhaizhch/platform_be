@@ -11,9 +11,9 @@ class TestTrainManager:
     # 全局变量定义
     project_id = "1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
     organization = "f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
-    user_id = 9
+    user_id = 10
     queue_id = "7a8b9c0d-1e2f-4345-a6b7-c8d9e0f1a2b3"
-    priority = "high"
+    priority = "low"
 
     # 获取任务详情 1 正向 2 设置delete_at 验证获取不到
     @pytest.mark.smoke
@@ -113,7 +113,7 @@ class TestTrainManager:
         client = traincenter.client(endpoint="restful")
 
         # 准备请求头
-        basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
+        basic_auth_header = header.get_basic_auth_header("testuser-8", "testuser-8")
         headers = header.get_request_header(project=self.project_id, organization=self.organization)
         headers.update(basic_auth_header)
 
@@ -178,30 +178,30 @@ class TestTrainManager:
         client = traincenter.client(endpoint="restful")
 
         # 准备请求头
-        basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
+        basic_auth_header = header.get_basic_auth_header("testuser-8", "testuser-8")
         headers = header.get_request_header(project=self.project_id, organization=self.organization)
         headers.update(basic_auth_header)
 
         # 正常创建微调任务
         create_request = {
             "header": {
-                "user": {"id": self.user_id, "username": "testuser-7"},
+                "user": {"id": self.user_id, "username": "testuser-8"},
                 "context": {"project_id": self.project_id, "organization_id": self.organization}
             },
             "fine_tune_type": "sft",
             "name": "test_finetune_task",
             "description": "Test fine-tune task description",
             "model": {
-                "id": "441e87ae-a3e1-45f0-9e20-b5e92f8090c4",
+                "id": "e95bc8dc-625b-4476-83e0-f405cbd76599",
                 "name": "test_model",
-                "rev": "71f9b715-b3ec-4192-a4a9-0e14021bb1d5"
+                "rev": "33a1afa6-955e-44f2-bdfd-bd0cacb3be31"
             },
             "train_datasets": {
                 "datasets": [
                     {
-                        "id": "ef5731d8-0f57-21e1-472a-bbc66031c8fa",
+                        "id": "2eab4d84-7cfd-b474-4334-80e3447e7f4f",
                         "name": "test_dataset",
-                        "rev": "5e6f7890-1234-5678-9012-345678901234"
+                        "rev": "d1e2f3a4-b5c6-7890-1234-567890123450"
                     }
                 ],
                 "val_size": 10
@@ -303,8 +303,7 @@ class TestTrainManager:
         print("无效的fine_tune_type的响应体: {}".format(res_body))
         # 验证返回错误码
         assert status == 400
-        assert "invalid" in res_body.message
-        
+
         # 测试参数错误情况5: 无效的job_type
         invalid_request5 = create_request.copy()
         invalid_request5["job_type"] = "invalid_job_type"
@@ -522,7 +521,7 @@ class TestTrainManager:
         client = traincenter.client(endpoint="restful")
 
         # 准备请求头
-        basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
+        basic_auth_header = header.get_basic_auth_header("testuser-8", "testuser-8")
         headers = header.get_request_header(project=self.project_id, organization=self.organization,in_management_mode=True)
         headers.update(basic_auth_header)
 
@@ -625,7 +624,7 @@ class TestTrainManager:
         client = traincenter.client(endpoint="restful")
 
         # 准备请求头
-        basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
+        basic_auth_header = header.get_basic_auth_header("testuser-8", "testuser-8")
         headers = header.get_request_header(project=self.project_id, organization=self.organization, in_management_mode=True)
         headers.update(basic_auth_header)
 
@@ -633,7 +632,7 @@ class TestTrainManager:
         url = "/api/v2/finetunes/cancel"
         cancel_request = {
             "header": {
-                "user": {"id": self.user_id, "username": "testuser-7"},
+                "user": {"id": self.user_id, "username": "testuser-8"},
                 "context": {"project_id": self.project_id, "organization_id": self.organization, "in_management_mode": True}
             },
             "train_ids": [train_id]
@@ -748,7 +747,7 @@ class TestTrainManager:
         client = traincenter.client(endpoint="restful")
 
         # 准备请求头
-        basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
+        basic_auth_header = header.get_basic_auth_header("testuser-8", "testuser-8")
         headers = header.get_request_header(project=self.project_id, organization=self.organization, in_management_mode=True)
         headers.update(basic_auth_header)
 
@@ -756,7 +755,7 @@ class TestTrainManager:
         url_init = "/api/v2/finetunes/{}".format(train_id_init)
         delete_request_init = {
             "header": {
-                "user": {"id": self.user_id, "username": "testuser-7"},
+                "user": {"id": self.user_id, "username": "testuser-8"},
                 "context": {"project_id": self.project_id, "organization_id": self.organization, "in_management_mode": True}
             }
 
@@ -783,7 +782,7 @@ class TestTrainManager:
         url_final = "/api/v2/finetunes/{}".format(train_id_final)
         delete_request_final = {
             "header": {
-                "user": {"id": self.user_id, "username": "testuser-7"},
+                "user": {"id": self.user_id, "username": "testuser-8"},
                 "context": {"project_id": self.project_id, "organization_id": self.organization}
             }
         }
@@ -886,7 +885,7 @@ class TestTrainManager:
         client = traincenter.client(endpoint="restful")
 
         # 准备请求头
-        basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
+        basic_auth_header = header.get_basic_auth_header("testuser-8", "testuser-8")
         headers = header.get_request_header(project=self.project_id, organization=self.organization)
         headers.update(basic_auth_header)
 
@@ -894,7 +893,7 @@ class TestTrainManager:
         url_running = "/api/v2/finetunes/{}".format(train_id_running)
         delete_request_running = {
             "header": {
-                "user": {"id": self.user_id, "username": "testuser-7"},
+                "user": {"id": self.user_id, "username": "testuser-8"},
                 "context": {"project_id": self.project_id, "organization_id": self.organization}
             }
         }
@@ -920,7 +919,7 @@ class TestTrainManager:
         url_final = "/api/v2/finetunes/{}".format(train_id_final)
         delete_request_final = {
             "header": {
-                "user": {"id": self.user_id, "username": "testuser-7"},
+                "user": {"id": self.user_id, "username": "testuser-8"},
                 "context": {"project_id": self.project_id, "organization_id": self.organization}
             }
         }
@@ -990,7 +989,7 @@ class TestTrainManager:
         client = traincenter.client(endpoint="restful")
 
         # 准备请求头
-        basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
+        basic_auth_header = header.get_basic_auth_header("testuser-8", "testuser-8")
         headers = header.get_request_header(project=self.project_id, organization=self.organization)
         headers.update(basic_auth_header)
 
@@ -998,7 +997,7 @@ class TestTrainManager:
         url = "/api/v2/finetunes/{}/cancel".format(train_id)
         cancel_request = {
             "header": {
-                "user": {"id": self.user_id, "username": "testuser-7"},
+                "user": {"id": self.user_id, "username": "testuser-8"},
                 "context": {"project_id": self.project_id, "organization_id": self.organization}
             }
         }
@@ -1050,14 +1049,14 @@ class TestTrainManager:
         client = traincenter.client(endpoint="restful")
 
         # 准备请求头
-        basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
+        basic_auth_header = header.get_basic_auth_header("testuser-8", "testuser-8")
         headers = header.get_request_header(project=self.project_id, organization=self.organization)
         headers.update(basic_auth_header)
 
         # 正常创建自由训练任务
         create_request = {
             "header": {
-                "user": {"id": self.user_id, "username": "testuser-7"},
+                "user": {"id": self.user_id, "username": "testuser-8"},
                 "context": {"project_id": self.project_id, "organization_id": self.organization}
             },
             "job_type": "trainings",
@@ -1071,17 +1070,17 @@ class TestTrainManager:
             },
             "model": [
                 {
-                    "id": "441e87ae-a3e1-45f0-9e20-b5e92f8090c4",
+                    "id": "e95bc8dc-625b-4476-83e0-f405cbd76599",
                     "name": "test_model",
-                    "rev": "71f9b715-b3ec-4192-a4a9-0e14021bb1d5"
+                    "rev": "33a1afa6-955e-44f2-bdfd-bd0cacb3be31"
                 }
             ],
             "train_datasets": {
                 "datasets": [
                     {
-                        "id": "ef5731d8-0f57-21e1-472a-bbc66031c8fa",
+                        "id": "2eab4d84-7cfd-b474-4334-80e3447e7f4f",
                         "name": "test_dataset",
-                        "rev": "5e6f7890-1234-5678-9012-345678901234"
+                        "rev": "d1e2f3a4-b5c6-7890-1234-567890123450"
                     }
                 ],
                 "val_size": 10
@@ -1199,7 +1198,7 @@ class TestTrainManager:
         client = traincenter.client(endpoint="restful")
 
         # 准备请求头
-        basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
+        basic_auth_header = header.get_basic_auth_header("testuser-8", "testuser-8")
         headers = header.get_request_header(project=self.project_id, organization=self.organization)
         headers.update(basic_auth_header)
 

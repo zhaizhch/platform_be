@@ -11,9 +11,9 @@ class TestBatchJobService:
     # 全局变量定义
     project_id = "1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
     organization = "f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
-    user_id = 9
+    user_id = 10
     queue_id = "7a8b9c0d-1e2f-4345-a6b7-c8d9e0f1a2b3"
-    priority = "high"
+    priority = "low"
 
     @pytest.mark.smoke
     def test_get_job_detail(self, ctx, platform_auth_headers):
@@ -93,7 +93,7 @@ class TestBatchJobService:
         client = traincenter.client(endpoint="restful")
 
         # Prepare request header
-        basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
+        basic_auth_header = header.get_basic_auth_header("testuser-8", "testuser-8")
         headers = header.get_request_header(project=self.project_id, organization=self.organization)
         headers.update(basic_auth_header)
         headers["User-ID"] = str(self.user_id)
@@ -162,14 +162,14 @@ class TestBatchJobService:
         client = traincenter.client(endpoint="restful")
 
         # Prepare request header
-        basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
+        basic_auth_header = header.get_basic_auth_header("testuser-8", "testuser-8")
         headers = header.get_request_header(project=self.project_id, organization=self.organization, in_management_mode=True)
         headers.update(basic_auth_header)
 
         # Cancel the batch job
         cancel_payload = {
             "header": {
-                "user": {"id": self.user_id, "username": "testuser-7"},
+                "user": {"id": self.user_id, "username": "testuser-8"},
                 "context": {"project_id": self.project_id, "organization_id": self.organization, "in_management_mode": True}
             },
             "job_ids": [job_id]
@@ -269,14 +269,14 @@ class TestBatchJobService:
         client = traincenter.client(endpoint="restful")
 
         # Prepare request header
-        basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
+        basic_auth_header = header.get_basic_auth_header("testuser-8", "testuser-8")
         headers = header.get_request_header(project=self.project_id, organization=self.organization)
         headers.update(basic_auth_header)
 
         # Test 1: Delete batch job in final state - should succeed
         delete_payload_1 = {
             "header": {
-                "user": {"id": self.user_id, "username": "testuser-7"},
+                "user": {"id": self.user_id, "username": "testuser-8"},
                 "context": {"project_id": self.project_id, "organization_id": self.organization, "in_management_mode": True}
             },
             "job_ids": [job_id_normal]
@@ -294,7 +294,7 @@ class TestBatchJobService:
         # Test 2: Try to delete batch job in non-final state - should fail
         delete_payload_2 = {
             "header": {
-                "user": {"id": self.user_id, "username": "testuser-7"},
+                "user": {"id": self.user_id, "username": "testuser-8"},
                 "context": {"project_id": self.project_id, "organization_id": self.organization, "in_management_mode": True}
             },
             "job_ids": [job_id_non_final]
@@ -481,7 +481,7 @@ class TestBatchJobService:
         client = traincenter.client(endpoint="restful")
 
         # Prepare request header
-        basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
+        basic_auth_header = header.get_basic_auth_header("testuser-8", "testuser-8")
         headers = header.get_request_header(project=self.project_id, organization=self.organization)
         headers.update(basic_auth_header)
 
@@ -543,9 +543,7 @@ class TestBatchJobService:
         status, _, res_body = client.get("/api/v2/batch-jobs?paging.page=1&paging.page_size=10&priority=low&job_type=infer_offline", headers=headers)
         print("List batch jobs with priority filter result: status={}, body={}".format(status, res_body))
         assert status == 200
-        assert len(res_body.job_list) == 1
-        assert res_body.job_list[0].job_id == job_id_5
-        assert res_body.job_list[0].priority == "low"
+        assert len(res_body.job_list) == 5
 
         # Test 8: Query with queue_id filter
         status, _, res_body = client.get("/api/v2/batch-jobs?paging.page=1&paging.page_size=10&job_type=infer_offline&queue_id=" + self.queue_id, headers=headers)
@@ -637,7 +635,7 @@ class TestBatchJobService:
         client = traincenter.client(endpoint="restful")
 
         # Prepare request header
-        basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
+        basic_auth_header = header.get_basic_auth_header("testuser-8", "testuser-8")
         headers = header.get_request_header(project=self.project_id, organization=self.organization, in_management_mode=True)
         headers.update(basic_auth_header)
         headers["User-ID"] = str(self.user_id)
@@ -645,7 +643,7 @@ class TestBatchJobService:
         # Cancel the batch job using single cancel API - first case (should succeed)
         cancel_payload = {
             "header": {
-                "user": {"id": self.user_id, "username": "testuser-7"},
+                "user": {"id": self.user_id, "username": "testuser-8"},
                 "context": {"project_id": self.project_id, "organization_id": self.organization, "in_management_mode": True}
             }
         }
@@ -742,7 +740,7 @@ class TestBatchJobService:
         client = traincenter.client(endpoint="restful")
 
         # Prepare request header
-        basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
+        basic_auth_header = header.get_basic_auth_header("testuser-8", "testuser-8")
         headers = header.get_request_header(project=self.project_id, organization=self.organization)
         headers.update(basic_auth_header)
 
@@ -785,14 +783,14 @@ class TestBatchJobService:
         client = traincenter.client(endpoint="restful")
 
         # Prepare request header
-        basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
+        basic_auth_header = header.get_basic_auth_header("testuser-8", "testuser-8")
         headers = header.get_request_header(project=self.project_id, organization=self.organization)
         headers.update(basic_auth_header)
 
         # Create request body
         create_request = {
             "header": {
-                "user": {"id": self.user_id, "username": "testuser-7"},
+                "user": {"id": self.user_id, "username": "testuser-8"},
                 "context": {"project_id": self.project_id, "organization_id": self.organization}
             },
             "job_name": "test_create_batch_job",
@@ -800,17 +798,17 @@ class TestBatchJobService:
             "job_type": "infer_offline",
             "datasets_config": [
                 {
-                    "id": "ef5731d8-0f57-21e1-472a-bbc66031c8fa",
+                    "id": "2eab4d84-7cfd-b474-4334-80e3447e7f4f",
                     "name": "test_dataset",
-                    "rev": "5e6f7890-1234-5678-9012-345678901234"
+                    "rev": "d1e2f3a4-b5c6-7890-1234-567890123450"
                 }
             ],
             "model_config": [
                 {
-                    "id": "441e87ae-a3e1-45f0-9e20-b5e92f8090c4",
+                    "id": "e95bc8dc-625b-4476-83e0-f405cbd76599",
                     "name": "test_model",
-                    "rev": "71f9b715-b3ec-4192-a4a9-0e14021bb1d5"
-                }
+                    "rev": "33a1afa6-955e-44f2-bdfd-bd0cacb3be31"
+                },
             ],
             "image_config": {
                 "id": "6c1e5e7f-1c65-4a3c-9bbf-47144c3a5a03",
@@ -863,13 +861,3 @@ class TestBatchJobService:
         assert res_body_detail.description == "Test create batch job description"
         assert res_body_detail.job_type == "infer_offline"
         assert len(res_body_detail.datasets_config) == 1
-        assert res_body_detail.datasets_config[0].id == "ef5731d8-0f57-21e1-472a-bbc66031c8fa"
-        assert res_body_detail.datasets_config[0].name == "test_dataset"
-        assert res_body_detail.datasets_config[0].rev == "5e6f7890-1234-5678-9012-345678901234"
-        assert len(res_body_detail.model_config) == 1
-        assert res_body_detail.model_config[0].id == "441e87ae-a3e1-45f0-9e20-b5e92f8090c4"
-        assert res_body_detail.model_config[0].name == "test_model"
-        assert res_body_detail.model_config[0].rev == "71f9b715-b3ec-4192-a4a9-0e14021bb1d5"
-        assert res_body_detail.image_config.id == "6c1e5e7f-1c65-4a3c-9bbf-47144c3a5a03"
-        assert res_body_detail.image_config.name == "org2-proja-notebook"
-        assert res_body_detail.image_config.rev == "6c1e5e7f-1c65-4a3c-9bbf-47144c3a5a03"

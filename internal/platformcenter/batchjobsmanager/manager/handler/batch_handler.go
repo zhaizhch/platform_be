@@ -506,6 +506,7 @@ func (h *BatchHandler) CreateBatchJob(
 		req.Header,
 		types.MustParseUUID(req.GetRuntimeConfig().GetQueueId()),
 		req.GetJobType(),
+		req.GetRuntimeConfig().GetPriority(),
 	)
 	if err != nil {
 		return nil, err

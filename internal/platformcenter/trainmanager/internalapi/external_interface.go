@@ -150,11 +150,11 @@ func GenerateSecret(ctx context.Context,
 	trainID string, authClient pbauth.AuthServiceClient,
 ) (*pbauth.TaskAPIKeyResponse, error) {
 	logger := trace.GetLogger(ctx)
-	config := trainutils.GetTrainConfig()
+	trainConfig := trainutils.GetTrainConfig()
 	request := &pbauth.CreateTaskAPIKeyRequest{
 		Header:      util.CreateServiceHeader(),
 		TaskId:      trainID,
-		ValidPeriod: config.Basic.TrainExpired,
+		ValidPeriod: trainConfig.Basic.TrainExpired,
 	}
 
 	resp, err := authClient.CreateTaskAPIKey(context.Background(), request)
@@ -166,6 +166,66 @@ func GenerateSecret(ctx context.Context,
 		return nil, errors.NewRPCErrorf(codes.TrainExternalServiceError, "secret generate error: %v", err)
 	}
 	return resp, nil
+}
+
+// CheckManagementPermissions IAM 检查用户是否具备某个权限
+// 删除/取消使用
+func CheckManagementPermissions(db *gorm.DB,
+	header *pbcommon.Header,
+	userAuthCode api.PlatformPermission,
+	otherPermission *auth.VerifyPermissionItem,
+	needFrozenState bool,
+) (bool, error) {
+	permissionList := []auth.VerifyPermissionItem{
+		{
+			OrgUnit: project.OrgUnit{
+				Type: types.ProjectLevel,
+				ID:   types.MustParseUUID(header.GetContext().GetProjectId()),
+			},
+			PermissionIDs: []int64{
+				api.PermissionIDMap[userAuthCode],
+			},
+		},
+	}
+	if otherPermission != nil {
+		permissionList = append(permissionList, *otherPermission)
+	}
+
+	// 最后一个参数为 关注当前项目是否冻结
+	pass, lacks, err := auth.VerifyPermissions(
+		db,
+		header.GetUser().GetId(),
+		permissionList,
+		header.GetContext().GetInManagementMode(),
+		needFrozenState,
+	)
+
+	zap.S().Info("CheckManagementPermissions",
+		zap.Any("permissionList", permissionList),
+		zap.Any("pass", pass),
+		zap.Any("lacks", lacks),
+		zap.Any("err", err),
+	)
+	return pass, err
+}
+
+// CheckQueuePermission IAM 检查用户是否具备queue权限
+func CheckQueuePermission(queueID types.UUID, priority string) auth.VerifyPermissionItem {
+	var queueAuthCode api.PlatformPermission
+	if priority == types.High {
+		queueAuthCode = api.PermissionUseQueueHighPriorityQuota
+	} else {
+		queueAuthCode = api.PermissionUseQueueQuota
+	}
+	return auth.VerifyPermissionItem{
+		OrgUnit: project.OrgUnit{
+			Type: types.QueueLevel,
+			ID:   queueID,
+		},
+		PermissionIDs: []int64{
+			api.PermissionIDMap[queueAuthCode],
+		},
+	}
 }
 
 /*************************************  配额相关接口 **/
