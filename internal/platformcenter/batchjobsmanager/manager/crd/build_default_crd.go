@@ -115,9 +115,11 @@ func buildReplicaSpec(
 	machineModel *pbquota.PhysicalMachineModel,
 ) error {
 	templateSpec.Template.ObjectMeta.Labels = jobLabels
+	commonConfig := config.GetConfig().Common
 
 	if err := buildModelAndDatasets(&templateSpec.Template.Spec.Volumes,
-		&templateSpec.Template.Spec.Containers[0].VolumeMounts, req, trainConfig.Basic.Root, trainConfig.Pod.PVCName, batchJob); err != nil {
+		&templateSpec.Template.Spec.Containers[0].VolumeMounts, req, commonConfig.SharefsMethod, trainConfig.Pod.PVCName,
+		batchJob); err != nil {
 		zap.S().Errorf("[Kubeflow Template] Failed to set %s model mounts: %v", role, err)
 		return fmt.Errorf("failed to set %s model mounts: %w", role, err)
 	}

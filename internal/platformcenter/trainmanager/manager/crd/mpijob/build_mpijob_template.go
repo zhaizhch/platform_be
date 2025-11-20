@@ -46,7 +46,7 @@ func buildReplicaSpec(
 	templateSpec.Template.ObjectMeta.Labels = jobLabels
 
 	if err := buildModelAndDatasets(&templateSpec.Template.Spec.Volumes,
-		&templateSpec.Template.Spec.Containers[0].VolumeMounts, req, trainConfig.Basic.Root, trainConfig.Basic.SimNtPath, trainConfig.Pod.PVCName, trainDetail); err != nil {
+		&templateSpec.Template.Spec.Containers[0].VolumeMounts, req, trainConfig.Basic.SimNtPath, trainDetail); err != nil {
 		zap.S().Errorf("[Kubeflow Template] Failed to set %s model mounts: %v", role, err)
 		return fmt.Errorf("failed to set %s model mounts: %w", role, err)
 	}

@@ -8,6 +8,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/manager/crd"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/trainutils"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/trainmanager"
 
 	"go.uber.org/zap"
@@ -32,7 +33,7 @@ func buildMetadata(req *pb.CreateTrainingsTaskRequest,
 
 // buildModelAndDatasets mounts model and dataset volumes
 func buildModelAndDatasets(jobVolumes *[]corev1.Volume, jobVolumesMounts *[]corev1.VolumeMount,
-	req *pb.CreateTrainingsTaskRequest, root, simntpath, pvcName string, trainDetail *entity.TrainDetailEntity,
+	req *pb.CreateTrainingsTaskRequest, simntpath string, trainDetail *entity.TrainDetailEntity,
 ) error {
 	if req == nil {
 		zap.S().Error("[Kubeflow Template] req is nil")
@@ -43,36 +44,18 @@ func buildModelAndDatasets(jobVolumes *[]corev1.Volume, jobVolumesMounts *[]core
 		return fmt.Errorf("req.DatasetPVC is empty")
 	}
 
-	// Add model volumes - support multiple models or no models (optional)
-	modelVolumes, modelVolumeMounts, err := crd.BuildModelVolumesAndMounts(trainDetail)
+	// Add model/dataset/share
+	trainConfig := trainutils.GetTrainConfig()
+	commonConfig := config.GetConfig().Common
+	volumes, volumesMounts, err := crdCommnon.BuildVolumeAndVolumeMount(req.GetHeader(),
+		trainDetail.TrainResults.ModelRevisions, trainDetail.TrainResults.DatasetVersionInfo,
+		commonConfig.SharefsMethod, trainConfig.Pod.PVCName, trainDetail.TrainID.String())
 	if err != nil {
-		zap.S().Error("[Kubeflow Template] Failed to build model volumes", zap.Error(err))
-		return fmt.Errorf("failed to build model volumes: %w", err)
+		zap.S().Error("[Kubeflow Template] Failed to build volume", zap.Error(err))
+		return fmt.Errorf("failed to build volume: %w", err)
 	}
-	*jobVolumes = append(*jobVolumes, modelVolumes...)
-	*jobVolumesMounts = append(*jobVolumesMounts, modelVolumeMounts...)
-
-	// Add model result volume
-	modelResultVolume, modelResultVolumeMount, err := crd.BuildModelResultVolumeAndMount(
-		trainDetail,
-		root,
-		pvcName,
-	)
-	if err != nil {
-		zap.S().Error("[Kubeflow Template] Failed to build model result volume", zap.Error(err))
-		return fmt.Errorf("failed to build model result volume: %w", err)
-	}
-	if modelResultVolume != nil && modelResultVolumeMount != nil {
-		*jobVolumes = append(*jobVolumes, *modelResultVolume)
-		*jobVolumesMounts = append(*jobVolumesMounts, *modelResultVolumeMount)
-	}
-
-	// Add datasets volume
-	_, _, err = crd.BuildDatasetsVolumeAndMount(jobVolumes, jobVolumesMounts, trainDetail)
-	if err != nil {
-		zap.S().Error("[Kubeflow Template] Failed to build datasets volume", zap.Error(err))
-		return fmt.Errorf("failed to build datasets volume: %w", err)
-	}
+	*jobVolumes = append(*jobVolumes, *volumes...)
+	*jobVolumesMounts = append(*jobVolumesMounts, *volumesMounts...)
 
 	// Add metrics secret
 	secretVolumes, secretVolumesMounts, err := crd.BuildMetricsVolumeAndMount(trainDetail, simntpath)

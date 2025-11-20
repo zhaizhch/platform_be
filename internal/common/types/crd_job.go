@@ -31,7 +31,7 @@ const (
 	StorageProtocolPVC = "pvc"
 
 	// StorageProtocolHostPath 存储协议
-	StorageProtocolHostPath = "hostPath"
+	StorageProtocolHostPath = "hostpath"
 
 	// JobOutputPath 训练任务结果输出路径
 	JobOutputPath = "/model_result/"

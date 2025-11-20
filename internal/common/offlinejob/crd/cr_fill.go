@@ -3,10 +3,16 @@ package crd
 
 import (
 	"fmt"
+	"path/filepath"
 	"strconv"
 	"strings"
 
+	"gitlab.bjuci.io/platform-be/internal/api"
+	"gitlab.bjuci.io/platform-be/internal/common/config"
+	"gitlab.bjuci.io/platform-be/internal/common/hierarchy"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/common/util"
+	quotaapi "gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbquota "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
 
@@ -15,6 +21,10 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+)
+
+const (
+	sep = string(filepath.Separator)
 )
 
 // BuildRunPolicy 构建运行策略
@@ -164,5 +174,214 @@ func BuildSecurityContext(securityContext **corev1.SecurityContext) {
 				"IPC_LOCK",
 			},
 		},
+	}
+}
+
+// volumeMountConfig 包含创建卷和挂载点所需的信息
+type volumeMountConfig struct {
+	name         string
+	mountPath    string
+	subPath      string
+	protocol     string
+	claimName    string
+	hostPath     string
+	readOnly     bool
+	hostPathType *corev1.HostPathType
+}
+
+// BuildVolumeAndVolumeMount 构建卷
+func BuildVolumeAndVolumeMount(header *pbcommon.Header,
+	models []api.ModelRevision,
+	datasets []api.DatasetVersion,
+	storageProtocol, pvcName, trainID string,
+) (*[]corev1.Volume, *[]corev1.VolumeMount, error) {
+	// 主要包含如下卷
+	// 1 根据模型和数据集的信息
+	// 2 平台/组织/项目共享数据
+	// 3 个人工作目录/输出目录
+	// 4 个人网盘（tbd）
+	// 根据模型和数据集的storage_path来判断协议:pvc/hostPath
+	volumes := make([]corev1.Volume, 0)
+	volumesMount := make([]corev1.VolumeMount, 0)
+	// 模型卷
+	for _, model := range models {
+		protocolName, claimName, mountPath, err := util.ParseStorageURI(model.StoragePath)
+		if err != nil {
+			zap.S().Error("[Kubeflow Template] parse model storage uri error: ", err)
+			return nil, nil, err
+		}
+		// 添加模型卷和挂载点
+		volume, mount := addVolumeAndMount(&volumeMountConfig{
+			name:         "model-" + model.ModelID,
+			mountPath:    filepath.Join(sep, hierarchy.WORKSPACE, JobModelPath, model.ModelID),
+			subPath:      mountPath,
+			protocol:     protocolName,
+			claimName:    claimName,
+			hostPath:     mountPath,
+			readOnly:     true,
+			hostPathType: nil,
+		})
+		volumes = append(volumes, *volume)
+		volumesMount = append(volumesMount, *mount)
+	}
+
+	// 数据集卷
+	for _, dataset := range datasets {
+		protocolName, claimName, mountPath, err := util.ParseStorageURI(dataset.StoragePath)
+		if err != nil {
+			zap.S().Error("[Kubeflow Template] parse dataset storage uri error: ", err)
+			return nil, nil, err
+		}
+		// 添加数据集卷和挂载点
+		volume, mount := addVolumeAndMount(&volumeMountConfig{
+			name:         "dataset-" + dataset.DatasetID,
+			mountPath:    filepath.Join(sep, hierarchy.WORKSPACE, JobDatasetsPath, dataset.DatasetID),
+			subPath:      mountPath,
+			protocol:     protocolName,
+			claimName:    claimName,
+			hostPath:     mountPath,
+			readOnly:     true,
+			hostPathType: nil,
+		})
+		volumes = append(volumes, *volume)
+		volumesMount = append(volumesMount, *mount)
+	}
+
+	// 平台/组织/项目共享数据
+	addSharedVolumesAndMounts(&volumes, &volumesMount, header, storageProtocol,
+		pvcName, trainID)
+
+	return &volumes, &volumesMount, nil
+}
+
+// addVolumeAndMount 根据配置添加卷和挂载点
+func addVolumeAndMount(config *volumeMountConfig,
+) (*corev1.Volume, *corev1.VolumeMount) {
+	volume, mount := corev1.Volume{}, corev1.VolumeMount{}
+	if config.protocol == types.StorageProtocolPVC {
+		volume = corev1.Volume{
+			Name: config.name,
+			VolumeSource: corev1.VolumeSource{
+				PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{
+					ClaimName: config.claimName,
+				},
+			},
+		}
+		mount = corev1.VolumeMount{
+			Name:      config.name,
+			MountPath: config.mountPath,
+			ReadOnly:  config.readOnly,
+		}
+	} else if config.protocol == types.StorageProtocolHostPath {
+		volume = corev1.Volume{
+			Name: config.name,
+			VolumeSource: corev1.VolumeSource{
+				HostPath: &corev1.HostPathVolumeSource{
+					Path: config.hostPath,
+					Type: config.hostPathType,
+				},
+			},
+		}
+		mount = corev1.VolumeMount{
+			Name:      config.name,
+			MountPath: config.mountPath,
+			ReadOnly:  config.readOnly,
+		}
+	}
+
+	return &volume, &mount
+}
+
+// addSharedVolumesAndMounts 添加共享卷和挂载点（平台/组织/项目/用户）
+func addSharedVolumesAndMounts(volumes *[]corev1.Volume,
+	mounts *[]corev1.VolumeMount,
+	header *pbcommon.Header,
+	storageProtocol,
+	pvcName string,
+	trainID string,
+) {
+	sharedConfigs := []struct {
+		directoryType hierarchy.DirectoryType
+		quotaType     quotaapi.StorageQuotaType
+		orgID         string
+		projectID     string
+		userID        int64
+		readOnly      bool
+		hostPathType  *corev1.HostPathType
+	}{
+		{
+			directoryType: hierarchy.PlatformShare,
+			quotaType:     quotaapi.StorageQuotaTypeDevelopmentShare,
+			orgID:         "",
+			projectID:     "",
+			userID:        0,
+			readOnly:      true,
+			hostPathType:  &[]corev1.HostPathType{corev1.HostPathDirectory}[0],
+		},
+		{
+			directoryType: hierarchy.OrganizationShare,
+			quotaType:     quotaapi.StorageQuotaTypeDevelopmentShare,
+			orgID:         header.GetContext().GetOrganizationId(),
+			projectID:     "",
+			userID:        0,
+			readOnly:      true,
+			hostPathType:  &[]corev1.HostPathType{corev1.HostPathDirectory}[0],
+		},
+		{
+			directoryType: hierarchy.ProjectShare,
+			quotaType:     quotaapi.StorageQuotaTypeDevelopmentShare,
+			orgID:         header.GetContext().GetOrganizationId(),
+			projectID:     header.GetContext().GetProjectId(),
+			userID:        0,
+			readOnly:      true,
+			hostPathType:  &[]corev1.HostPathType{corev1.HostPathDirectory}[0],
+		},
+		{
+			directoryType: hierarchy.User,
+			quotaType:     quotaapi.StorageQuotaTypeDevelopment,
+			orgID:         header.GetContext().GetOrganizationId(),
+			projectID:     header.GetContext().GetProjectId(),
+			userID:        header.GetUser().GetId(),
+			readOnly:      false,
+			hostPathType:  &[]corev1.HostPathType{corev1.HostPathDirectory}[0],
+		},
+		{
+			directoryType: hierarchy.UserResult,
+			quotaType:     quotaapi.StorageQuotaTypeDevelopment,
+			orgID:         header.GetContext().GetOrganizationId(),
+			projectID:     header.GetContext().GetProjectId(),
+			userID:        header.GetUser().GetId(),
+			readOnly:      false,
+			hostPathType:  &[]corev1.HostPathType{corev1.HostPathDirectoryOrCreate}[0],
+		},
+	}
+
+	username := header.GetUser().GetUsername()
+	commonConfig := config.GetConfig().Common
+	for _, conf := range sharedConfigs {
+		mountPath := hierarchy.GenerateContainerPath(conf.directoryType, username)
+		// 处理用户输出路径
+		var subPath string
+		if conf.directoryType == hierarchy.UserResult {
+			subPath = filepath.Join(sep, commonConfig.SharefsRoot+hierarchy.GenerateDirectoryPath(conf.quotaType,
+				conf.orgID, conf.projectID, conf.userID), trainID, "result")
+		} else {
+			subPath = commonConfig.SharefsRoot + hierarchy.GenerateDirectoryPath(conf.quotaType, conf.orgID,
+				conf.projectID, conf.userID)
+		}
+
+		volume, mount := addVolumeAndMount(&volumeMountConfig{
+			name:         string(conf.directoryType),
+			mountPath:    mountPath,
+			subPath:      subPath,
+			protocol:     storageProtocol,
+			claimName:    pvcName,
+			hostPath:     subPath,
+			readOnly:     conf.readOnly,
+			hostPathType: conf.hostPathType,
+		})
+
+		*volumes = append(*volumes, *volume)
+		*mounts = append(*mounts, *mount)
 	}
 }
