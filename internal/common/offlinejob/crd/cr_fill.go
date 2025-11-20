@@ -23,8 +23,9 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
+// Sep 分隔符
 const (
-	sep = string(filepath.Separator)
+	Sep = string(filepath.Separator)
 )
 
 // BuildRunPolicy 构建运行策略
@@ -59,7 +60,6 @@ func BuildMetadata(header *pbcommon.Header,
 	metadata.Labels["aipilot.bjuci.io/project"] = header.GetContext().GetProjectId()
 	metadata.Labels["aipilot.bjuci.io/user"] = strconv.FormatInt(header.GetUser().GetId(), 10)
 	metadata.Labels["aipilot.bjuci.io/runtime-type"] = runtimeType
-	metadata.Labels["aipilot.bjuci.io/runtime-name"] = ""
 	metadata.Labels["aipilot.bjuci.io/train-framework"] = framework
 	if modelSourceName != "" {
 		metadata.Labels["aipilot.bjuci.io/model-source"] = modelSourceName
@@ -213,7 +213,7 @@ func BuildVolumeAndVolumeMount(header *pbcommon.Header,
 		// 添加模型卷和挂载点
 		volume, mount := addVolumeAndMount(&volumeMountConfig{
 			name:         "model-" + model.ModelID,
-			mountPath:    filepath.Join(sep, hierarchy.WORKSPACE, JobModelPath, model.ModelID),
+			mountPath:    filepath.Join(Sep, hierarchy.WORKSPACE, JobModelPath, model.ModelID),
 			subPath:      mountPath,
 			protocol:     protocolName,
 			claimName:    claimName,
@@ -235,7 +235,7 @@ func BuildVolumeAndVolumeMount(header *pbcommon.Header,
 		// 添加数据集卷和挂载点
 		volume, mount := addVolumeAndMount(&volumeMountConfig{
 			name:         "dataset-" + dataset.DatasetID,
-			mountPath:    filepath.Join(sep, hierarchy.WORKSPACE, JobDatasetsPath, dataset.DatasetID),
+			mountPath:    filepath.Join(Sep, hierarchy.WORKSPACE, JobDatasetsPath, dataset.DatasetID),
 			subPath:      mountPath,
 			protocol:     protocolName,
 			claimName:    claimName,
@@ -363,8 +363,11 @@ func addSharedVolumesAndMounts(volumes *[]corev1.Volume,
 		// 处理用户输出路径
 		var subPath string
 		if conf.directoryType == hierarchy.UserResult {
-			subPath = filepath.Join(sep, commonConfig.SharefsRoot+hierarchy.GenerateDirectoryPath(conf.quotaType,
-				conf.orgID, conf.projectID, conf.userID), trainID, "result")
+			subPath = filepath.Join(Sep, commonConfig.SharefsRoot+hierarchy.GenerateDirectoryPath(conf.quotaType,
+				conf.orgID, conf.projectID, conf.userID), trainID, JobResultPath)
+		} else if conf.directoryType == hierarchy.User {
+			subPath = filepath.Join(Sep, commonConfig.SharefsRoot+hierarchy.GenerateDirectoryPath(conf.quotaType,
+				conf.orgID, conf.projectID, conf.userID), trainID)
 		} else {
 			subPath = commonConfig.SharefsRoot + hierarchy.GenerateDirectoryPath(conf.quotaType, conf.orgID,
 				conf.projectID, conf.userID)
@@ -384,4 +387,21 @@ func addSharedVolumesAndMounts(volumes *[]corev1.Volume,
 		*volumes = append(*volumes, *volume)
 		*mounts = append(*mounts, *mount)
 	}
+}
+
+// BuildOutputLocation 构建输出路径
+func BuildOutputLocation(header *pbcommon.Header,
+	workloadID string,
+) string {
+	commonConfig := config.GetConfig().Common
+	path := fmt.Sprintf("%s://", commonConfig.SharefsMethod) +
+		filepath.Join(Sep,
+			commonConfig.SharefsRoot+
+				hierarchy.GenerateDirectoryPath(quotaapi.StorageQuotaTypeDevelopment,
+					header.GetContext().GetOrganizationId(),
+					header.GetContext().GetProjectId(),
+					header.GetUser().GetId()),
+			workloadID, JobResultPath)
+
+	return path
 }

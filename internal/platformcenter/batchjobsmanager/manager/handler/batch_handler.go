@@ -12,10 +12,10 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/grpcdial"
 	"gitlab.bjuci.io/platform-be/internal/common/interceptor/timeout"
+	offlinejob "gitlab.bjuci.io/platform-be/internal/common/offlinejob/crd"
 	"gitlab.bjuci.io/platform-be/internal/common/runtime"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/common/util"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/data"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/entity"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/infra/external"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/manager"
@@ -532,7 +532,7 @@ func (h *BatchHandler) CreateBatchJob(
 		zap.S().Errorf("check train resource failed: %v", err)
 		return nil, err
 	}
-	batchJobEntity.RunResult.Location = data.JobWorkSpacePath
+	batchJobEntity.RunResult.Location = offlinejob.BuildOutputLocation(req.GetHeader(), batchJobEntity.JobID.String())
 	// 3.2 获取vendor
 	machineModel, err := internalapi.GetPhysicalMachineModel(
 		ctx,
@@ -664,7 +664,6 @@ func (h *BatchHandler) checkExternalResourceInLowCodeMode(
 	// 其他字段
 	batchJob.JobCode.CodeSource = types.CodeSource[2]
 	batchJob.JobCode.LaunchCmd = batchJob.RunResult.RuntimeInfo.Launcher
-	batchJob.RunResult.Location = batchJob.RunResult.ModelRevisions[0].StoragePath + "/result/"
 	zap.S().Infof("[train-service] get runtime successfully: %v", batchJob.RunResult.RuntimeInfo)
 
 	// 检查公共资源（配额等）

@@ -22,8 +22,6 @@ spec:
             aipilot.bjuci.io/id: {{.train_id}}
             aipilot.bjuci.io/project: {{.project_id}}
             aipilot.bjuci.io/user: {{.user_id}}
-            aipilot.bjuci.io/runtime-type: dl-training
-            aipilot.bjuci.io/runtime-name: {{.runtime_name}}
         spec:
           schedulerName: volcano
           automountServiceAccountToken: false

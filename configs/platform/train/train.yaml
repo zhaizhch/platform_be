@@ -1,7 +1,7 @@
 train:
   basic:
     root: /workspace
-    metrics_url: /api/v2/metrics
+    metrics_url: aipilot-traincenter:8080/api/v2/trainings/metrics
     sim_nt_path: /etc/aipilot/train-security
     mode: debug # debug or release
     is_failover : false

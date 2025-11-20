@@ -10,6 +10,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/grpcdial"
 	"gitlab.bjuci.io/platform-be/internal/common/interceptor/timeout"
+	"gitlab.bjuci.io/platform-be/internal/common/offlinejob/crd"
 	"gitlab.bjuci.io/platform-be/internal/common/runtime"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/common/util"
@@ -20,7 +21,6 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/manager"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/manager/errorutil"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/trainutils"
 	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbauth "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/authmanager"
 	pbdataset "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
@@ -583,8 +583,8 @@ func (h *TrainHandler) CreateFineTuneTask(
 		CondaEnv:  runtimeResp.GetDefinition().GetCondaEnvname(),
 		CondaHome: runtimeResp.GetDefinition().GetCondaHome(),
 	}
-	trainEntity.TrainResults.Location = trainEntity.TrainResults.ModelRevisions[0].StoragePath + "/result/"
-	logger.Infof("[train-service] get runtime successfully: %v", trainEntity.TrainResults.RuntimeInfo)
+	trainEntity.TrainResults.Location = crd.BuildOutputLocation(req.GetHeader(), trainID.String())
+	logger.Infof("[train-service] get runtime successfully: %+v", trainEntity.TrainResults)
 
 	// 4 构建实体 落盘init状态
 	trainEntity.Token = token
@@ -656,7 +656,7 @@ func (h *TrainHandler) CreateTrainTask(
 		logger.Errorf("[train-service] check train resource failed: %v", err)
 		return nil, err
 	}
-	trainEntity.TrainResults.Location = trainutils.GetTrainConfig().Basic.Root + "/result/"
+	trainEntity.TrainResults.Location = crd.BuildOutputLocation(req.GetHeader(), trainID.String())
 
 	// 3.1 生成secret
 	resp, err := internalapi.GenerateSecret(ctx, trainID.String(), h.authClient)

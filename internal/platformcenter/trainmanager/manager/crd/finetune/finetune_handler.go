@@ -7,12 +7,13 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"path/filepath"
 	"reflect"
 	"strings"
 
 	"gitlab.bjuci.io/platform-be/internal/common/config"
+	"gitlab.bjuci.io/platform-be/internal/common/hierarchy"
 	"gitlab.bjuci.io/platform-be/internal/common/offlinejob/crd"
-	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/trainutils"
@@ -98,7 +99,7 @@ func buildMetricsVolumeAndMount(
 		Name: api.SecretVolumeName,
 		VolumeSource: corev1.VolumeSource{
 			Secret: &corev1.SecretVolumeSource{
-				SecretName: fmt.Sprintf("ft-%s-secret", trainDetail.TrainID),
+				SecretName: fmt.Sprintf("train-secret-%s", trainDetail.TrainID),
 			},
 		},
 	}
@@ -125,6 +126,48 @@ func buildContainers(jobContainer *corev1.Container, trainDetail *entity.TrainDe
 
 	jobContainer.Image = trainDetail.TrainResults.RuntimeInfo.Image
 	jobContainer.Command = []string{trainDetail.TrainResults.RuntimeInfo.Launcher}
+
+	return nil
+}
+
+// buildEnv sets environment variables
+func buildEnv(
+	jobContainer *corev1.Container,
+	req *pb.CreateFinetunesTaskRequest,
+	role string,
+	trainConfig *config.TrainConfig,
+	trainDetail *entity.TrainDetailEntity,
+) error {
+	if req == nil {
+		zap.S().Error("[Kubeflow Template] req is nil")
+		return fmt.Errorf("req is nil")
+	}
+
+	// 添加基本环境变量
+	jobContainer.Env = append(jobContainer.Env, buildBasicEnvVars(req)...)
+
+	// 添加任务参数环境变量
+	jobParamsEnvVars, err := buildJobParamsEnvVars(req, trainDetail, role)
+	if err != nil {
+		return err
+	}
+	jobContainer.Env = append(jobContainer.Env, jobParamsEnvVars...)
+
+	// 添加弹性训练环境变量
+	jobContainer.Env = append(jobContainer.Env, buildElasticEnvVars(req)...)
+
+	// 添加配置环境变量
+	jobContainer.Env = append(jobContainer.Env, buildConfigEnvVars(trainConfig)...)
+
+	// DL_WORK_DIR -- the path which contains the user code
+	jobContainer.Env = append(jobContainer.Env, corev1.EnvVar{
+		Name: "DL_WORK_DIR",
+		Value: filepath.Join(crd.Sep, hierarchy.WORKSPACE, req.GetHeader().GetUser().Username,
+			crd.JobResultPath),
+	})
+
+	// 添加运行时环境变量
+	jobContainer.Env = append(jobContainer.Env, buildRuntimeEnvVars(req, trainDetail)...)
 
 	return nil
 }
@@ -279,47 +322,6 @@ func buildRuntimeEnvVars(req *pb.CreateFinetunesTaskRequest, trainDetail *entity
 	return envVars
 }
 
-// buildEnv sets environment variables
-func buildEnv(
-	jobContainer *corev1.Container,
-	req *pb.CreateFinetunesTaskRequest,
-	role string,
-	trainConfig *config.TrainConfig,
-	trainDetail *entity.TrainDetailEntity,
-) error {
-	if req == nil {
-		zap.S().Error("[Kubeflow Template] req is nil")
-		return fmt.Errorf("req is nil")
-	}
-
-	// 添加基本环境变量
-	jobContainer.Env = append(jobContainer.Env, buildBasicEnvVars(req)...)
-
-	// 添加任务参数环境变量
-	jobParamsEnvVars, err := buildJobParamsEnvVars(req, trainDetail, role)
-	if err != nil {
-		return err
-	}
-	jobContainer.Env = append(jobContainer.Env, jobParamsEnvVars...)
-
-	// 添加弹性训练环境变量
-	jobContainer.Env = append(jobContainer.Env, buildElasticEnvVars(req)...)
-
-	// 添加配置环境变量
-	jobContainer.Env = append(jobContainer.Env, buildConfigEnvVars(trainConfig)...)
-
-	// DL_WORK_DIR -- the path which contains the user code
-	jobContainer.Env = append(jobContainer.Env, corev1.EnvVar{
-		Name:  "DL_WORK_DIR",
-		Value: api.JobWorkSpacePath + req.GetHeader().GetUser().Username + "/" + trainDetail.TrainID.String() + "/",
-	})
-
-	// 添加运行时环境变量
-	jobContainer.Env = append(jobContainer.Env, buildRuntimeEnvVars(req, trainDetail)...)
-
-	return nil
-}
-
 // processLoraParams 处理LoraParameters结构体
 func processLoraParams(fieldValue reflect.Value, hyperParams map[string]interface{}) {
 	loraValue := fieldValue.Interface().(*pb.LoraParameters)
@@ -393,8 +395,9 @@ func buildDLJobParamsWithBase64(
 		"finetuning_type": trainDetail.FineTuneParameterStrategy,
 		"params":          hyperParams,
 		"pretrain_model": map[string]string{
-			"id":   trainDetail.TrainResults.ModelRevisions[0].SourceName,
-			"path": api.ModelWorkspacePath + trainDetail.TrainResults.ModelRevisions[0].SourceName,
+			"id": trainDetail.TrainResults.ModelRevisions[0].ModelID,
+			"path": filepath.Join(crd.Sep, hierarchy.WORKSPACE, crd.JobModelPath,
+				trainDetail.TrainResults.ModelRevisions[0].ModelID),
 		},
 		"datasets": buildDatasetsMap(trainDetail),
 	}
@@ -462,12 +465,8 @@ func mergeExtraParams(req *pb.CreateFinetunesTaskRequest, hyperParams map[string
 func buildDatasetsMap(trainDetail *entity.TrainDetailEntity) map[string]string {
 	datasets := make(map[string]string)
 	for _, dataset := range trainDetail.TrainResults.DatasetVersionInfo {
-		_, _, datasetSubPath, _ := util.ParseStorageURI(dataset.StoragePath)
-
-		datasets[util.TransToBase62(datasetSubPath, 8)] = api.DatasetsWorkspacePath + util.TransToBase62(
-			datasetSubPath,
-			8,
-		)
+		datasets[dataset.DatasetID] = filepath.Join(crd.Sep, hierarchy.WORKSPACE, crd.JobDatasetsPath,
+			dataset.DatasetID)
 	}
 	return datasets
 }
