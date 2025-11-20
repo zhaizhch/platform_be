@@ -5,12 +5,17 @@ import (
 	"fmt"
 	"strconv"
 
+	"gitlab.bjuci.io/platform-be/internal/api"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
+	"go.uber.org/zap"
 	v1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/selection"
 	"volcano.sh/apis/pkg/apis/scheduling/v1beta1"
 	v1beta1client "volcano.sh/apis/pkg/client/clientset/versioned/typed/scheduling/v1beta1"
 )
@@ -104,11 +109,14 @@ func (rc *resourceClient) GetQueueClient() v1beta1client.QueueInterface {
 func (rc *resourceClient) CreateQueue(ctx context.Context, queueSpec *VolcanoQueueSpec) error {
 	deservedResSpec := GetResourceList(&queueSpec.Deserved)
 	capabilityResSpec := GetResourceList(&queueSpec.Capability)
-
+	platformID := api.GetPlatformID().String()
 	queue := &v1beta1.Queue{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:        queueSpec.Name,
 			Annotations: queueSpec.Annotations,
+			Labels: map[string]string{
+				types.ClusterIDLabel: platformID,
+			},
 		},
 		Spec: v1beta1.QueueSpec{
 			Reclaimable: &(queueSpec.Reclaimable),
@@ -211,7 +219,15 @@ func (rc *resourceClient) GetQueue(ctx context.Context, queueName string, failOn
 
 // ListQueue list all volcano queues
 func (rc *resourceClient) ListQueue(ctx context.Context) ([]v1beta1.Queue, error) {
-	queueList, err := rc.GetQueueClient().List(ctx, metav1.ListOptions{})
+	platformID := api.GetPlatformID().String()
+	req, err := labels.NewRequirement(types.ClusterIDLabel, selection.Equals, []string{platformID})
+	if err != nil {
+		zap.S().Errorf("list queue error %s, bad requirement", err.Error())
+		return nil, err
+	}
+	queueList, err := rc.GetQueueClient().List(ctx, metav1.ListOptions{
+		LabelSelector: labels.NewSelector().Add(*req).String(),
+	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to list queues: %w", err)
 	}
