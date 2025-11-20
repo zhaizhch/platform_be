@@ -3,6 +3,7 @@ package service
 import (
 	"errors"
 	"fmt"
+	"slices"
 
 	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
@@ -62,12 +63,14 @@ func (iams *iamService) GetUserDetail(userID int64) (*iamapi.UserDetailResponse,
 			fmt.Sprintf("user %d does not exist", userID))
 	}
 
-	roleIDs, err := iams.IAMDB.GetUserRoleList(iams.DB, userID, types.PlatformLevel, api.GetPlatformID())
+	roleIDs, err := iams.IAMDB.GetUserRoleListWithoutScope(iams.DB, userID)
 	if err != nil {
 		return nil, errorsrpc.NewRPCError(codes.FailOnDBOperations,
 			fmt.Sprintf("failed on query user roles operations, detail: %s", err))
 	}
-	if len(roleIDs) == 0 {
+	if !slices.Contains(roleIDs, api.RoleIDMap[api.PlatformRoleAdmin]) && !slices.Contains(roleIDs,
+		api.RoleIDMap[api.PlatformRoleAnalyst]) {
+		// return "User" role if the user has no platform roles
 		roleIDs = append(roleIDs, api.RoleIDMap[api.PlatformRoleUser])
 	}
 

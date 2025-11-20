@@ -104,15 +104,20 @@ func (iamdb *iamDB) GetUserGlobalRolesAndStatus(db *gorm.DB, users []*api.User) 
 				// normal user's role relation is not stored in DB, add it to return if the user doesn't
 				// have any other global roles
 				ur := &pb.UserBasicInfo{
-					UserId:                    r.ID,
-					UserName:                  r.Username,
-					DisplayName:               r.DisplayName,
-					Phone:                     r.Phone,
-					Email:                     r.Email,
-					CreatedAt:                 r.CreatedAt.Format(time.RFC3339),
-					Status:                    apicommon.ACTIVE,
-					GlobalRoleNameList:        []string{apicommon.PlatformRoleUser.String()},
-					GlobalRoleDisplayNameList: []string{platformRoleUser.DisplayName},
+					UserId:      r.ID,
+					UserName:    r.Username,
+					DisplayName: r.DisplayName,
+					Phone:       r.Phone,
+					Email:       r.Email,
+					CreatedAt:   r.CreatedAt.Format(time.RFC3339),
+					Status:      apicommon.ACTIVE,
+					GlobalRoleList: []*pb.RoleBasicInfo{
+						{
+							Id:          apicommon.RoleIDMap[apicommon.PlatformRoleUser],
+							Name:        apicommon.PlatformRoleUser.String(),
+							DisplayName: platformRoleUser.DisplayName,
+						},
+					},
 				}
 				userBasicInfos = append(userBasicInfos, ur)
 				continue
@@ -138,37 +143,44 @@ func (iamdb *iamDB) GetUserGlobalRolesAndStatus(db *gorm.DB, users []*api.User) 
 		}
 		if len(roles) == 0 {
 			ur := &pb.UserBasicInfo{
-				UserId:                    r.ID,
-				UserName:                  r.Username,
-				DisplayName:               r.DisplayName,
-				Phone:                     r.Phone,
-				Email:                     r.Email,
-				CreatedAt:                 r.CreatedAt.Format(time.RFC3339),
-				Status:                    upr.Status,
-				GlobalRoleNameList:        []string{apicommon.PlatformRoleUser.String()},
-				GlobalRoleDisplayNameList: []string{platformRoleUser.DisplayName},
+				UserId:      r.ID,
+				UserName:    r.Username,
+				DisplayName: r.DisplayName,
+				Phone:       r.Phone,
+				Email:       r.Email,
+				CreatedAt:   r.CreatedAt.Format(time.RFC3339),
+				Status:      upr.Status,
+				GlobalRoleList: []*pb.RoleBasicInfo{
+					{
+						Id:          apicommon.RoleIDMap[apicommon.PlatformRoleUser],
+						Name:        apicommon.PlatformRoleUser.String(),
+						DisplayName: platformRoleUser.DisplayName,
+					},
+				},
 			}
 			userBasicInfos = append(userBasicInfos, ur)
 			continue
 
 		}
-		var globalRoleNameList []string
-		var globalRoleDisplayNameList []string
+
+		globalRoleList := make([]*pb.RoleBasicInfo, len(roles))
 		for i := range roles {
 			role := &roles[i]
-			globalRoleNameList = append(globalRoleNameList, role.Name)
-			globalRoleDisplayNameList = append(globalRoleDisplayNameList, role.DisplayName)
+			globalRoleList[i] = &pb.RoleBasicInfo{
+				Id:          role.ID,
+				Name:        role.Name,
+				DisplayName: role.DisplayName,
+			}
 		}
 		ur := &pb.UserBasicInfo{
-			UserId:                    r.ID,
-			UserName:                  r.Username,
-			DisplayName:               r.DisplayName,
-			Phone:                     r.Phone,
-			Email:                     r.Email,
-			CreatedAt:                 r.CreatedAt.Format(time.RFC3339),
-			Status:                    upr.Status,
-			GlobalRoleNameList:        globalRoleNameList,
-			GlobalRoleDisplayNameList: globalRoleDisplayNameList,
+			UserId:         r.ID,
+			UserName:       r.Username,
+			DisplayName:    r.DisplayName,
+			Phone:          r.Phone,
+			Email:          r.Email,
+			CreatedAt:      r.CreatedAt.Format(time.RFC3339),
+			Status:         upr.Status,
+			GlobalRoleList: globalRoleList,
 		}
 		userBasicInfos = append(userBasicInfos, ur)
 	}

@@ -10,6 +10,8 @@ import "google/protobuf/empty.proto";
 import "aipilot/v2/common/header.proto";
 import "aipilot/v2/common/paging.proto";
 import "aipilot/v2/common/response.proto";
+import "aipilot/v2/platformcenter/authmanager/role_permission_message.proto";
+
 
 message CreateUserRequest{
   aipilot.v2.common.Header header = 1;
@@ -46,9 +48,8 @@ message UserBasicInfo{
   string phone = 4;
   string email = 5;
   string created_at = 6;
-  repeated string global_role_name_list = 7;
-  repeated string global_role_display_name_list = 8;
-  string status = 9;
+  repeated RoleBasicInfo global_role_list = 7;
+  string status = 8;
 }
 
 message UserSimplifiedInfo{
@@ -89,10 +90,8 @@ message UserDetailInfo{
   string email = 5;
   string created_at = 6;
   string updated_at = 7;
-  repeated int64 global_role_id_list = 8;
-  repeated string global_role_name_list = 9;
-  repeated int64 global_permission_id_list = 10;
-  repeated string global_permission_name_list = 11;
+  repeated int64 role_id_list = 8; /*this role id list need contain all levels' roles, not only global roles*/
+  repeated string role_name_list = 9;
 }
 
 

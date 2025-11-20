@@ -84,7 +84,8 @@ message GetRolesRequest{
   //the role name to filter, check both role name and display_name
   string role_name = 12;
   //the role type to filter
-  string role_type = 13  [(validate.rules).string = {in: ["platform", "organization", "project", "queue"]}];
+  string role_type = 13  [(validate.rules).string = {in: ["platform", "organization", "project", "queue"],
+    ignore_empty: true}];
   //return roles' permissions or not
   bool list_permissions = 14;
 

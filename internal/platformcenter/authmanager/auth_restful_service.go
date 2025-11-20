@@ -332,10 +332,7 @@ func (s *PlatformAuthService) GetRoles(ctx context.Context, in *pb.GetRolesReque
 	}
 	_ = ctx
 	return s.iamService.GetRoles(&api.RoleQuery{
-		Paging: types.Paging{
-			Page:     in.Page.Page,
-			PageSize: in.Page.PageSize,
-		},
+		Paging:          types.NewPagingFromRequest(in.Page),
 		RoleName:        in.RoleName,
 		RoleType:        in.RoleType,
 		ListPermissions: true,
@@ -462,15 +459,15 @@ func (s *PlatformAuthService) GetUser(
 	}
 
 	return &pb.UserDetailInfo{
-		UserId:             userDetail.UserBasicInfo.ID,
-		UserName:           userDetail.UserBasicInfo.Username,
-		DisplayName:        userDetail.UserBasicInfo.DisplayName,
-		Phone:              userDetail.UserBasicInfo.Phone,
-		Email:              userDetail.UserBasicInfo.Email,
-		CreatedAt:          userDetail.UserBasicInfo.CreatedAt.Format(time.RFC3339),
-		UpdatedAt:          userDetail.UserBasicInfo.UpdatedAt.Format(time.RFC3339),
-		GlobalRoleIdList:   userDetail.UserRoleIDs,
-		GlobalRoleNameList: roleNames,
+		UserId:       userDetail.UserBasicInfo.ID,
+		UserName:     userDetail.UserBasicInfo.Username,
+		DisplayName:  userDetail.UserBasicInfo.DisplayName,
+		Phone:        userDetail.UserBasicInfo.Phone,
+		Email:        userDetail.UserBasicInfo.Email,
+		CreatedAt:    userDetail.UserBasicInfo.CreatedAt.Format(time.RFC3339),
+		UpdatedAt:    userDetail.UserBasicInfo.UpdatedAt.Format(time.RFC3339),
+		RoleIdList:   userDetail.UserRoleIDs,
+		RoleNameList: roleNames,
 	}, nil
 }
 
