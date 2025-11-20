@@ -18,6 +18,8 @@ var (
 	ViewAction = "view"
 	// EditAction the action related to edit. eg: update
 	EditAction = "edit"
+	// ViewMetaAction the action related to view meta info.
+	ViewMetaAction = "view_meta"
 )
 
 func getPermissionIDs(action string, entityType string) []int64 {
@@ -48,6 +50,10 @@ func getPermissionIDs(action string, entityType string) []int64 {
 		case types.UserLevel:
 			return []int64{int64(api.PermissionManageMember)}
 		}
+	case ViewMetaAction:
+		if entityType == types.ProjectLevel {
+			return []int64{int64(api.PermissionViewProjectMeta)}
+		}
 	}
 	return []int64{}
 }
@@ -64,7 +70,7 @@ func (s *QuotaManagerService) getOrgUnit(entityID types.UUID,
 	// 因为修改项目/组织配额的权限是赋予给上级组织的
 	// 平台的上级是平台本身
 	// 注意：队列（计算配额）的上级是项目，用户（存储配额）的上级也是项目
-	if action == ViewAction || entityType == types.PlatformLevel {
+	if action == ViewAction || action == ViewMetaAction || entityType == types.PlatformLevel {
 		return apipm.OrgUnit{
 			Type: entityType,
 			ID:   entityID,
@@ -122,7 +128,7 @@ func (s *QuotaManagerService) auth(header *pbcommon.Header,
 				OrgUnit:       orgUnit,
 				PermissionIDs: permissionIDs,
 			},
-		}, inManagementMode, true)
+		}, inManagementMode, false)
 	if !hasPermission {
 		zap.S().Errorf("auth user %d on %s %s for action %s: hasPermission=%v, lackedPermissions=%v, err=%v",
 			userID, entityType, entityID, action, hasPermission, lackedPermissions, err)
