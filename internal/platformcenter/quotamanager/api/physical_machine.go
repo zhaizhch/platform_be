@@ -21,6 +21,7 @@ type PhysicalMachine struct {
 	DeviceMemoryName        string     `gorm:"column:device_memory_name"        json:"device_memory_name"`
 	DeviceMemoryUnit        int64      `gorm:"column:device_memory_unit"        json:"device_memory_unit"`
 	Vendor                  string     `gorm:"column:vendor"                    json:"vendor"`
+	RDMASharedCount         int32      `gorm:"column:rdma_shared_count"         json:"rdma_shared_count"`
 }
 
 // TableName func

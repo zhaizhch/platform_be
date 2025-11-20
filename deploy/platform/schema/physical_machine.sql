@@ -17,5 +17,6 @@ CREATE TABLE IF NOT EXISTS physical_machine (
                                   creator_id BIGINT NOT NULL,
                                   device_memory_name VARCHAR(255),
                                   device_memory_unit INTEGER,
-                                  vendor VARCHAR(255)
+                                  vendor VARCHAR(255),
+                                  rdma_shared_count INTEGER
 );

@@ -41,6 +41,7 @@ func (qm *QuotaManager) ListPhysicalMachineModel(
 				DeviceMemResourceName:   pm.DeviceMemoryName,
 				DeviceMemUnitMib:        pm.DeviceMemoryUnit,
 				Vendor:                  pm.Vendor,
+				RdmaSharedCount:         pm.RDMASharedCount,
 			},
 			AcceleratorModel: pm.AcceleratorModel,
 			MachineCount:     pm.MachineCount,

@@ -185,6 +185,7 @@ class TestQuotaManager:
             if item.resource_detail.resource_spec.machine_model=="A100-1":
                 assert item.machine_count==11
             assert item.resource_detail.vendor =="nvidia"
+            assert item.resource_detail.rdma_shared_count == 1000
 
     @pytest.mark.smoke
     def test_list_queue_computing_quota(self, ctx):
