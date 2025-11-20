@@ -322,7 +322,7 @@ func BuildEntityFromFineTuneRequest(
 		TrainFramework:            v1.PyTorchJobKind, // 默认使用PyTorch框架
 		FineTuneType:              req.FineTuneType,
 		FineTuneParameterStrategy: req.FineTuneParameterStrategy,
-		TrainStatus:               int32(types.Init),
+		TrainStatus:               int32(types.Pending),
 		Version:                   1,
 		RetryCount:                0,
 	}
@@ -425,7 +425,7 @@ func BuildEntityFromTrainRequest(req *pb.CreateTrainingsTaskRequest) *entity.Tra
 		OrganizationID: types.MustParseUUIDContainEmptyStr(req.GetHeader().GetContext().GetOrganizationId()),
 		JobType:        string(api2.JobTypeTrainings),
 		TrainFramework: req.GetTrainFramework(),
-		TrainStatus:    int32(types.Init),
+		TrainStatus:    int32(types.Pending),
 		Version:        1,
 		RetryCount:     0,
 	}
@@ -488,6 +488,11 @@ func BuildEntityFromTrainRequest(req *pb.CreateTrainingsTaskRequest) *entity.Tra
 			ExtraParams: req.GetTrainCode().GetExtraParams().AsMap(),
 			LaunchCmd:   req.GetTrainCode().GetLaunchCmd(),
 		}
+	}
+
+	// 环境变量
+	if req.GetRuntimeConfig().GetEnvs() != nil {
+		result.RuntimeConfig.Envs = req.GetRuntimeConfig().GetEnvs()
 	}
 
 	return &result

@@ -466,7 +466,7 @@ func TestTrainTaskManager_BuildEntityFromFineTuneRequest(t *testing.T) {
 	assert.Equal(t, "PyTorchJob", detailEntity.TrainFramework) // v1.PyTorchJobKind
 	assert.Equal(t, req.FineTuneType, detailEntity.FineTuneType)
 	assert.Equal(t, req.FineTuneParameterStrategy, detailEntity.FineTuneParameterStrategy)
-	assert.Equal(t, int32(0), detailEntity.TrainStatus) // types.Init
+	assert.Equal(t, int32(1), detailEntity.TrainStatus) // types.Pending
 	assert.Equal(t, 1, detailEntity.Version)
 	assert.Equal(t, 0, detailEntity.RetryCount)
 }
@@ -505,7 +505,7 @@ func TestTrainTaskManager_BuildEntityFromTrainRequest(t *testing.T) {
 	assert.Equal(t, req.Header.Context.OrganizationId, detailEntity.OrganizationID.String())
 	assert.Equal(t, "trainings", detailEntity.JobType)
 	assert.Equal(t, req.TrainFramework, detailEntity.TrainFramework)
-	assert.Equal(t, int32(0), detailEntity.TrainStatus) // types.Init
+	assert.Equal(t, int32(1), detailEntity.TrainStatus) // types.Pending
 	assert.Equal(t, 1, detailEntity.Version)
 	assert.Equal(t, 0, detailEntity.RetryCount)
 }

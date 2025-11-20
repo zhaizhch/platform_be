@@ -528,7 +528,7 @@ func buildEntityFromRequest(req *pb.CreateBatchJobRequest, jobID types.UUID) *en
 		JobName:        req.GetJobName(),
 		Description:    req.GetDescription(),
 		JobType:        req.JobType,
-		Status:         int32(types.Init),
+		Status:         int32(types.Pending),
 		Version:        1,
 	}
 

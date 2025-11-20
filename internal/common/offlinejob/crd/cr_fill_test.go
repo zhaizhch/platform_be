@@ -255,17 +255,17 @@ func TestAddSharedVolumesAndMounts(t *testing.T) {
 		assert.Len(t, mounts, 5)
 
 		// Check platform share volume
-		assert.Equal(t, "platform_share", volumes[0].Name)
+		assert.Equal(t, "platform-share", volumes[0].Name)
 		assert.Equal(t, "test-pvc", volumes[0].VolumeSource.PersistentVolumeClaim.ClaimName)
 		assert.Equal(t, "/workspace/share/platform", mounts[0].MountPath)
 
 		// Check organization share volume
-		assert.Equal(t, "organization_share", volumes[1].Name)
+		assert.Equal(t, "organization-share", volumes[1].Name)
 		assert.Equal(t, "test-pvc", volumes[1].VolumeSource.PersistentVolumeClaim.ClaimName)
 		assert.Equal(t, "/workspace/share/organization", mounts[1].MountPath)
 
 		// Check project share volume
-		assert.Equal(t, "project_share", volumes[2].Name)
+		assert.Equal(t, "project-share", volumes[2].Name)
 		assert.Equal(t, "test-pvc", volumes[2].VolumeSource.PersistentVolumeClaim.ClaimName)
 		assert.Equal(t, "/workspace/share/project", mounts[2].MountPath)
 
@@ -275,7 +275,7 @@ func TestAddSharedVolumesAndMounts(t *testing.T) {
 		assert.Equal(t, "/workspace/testuser", mounts[3].MountPath)
 
 		// Check user result volume
-		assert.Equal(t, "user_result", volumes[4].Name)
+		assert.Equal(t, "user-result", volumes[4].Name)
 		assert.Equal(t, "test-pvc", volumes[4].VolumeSource.PersistentVolumeClaim.ClaimName)
 		assert.Equal(t, "/workspace/testuser/result", mounts[4].MountPath)
 	})

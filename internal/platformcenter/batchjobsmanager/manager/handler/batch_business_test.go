@@ -171,7 +171,7 @@ func TestBuildEntityFromRequest(t *testing.T) {
 	assert.Equal(t, "test-job", entity.JobName)
 	assert.Equal(t, "test job description", entity.Description)
 	assert.Equal(t, "test-type", entity.JobType)
-	assert.Equal(t, int32(types.Init), entity.Status)
+	assert.Equal(t, int32(types.Pending), entity.Status)
 	assert.Equal(t, int32(1), entity.Version)
 
 	// 验证 ModelConfig
