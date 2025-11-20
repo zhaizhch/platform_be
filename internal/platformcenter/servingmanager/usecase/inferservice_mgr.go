@@ -40,6 +40,7 @@ func NewInferServiceMgr(db *gorm.DB, client client.ExternalClient) InferServiceU
 	}
 }
 
+// ListInferService 查询推理服务发布列表，支持分页和多条件过滤，返回服务列表和总数
 func (s *inferServiceMgr) ListInferService(
 	ctx context.Context,
 	params *api.InferServiceQueryParams,
@@ -179,7 +180,7 @@ func (s *inferServiceMgr) AuthorizeInferenceService(
 	return false, nil
 }
 
-// ListOnlineInference2 查询在线推理服务发布列表，返回服务列表和总数（新接口，简化版）
+// ListInferService2 查询在线推理服务发布列表，返回服务列表和总数（新接口，简化版）
 func (s *inferServiceMgr) ListInferService2(
 	ctx context.Context,
 	header *common.Header,

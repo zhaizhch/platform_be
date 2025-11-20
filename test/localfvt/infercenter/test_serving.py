@@ -706,6 +706,17 @@ class TestServingManager:
         assert type(response).__name__ == 'Empty', str(response)
         time.sleep(3)
 
+        # 验证任务状态变为deployed时，推理服务状态应该变为启用(On)
+        status, _, task_result = client.get(f"/api/v2/onlineinference/{task_id}", headers=headers)
+        assert status == 200, f"查询在线推理任务失败: {task_result}"
+        # 任务状态应该已经变为deployed(4)，如果还没有可能需要等待更长时间
+        # 任务状态为deployed(4)时，推理服务状态应该为On(1)
+        if task_result.task.state == 4:
+            status, _, svc_result = client.get(f"/api/v2/inferenceservices/{task_id}", headers=headers)
+            assert status == 200, f"查询推理服务失败: {svc_result}"
+            assert svc_result.service.state == 1, f"任务部署后推理服务状态应该为启用(1)，实际: {svc_result.service.state}"
+            print(f"验证任务部署后推理服务状态同步为启用成功")
+
         # 因为JM不能真正处理ops，需要改数据库表的状态
         db = ctx.pgsql_database("PlatformPgsqlDB")
         #db.execute(f"UPDATE job_operations SET phase = 'OP_SUCCEEDED'", False)
@@ -761,6 +772,13 @@ class TestServingManager:
         assert not hasattr(result.task, 'job_id'), f"停止在线推理任务失败: {result}"
         assert not hasattr(result.task, 'runtime_instance'), f"停止在线推理任务失败: {result}"
         print(f"停止在线推理任务成功")
+
+        # 验证任务状态变为undeployed时，推理服务状态应该变为停用(Off)
+        status, _, svc_result = client.get(f"/api/v2/inferenceservices/{task_id}", headers=headers)
+        assert status == 200, f"查询推理服务失败: {svc_result}"
+        # 任务状态为undeployed(1)时，推理服务状态应该为Off(2)
+        assert svc_result.service.state == 2, f"任务停止后推理服务状态应该为停用(2)，实际: {svc_result.service.state}"
+        print(f"验证推理服务状态同步成功")
 
     @pytest.mark.smoke
     def test_serving_task_batch_ops(self, ctx, platform_auth_headers, precreated_orgs_and_projects, serving_test_task_template):
