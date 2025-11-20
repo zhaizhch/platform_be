@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	stderrors "errors"
+	"fmt"
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
@@ -500,6 +501,27 @@ func (s *Service) CancelScaleServingTask(
 		)
 	}
 
+	// 检查LastReplicas是否存在，取消扩缩容需要知道上一次的副本配置
+	if _task.LastReplicas == nil {
+		return nil, errors.NewRPCError(
+			codes.ServingTaskOperateFailed,
+			"last replicas is not set, cannot cancel scaling",
+		)
+	}
+
+	// 利用task里的LastReplicas构建扩缩容参数
+	err = buildServingTaskScaleParams(&pb.ScaleServingTaskRequest{Demand: &pb.ServingScaleInfo{
+		Replicas:  _task.LastReplicas.Replicas,
+		PReplicas: _task.LastReplicas.PReplicas,
+		DReplicas: _task.LastReplicas.DReplicas,
+	}}, _task)
+	if err != nil {
+		return nil, errors.NewRPCError(
+			codes.ScaleFailedByValidation,
+			fmt.Sprintf("failed to build scale parameters: %v", err),
+		)
+	}
+
 	logger.Infof("starting to cancel scaling serving task: %v", _id)
 	// 4. 调用业务逻辑层取消扩缩容指定的在线推理任务
 	if err := s.taskMgr.CancelScaleServingTask(ctx, _task); err != nil {
@@ -934,23 +956,43 @@ func buildServingTaskUpdateParams(req *pb.UpdateServingTaskRequest, old *api.Ser
 
 // buildServingTaskScaleParams builds the scale parameters for serving task.
 func buildServingTaskScaleParams(req *pb.ScaleServingTaskRequest, task *api.ServingTaskPO) error {
-	if req == nil || req.Demand == nil || task == nil {
+	if task == nil {
 		return errors.NewRPCError(codes.InvalidArguments, "invalid request for scaling serving task")
 	}
 
-	// 1. 从现有任务信息构建当前的副本配置信息
-	currentScaleInfo := buildCurrentScaleInfo(task)
+	cancelScale := false
+	if req == nil {
+		if task.LastReplicas == nil {
+			return errors.NewRPCError(codes.InvalidArguments, "last replicas is not set")
+		}
 
-	// 2. 检查是否真正改变了scale info
-	if isScaleInfoUnchanged(currentScaleInfo, req.Demand, task.DeployMode) {
-		return errors.NewRPCError(
-			codes.ScaleFailedByValidation,
-			"scale parameters are unchanged, no scaling operation needed",
-		)
+		req = &pb.ScaleServingTaskRequest{Demand: &pb.ServingScaleInfo{
+			Replicas:  task.LastReplicas.Replicas,
+			PReplicas: task.LastReplicas.PReplicas,
+			DReplicas: task.LastReplicas.DReplicas,
+		}}
+		cancelScale = true
+	} else if req.Demand == nil {
+		return errors.NewRPCError(codes.InvalidArguments, "demand is not set")
 	}
 
-	// 3. 保存当前副本配置为LastReplicas
-	task.LastReplicas = currentScaleInfo
+	if cancelScale {
+		task.LastReplicas = nil
+	} else {
+		// 1. 从现有任务信息构建当前的副本配置信息
+		currentScaleInfo := buildCurrentScaleInfo(task)
+
+		// 2. 检查是否真正改变了scale info
+		if isScaleInfoUnchanged(currentScaleInfo, req.Demand, task.DeployMode) {
+			return errors.NewRPCError(
+				codes.ScaleFailedByValidation,
+				"scale parameters are unchanged, no scaling operation needed",
+			)
+		}
+
+		// 3. 保存当前副本配置为LastReplicas
+		task.LastReplicas = currentScaleInfo
+	}
 
 	// 4. 更新任务的期望副本数为新的目标值
 	task.DesiredReplicas = req.Demand.Replicas

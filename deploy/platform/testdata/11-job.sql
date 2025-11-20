@@ -141,7 +141,7 @@ started_at, finished_at, latest_op_id, k8s_objects, job_quota_request_detail)
 VALUES (
     '019a6b67-4733-7194-8591-ec405bb4bcd9', 
     'job3',
-    5, 
+    6,
     '4d5e6f7a-8b9c-4012-d3e4-f5a6b7c8d9e0', 
     'queue112',
     'b2c3d4e5-f6a7-4891-bcde-f23456789012', 

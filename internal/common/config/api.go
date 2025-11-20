@@ -202,11 +202,11 @@ type MinioConfig struct {
 
 // CommonConfig Platform通用配置
 type CommonConfig struct {
-	SharefsRoot      string            `mapstructure:"sharefs_root"`
-	SharefsMethod    string            `mapstructure:"sharefs_method"`
-	SharefsTotalSize int               `mapstructure:"sharefs_total_size"` // in GB
-	RDMA             CommonRDMAConfig  `mapstructure:"rdma"`
-	Dataplane        DataplaneConfig   `mapstructure:"dataplane"`
+	SharefsRoot      string           `mapstructure:"sharefs_root"`
+	SharefsMethod    string           `mapstructure:"sharefs_method"`
+	SharefsTotalSize int              `mapstructure:"sharefs_total_size"` // in GB
+	RDMA             CommonRDMAConfig `mapstructure:"rdma"`
+	Dataplane        DataplaneConfig  `mapstructure:"dataplane"`
 }
 
 // CommonRDMAConfig 通用RDMA配置
@@ -218,7 +218,7 @@ type CommonRDMAConfig struct {
 // DataplaneConfig 数据平面配置
 type DataplaneConfig struct {
 	Endpoint         string `mapstructure:"endpoint"`
-	InternalEndpoint string `mapstructure:"internal_endpoint"`
-	InferURLPrefix   string `mapstructure:"infer_url_prefix"`
-	AgentURLPrefix   string `mapstructure:"agent_url_prefix"`
+	InternalEndpoint string `mapstructure:"internalEndpoint"`
+	InferURLPrefix   string `mapstructure:"inferUrlPrefix"`
+	AgentURLPrefix   string `mapstructure:"agentUrlPrefix"`
 }

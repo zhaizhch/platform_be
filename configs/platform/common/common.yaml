@@ -9,6 +9,6 @@ common:
 
   dataplane:
     endpoint: https://fqdn/apps/v2
-    internal_endpoint: http://localhost:8080
-    infer_url_prefix: /serving
-    agent_url_prefix: /agent
+    internalEndpoint: http://localhost:8080
+    inferUrlPrefix: /serving
+    agentUrlPrefix: /agent

@@ -1255,6 +1255,8 @@ func (s *servingTaskMgr) updateTaskStateInTx(
 	}
 
 	// 更新任务状态和jobId
+	existingTask.DesiredReplicas = task.DesiredReplicas
+	existingTask.LastReplicas = task.LastReplicas
 	existingTask.State = int32(state)
 	if !keepJobID {
 		existingTask.JobID = types.NewUUID()
