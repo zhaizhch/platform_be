@@ -739,11 +739,11 @@ func (b *modelRevisionBusiness) buildMountPathByEntity(
 		// 组织级共享模型
 		return BuildOrganizationModelMountPath(*orgID, modelUUID, revisionID)
 	}
-	if orgID != nil && projectID != nil && ownerID == nil {
+	if orgID != nil && ownerID == nil { // projectID always not nil
 		// 项目级共享模型
 		return BuildProjectModelMountPath(*orgID, *projectID, modelUUID, revisionID)
 	}
-	if orgID != nil && projectID != nil && ownerID != nil {
+	if orgID != nil { // && projectID and ownerID always not nil
 		// 私人模型
 		if *ownerID > 0 {
 			return BuildPrivateModelMountPath(*orgID, *projectID, modelUUID, revisionID, *ownerID)
