@@ -225,6 +225,8 @@ func (j *jobRepo) ListAllJobs(ctx context.Context, tx *gorm.DB) (jobs []*domain.
 		`
 			SELECT
 				j.id as job_id,
+				j.name as job_name,
+				j.queue_name as job_queue_name,
 				j.owner_id as job_owner_id,
 				j.queue_id as job_queue_id,
 				j.project_id as job_project_id,
