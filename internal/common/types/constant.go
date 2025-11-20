@@ -58,6 +58,8 @@ const (
 
 	// PriorityNameLabel is priority name key
 	PriorityNameLabel = "priority" + BJUCILabelPostfix + "name"
+	// ClusterIDLabel is cluster ID label
+	ClusterIDLabel = "cluster" + BJUCILabelPostfix + "id"
 )
 
 // JobPriority is job priority
