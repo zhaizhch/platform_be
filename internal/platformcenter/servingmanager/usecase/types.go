@@ -38,3 +38,17 @@ type InferServiceDetail struct {
 
 	RuntimeInfo map[string]any `json:"runtime_info,omitempty"` // vLLM启动后通过/v1/model获得的运行信息
 }
+
+// parallelParams 并行参数结构
+type parallelParams struct {
+	// 单实例模式参数
+	tensorParallelSize   int32
+	pipelineParallelSize int32
+	// PD分离模式参数
+	prefillTensorParallelSize   int32
+	prefillPipelineParallelSize int32
+	decoderTensorParallelSize   int32
+	decoderPipelineParallelSize int32
+	// 是否为PD分离模式
+	isPDSeparated bool
+}

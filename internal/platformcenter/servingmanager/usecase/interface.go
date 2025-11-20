@@ -55,14 +55,6 @@ type ServingTaskUsecase interface {
 		publishParam *api.ServingTaskPublishParams,
 	) (*types.UUID, error)
 
-	// 实例管理相关方法
-	// CreateServingInstance 创建推理任务运行时实例记录（任务启动时调用）
-	CreateServingInstance(ctx context.Context, servingID types.UUID, instance *api.ServingInstancePO) error
-	// UpdateServingInstance 更新推理任务运行时实例信息（监控数据更新）
-	UpdateServingInstance(ctx context.Context, servingID types.UUID, instance *api.ServingInstancePO) error
-	// DeleteServingInstance 删除推理任务运行时实例记录（任务停止时调用）
-	DeleteServingInstance(ctx context.Context, servingID types.UUID) error
-
 	// ExecuteTaskStateChange 执行任务状态变更逻辑
 	ExecuteTaskStateChange(
 		ctx context.Context,
