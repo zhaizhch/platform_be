@@ -739,11 +739,11 @@ func (b *modelRevisionBusiness) buildMountPathByEntity(
 		// 组织级共享模型
 		return BuildOrganizationModelMountPath(*orgID, modelUUID, revisionID)
 	}
-	if orgID != nil && projectID != nil && ownerID == nil {
+	if orgID != nil && ownerID == nil { // projectID always not nil
 		// 项目级共享模型
 		return BuildProjectModelMountPath(*orgID, *projectID, modelUUID, revisionID)
 	}
-	if orgID != nil && projectID != nil && ownerID != nil {
+	if orgID != nil { // && projectID and ownerID always not nil
 		// 私人模型
 		if *ownerID > 0 {
 			return BuildPrivateModelMountPath(*orgID, *projectID, modelUUID, revisionID, *ownerID)
@@ -976,12 +976,26 @@ func (b *modelRevisionBusiness) ListModelRevisions(
 	}, nil
 }
 
-// DeleteModelRevision 删除模型版本 - 实现三段式事务设计
+// DeleteModelRevision 删除模型版本 - 实现三段式设计（两个数据库事务 + 一个外部服务调用）
 // 根据 revision 状态执行不同的清理逻辑：
 // - CREATED: 仅删除记录，无配额释放
 // - ALLOCATED: 释放配额 + 删除记录
-// - IMPORTING: 停止 worker 任务 + 清理 source/挂载 + 释放配额 + 删除记录
-// - AVAILABLE/UNAVAILABLE: 清理 source/挂载 + 释放配额 + 删除记录
+// - IMPORTING/AVAILABLE/UNAVAILABLE: 调用 worker DeleteRevision（停止作业+删除文件+清理source） + 释放配额 + 删除记录
+//
+// 设计要点：
+// 1. 先标记 DELETING 状态（事务内），再调用 worker（事务外），防止并发问题
+// 2. IMPORTING/AVAILABLE/UNAVAILABLE 统一调用 worker DeleteRevision 接口，该接口会：
+//   - 如果有作业，停止作业
+//   - 删除软链接
+//   - 如果 source 唯一关联，删除 source 文件和 source 的 db 记录
+//
+// 3. 删除时不区分导入方式（MANUAL_UPLOAD/DOWNLOAD/SAVE_AS），worker 统一处理 source 清理
+// 4. Worker DeleteRevision 必须是幂等操作：
+//   - DELETING 状态无法区分文件是否已清理
+//   - 如果第一次调用成功但后续步骤失败，错误处理机制会重试
+//   - 重复调用必须返回成功，即使文件/revision 已经删除
+//     5. Worker 调用失败时会中断流程，状态停留在 DELETING，配额未释放，数据库记录未删除
+//     由错误处理机制后续清理（DELETING 状态，系统会认为配额未释放，统计时会被统计，所以不算泄露）
 //
 //nolint:gocyclo,funlen // 函数包含复杂的版本删除逻辑，包括权限检查和文件清理，复杂度较高但逻辑清晰
 func (b *modelRevisionBusiness) DeleteModelRevision(ctx context.Context, id string) error {
@@ -1053,30 +1067,22 @@ func (b *modelRevisionBusiness) DeleteModelRevision(ctx context.Context, id stri
 		"revision_state", originalState,
 		"import_method", revision.ImportMethod)
 
-	// 第四步：根据状态执行三段式删除流程
+	// 第四步：根据状态执行三段式删除流程（两个数据库事务 + 一个外部服务调用）
 
-	// ========== 事务1：停止 Worker 任务（仅 IMPORTING 状态） ==========
-	// 注意：StopModel 除了停止作业，还会 unmount 目标路径和标记 source 状态
-	if originalState == types.RevisionStateImporting {
-		logger.Infow("DeleteModelRevision: Transaction 1 - Stopping worker task",
+	// ========== 事务1：标记 DELETING 状态并调用 Worker（IMPORTING/AVAILABLE/UNAVAILABLE 状态） ==========
+	// 对于需要 worker 处理的状态，先标记 DELETING 状态（防止并发），再调用 worker DeleteRevision
+	// Worker DeleteRevision 会统一处理：停止作业（如果有）+ 删除软链接 + 清理 source（如果唯一关联）
+	needsWorkerCleanup := originalState == types.RevisionStateImporting ||
+		originalState == types.RevisionStateAvailable ||
+		originalState == types.RevisionStateUnavailable
+
+	if needsWorkerCleanup {
+		logger.Infow("DeleteModelRevision: Transaction 1 - Marking DELETING and calling worker",
 			"revision_id", id,
 			"revision_state", originalState)
 
-		// 1.1: 调用 worker 停止任务（事务外）
-		// StopModel 会处理：停止作业 + unmount 目标路径 + 标记 source 状态
-		if stopErr := b.workerClient.StopModel(ctx, header, &model.ID, &revision.ID); stopErr != nil {
-			logger.Warnw("DeleteModelRevision: Failed to stop worker task, continuing deletion",
-				"revision_id", id,
-				"model_id", model.ID.String(),
-				"error", stopErr)
-			// 不返回错误，继续删除流程（任务可能已经完成或失败）
-		} else {
-			logger.Infow("DeleteModelRevision: Successfully stopped worker task (including unmount and source state update)",
-				"revision_id", id,
-				"model_id", model.ID.String())
-		}
-
-		// 1.2: 更新状态为 DELETING（事务内）
+		// 1.1: 先标记状态为 DELETING（事务内）
+		// 先标记状态可以防止并发删除操作，确保状态一致性
 		txErr1 := b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 			if updateStateErr := b.revisionRepo.UpdateRevisionState(ctx, tx, uuid, types.RevisionStateDeleting); updateStateErr != nil {
 				return errors.NewRPCErrorf(
@@ -1091,89 +1097,75 @@ func (b *modelRevisionBusiness) DeleteModelRevision(ctx context.Context, id stri
 		if txErr1 != nil {
 			return txErr1
 		}
-	}
 
-	// ========== 事务2：清理 Worker 资源（AVAILABLE/UNAVAILABLE 状态） ==========
-	// 注意：
-	// - IMPORTING 状态：事务1中的 StopModel 已经处理了 unmount 和 source 状态标记
-	// - AVAILABLE/UNAVAILABLE 状态：需要调用 deleteRevisionWithRetry，它会删除文件挂载路径、软删除revision，以及如果revision是source的唯一关联则删除source
-	// - Source 清理完全由 worker 和 worker 的错误处理来处理，API server 不需要清理 source
-
-	if originalState == types.RevisionStateAvailable ||
-		originalState == types.RevisionStateUnavailable {
-		logger.Infow("DeleteModelRevision: Transaction 2 - Deleting revision via worker",
-			"revision_id", id,
-			"revision_state", originalState)
-
-		// 2.1: 调用worker的DeleteRevision接口（事务外）
-		// DeleteRevision 会删除文件挂载路径、软删除revision，以及如果revision是source的唯一关联则删除source
+		// 1.2: 调用 worker DeleteRevision 接口（事务外）
+		// DeleteRevision 会统一处理：
+		// - 如果有作业，停止作业
+		// - 删除软链接
+		// - 如果 source 唯一关联，删除 source 文件和 source 的 db 记录
+		// 注意：
+		// - Worker DeleteRevision 必须是幂等操作，因为 DELETING 状态无法区分文件是否已清理
+		// - 如果第一次调用成功但后续步骤失败，错误处理机制会重试，需要确保重复调用不会失败
+		// - 如果 Worker 调用失败，会中断流程，状态停留在 DELETING，由错误处理机制清理
 		if deleteErr := b.deleteRevisionWithRetry(ctx, &model.ID, &revision.ID); deleteErr != nil {
-			logger.Warnw("DeleteModelRevision: Failed to delete revision via worker, continuing deletion",
+			logger.Errorw("DeleteModelRevision: Failed to delete revision via worker, aborting deletion",
 				"revision_id", id,
 				"model_id", model.ID.String(),
 				"error", deleteErr)
-			// 不返回错误，继续删除流程（可能已经部分删除）
-		} else {
-			logger.Infow("DeleteModelRevision: Successfully deleted revision via worker",
-				"revision_id", id,
-				"model_id", model.ID.String())
+			// Worker 调用失败，中断流程，状态停留在 DELETING
+			// 配额未释放，数据库记录未删除，由错误处理机制后续清理
+			return errors.NewRPCErrorf(
+				codes.ModelRepoRevisionDeleteFailed,
+				"failed to delete revision via worker after retries: %v",
+				deleteErr,
+			)
 		}
-
-		// 2.2: 更新状态为 DELETING（事务内）
-		txErr2 := b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-			if updateStateErr := b.revisionRepo.UpdateRevisionState(ctx, tx, uuid, types.RevisionStateDeleting); updateStateErr != nil {
-				return errors.NewRPCErrorf(
-					codes.ModelRepoRevisionDeleteFailed,
-					"failed to update revision state to deleting: %v",
-					updateStateErr,
-				)
-			}
-			return b.updateModelStateBasedOnRevisions(ctx, tx, model.ID)
-		})
-
-		if txErr2 != nil {
-			return txErr2
-		}
+		logger.Infow("DeleteModelRevision: Successfully deleted revision via worker",
+			"revision_id", id,
+			"model_id", model.ID.String())
 	}
 
-	// ========== 事务3：释放配额并删除记录（ALLOCATED/IMPORTING/AVAILABLE/UNAVAILABLE 状态） ==========
-	var isLastRevision bool
+	// ========== 步骤2：释放配额（非 CREATED 状态） ==========
+	// 注意：此步骤不涉及数据库事务，只是外部服务调用（quota manager）
 	var shouldDeleteModel bool
 
-	// 3.1: 释放配额（事务外，仅非 CREATED 状态）
+	// 2.1: 释放配额（事务外，仅非 CREATED 状态）
 	// 注意：释放配额是幂等操作，重复释放是安全的
-	quotaReleased := false
+	// 如果配额释放失败，会中断流程，状态停留在 DELETING，由错误处理机制后续清理
 	if originalState != types.RevisionStateCreated {
-		logger.Infow("DeleteModelRevision: Transaction 3 - Releasing quota",
+		logger.Infow("DeleteModelRevision: Step 2 - Releasing quota",
 			"revision_id", id,
 			"revision_state", originalState,
 			"total_size", revision.TotalSize)
 		if releaseErr := b.releaseQuotaForRevision(ctx, revision.ID, model); releaseErr != nil {
-			logger.Errorw("DeleteModelRevision: Failed to release quota, quota may leak",
+			logger.Errorw("DeleteModelRevision: Failed to release quota, aborting deletion",
 				"revision_id", id,
 				"model_id", model.ID.String(),
 				"total_size", revision.TotalSize,
 				"error", releaseErr)
-			// TODO: 记录到错误恢复机制，后续由后台任务清理配额
-			// 继续删除流程，避免留下僵尸数据
-			// 注意：由于释放配额是幂等操作，如果后续重试成功，不会造成问题
-		} else {
-			quotaReleased = true
-			logger.Infow("DeleteModelRevision: Successfully released quota",
-				"revision_id", id,
-				"model_id", model.ID.String(),
-				"total_size", revision.TotalSize)
+			// 配额释放失败，中断流程，状态停留在 DELETING
+			// Worker 资源已清理，但配额未释放，数据库记录未删除，由错误处理机制后续清理
+			// DELETING 状态表示配额未释放，统计时会被统计，所以不算泄漏
+			return errors.NewRPCErrorf(
+				codes.ModelRepoRevisionDeleteFailed,
+				"failed to release storage quota: %v",
+				releaseErr,
+			)
 		}
+		logger.Infow("DeleteModelRevision: Successfully released quota",
+			"revision_id", id,
+			"model_id", model.ID.String(),
+			"total_size", revision.TotalSize)
 	} else {
 		logger.Debugw("DeleteModelRevision: Skipping quota release for CREATED state",
 			"revision_id", id,
 			"revision_state", originalState)
-		quotaReleased = true // CREATED 状态没有配额，视为已释放
 	}
 
-	// 3.2: 删除记录（事务内）
+	// ========== 事务3：删除记录（所有状态） ==========
+	// 3.1: 删除记录（事务内）
 	txErr3 := b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// 3.2.1: 检查是否为最后一个版本
+		// 3.1.1: 检查是否为最后一个版本
 		remainingRevisions, countErr := b.countRemainingRevisions(ctx, tx, &revision.ModelID, &uuid)
 		if countErr != nil {
 			return errors.NewRPCErrorf(
@@ -1183,72 +1175,37 @@ func (b *modelRevisionBusiness) DeleteModelRevision(ctx context.Context, id stri
 			)
 		}
 
-		isLastRevision = remainingRevisions == 0
-		shouldDeleteModel = isLastRevision
+		shouldDeleteModel = remainingRevisions == 0
 
-		// 3.2.2: 如果状态还不是 DELETING，更新为 DELETING（CREATED 状态的情况）
-		// 注意：如果事务1或事务2已执行，状态已经是 DELETING
-		currentState, getStateErr := b.revisionRepo.GetModelRevisionByID(ctx, tx, &uuid)
-		if getStateErr != nil {
-			// 如果获取状态失败，记录错误但继续（可能是并发删除导致）
-			logger.Warnw("DeleteModelRevision: Failed to get current revision state, assuming DELETING",
-				"revision_id", id,
-				"error", getStateErr)
-		} else if currentState == nil || types.RevisionState(currentState.State) != types.RevisionStateDeleting {
-			// 状态不是 DELETING，需要更新
-			if updateStateErr := b.revisionRepo.UpdateRevisionState(ctx, tx, uuid, types.RevisionStateDeleting); updateStateErr != nil {
-				return errors.NewRPCErrorf(
-					codes.ModelRepoRevisionDeleteFailed,
-					"failed to update revision state to deleting: %v",
-					updateStateErr,
-				)
-			}
-			logger.Debugw("DeleteModelRevision: Updated revision state to DELETING",
-				"revision_id", id,
-				"previous_state", currentState.State)
-		}
-
-		// 3.2.3: 处理孤儿源数据 - 标记没有 revision 的 source 为 deleting
-		logger.Debugw("DeleteModelRevision: Processing orphaned sources",
-			"revision_id", id)
-		orphanedSourceIDs, orphanErr := b.revisionRepo.GetOrphanedSourceIDs(ctx, tx)
-		if orphanErr != nil {
-			logger.Warnw("DeleteModelRevision: Failed to get orphaned sources, continuing deletion",
-				"revision_id", id,
-				"error", orphanErr)
-			// 不返回错误，继续删除流程
-		} else if len(orphanedSourceIDs) > 0 {
-			logger.Infow("DeleteModelRevision: Found orphaned sources",
-				"revision_id", id,
-				"orphaned_source_count", len(orphanedSourceIDs))
-			b.processOrphanedSourcesInRevision(ctx, tx, orphanedSourceIDs)
-		}
-
-		// 3.2.4: 删除关联的 source（如果存在，仅 MANUAL_UPLOAD 方式）
-		if revision.SourceID != nil && revision.ImportMethod == string(types.ImportMethodManualUpload) {
-			logger.Debugw("DeleteModelRevision: Deleting associated source",
-				"revision_id", id,
-				"source_id", revision.SourceID.String(),
-				"import_method", revision.ImportMethod)
-			if err := tx.WithContext(ctx).
-				Where("id = ?", revision.SourceID).
-				Delete(&domain.ModelRevisionSourceEntity{}).Error; err != nil {
-				logger.Errorw("DeleteModelRevision: Failed to delete source",
+		// 3.1.2: 如果状态还不是 DELETING，更新为 DELETING（CREATED/ALLOCATED 状态的情况）
+		// 注意：如果事务1已执行，状态已经是 DELETING
+		if !needsWorkerCleanup {
+			currentState, getStateErr := b.revisionRepo.GetModelRevisionByID(ctx, tx, &uuid)
+			if getStateErr != nil {
+				// 如果获取状态失败，记录错误但继续（可能是并发删除导致）
+				logger.Warnw("DeleteModelRevision: Failed to get current revision state, assuming DELETING",
 					"revision_id", id,
-					"source_id", revision.SourceID.String(),
-					"error", err)
-				return errors.NewRPCErrorf(
-					codes.ModelRepoRevisionDeleteFailed,
-					"failed to delete source: %v",
-					err,
-				)
+					"error", getStateErr)
+			} else if currentState == nil || types.RevisionState(currentState.State) != types.RevisionStateDeleting {
+				// 状态不是 DELETING，需要更新
+				if updateStateErr := b.revisionRepo.UpdateRevisionState(ctx, tx, uuid, types.RevisionStateDeleting); updateStateErr != nil {
+					return errors.NewRPCErrorf(
+						codes.ModelRepoRevisionDeleteFailed,
+						"failed to update revision state to deleting: %v",
+						updateStateErr,
+					)
+				}
+				logger.Debugw("DeleteModelRevision: Updated revision state to DELETING",
+					"revision_id", id,
+					"previous_state", currentState.State)
 			}
-			logger.Debugw("DeleteModelRevision: Successfully deleted source",
-				"revision_id", id,
-				"source_id", revision.SourceID.String())
 		}
 
-		// 3.2.5: 删除版本记录
+		// 3.1.3: 删除版本记录
+		// 注意：
+		// - 不再处理孤儿 source，worker 的 DeleteRevision 已经统一处理了 source 清理
+		// - 真正的孤儿 source（本来就没有 revision 关联的）应该由后台任务处理
+		// - 不再区分导入方式，worker 已经统一处理了 source 清理
 		if deleteRevisionErr := b.revisionRepo.DeleteModelRevision(ctx, tx, &uuid); deleteRevisionErr != nil {
 			return errors.NewRPCErrorf(
 				codes.ModelRepoRevisionDeleteFailed,
@@ -1257,7 +1214,7 @@ func (b *modelRevisionBusiness) DeleteModelRevision(ctx context.Context, id stri
 			)
 		}
 
-		// 3.2.6: 更新模型状态（基于剩余 revision）
+		// 3.1.4: 更新模型状态（基于剩余 revision）
 		if updateModelStateErr := b.updateModelStateBasedOnRevisions(ctx, tx, model.ID); updateModelStateErr != nil {
 			logger.Warnw("DeleteModelRevision: Failed to update model state after revision deletion",
 				"revision_id", id,
@@ -1270,7 +1227,7 @@ func (b *modelRevisionBusiness) DeleteModelRevision(ctx context.Context, id stri
 				"model_id", model.ID.String())
 		}
 
-		// 3.2.7: 如果是最后一个版本，删除模型
+		// 3.1.5: 如果是最后一个版本，删除模型
 		if shouldDeleteModel {
 			logger.Infow("DeleteModelRevision: Deleting model (last revision)",
 				"revision_id", id,
@@ -1300,18 +1257,7 @@ func (b *modelRevisionBusiness) DeleteModelRevision(ctx context.Context, id stri
 
 	logger.Infow("DeleteModelRevision: Model revision deleted successfully",
 		"revision_id", id,
-		"was_last_revision", isLastRevision,
-		"model_deleted", shouldDeleteModel,
-		"quota_released", quotaReleased)
-
-	// 如果配额释放失败，记录警告（已在上面的日志中记录）
-	if !quotaReleased {
-		logger.Warnw("DeleteModelRevision: Revision deleted but quota may not be released",
-			"revision_id", id,
-			"model_id", model.ID.String(),
-			"total_size", revision.TotalSize)
-		// TODO: 记录到错误恢复机制，后续由后台任务清理配额
-	}
+		"model_deleted", shouldDeleteModel)
 
 	return nil
 }
@@ -2827,35 +2773,6 @@ func (b *modelRevisionBusiness) isSameScope(
 	}
 
 	return false
-}
-
-// processOrphanedSourcesInRevision 处理版本删除中的孤儿源数据
-func (b *modelRevisionBusiness) processOrphanedSourcesInRevision(
-	ctx context.Context,
-	tx *gorm.DB,
-	orphanedSourceIDs []string,
-) {
-	trace.GetLogger(ctx).
-		Infof("processOrphanedSourcesInRevision: Found %d orphaned sources: %v", len(orphanedSourceIDs), orphanedSourceIDs)
-	if len(orphanedSourceIDs) == 0 {
-		return
-	}
-
-	// 只标记 source 为 deleting，不删除 job（job 在真正删除 source 时删除）
-	markSourceErr := b.revisionRepo.BatchMarkSourcesAsState(
-		ctx,
-		tx,
-		orphanedSourceIDs,
-		types.RevisionSourceStateDeleting,
-	)
-	if markSourceErr != nil {
-		trace.GetLogger(ctx).
-			Errorf("processOrphanedSourcesInRevision: failed to mark orphaned sources as deleting: %v", markSourceErr)
-
-		// 不返回错误，继续删除流程
-	} else {
-		trace.GetLogger(ctx).Infof("processOrphanedSourcesInRevision: marked %d orphaned sources as deleting", len(orphanedSourceIDs))
-	}
 }
 
 // ImportMethodResult 导入方法处理结果，包含实际使用的存储大小和工单ID

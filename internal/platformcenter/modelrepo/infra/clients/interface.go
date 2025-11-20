@@ -79,7 +79,19 @@ type WorkerClient interface {
 	) (int64, error)
 
 	// DeleteRevision 调用worker服务删除模型版本
-	// 该方法会删除文件挂载路径、软删除revision，以及如果revision是source的唯一关联则删除source
+	// Worker 负责文件系统清理，包括：
+	// - 停止作业（如果有）：如果 revision 有正在运行的下载/复制任务，必须停止
+	// - 删除软链接：删除文件挂载路径（unmount）
+	// - 清理 source（如果唯一关联）：如果 revision 是 source 的唯一关联，删除 source 文件和 source 的 db 记录
+	//
+	// 注意：
+	// - Worker 不删除数据库中的 revision 记录，由 Platform Center 负责删除（软删除）
+	// - 必须是幂等操作：重复调用必须返回成功，即使文件/revision 已经删除
+	//   - DELETING 状态无法区分文件是否已清理
+	//   - 如果第一次调用成功但后续步骤失败，错误处理机制会重试
+	//   - 检查文件/软链接是否存在，不存在则视为成功
+	// - 不区分导入方式（MANUAL_UPLOAD/DOWNLOAD/SAVE_AS），统一处理 source 清理
+	//
 	// 参数:
 	//   - ctx: 上下文
 	//   - header: 请求头信息
