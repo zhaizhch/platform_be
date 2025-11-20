@@ -733,19 +733,19 @@ class TestProjectManager:
                             "machine_model": "A100-2",
                             "accelerator_count": 4,
                             "cpu_cores": 240,
-                            "host_mem_mib": "64000"
+                            "host_mem_mib": "65536"
                         },
                         {
                             "machine_model": "A100-2",
                             "accelerator_count": 8,
                             "cpu_cores": 480,
-                            "host_mem_mib": "128000"
+                            "host_mem_mib": "131072"
                         },
                         {
                             "machine_model": "A100-2",
                             "accelerator_count": 12,
                             "cpu_cores": 720,
-                            "host_mem_mib": "192000"
+                            "host_mem_mib": "196608"
                         }
                     ],
                     "total_computing_quota": [
@@ -753,19 +753,19 @@ class TestProjectManager:
                             "machine_model": "A100-2",
                             "accelerator_count": 4,
                             "cpu_cores": 240,
-                            "host_mem_mib": "64000"
+                            "host_mem_mib": "65536"
                         },
                         {
                             "machine_model": "A100-2",
                             "accelerator_count": 8,
                             "cpu_cores": 480,
-                            "host_mem_mib": "128000"
+                            "host_mem_mib": "131072"
                         },
                         {
                             "machine_model": "A100-2",
                             "accelerator_count": 4,
                             "cpu_cores": 240,
-                            "host_mem_mib": "64000"
+                            "host_mem_mib": "65536"
                         }
                     ]
                 },
