@@ -2,7 +2,86 @@ package util
 
 import (
 	"testing"
+
+	"gitlab.bjuci.io/platform-be/internal/common/types"
+
+	"github.com/stretchr/testify/assert"
 )
+
+func TestParsePVCUri(t *testing.T) {
+	tests := []struct {
+		name          string
+		uri           string
+		protocolName  string
+		pvcName       string
+		mountPath     string
+		expectedError bool
+	}{
+		{
+			name:          "Valid PVC URI with pvc name and path",
+			uri:           "pvc://mypvc:/data/models",
+			protocolName:  types.StorageProtocolPVC,
+			pvcName:       "mypvc",
+			mountPath:     "/data/models",
+			expectedError: false,
+		},
+		{
+			name:          "Valid PVC URI with only path",
+			uri:           "pvc:///data/models",
+			protocolName:  types.StorageProtocolPVC,
+			pvcName:       "",
+			mountPath:     "/data/models",
+			expectedError: false,
+		},
+		{
+			name:          "Valid HostPath URI with pvc name and path",
+			uri:           "hostpath://mypvc:/data/models",
+			protocolName:  types.StorageProtocolHostPath,
+			pvcName:       "mypvc",
+			mountPath:     "/data/models",
+			expectedError: false,
+		},
+		{
+			name:          "Valid HostPath URI with only path",
+			uri:           "hostpath:///data/models/Qwen_Qwen2.5-7B-Instruct/v1.0.0",
+			protocolName:  types.StorageProtocolHostPath,
+			pvcName:       "",
+			mountPath:     "/data/models/Qwen_Qwen2.5-7B-Instruct/v1.0.0",
+			expectedError: false,
+		},
+		{
+			name:          "Valid HostPath URI with hostPath protocol alias",
+			uri:           "hostPath:///data/models",
+			protocolName:  types.StorageProtocolHostPath,
+			pvcName:       "",
+			mountPath:     "/data/models",
+			expectedError: false,
+		},
+		{
+			name:          "Invalid protocol",
+			uri:           "invalid://mypvc:/data/models",
+			protocolName:  "",
+			pvcName:       "",
+			mountPath:     "",
+			expectedError: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			protocolName, pvcName, mountPath, err := ParseStorageURI(tt.uri)
+
+			if tt.expectedError {
+				assert.Error(t, err)
+			} else {
+				assert.NoError(t, err)
+				assert.Equal(t, tt.protocolName, protocolName)
+				assert.Equal(t, tt.pvcName, pvcName)
+				assert.Equal(t, tt.mountPath, mountPath)
+			}
+		})
+	}
+}
 
 func TestSanitizeK8sName(t *testing.T) {
 	tests := []struct {

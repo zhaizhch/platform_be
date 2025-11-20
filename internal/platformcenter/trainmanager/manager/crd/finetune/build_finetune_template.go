@@ -27,17 +27,20 @@ func buildMasterReplicaSpec(job *kubeflowv1.PyTorchJob, req *pb.CreateFinetunesT
 	job.Spec.PyTorchReplicaSpecs[kubeflowv1.PyTorchJobReplicaTypeMaster].Template.ObjectMeta.Labels = job.ObjectMeta.Labels
 
 	if err := buildModelAndDatasets(&job.Spec.PyTorchReplicaSpecs[kubeflowv1.PyTorchJobReplicaTypeMaster].Template.Spec.Volumes,
-		&job.Spec.PyTorchReplicaSpecs[kubeflowv1.PyTorchJobReplicaTypeMaster].Template.Spec.Containers[0].VolumeMounts, req, trainConfig.Basic.Root, trainConfig.Basic.SimNtPath, trainConfig.Pod.PVCName, trainDetail); err != nil {
+		&job.Spec.PyTorchReplicaSpecs[kubeflowv1.PyTorchJobReplicaTypeMaster].Template.Spec.Containers[0].VolumeMounts,
+		req, trainConfig.Basic.SimNtPath, trainDetail); err != nil {
 		zap.S().Errorf("[Kubeflow Template] Failed to set Master model mounts: %v", err)
 		return fmt.Errorf("failed to set Master model mounts: %w", err)
 	}
 
-	if err := buildContainers(&job.Spec.PyTorchReplicaSpecs[kubeflowv1.PyTorchJobReplicaTypeMaster].Template.Spec.Containers[0], trainDetail); err != nil {
+	if err := buildContainers(&job.Spec.PyTorchReplicaSpecs[kubeflowv1.PyTorchJobReplicaTypeMaster].Template.Spec.Containers[0],
+		trainDetail); err != nil {
 		zap.S().Errorf("[Kubeflow Template] Failed to set Master container: %v", err)
 		return fmt.Errorf("failed to set Master container: %w", err)
 	}
 
-	if err := buildEnv(&job.Spec.PyTorchReplicaSpecs[kubeflowv1.PyTorchJobReplicaTypeMaster].Template.Spec.Containers[0], req, "driver", trainConfig, trainDetail); err != nil {
+	if err := buildEnv(&job.Spec.PyTorchReplicaSpecs[kubeflowv1.PyTorchJobReplicaTypeMaster].Template.Spec.Containers[0],
+		req, "driver", trainConfig, trainDetail); err != nil {
 		zap.S().Errorf("[Kubeflow Template] Failed to set Master environment variables: %v", err)
 		return fmt.Errorf("failed to set Master environment variables: %w", err)
 	}
@@ -72,7 +75,8 @@ func buildWorkerReplicaSpec(job *kubeflowv1.PyTorchJob, req *pb.CreateFinetunesT
 	job.Spec.PyTorchReplicaSpecs[kubeflowv1.PyTorchJobReplicaTypeWorker].Template.ObjectMeta.Labels = job.ObjectMeta.Labels
 
 	if err := buildModelAndDatasets(&job.Spec.PyTorchReplicaSpecs[kubeflowv1.PyTorchJobReplicaTypeWorker].Template.Spec.Volumes,
-		&job.Spec.PyTorchReplicaSpecs[kubeflowv1.PyTorchJobReplicaTypeWorker].Template.Spec.Containers[0].VolumeMounts, req, trainConfig.Basic.Root, trainConfig.Basic.SimNtPath, trainConfig.Pod.PVCName, trainDetail); err != nil {
+		&job.Spec.PyTorchReplicaSpecs[kubeflowv1.PyTorchJobReplicaTypeWorker].Template.Spec.Containers[0].
+			VolumeMounts, req, trainConfig.Basic.SimNtPath, trainDetail); err != nil {
 		zap.S().Errorf("[Kubeflow Template] Failed to set Worker model mounts: %v", err)
 		return fmt.Errorf("failed to set Worker model mounts: %w", err)
 	}

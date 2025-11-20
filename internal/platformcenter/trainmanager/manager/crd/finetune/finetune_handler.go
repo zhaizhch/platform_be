@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"gitlab.bjuci.io/platform-be/internal/common/config"
+	"gitlab.bjuci.io/platform-be/internal/common/offlinejob/crd"
 	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
@@ -25,7 +26,7 @@ import (
 
 // buildModelAndDatasets mounts model and dataset volumes
 func buildModelAndDatasets(jobVolumes *[]corev1.Volume, jobVolumesMounts *[]corev1.VolumeMount,
-	req *pb.CreateFinetunesTaskRequest, root, simntpath, pvcName string, trainDetail *entity.TrainDetailEntity,
+	req *pb.CreateFinetunesTaskRequest, simntpath string, trainDetail *entity.TrainDetailEntity,
 ) error {
 	if req == nil {
 		zap.S().Error("[Kubeflow Template] req is nil")
@@ -58,30 +59,18 @@ func buildModelAndDatasets(jobVolumes *[]corev1.Volume, jobVolumesMounts *[]core
 		}
 	}
 
-	// Add model volume
-	modelVolume, modelVolumeMount, err := buildModelVolumeAndMount(trainDetail)
+	// Add model/dataset/share
+	trainConfig := trainutils.GetTrainConfig()
+	commonConfig := config.GetConfig().Common
+	volumes, volumesMounts, err := crd.BuildVolumeAndVolumeMount(req.GetHeader(),
+		trainDetail.TrainResults.ModelRevisions, trainDetail.TrainResults.DatasetVersionInfo,
+		commonConfig.SharefsMethod, trainConfig.Pod.PVCName, trainDetail.TrainID.String())
 	if err != nil {
-		zap.S().Error("[Kubeflow Template] Failed to build model volume", zap.Error(err))
-		return fmt.Errorf("failed to build model volume: %w", err)
+		zap.S().Error("[Kubeflow Template] Failed to build volume", zap.Error(err))
+		return fmt.Errorf("failed to build volume: %w", err)
 	}
-	*jobVolumes = append(*jobVolumes, *modelVolume)
-	*jobVolumesMounts = append(*jobVolumesMounts, *modelVolumeMount)
-
-	// Add model result volume
-	modelResultVolume, modelResultVolumeMount, err := buildModelResultVolumeAndMount(trainDetail, root, pvcName)
-	if err != nil {
-		zap.S().Error("[Kubeflow Template] Failed to build model result volume", zap.Error(err))
-		return fmt.Errorf("failed to build model result volume: %w", err)
-	}
-	*jobVolumes = append(*jobVolumes, *modelResultVolume)
-	*jobVolumesMounts = append(*jobVolumesMounts, *modelResultVolumeMount)
-
-	// Add datasets volume
-	jobVolumes, jobVolumesMounts, err = buildDatasetsVolumeAndMount(jobVolumes, jobVolumesMounts, trainDetail)
-	if err != nil {
-		zap.S().Error("[Kubeflow Template] Failed to build datasets volume", zap.Error(err))
-		return fmt.Errorf("failed to build datasets volume: %w", err)
-	}
+	*jobVolumes = append(*jobVolumes, *volumes...)
+	*jobVolumesMounts = append(*jobVolumesMounts, *volumesMounts...)
 
 	// Add metrics secret
 	secretVolumes, secretVolumesMounts, err := buildMetricsVolumeAndMount(trainDetail, simntpath)
@@ -93,200 +82,6 @@ func buildModelAndDatasets(jobVolumes *[]corev1.Volume, jobVolumesMounts *[]core
 	*jobVolumesMounts = append(*jobVolumesMounts, *secretVolumesMounts)
 
 	return nil
-}
-
-// buildModelVolumeAndMount builds model volume and mount
-func buildModelVolumeAndMount(trainDetail *entity.TrainDetailEntity) (*corev1.Volume, *corev1.VolumeMount, error) {
-	protocolName, pvcName, subPath, err := util.ParsePVCUri(
-		trainDetail.TrainResults.ModelRevisions[0].StoragePath,
-	)
-	if err != nil {
-		zap.S().Error("[Kubeflow Template] Failed to parse pvcUri", zap.Error(err))
-		return nil, nil, fmt.Errorf("failed to parse pvcUri: %w", err)
-	}
-
-	var modelVolume corev1.Volume
-	var modelVolumeMount corev1.VolumeMount
-
-	if protocolName == api.StorageProtocolPVC {
-		modelVolume = corev1.Volume{
-			Name: api.ModelVolumeName,
-			VolumeSource: corev1.VolumeSource{
-				PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{
-					ClaimName: pvcName,
-				},
-			},
-		}
-
-		modelVolumeMount = corev1.VolumeMount{
-			Name:      api.ModelVolumeName,
-			MountPath: api.ModelWorkspacePath + trainDetail.TrainResults.ModelRevisions[0].SourceName,
-			SubPath:   subPath,
-			ReadOnly:  true,
-		}
-	} else if protocolName == api.StorageProtocolHostPath {
-		modelVolume = corev1.Volume{
-			Name: api.ModelVolumeName,
-			VolumeSource: corev1.VolumeSource{
-				HostPath: &corev1.HostPathVolumeSource{
-					Path: trainDetail.TrainResults.ModelRevisions[0].StoragePath,
-					Type: new(corev1.HostPathType),
-				},
-			},
-		}
-		*modelVolume.VolumeSource.HostPath.Type = corev1.HostPathDirectoryOrCreate
-
-		modelVolumeMount = corev1.VolumeMount{
-			Name:      api.ModelVolumeName,
-			MountPath: api.ModelWorkspacePath + trainDetail.TrainResults.ModelRevisions[0].SourceName,
-			ReadOnly:  true,
-		}
-	}
-
-	return &modelVolume, &modelVolumeMount, nil
-}
-
-// buildModelResultVolumeAndMount builds model result volume and mount
-func buildModelResultVolumeAndMount(
-	trainDetail *entity.TrainDetailEntity,
-	root, pvcName string,
-) (*corev1.Volume, *corev1.VolumeMount, error) {
-	if trainDetail == nil {
-		zap.S().Error("[Kubeflow Template] trainDetail is nil")
-		return nil, nil, fmt.Errorf("req is nil")
-	}
-	if trainDetail.TrainResults.Location == "" {
-		zap.S().Error("[Kubeflow Template] req.TrainResults.Location is empty")
-		return nil, nil, fmt.Errorf("req.TrainResults.Location is empty")
-	}
-	if root == "" {
-		zap.S().Error("[Kubeflow Template] root is empty")
-		return nil, nil, fmt.Errorf("root is empty")
-	}
-
-	var modelStorageVolume corev1.Volume
-	var modelStorageVolumeMount corev1.VolumeMount
-
-	protocolName, _, _, err := util.ParsePVCUri(trainDetail.TrainResults.ModelRevisions[0].StoragePath)
-	if err != nil {
-		zap.S().Error("[Kubeflow Template] Failed to parse pvcUri", zap.Error(err))
-		return nil, nil, fmt.Errorf("failed to parse pvcUri: %w", err)
-	}
-
-	if protocolName == api.StorageProtocolHostPath {
-		modelStorageVolume = corev1.Volume{
-			Name: api.ModelResultVolumeName,
-			VolumeSource: corev1.VolumeSource{
-				HostPath: &corev1.HostPathVolumeSource{
-					Path: root + api.JobOutputPath + trainDetail.TrainResults.Location,
-					Type: new(corev1.HostPathType),
-				},
-			},
-		}
-		*modelStorageVolume.VolumeSource.HostPath.Type = corev1.HostPathDirectoryOrCreate
-
-		modelStorageVolumeMount = corev1.VolumeMount{
-			Name:      api.ModelResultVolumeName,
-			MountPath: api.ModelResultWorkspacePath + trainDetail.TrainResults.ModelRevisions[0].SourceName,
-		}
-	} else {
-		modelStorageVolume = corev1.Volume{
-			Name: api.ModelResultVolumeName,
-			VolumeSource: corev1.VolumeSource{
-				PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{
-					ClaimName: pvcName,
-				},
-			},
-		}
-
-		modelStorageVolumeMount = corev1.VolumeMount{
-			Name:      api.ModelResultVolumeName,
-			MountPath: api.ModelResultWorkspacePath + trainDetail.TrainResults.ModelRevisions[0].SourceName,
-			SubPath:   trainDetail.TrainResults.Location,
-			ReadOnly:  false,
-		}
-	}
-
-	return &modelStorageVolume, &modelStorageVolumeMount, nil
-}
-
-// buildDatasetsVolumeAndMount builds datasets volume and mount
-func buildDatasetsVolumeAndMount(jobVolumes *[]corev1.Volume, jobVolumesMounts *[]corev1.VolumeMount,
-	trainDetail *entity.TrainDetailEntity,
-) (*[]corev1.Volume, *[]corev1.VolumeMount, error) {
-	if trainDetail == nil {
-		zap.S().Error("[Kubeflow Template] train is nil")
-		return nil, nil, fmt.Errorf("req is nil")
-	}
-	if len(trainDetail.TrainResults.DatasetVersionInfo) == 0 {
-		zap.S().Error("[Kubeflow Template] req.DatasetPVC is empty")
-		return nil, nil, fmt.Errorf("req.DatasetPVC is empty")
-	}
-
-	protocolName, pvcName, _, err := util.ParsePVCUri(
-		trainDetail.TrainResults.DatasetVersionInfo[0].StoragePath,
-	)
-	if err != nil {
-		zap.S().Error("[Kubeflow Template] Failed to parse pvcUri", zap.Error(err))
-		return nil, nil, fmt.Errorf("failed to parse pvcUri: %w", err)
-	}
-
-	if protocolName == api.StorageProtocolPVC {
-		datasetVolume := corev1.Volume{
-			Name: api.DatasetsVolumeName,
-			VolumeSource: corev1.VolumeSource{
-				PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{
-					ClaimName: pvcName,
-				},
-			},
-		}
-		*jobVolumes = append(*jobVolumes, datasetVolume)
-
-		for _, dataset := range trainDetail.TrainResults.DatasetVersionInfo {
-			_, _, subPath, err := util.ParsePVCUri(dataset.StoragePath)
-			if err != nil {
-				zap.S().Error("[Kubeflow Template] Failed to parse pvcUri", zap.Error(err))
-				return nil, nil, fmt.Errorf("failed to parse pvcUri: %w", err)
-			}
-			datasetVolumeMount := corev1.VolumeMount{
-				Name:      api.DatasetsVolumeName,
-				MountPath: api.DatasetsWorkspacePath + util.TransToBase62(subPath, 8),
-				SubPath:   subPath,
-				ReadOnly:  true,
-			}
-			*jobVolumesMounts = append(*jobVolumesMounts, datasetVolumeMount)
-		}
-	} else if protocolName == api.StorageProtocolHostPath {
-		for _, dataset := range trainDetail.TrainResults.DatasetVersionInfo {
-			datasetVolume := corev1.Volume{
-				Name: api.DatasetsVolumeName,
-				VolumeSource: corev1.VolumeSource{
-					HostPath: &corev1.HostPathVolumeSource{
-						Path: dataset.StoragePath,
-						Type: new(corev1.HostPathType),
-					},
-				},
-			}
-			*datasetVolume.VolumeSource.HostPath.Type = corev1.HostPathDirectoryOrCreate
-			*jobVolumes = append(*jobVolumes, datasetVolume)
-
-			for _, dataset := range trainDetail.TrainResults.DatasetVersionInfo {
-				_, _, subPath, err := util.ParsePVCUri(dataset.StoragePath)
-				if err != nil {
-					zap.S().Error("[Kubeflow Template] Failed to parse pvcUri", zap.Error(err))
-					return nil, nil, fmt.Errorf("failed to parse pvcUri: %w", err)
-				}
-				datasetVolumeMount := corev1.VolumeMount{
-					Name:      api.DatasetsVolumeName,
-					MountPath: api.DatasetsWorkspacePath + util.TransToBase62(subPath, 8),
-					ReadOnly:  true,
-				}
-				*jobVolumesMounts = append(*jobVolumesMounts, datasetVolumeMount)
-			}
-		}
-	}
-
-	return jobVolumes, jobVolumesMounts, nil
 }
 
 // buildMetricsVolumeAndMount builds metrics secret volume and mount
@@ -667,7 +462,7 @@ func mergeExtraParams(req *pb.CreateFinetunesTaskRequest, hyperParams map[string
 func buildDatasetsMap(trainDetail *entity.TrainDetailEntity) map[string]string {
 	datasets := make(map[string]string)
 	for _, dataset := range trainDetail.TrainResults.DatasetVersionInfo {
-		_, _, datasetSubPath, _ := util.ParsePVCUri(dataset.StoragePath)
+		_, _, datasetSubPath, _ := util.ParseStorageURI(dataset.StoragePath)
 
 		datasets[util.TransToBase62(datasetSubPath, 8)] = api.DatasetsWorkspacePath + util.TransToBase62(
 			datasetSubPath,

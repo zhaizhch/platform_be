@@ -1,0 +1,281 @@
+// Package crd provides CRD related functions
+package crd
+
+import (
+	"testing"
+
+	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	pbquota "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
+
+	v1 "github.com/kubeflow/training-operator/pkg/apis/kubeflow.org/v1"
+	"github.com/stretchr/testify/assert"
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+)
+
+func TestBuildRunPolicy(t *testing.T) {
+	t.Run("empty queueID should return error", func(t *testing.T) {
+		runPolicy := &v1.RunPolicy{}
+		err := BuildRunPolicy(runPolicy, "")
+		assert.Error(t, err)
+		assert.Equal(t, "queueID is empty", err.Error())
+	})
+
+	t.Run("valid queueID should set scheduling policy", func(t *testing.T) {
+		runPolicy := &v1.RunPolicy{}
+		queueID := "test-queue-id"
+		err := BuildRunPolicy(runPolicy, queueID)
+		assert.NoError(t, err)
+		assert.NotNil(t, runPolicy.SchedulingPolicy)
+		assert.Equal(t, queueID, runPolicy.SchedulingPolicy.Queue)
+	})
+}
+
+func TestBuildMetadata(t *testing.T) {
+	t.Run("nil header should return nil", func(t *testing.T) {
+		metadata := &metav1.ObjectMeta{
+			Labels: make(map[string]string),
+		}
+		result := BuildMetadata(
+			nil,
+			metadata,
+			"test-namespace",
+			"test-job",
+			"test-runtime",
+			"test-framework",
+			"test-model-source",
+		)
+		assert.Nil(t, result)
+	})
+
+	t.Run("valid header should build metadata correctly", func(t *testing.T) {
+		header := &pbcommon.Header{
+			User: &pbcommon.User{
+				Id:       12345,
+				Username: "test-user",
+			},
+			Context: &pbcommon.Context{
+				ProjectId:      "test-project",
+				OrganizationId: "test-org",
+			},
+		}
+
+		metadata := &metav1.ObjectMeta{
+			Labels: make(map[string]string),
+		}
+
+		jobID := "test-job-id"
+		namespace := "test-namespace"
+		runtimeType := "test-runtime-type"
+		framework := "test-framework"
+		modelSourceName := "test-model-source"
+
+		result := BuildMetadata(header, metadata, namespace, jobID, runtimeType, framework, modelSourceName)
+		assert.NotNil(t, result)
+		assert.Equal(t, "train-"+jobID, result.Name)
+		assert.Equal(t, namespace, result.Namespace)
+		assert.Equal(t, jobID, result.Labels["aipilot.bjuci.io/id"])
+		assert.Equal(t, "test-project", result.Labels["aipilot.bjuci.io/project"])
+		assert.Equal(t, "12345", result.Labels["aipilot.bjuci.io/user"])
+		assert.Equal(t, runtimeType, result.Labels["aipilot.bjuci.io/runtime-type"])
+		assert.Equal(t, "", result.Labels["aipilot.bjuci.io/runtime-name"])
+		assert.Equal(t, framework, result.Labels["aipilot.bjuci.io/train-framework"])
+		assert.Equal(t, modelSourceName, result.Labels["aipilot.bjuci.io/model-source"])
+	})
+}
+
+func TestBuildResources(t *testing.T) {
+	t.Run("nil resources should return error", func(t *testing.T) {
+		container := &corev1.Container{}
+		err := BuildResources(container, nil, nil)
+		assert.Error(t, err)
+		assert.Equal(t, "req is nil", err.Error())
+	})
+
+	t.Run("basic resources without GPU should be set correctly", func(t *testing.T) {
+		container := &corev1.Container{}
+		resources := &pbcommon.ComputingResourceSpec{
+			CpuCores:   2,
+			HostMemMib: 4096,
+		}
+
+		err := BuildResources(container, resources, nil)
+		assert.NoError(t, err)
+
+		// Check CPU resources
+		expectedCPU := resource.MustParse("2000m")
+		assert.Equal(t, expectedCPU, container.Resources.Requests[corev1.ResourceCPU])
+		assert.Equal(t, expectedCPU, container.Resources.Limits[corev1.ResourceCPU])
+
+		// Check memory resources
+		expectedMemory := resource.MustParse("4Gi")
+		assert.Equal(t, expectedMemory, container.Resources.Requests[corev1.ResourceMemory])
+		assert.Equal(t, expectedMemory, container.Resources.Limits[corev1.ResourceMemory])
+	})
+
+	t.Run("nvidia gpu resources should be set correctly", func(t *testing.T) {
+		container := &corev1.Container{}
+		resources := &pbcommon.ComputingResourceSpec{
+			CpuCores:         4,
+			HostMemMib:       8192,
+			AcceleratorCount: 2,
+		}
+
+		model := &pbquota.PhysicalMachineModel{
+			ResourceDetail: &pbcommon.ComputingResourceDetail{
+				Vendor:                  "NVIDIA",
+				AcceleratorResourceName: "nvidia.com/gpu",
+			},
+		}
+
+		err := BuildResources(container, resources, model)
+		assert.NoError(t, err)
+
+		// Check CPU resources
+		expectedCPU := resource.MustParse("4000m")
+		assert.Equal(t, expectedCPU, container.Resources.Requests[corev1.ResourceCPU])
+		assert.Equal(t, expectedCPU, container.Resources.Limits[corev1.ResourceCPU])
+
+		// Check memory resources
+		expectedMemory := resource.MustParse("8Gi")
+		assert.Equal(t, expectedMemory, container.Resources.Requests[corev1.ResourceMemory])
+		assert.Equal(t, expectedMemory, container.Resources.Limits[corev1.ResourceMemory])
+
+		// Check GPU resources
+		expectedGPU := resource.MustParse("2")
+		gpuResourceName := corev1.ResourceName("nvidia.com/gpu")
+		assert.Equal(t, expectedGPU, container.Resources.Requests[gpuResourceName])
+		assert.Equal(t, expectedGPU, container.Resources.Limits[gpuResourceName])
+	})
+
+	t.Run("iluvatar gpu resources should be set correctly", func(t *testing.T) {
+		container := &corev1.Container{}
+		resources := &pbcommon.ComputingResourceSpec{
+			CpuCores:         4,
+			HostMemMib:       8192,
+			AcceleratorCount: 2,
+		}
+
+		model := &pbquota.PhysicalMachineModel{
+			ResourceDetail: &pbcommon.ComputingResourceDetail{
+				Vendor:                  "ILUVATAR",
+				AcceleratorResourceName: "iluvatar.ai/BI-V150.vCore",
+				DeviceMemResourceName:   "iluvatar.ai/BI-V150.vMem",
+				DeviceMemUnitMib:        64 * 1024, // 64 GiB in MiB
+			},
+		}
+
+		err := BuildResources(container, resources, model)
+		assert.NoError(t, err)
+
+		// Check CPU resources
+		expectedCPU := resource.MustParse("4000m")
+		assert.Equal(t, expectedCPU, container.Resources.Requests[corev1.ResourceCPU])
+		assert.Equal(t, expectedCPU, container.Resources.Limits[corev1.ResourceCPU])
+
+		// Check memory resources
+		expectedMemory := resource.MustParse("8Gi")
+		assert.Equal(t, expectedMemory, container.Resources.Requests[corev1.ResourceMemory])
+		assert.Equal(t, expectedMemory, container.Resources.Limits[corev1.ResourceMemory])
+
+		// Check GPU core resources
+		expectedGPUCore := resource.MustParse("200")
+		gpuCoreResourceName := corev1.ResourceName("iluvatar.ai/BI-V150.vCore")
+		assert.Equal(t, expectedGPUCore, container.Resources.Requests[gpuCoreResourceName])
+		assert.Equal(t, expectedGPUCore, container.Resources.Limits[gpuCoreResourceName])
+
+		// Check GPU memory resources
+		expectedGPUMem := resource.MustParse("131072") // 2 * 64 * 1024 MiB
+		gpuMemResourceName := corev1.ResourceName("iluvatar.ai/BI-V150.vMem")
+		assert.Equal(t, expectedGPUMem, container.Resources.Requests[gpuMemResourceName])
+		assert.Equal(t, expectedGPUMem, container.Resources.Limits[gpuMemResourceName])
+	})
+}
+
+func TestBuildAffinity(t *testing.T) {
+	t.Run("empty taskID should return error", func(t *testing.T) {
+		var affinity *corev1.Affinity
+		err := BuildAffinity(&affinity, "")
+		assert.Error(t, err)
+		assert.Equal(t, "trainDetail is nil", err.Error())
+	})
+
+	t.Run("valid taskID should build affinity correctly", func(t *testing.T) {
+		var affinity *corev1.Affinity
+		taskID := "test-task-id"
+		err := BuildAffinity(&affinity, taskID)
+		assert.NoError(t, err)
+		assert.NotNil(t, affinity)
+		assert.NotNil(t, affinity.PodAffinity)
+		assert.Len(t, affinity.PodAffinity.PreferredDuringSchedulingIgnoredDuringExecution, 1)
+
+		term := affinity.PodAffinity.PreferredDuringSchedulingIgnoredDuringExecution[0]
+		assert.Equal(t, int32(100), term.Weight)
+		assert.Equal(t, "aipilot.bjuci.io/id", term.PodAffinityTerm.LabelSelector.MatchExpressions[0].Key)
+		assert.Equal(t, metav1.LabelSelectorOpIn, term.PodAffinityTerm.LabelSelector.MatchExpressions[0].Operator)
+		assert.Equal(t, taskID, term.PodAffinityTerm.LabelSelector.MatchExpressions[0].Values[0])
+		assert.Equal(t, "kubernetes.io/hostname", term.PodAffinityTerm.TopologyKey)
+	})
+}
+
+func TestBuildSecurityContext(t *testing.T) {
+	var securityContext *corev1.SecurityContext
+	BuildSecurityContext(&securityContext)
+	assert.NotNil(t, securityContext)
+	assert.NotNil(t, securityContext.Capabilities)
+	assert.Len(t, securityContext.Capabilities.Add, 1)
+	assert.Equal(t, corev1.Capability("IPC_LOCK"), securityContext.Capabilities.Add[0])
+}
+
+func TestAddSharedVolumesAndMounts(t *testing.T) {
+	t.Run("should add shared volumes and mounts correctly", func(t *testing.T) {
+		volumes := make([]corev1.Volume, 0)
+		mounts := make([]corev1.VolumeMount, 0)
+
+		header := &pbcommon.Header{
+			User: &pbcommon.User{
+				Id:       12345,
+				Username: "testuser",
+			},
+			Context: &pbcommon.Context{
+				ProjectId:      "test-project-id",
+				OrganizationId: "test-org-id",
+			},
+		}
+
+		storageProtocol := "pvc"
+		pvcName := "test-pvc"
+
+		addSharedVolumesAndMounts(&volumes, &mounts, header, storageProtocol, pvcName, "")
+
+		// Should have 5 shared volumes/mounts: platform, organization, project, user, user_result
+		assert.Len(t, volumes, 5)
+		assert.Len(t, mounts, 5)
+
+		// Check platform share volume
+		assert.Equal(t, "platform_share", volumes[0].Name)
+		assert.Equal(t, "test-pvc", volumes[0].VolumeSource.PersistentVolumeClaim.ClaimName)
+		assert.Equal(t, "/workspace/share/platform", mounts[0].MountPath)
+
+		// Check organization share volume
+		assert.Equal(t, "organization_share", volumes[1].Name)
+		assert.Equal(t, "test-pvc", volumes[1].VolumeSource.PersistentVolumeClaim.ClaimName)
+		assert.Equal(t, "/workspace/share/organization", mounts[1].MountPath)
+
+		// Check project share volume
+		assert.Equal(t, "project_share", volumes[2].Name)
+		assert.Equal(t, "test-pvc", volumes[2].VolumeSource.PersistentVolumeClaim.ClaimName)
+		assert.Equal(t, "/workspace/share/project", mounts[2].MountPath)
+
+		// Check user volume
+		assert.Equal(t, "user", volumes[3].Name)
+		assert.Equal(t, "test-pvc", volumes[3].VolumeSource.PersistentVolumeClaim.ClaimName)
+		assert.Equal(t, "/workspace/testuser", mounts[3].MountPath)
+
+		// Check user result volume
+		assert.Equal(t, "user_result", volumes[4].Name)
+		assert.Equal(t, "test-pvc", volumes[4].VolumeSource.PersistentVolumeClaim.ClaimName)
+		assert.Equal(t, "/workspace/testuser/result", mounts[4].MountPath)
+	})
+}

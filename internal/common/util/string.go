@@ -85,39 +85,56 @@ func TransToBase62(input string, length int) string {
 	return string(result)
 }
 
-// ParsePVCUri 解析pvc地址协议
-func ParsePVCUri(uri string) (protocolName, pvcName, mountPath string, err error) {
+// ParseStorageURI 解析pvc地址协议
+func ParseStorageURI(uri string) (protocolName, pvcName, mountPath string, err error) {
 	zap.S().Debug("Parsing PVC URI: %s", uri)
+	// 先判断协议头
 	if strings.HasPrefix(uri, "pvc://") {
-		protocolName = types.StorageProtocolPVC
-	} else if strings.HasPrefix(uri, "hostpath://") {
-		protocolName = types.StorageProtocolHostPath
-	} else {
-		return "", "", "", fmt.Errorf("unsupported protocol type")
+		return parsePVCURI(uri)
+	} else if strings.HasPrefix(uri, "hostpath://") || strings.HasPrefix(uri, "hostPath://") {
+		return parseHostPathURI(uri)
 	}
+	// 不支持的协议类型
+	return "", "", "", fmt.Errorf("unsupported protocol type")
+}
 
-	// 去掉各类协议前缀
-	path := strings.TrimPrefix(uri, protocolName+"://")
-
+// parsePVCURI 解析PVC协议URI
+func parsePVCURI(uri string) (protocolName, pvcName, mountPath string, err error) {
+	protocolName = types.StorageProtocolPVC
+	// 去掉协议前缀
+	path := strings.TrimPrefix(uri, "pvc://")
 	// 分割PVC名称和路径部分
 	parts := strings.SplitN(path, ":", 2)
-	if len(parts) != 2 {
-		return "", "", "", fmt.Errorf("unsupported PVC format, expected format: <protocol>://<pvc_name>:<mount_path>")
-	}
-
-	// 如果仍然有斜杠 只取第一部分
-	if strings.Contains(parts[0], "/") {
-		pvcName = strings.Split(parts[0], "/")[0]
-	} else {
+	if len(parts) == 1 {
+		// 只有路径，没有 PVC 名称
+		mountPath = parts[0]
+	} else if len(parts) == 2 {
+		// 既有 PVC 名称也有路径
 		pvcName = parts[0]
-	}
-	// 需要处理路径前导斜杠的问题
-	if strings.HasPrefix(parts[1], "/") {
-		mountPath = strings.TrimPrefix(parts[1], "/")
-	} else {
 		mountPath = parts[1]
 	}
+	return protocolName, pvcName, mountPath, nil
+}
 
+// parseHostPathURI 解析HostPath协议URI
+func parseHostPathURI(uri string) (protocolName, pvcName, mountPath string, err error) {
+	// HostPath协议处理（统一转为小写）
+	protocolName = types.StorageProtocolHostPath
+	// 只对协议头进行小写转换
+	if strings.HasPrefix(uri, "hostPath://") {
+		uri = "hostpath://" + strings.TrimPrefix(uri, "hostPath://")
+	}
+	// 分割PVC名称和路径部分
+	path := strings.TrimPrefix(uri, "hostpath://")
+	parts := strings.SplitN(path, ":", 2)
+	if len(parts) == 1 {
+		// 只有路径，没有 PVC 名称
+		mountPath = parts[0]
+	} else if len(parts) == 2 {
+		// 既有 PVC 名称也有路径
+		pvcName = parts[0]
+		mountPath = parts[1]
+	}
 	return protocolName, pvcName, mountPath, nil
 }
 

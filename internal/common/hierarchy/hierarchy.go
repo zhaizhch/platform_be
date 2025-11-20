@@ -30,7 +30,8 @@ const (
 	ProjectShare DirectoryType = "project_share" // 项目共享目录
 	// User represents user directory
 	User DirectoryType = "user" // 用户目录
-	// TODO: 其他类型目录 eg： datasets, models, personal, etc.
+	// UserResult represents user result directory
+	UserResult DirectoryType = "user_result" // 用户结果目录
 )
 
 // GenerateDirectoryPath func
@@ -104,6 +105,8 @@ func GenerateContainerPath(directoryType DirectoryType, userName string) string 
 		return filepath.Join(sep, WORKSPACE, SHARE, api2.ProjectLevel)
 	case User:
 		return filepath.Join(sep, WORKSPACE, userName)
+	case UserResult:
+		return filepath.Join(sep, WORKSPACE, userName, "result")
 	}
 	return ""
 }
