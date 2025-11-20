@@ -8,4 +8,7 @@ const (
 
 	// JobModelPath 训练任务模型挂载路径 容器内
 	JobModelPath = "model"
+
+	// JobResultPath 训练任务结果挂载路径 容器内
+	JobResultPath = "result"
 )

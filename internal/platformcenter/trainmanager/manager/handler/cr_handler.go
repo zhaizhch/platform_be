@@ -139,7 +139,6 @@ func buildFineTuneJobCR(req *pb.CreateFinetunesTaskRequest,
 		zap.S().Error("Failed to convert secretOrigin to []byte")
 		return nil, nil, fmt.Errorf("failed to convert secretOrigin to []byte")
 	}
-	zap.S().Debugf("Generated job CR: %+v", secret)
 
 	return pytorchJob, secret, nil
 }

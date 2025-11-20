@@ -224,7 +224,7 @@ class TestTrainManager:
                 }
             },
             "fine_tune_parameter_strategy": "full",
-            "distribution_mode" : "ddp",
+            "distribution_mode" : "deepspeed",
             "hyper_parameters": {
                 "epochs": 3,
                 "learning_rate": 0.001,
@@ -235,7 +235,6 @@ class TestTrainManager:
                 "optimization_method" : "auto",
                 "logging_steps" : 10,
                 "save_steps" : 1000,
-                "accelerate_mode" : "ddp",
                 "template": "none",
                 "lora_params": {
                     "lora_rank": 8,

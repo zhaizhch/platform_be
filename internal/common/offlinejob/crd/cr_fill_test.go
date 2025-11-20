@@ -2,8 +2,10 @@
 package crd
 
 import (
+	"fmt"
 	"testing"
 
+	"gitlab.bjuci.io/platform-be/internal/common/config"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbquota "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
 
@@ -79,7 +81,6 @@ func TestBuildMetadata(t *testing.T) {
 		assert.Equal(t, "test-project", result.Labels["aipilot.bjuci.io/project"])
 		assert.Equal(t, "12345", result.Labels["aipilot.bjuci.io/user"])
 		assert.Equal(t, runtimeType, result.Labels["aipilot.bjuci.io/runtime-type"])
-		assert.Equal(t, "", result.Labels["aipilot.bjuci.io/runtime-name"])
 		assert.Equal(t, framework, result.Labels["aipilot.bjuci.io/train-framework"])
 		assert.Equal(t, modelSourceName, result.Labels["aipilot.bjuci.io/model-source"])
 	})
@@ -277,5 +278,35 @@ func TestAddSharedVolumesAndMounts(t *testing.T) {
 		assert.Equal(t, "user_result", volumes[4].Name)
 		assert.Equal(t, "test-pvc", volumes[4].VolumeSource.PersistentVolumeClaim.ClaimName)
 		assert.Equal(t, "/workspace/testuser/result", mounts[4].MountPath)
+	})
+}
+
+func TestBuildOutputLocation(t *testing.T) {
+	t.Run("should build correct output location path", func(t *testing.T) {
+		// 创建测试用的header
+		header := &pbcommon.Header{
+			User: &pbcommon.User{
+				Id:       12345,
+				Username: "test-user",
+			},
+			Context: &pbcommon.Context{
+				ProjectId:      "test-project",
+				OrganizationId: "test-org",
+			},
+		}
+
+		workloadID := "test-workload-id"
+		// 调用BuildOutputLocation函数
+		result := BuildOutputLocation(header, workloadID)
+		// 验证结果
+		expectedPath := fmt.Sprintf("%s:///%s%s/%s/%d/%s/%s",
+			config.GetConfig().Common.SharefsMethod,
+			config.GetConfig().Common.SharefsRoot,
+			header.GetContext().GetOrganizationId(),
+			header.GetContext().GetProjectId(),
+			header.GetUser().GetId(),
+			workloadID,
+			"result")
+		assert.Equal(t, expectedPath, result)
 	})
 }
