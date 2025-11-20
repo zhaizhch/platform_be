@@ -28,7 +28,7 @@ class TestQuotaManager:
         assert vars(res_body.quota.computing_quota_map)["A100-1"].accelerator_package.machine_model == "A100-1"
         assert vars(res_body.quota.computing_quota_map)["A100-1"].accelerator_package.accelerator_count == 1
         assert vars(res_body.quota.computing_quota_map)["A100-1"].accelerator_package.cpu_cores == 30
-        assert vars(res_body.quota.computing_quota_map)["A100-1"].accelerator_package.host_mem_mib == "8000"
+        assert vars(res_body.quota.computing_quota_map)["A100-1"].accelerator_package.host_mem_mib == "8192"
         # get platform quota, don;t need entity_id
         status, _, res_body = client.get(f"/api/v2/quota?entity_type=platform", headers=basic_auth_header)
         assert status == 200
@@ -116,7 +116,7 @@ class TestQuotaManager:
         assert vars(res_body.computing_quota_map)["A100-1"].accelerator_package.machine_model == "A100-1"
         assert vars(res_body.computing_quota_map)["A100-1"].accelerator_package.accelerator_count == 1
         assert vars(res_body.computing_quota_map)["A100-1"].accelerator_package.cpu_cores == 30
-        assert vars(res_body.computing_quota_map)["A100-1"].accelerator_package.host_mem_mib == "8000"
+        assert vars(res_body.computing_quota_map)["A100-1"].accelerator_package.host_mem_mib == "8192"
         assert res_body.storage_quota.asset_quota.total_quota == "1000"
 
         # list quota tree
@@ -149,7 +149,7 @@ class TestQuotaManager:
         assert vars(res_body.items[0].resource_spec)["machine_model"] == "A100-1"
         assert vars(res_body.items[0].resource_spec)["accelerator_count"] == 1
         assert vars(res_body.items[0].resource_spec)["cpu_cores"] == 30
-        assert vars(res_body.items[0].resource_spec)["host_mem_mib"] == "8000"
+        assert vars(res_body.items[0].resource_spec)["host_mem_mib"] == "8192"
         assert res_body.items[0].max_accelerator_count == 8
 
     @pytest.mark.smoke
