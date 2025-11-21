@@ -80,6 +80,7 @@ func (m *MsgManager) HandleJobManagerMessage(ctx context.Context, msg []byte) er
 	}
 
 	// 更新批处理任务状态
+	originStatus := batchJob.Status
 	batchJob.Status = int32(jobStatus)
 	// 通过batchMgr更新任务而不是直接调用repo
 	current := time.Now()
@@ -91,12 +92,16 @@ func (m *MsgManager) HandleJobManagerMessage(ctx context.Context, msg []byte) er
 		batchJob.EndTime = &current
 	}
 	if err := m.batchMgr.UpdateBatchJob(ctx, batchJob); err != nil {
+		if errors.Is(err, api.ErrNotFound) {
+			zap.S().Warnf("Train task %s not found, skipping update", batchJob.JobID.String())
+			return nil
+		}
 		zap.S().Errorf("Failed to update batch job %s: %v", jobID.String(), err)
 		return err
 	}
 
 	zap.S().Infof("Successfully updated batch job %s status from %d to %d",
-		jobID.String(), batchJob.Status, jobStatus)
+		jobID.String(), originStatus, jobStatus)
 
 	return nil
 }
