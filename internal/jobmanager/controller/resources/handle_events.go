@@ -1,6 +1,7 @@
 package resources
 
 import (
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/cache"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/controller"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/resource"
@@ -146,7 +147,7 @@ func (initializer *eventHandlerInitializer) onResourceDeleted(obj interface{}) {
 func (initializer *eventHandlerInitializer) onPodAdded(obj interface{}) {
 	var job *domain.Job
 	var err error
-	if job, err = initializer.getJob(obj); err != nil {
+	if job, err = initializer.getPseudoJob(obj); err != nil {
 		zap.S().Errorf("onPodAdded failed: %v", err)
 		return
 	}
@@ -179,7 +180,7 @@ func (initializer *eventHandlerInitializer) onPodUpdated(oldObj, newObj interfac
 
 	var job *domain.Job
 	var err error
-	if job, err = initializer.getJob(newObj); err != nil {
+	if job, err = initializer.getPseudoJob(newObj); err != nil {
 		zap.S().Errorf("onPodUpdated failed: %v", err)
 		return
 	}
@@ -195,7 +196,7 @@ func (initializer *eventHandlerInitializer) onPodUpdated(oldObj, newObj interfac
 func (initializer *eventHandlerInitializer) onPodDeleted(obj interface{}) {
 	var job *domain.Job
 	var err error
-	if job, err = initializer.getJob(obj); err != nil {
+	if job, err = initializer.getPseudoJob(obj); err != nil {
 		zap.S().Errorf("onPodDeleted failed: %v", err)
 		return
 	}
@@ -205,6 +206,28 @@ func (initializer *eventHandlerInitializer) onPodDeleted(obj interface{}) {
 		Job:      job,
 		Resource: obj.(k8smeta.Object),
 	})
+}
+
+// getPseudoJob 获取伪造的任务
+// 用于PodDeleted等事件，此类事件发生时任务可能已经被删除
+func (initializer *eventHandlerInitializer) getPseudoJob(obj interface{}) (*domain.Job, error) {
+	metaObj, ok := obj.(k8smeta.Object)
+	if !ok {
+		return nil, errors.New("obj is not k8smeta.Object")
+	}
+
+	jobID, err := resource.Resolver.ResolveJobID(metaObj)
+	if err != nil {
+		return nil, errors.Errorf("ResolveJobID failed: %v", err)
+	}
+
+	job := &domain.Job{
+		BaseModel: types.BaseModel{
+			ID: jobID,
+		},
+	}
+
+	return job, nil
 }
 
 func (initializer *eventHandlerInitializer) getJob(obj interface{}) (*domain.Job, error) {

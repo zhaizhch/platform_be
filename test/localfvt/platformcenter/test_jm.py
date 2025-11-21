@@ -536,11 +536,11 @@ class TestJobGrpcManager:
             "Content-Type": "application/json",
             "Project-ID": "b2c3d4e5-f6a7-4891-bcde-f23456789012"
         }
-        status, _, res_body = client_restful.get("/api/v2/jobs?filters.active_only=true", headers=headers)
+        status, _, res_body = client_restful.get("/api/v2/jobs?filters.active_only=true&paging.sort=created_at", headers=headers)
         print(res_body)
         assert status == 200
         assert len(res_body.jobs) == 2
         assert res_body.jobs[0].metadata.queue_name == "queue112"
-        assert res_body.jobs[0].metadata.name == "job1"
+        assert res_body.jobs[0].metadata.name == "job1" 
         assert res_body.jobs[1].metadata.queue_name == "queue112"
         assert res_body.jobs[1].metadata.name == "job3"
