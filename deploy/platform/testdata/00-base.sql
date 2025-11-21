@@ -9,7 +9,8 @@ INSERT INTO users (id, username, display_name, password_hash, email) VALUES
 (9, 'testuser-7', '测试用户7', '$2a$12$4gZIQb6dRMqKo8OmmexXBOodrRKzisvyCaBGAs8rAYG/F/KiiqQYK', 'testuser-7@test.com'),
 (10, 'testuser-8', '测试用户8', '$2a$12$Pdge3pAJT70Cw4gxfQtUl.GX81ImQ6/oWXznrkP0Orz97TRVx.yte', 'testuser-8@test.com'),
 (11, 'testuser-9', '测试用户9', '$2a$12$2tw4FxGa8fx8p8ZF5NurlO0FwJ.G5nZKWpHi8Nos1GHWWaYya5cnu', 'testuser-9@test.com'),
-(12, 'testuser-10', '测试用户10', '$2a$12$Gx88UsJNoGJK9NFzGPpMMuFtcQmMdOdc2fma1szcYrVRl23wH3Cne', 'testuser-10@test.com');
+(12, 'testuser-10', '测试用户10', '$2a$12$Gx88UsJNoGJK9NFzGPpMMuFtcQmMdOdc2fma1szcYrVRl23wH3Cne', 'testuser-10@test.com')
+ON CONFLICT (id) DO NOTHING;
 ALTER SEQUENCE users_id_seq RESTART WITH 100;
 /*
 创建以下组织、项目、队列结构树
@@ -47,7 +48,8 @@ INSERT INTO organizations (id, name, creator, owner, description, status) VALUES
     4,      -- testuser-2 的 id=4
     '测试组织2',
     'active'
-);
+)
+ON CONFLICT (id) DO NOTHING;
 INSERT INTO projects (id, organization_id, name, creator, owner, description, status) VALUES
 -- 组织1的项目
 (
@@ -87,7 +89,8 @@ INSERT INTO projects (id, organization_id, name, creator, owner, description, st
     10,  -- testuser-8
     '测试组织2中的项目B',
     'active'
-);
+)
+ON CONFLICT (id) DO NOTHING;
 
 
 INSERT INTO queues (id, project_id, name, creator, description, status) VALUES
@@ -160,7 +163,8 @@ INSERT INTO queues (id, project_id, name, creator, description, status) VALUES
      8,
      '测试组织2-项目B中的队列2',
      'active'
-);
+)
+ON CONFLICT (id) DO NOTHING;
 
 
 -- 组织关系
@@ -180,9 +184,11 @@ INSERT INTO user_peer_relations (id, user_id, peer_type, peer_id, status) VALUES
 ('f47ac10b-58cc-4372-a567-0e02b2c3d479', 9, 'organization', 'f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6', 'active'),
 ('623e4567-e89b-12d3-a456-426614174005', 10, 'organization', 'f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6', 'active'),
 ('723e4567-e89b-12d3-a456-426614174006', 11, 'organization', 'f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6', 'active'),
-('823e4567-e89b-12d3-a456-426614174007', 12, 'organization', 'f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6', 'active'),
+('823e4567-e89b-12d3-a456-426614174007', 12, 'organization', 'f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6', 'active')
+ON CONFLICT (id) DO NOTHING;
 
 -- 项目关系
+INSERT INTO user_peer_relations (id, user_id, peer_type, peer_id, status) VALUES
 -- 组织1-项目A的owner (testuser-5)
 ('923e4567-e89b-12d3-a456-426614174008', 7, 'project', 'b2c3d4e5-f6a7-4891-bcde-f23456789012', 'active'),
 -- 添加admin用户(1)到项目A，作为项目管理员
@@ -235,7 +241,8 @@ INSERT INTO user_peer_relations (id, user_id, peer_type, peer_id, status) VALUES
 ('b23e4567-e89b-12d3-a456-426614174026', 11, 'queue', '9c0d1e2f-3a4b-4567-c8d9-e0f1a2b3c4d5', 'active'),
 ('b23e4567-e89b-12d3-a456-426614174027', 12, 'queue', '9c0d1e2f-3a4b-4567-c8d9-e0f1a2b3c4d5', 'active'),
 -- 组织2-项目B-queue222 (testuser-10 普通用户)
-('c23e4567-e89b-12d3-a456-426614174028', 12, 'queue', '0d1e2f3a-4b5c-4678-d9e0-f1a2b3c4d5e6', 'active');
+('c23e4567-e89b-12d3-a456-426614174028', 12, 'queue', '0d1e2f3a-4b5c-4678-d9e0-f1a2b3c4d5e6', 'active')
+ON CONFLICT (id) DO NOTHING;
 
 -- 成员角色关系
 INSERT INTO user_relation_roles (id, user_peer_relation_id, role_id) VALUES
@@ -317,4 +324,5 @@ INSERT INTO user_relation_roles (id, user_peer_relation_id, role_id) VALUES
 -- 组织2-项目B-queue222 (testuser-10 普通用户 -> QueueUser (9))
 ('c23e4567-e89b-12d3-a456-426614175031', 'c23e4567-e89b-12d3-a456-426614174028', 9),
 -- admin用户(1)在项目B中 -> ProjectAdmin (6)
-('c23e4567-e89b-12d3-a456-426614174099', 'c23e4567-e89b-12d3-a456-426614174099', 6);
+('c23e4567-e89b-12d3-a456-426614174099', 'c23e4567-e89b-12d3-a456-426614174099', 6)
+ON CONFLICT (id) DO NOTHING;

@@ -18,17 +18,20 @@ INSERT INTO report_scopes (id, created_at, updated_at, status, code, name, level
 (17, '2025-10-24 00:16:00', '2025-10-24 00:16:00', 2, '019a5dad-96b2-7673-9692-079f29bb9ca2', '-', 6, 9),
 (18, '2025-10-24 00:17:00', '2025-10-24 00:17:00', 2, '019a6b67-4733-7194-8591-ec405bb4bcd9', '-', 6, 9),
 (19, '2025-10-24 00:18:00', '2025-10-24 00:18:00', 2, '019a5d88-8e11-7ae4-b0f9-1ebc8f35376e', 'train-019a5d88-2a83-786c-bca8-e5ad25296bb9-worker-0', 7, 16),
-(20, '2025-10-24 00:19:00', '2025-10-24 00:19:00', 2, '019a6b65-4da3-7c55-aef3-c24b9f3bf0f2', 'serving-20251110013521-019a6b67-3750-7cda-b233-0734c900689msds2', 7, 18);
+(20, '2025-10-24 00:19:00', '2025-10-24 00:19:00', 2, '019a6b65-4da3-7c55-aef3-c24b9f3bf0f2', 'serving-20251110013521-019a6b67-3750-7cda-b233-0734c900689msds2', 7, 18)
+ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO report_machines (id, created_at, updated_at, status, code, name) VALUES
 (1, '2025-10-24 00:00:00', '2025-10-24 00:00:00', 2, 'A100-1', 'A100-1'),
 (2, '2025-10-24 00:01:00', '2025-10-24 00:01:00', 2, 'V100-1', 'V100-1'),
-(3, '2025-10-24 00:02:00', '2025-10-24 00:02:00', 2, 'A100-2', 'A100-2');
+(3, '2025-10-24 00:02:00', '2025-10-24 00:02:00', 2, 'A100-2', 'A100-2')
+ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO report_priorities (id, created_at, updated_at, status, code, name) VALUES
 (1, '2025-10-24 00:00:00', '2025-10-24 00:00:00', 2, 'high', 'high'),
 (2, '2025-10-24 00:01:00', '2025-10-24 00:01:00', 2, 'guaranteed', 'guaranteed'),
-(3, '2025-10-24 00:02:00', '2025-10-24 00:02:00', 2, 'nonguaranteed', 'nonguaranteed');
+(3, '2025-10-24 00:02:00', '2025-10-24 00:02:00', 2, 'nonguaranteed', 'nonguaranteed')
+ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO report_usages (id, created_at, scope_id, machine_id, priority_id, cpu_core_num, mem_size, gpu_num, gpu_mem_size, used_cpu_core_num, used_mem_size, used_gpu_num, used_gpu_mem_size, sub_cpu_core_num, sub_mem_size, sub_gpu_num, sub_gpu_mem_size, leaf_cpu_core_num, leaf_mem_size, leaf_gpu_num, leaf_gpu_mem_size) VALUES
 (1, '2025-10-24 00:00:00', 1, 1, 1, 480, 134217728000, 16, 687194767360, 0.0, 0.0, 0.0, 0.0, 240, 67108864000, 8, 343597383680, 0, 0, 0, 0),
@@ -3032,4 +3035,5 @@ INSERT INTO report_usages (id, created_at, scope_id, machine_id, priority_id, cp
 (2997, '2025-10-26 01:56:00', 11, 3, 1, 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0, 0, 0, 0, 0, 0, 0, 0),
 (2998, '2025-10-26 01:57:00', 11, 3, 2, 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0, 0, 0, 0, 0, 0, 0, 0),
 (2999, '2025-10-26 01:58:00', 11, 3, 3, 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0, 0, 0, 0, 0, 0, 0, 0),
-(3000, '2025-10-26 01:59:00', 12, 3, 1, 240, 67108864000, 4, 343597383680, 0.0, 0.0, 0.0, 0.0, 0, 0, 0, 0, 0, 0, 0, 0);
+(3000, '2025-10-26 01:59:00', 12, 3, 1, 240, 67108864000, 4, 343597383680, 0.0, 0.0, 0.0, 0.0, 0, 0, 0, 0, 0, 0, 0, 0)
+ON CONFLICT (id) DO NOTHING;
