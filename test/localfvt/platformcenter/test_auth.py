@@ -81,6 +81,7 @@ class TestAuthManager:
                                          headers=apikey_auth_header)
         assert status == 200
         assert len(res_body2.items) ==3
+        assert res_body2.items[0].key != ""
         print(res_body2)
 
         # 删除apikey
