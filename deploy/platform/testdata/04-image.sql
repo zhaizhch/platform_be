@@ -143,7 +143,8 @@ BEGIN
 		'registry.org2.local/users/testuser-8/experiment-nlp:r0.1',
 		'2025-09-12T12:00:00+00:00'::TIMESTAMPTZ,
 		'2025-09-18T08:30:00+00:00'::TIMESTAMPTZ
-	);
+	)
+	ON CONFLICT (id) DO NOTHING;
 
 	-- 自定义镜像标签
 	INSERT INTO image_labels (image_id, key, value) VALUES
@@ -164,6 +165,7 @@ BEGIN
 		('9e1c6b20-3c3f-4dd4-9fdc-f8d97c745a05', 'system.os.Ubuntu', '22.04'),
 		('2f31c814-7041-4565-9d57-248fb02a1a06', 'system.runtime.Python', '3.11'),
 		('2f31c814-7041-4565-9d57-248fb02a1a06', 'system.framework.PyTorch', '2.4.0'),
-		('2f31c814-7041-4565-9d57-248fb02a1a06', 'resource.accelerator', 'Gaudi2');
+		('2f31c814-7041-4565-9d57-248fb02a1a06', 'resource.accelerator', 'Gaudi2')
+	ON CONFLICT (image_id, key) DO NOTHING;
 
 END $$;

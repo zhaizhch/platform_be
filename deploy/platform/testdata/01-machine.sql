@@ -2,19 +2,30 @@
 INSERT INTO physical_machine (cluster_id, machine_model, machine_count, accelerator_resource_name, accelerator_model,
                               accelerator_count, cpu_cores, host_mem_mib, device_mem_gib, cpu_cores_limit,
                               host_mem_mib_limit, creator_id, device_memory_name, device_memory_unit, vendor,
-                              rdma_shared_count) VALUES
-('a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', 'A100-1', 3, 'nvidia.com/gpu', 'A100', 8, 256, 65536, 40, 240, 65000, 1001,
- NULL, NULL, 'nvidia', 1000),
-('a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', 'A100-2', 2, 'nvidia.com/gpu', 'A100', 8, 512, 131072, 80, 480, 130000,
- 1001, NULL, NULL, 'nvidia', 1000),
-('a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', 'V100-1', 3, 'nvidia.com/gpu', 'V100', 8, 128, 32768, 32, 120, 32500, 1001,
- NULL, NULL, 'nvidia', 1000);
+                              rdma_shared_count)
+SELECT 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', 'A100-1', 3, 'nvidia.com/gpu', 'A100', 8, 256, 65536, 40, 240, 65000, 1001, NULL, NULL, 'nvidia', 1000
+WHERE NOT EXISTS (SELECT 1 FROM physical_machine WHERE machine_model = 'A100-1');
+
+INSERT INTO physical_machine (cluster_id, machine_model, machine_count, accelerator_resource_name, accelerator_model,
+                              accelerator_count, cpu_cores, host_mem_mib, device_mem_gib, cpu_cores_limit,
+                              host_mem_mib_limit, creator_id, device_memory_name, device_memory_unit, vendor,
+                              rdma_shared_count)
+SELECT 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', 'A100-2', 2, 'nvidia.com/gpu', 'A100', 8, 512, 131072, 80, 480, 130000, 1001, NULL, NULL, 'nvidia', 1000
+WHERE NOT EXISTS (SELECT 1 FROM physical_machine WHERE machine_model = 'A100-2');
+
+INSERT INTO physical_machine (cluster_id, machine_model, machine_count, accelerator_resource_name, accelerator_model,
+                              accelerator_count, cpu_cores, host_mem_mib, device_mem_gib, cpu_cores_limit,
+                              host_mem_mib_limit, creator_id, device_memory_name, device_memory_unit, vendor,
+                              rdma_shared_count)
+SELECT 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', 'V100-1', 3, 'nvidia.com/gpu', 'V100', 8, 128, 32768, 32, 120, 32500, 1001, NULL, NULL, 'nvidia', 1000
+WHERE NOT EXISTS (SELECT 1 FROM physical_machine WHERE machine_model = 'V100-1');
 -- 创建quota_package数据
 INSERT INTO quota_package (id, package_model, machine_model, accelerator_count, cpu_cores, host_mem_mib, creator_id) VALUES
 -- A100-1 型号的配置
 ('018f9950-7cde-7e9c-8000-000000000001', 'GPU', 'A100-1', 1, 30, 8192, 1001),
 ('018f9950-7cde-7e9c-8000-000000000002', 'GPU', 'A100-2', 1, 60, 16384, 1001),
-('018f9950-7cde-7e9c-8000-000000000003', 'GPU', 'V100-1', 1, 15, 4096, 1001);
+('018f9950-7cde-7e9c-8000-000000000003', 'GPU', 'V100-1', 1, 15, 4096, 1001)
+ON CONFLICT (id) DO NOTHING;
 -- 创建quota的数据
 INSERT INTO quota (id, creator_id) VALUES
     -- 对应 quota_owner_binding 中的 quota_id
@@ -32,7 +43,8 @@ INSERT INTO quota (id, creator_id) VALUES
 ('018f4e7c-3c6a-7000-8000-123456789031', 1001),
 ('018f4e7c-3c6d-7000-8000-123456789034', 1001),
 ('018f4e7c-3c70-7000-8000-123456789037', 1001),
-('018f4e7c-3c73-7000-8000-123456789040', 1001);
+('018f4e7c-3c73-7000-8000-123456789040', 1001)
+ON CONFLICT (id) DO NOTHING;
 -- 创建quota_owner_binding的数据
 INSERT INTO quota_owner_binding (quota_id, owner_id, owner_type, organization_id, project_id, queue_id, creator_id) VALUES
     -- Platform类型 (1条)
@@ -160,7 +172,8 @@ INSERT INTO quota_computing_item (id, quota_id, priority, machine_model, acceler
     -- 队列222的计算配额
 ('018f4e7c-3d00-7000-8000-123456789129', '018f4e7c-3c73-7000-8000-123456789040', 'high', 'V100-1', 0, 0, 0, 1001),
 ('018f4e7c-3d03-7000-8000-123456789132', '018f4e7c-3c73-7000-8000-123456789040', 'guaranteed', 'V100-1', 0, 0, 0, 1001),
-('018f4e7c-3d06-7000-8000-123456789135', '018f4e7c-3c73-7000-8000-123456789040', 'nonguaranteed', 'V100-1', 0, 0, 0, 1001);
+('018f4e7c-3d06-7000-8000-123456789135', '018f4e7c-3c73-7000-8000-123456789040', 'nonguaranteed', 'V100-1', 0, 0, 0, 1001)
+ON CONFLICT (id) DO NOTHING;
 
 -- 存储配额相关明细表
 INSERT INTO quota_storage_item (id, organization_id, project_id, user_id, storage_quota_gib, owner_type, owner_id, storage_quota_type, creator_id) VALUES
@@ -248,4 +261,5 @@ INSERT INTO quota_storage_item (id, organization_id, project_id, user_id, storag
 ('018f4e7c-3e25-7000-8000-123456789056', 'f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6', 'a1b2c3d4-e5f6-4789-b0c1-d2e3f4a5b6c7', 11, 100, 'user', '11', 'development', 1001),
         -- 组织2项目B下的用户10
 ('018f4e7c-3e28-7000-8000-123456789057', 'f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6', 'a1b2c3d4-e5f6-4789-b0c1-d2e3f4a5b6c7', 12, 200, 'user', '12', 'asset', 1001),
-('018f4e7c-3e29-7000-8000-123456789058', 'f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6', 'a1b2c3d4-e5f6-4789-b0c1-d2e3f4a5b6c7', 12, 100, 'user', '12', 'development', 1001);
+('018f4e7c-3e29-7000-8000-123456789058', 'f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6', 'a1b2c3d4-e5f6-4789-b0c1-d2e3f4a5b6c7', 12, 100, 'user', '12', 'development', 1001)
+ON CONFLICT (id) DO NOTHING;
