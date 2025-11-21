@@ -715,7 +715,7 @@ func (s *DatasetManagerService) CheckUploadPrerequisites(
 		request.Header,
 		*datasetID,
 		*versionID,
-		fileSize,
+		int64(fileSize),
 	)
 	if err != nil {
 		logger.Errorf("Failed to authorize upload version file: %v", err)
@@ -834,7 +834,7 @@ func (s *DatasetManagerService) handleCheckUploadError(ctx context.Context, err 
 	default:
 		// For quota-related and unknown errors, return as internal error without exposing details
 		logger.Errorf("Upload authorization - error: %v, returning internal error", err)
-		return commonerrors.NewRPCErrorf(codes.UnknownInternalError, "internal server error")
+		return commonerrors.NewRPCErrorf(codes.UnknownInternalError, "internal server error: %v", err)
 	}
 }
 

@@ -1,3 +1,4 @@
+// Package qmclient provides client functions for interacting with the quota manager service.
 package qmclient
 
 import (
@@ -5,6 +6,7 @@ import (
 	"fmt"
 
 	platformapi "gitlab.bjuci.io/platform-be/internal/api"
+	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/quotamanager/cache/node"
@@ -28,6 +30,11 @@ func PutStorageQuotaUsage(
 	storageQuotaUsageList []*commonpb.StorageQuotaUsage,
 	quotaManagerClient qmpb.QuotaManagerServiceClient,
 ) (*qmpb.StorageQuotaResponse, error) {
+	log := trace.GetLogger(ctx)
+
+	// Debug log to print the storageQuotaUsageList
+	log.Debugf("PutStorageQuotaUsage - storageQuotaUsageList: %+v", storageQuotaUsageList)
+
 	// Prepare the request
 	request := &qmpb.StorageQuotaUsageRequest{
 		Header:                h,
@@ -108,6 +115,74 @@ func DeductStorageQuota(
 	}
 
 	return nil
+}
+
+// QuotaCheck checks if there is sufficient quota for a given version.
+// Parameters:
+//   - ctx: context for the operation
+//   - h: header containing user and request context information
+//   - versionID: the ID of the version for which quota is being checked
+//   - size: the size of quota needed
+//   - userID: the user ID for quota check
+//   - projectID: the project ID for quota check
+//   - quotaManagerClient: quota manager service client
+//
+// Returns:
+//   - bool: indicates if there is sufficient quota
+//   - error: any error that occurred during the quota check
+func QuotaCheck(
+	ctx context.Context,
+	h *commonpb.Header,
+	versionID types.UUID,
+	size int64,
+	userID int64,
+	projectID string,
+	quotaManagerClient qmpb.QuotaManagerServiceClient,
+) (success bool, err error) {
+	log := trace.GetLogger(ctx)
+
+	// Create storage quota usage for precheck (checking without enforcing)
+	// Use UserInfo with userId and projectId for precheck
+	storageQuotaUsageList := []*commonpb.StorageQuotaUsage{
+		{
+			EntityOrUserInfo: &commonpb.StorageQuotaUsage_UserInfo{
+				UserInfo: &commonpb.UserStorageInfo{
+					UserId:    userID,
+					ProjectId: projectID,
+				},
+			},
+			AssetType:  node.AssetTypeData,
+			AssetId:    versionID.String(),
+			UsageBytes: size,
+			Enforce:    false,
+			Precheck:   true,
+		},
+	}
+
+	log.Infof(
+		"QuotaCheck - userID: %d, projectID: %s, versionID: %s, size: %d",
+		userID,
+		projectID,
+		versionID.String(),
+		size,
+	)
+
+	// Call quota manager to check quota
+	response, err := PutStorageQuotaUsage(ctx, h, storageQuotaUsageList, quotaManagerClient)
+	if err != nil {
+		return false, fmt.Errorf("failed to check quota: %w", err)
+	}
+
+	// Check if the quota check was successful
+	if len(response.Items) > 0 {
+		for _, item := range response.Items {
+			if !item.Pass {
+				return false, fmt.Errorf("quota check failed for asset %s: %s", item.AssetId, item.Message)
+			}
+		}
+	}
+
+	return true, nil
 }
 
 // getEntityIDForOwnerType gets the appropriate entity ID based on the owner type

@@ -194,7 +194,7 @@ type DatasetVersionManager interface {
 		header *pbcommon.Header,
 		datasetID types.UUID,
 		versionID types.UUID,
-		fileSize int32,
+		fileSize int64,
 	) (bool, error)
 
 	CategorizeVersionsByReferenceCount(

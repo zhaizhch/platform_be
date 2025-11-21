@@ -824,6 +824,69 @@ class TestDatasetManager:
         assert check_upload_status == 200
         print(f"检查上传前提条件成功: {check_upload_res_body}")
 
+
+        # 准备请求头,admin创建upload数据集
+        UPLOAD_PROJECT_ID = "f6a7b8c9-d0e1-4f23-abcd-ef1234567890"
+        upload_auth_headers = platform_auth_headers["admin"]
+        upload_headers = {
+            **upload_auth_headers,
+            "Content-Type": "application/json",
+            "Project-ID": UPLOAD_PROJECT_ID,
+        }
+
+        # 首先创建一个数据集用于测试上传版本
+        create_dataset_request = {
+            "dataset": {
+                "name": "TestDatasetForupload",
+                "source_name": "test_upload_version",
+                "description": "This is a test dataset for upload version",
+                "category": "LLM_FT",
+                "format": "ALPACA_FT",
+                "purpose": "TRAINING",
+                "tags": {
+                    "environment": "test",
+                    "project": "upload_version_test"
+                }
+            },
+             "version": {
+                "name": "v2.0",
+                "description": "Initial version",
+                "import_method": "UPLOAD",
+                "size": 1024,
+                "saveas_storage_path": "pvc://batch:/test/data/upload_source_path"
+            }
+        }
+
+        # 创建数据集
+        status, _, res_body = client.post("/api/v2/datasets", 
+                                        body=create_dataset_request, 
+                                        headers=upload_headers)
+        
+        # 验证创建成功
+        assert status == 200
+        dataset_id = res_body.id
+        version_id = res_body.version_id
+        print(f"创建用于上传版本测试的数据集成功: {res_body}")
+
+        # 测试检查上传前提条件 - admin没有quota，quota检查不通过
+        large_file_checkheaders = {
+            **upload_auth_headers,
+            "Content-Type": "application/json",
+            "Project-ID": UPLOAD_PROJECT_ID,
+            "X-Original-File-Name": "large_file.txt",
+            "X-File-Name": "/tmp/nginx_upload_datasets/00000000022",
+            "X-File-Size-Bytes": "200",  # Very large file size
+            "X-Original-URI": f"/api/v2/datasets/{dataset_id}/versions/{version_id}/upload"
+        }
+        large_file_check_status, _, large_file_check_res_body = client.get(
+            f"/api/v2/datasets/checkUploadPrerequisites",
+            headers=large_file_checkheaders
+        )
+        
+        # 验证检查上传前提条件失败 (quota不足)
+        assert large_file_check_status == 500
+        print(f"检查上传前提条件失败 (quota不足): {large_file_check_res_body}")
+
     @pytest.mark.smoke
     def test_list_versions(self, ctx, platform_auth_headers):
         """测试列出版本功能"""
