@@ -5,11 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/constants"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/job"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/qmclient"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/ticketclient"
@@ -1476,8 +1478,9 @@ func (vm *versionManager) CheckUploadPrerequisites(
 	header *pbcommon.Header,
 	datasetID types.UUID,
 	versionID types.UUID,
-	fileSize int32,
+	fileSize int64,
 ) (bool, error) {
+	logger := trace.GetLogger(ctx)
 	// Check dataset to verify ownership
 	dataset, err := vm.datasetRepo.GetByID(ctx, vm.db, datasetID)
 	if err != nil {
@@ -1507,15 +1510,34 @@ func (vm *versionManager) CheckUploadPrerequisites(
 		return false, NewErrValidation("version", "version does not belong to the specified dataset")
 	}
 
-	// TODO: wy call worker to get current size
-	currentSize := int32(0)
+	currentSize, err := vm.getVersionSourceFileSize(ctx, header, version.SourceID)
+	if err != nil {
+		return false, fmt.Errorf("failed to get version source file size: %w", err)
+	}
 	totalSize := currentSize + fileSize
-	quotaCheckSuccess, err := qmclient.QuotaCheck(ctx, header, version.ID, totalSize)
+	logger.Infof(
+		"Calculated sizes - currentSize: %d bytes, fileSize: %d bytes, totalSize: %d bytes",
+		currentSize,
+		fileSize,
+		totalSize,
+	)
+	quotaCheckSuccess, err := qmclient.QuotaCheck(
+		ctx,
+		header,
+		version.ID,
+		totalSize,
+		userID,
+		dataset.ProjectID.String(),
+		vm.quotaClient,
+	)
 	if err != nil {
 		return false, fmt.Errorf("quota check failed: %w", err)
 	}
 	if !quotaCheckSuccess {
-		return false, NewErrQuotaNotEnough("insufficient storage quota")
+		return false, NewErrQuotaNotEnough(
+			fmt.Sprintf("insufficient storage quota: required %d bytes, current size %d bytes, new file size %d bytes",
+				totalSize, currentSize, fileSize),
+		)
 	}
 
 	return true, nil
@@ -2979,4 +3001,84 @@ func (vm *versionManager) completePreprocessProcess(
 	}
 
 	return nil
+}
+
+// getVersionSourceFileSize gets the file size from version source storage path
+// If the storage path doesn't exist (404), it returns 0 as the file hasn't been uploaded yet
+func (vm *versionManager) getVersionSourceFileSize(
+	ctx context.Context,
+	header *pbcommon.Header,
+	sourceID types.UUID,
+) (int64, error) {
+	log := trace.GetLogger(ctx)
+
+	// Get version source from database
+	versionSource, err := vm.versionSourceRepo.GetByID(ctx, vm.db, sourceID)
+	if err != nil {
+		log.Errorf(
+			"Version source not found for source_id %s, treating as 0 size: %v",
+			sourceID.String(),
+			err,
+		)
+		return 0, err
+	}
+
+	// If storage path is empty, file hasn't been uploaded yet
+	if versionSource.FileStoragePath == "" {
+		log.Debugf(
+			"Version source %s has no storage path, file not uploaded yet",
+			sourceID.String(),
+		)
+		return 0, nil
+	}
+
+	// Call worker to get the actual size from the storage path
+	tempStoragePath := fmt.Sprintf(
+		"%s/%s/%s",
+		constants.TempAssetsRoot,
+		constants.DatasetsPath,
+		versionSource.FileStoragePath,
+	)
+	dirSizeResp, err := workerclient.GetDirectorySizeWithProvider(
+		ctx,
+		header,
+		&workerclient.GetDirectorySizeRequest{
+			StoragePath: tempStoragePath,
+		},
+	)
+
+	// If file not found (404), return 0 - file hasn't been uploaded yet
+	if err != nil && isHTTP404Error(err) {
+		log.Warnf(
+			"Storage path not found for source_id %s at %s, treating as 0 size",
+			sourceID.String(),
+			versionSource.FileStoragePath,
+		)
+		return 0, nil
+	}
+
+	if err != nil {
+		log.Errorf(
+			"Failed to get directory size for storage path %s: %v",
+			versionSource.FileStoragePath,
+			err,
+		)
+		return 0, fmt.Errorf(
+			"failed to get directory size: %w",
+			err,
+		)
+	}
+
+	return dirSizeResp.TotalSize, nil
+}
+
+// isHTTP404Error checks if the error is an HTTP 404 status code error
+// The workerclient returns errors with format: "request failed with status 404: ..."
+func isHTTP404Error(err error) bool {
+	if err == nil {
+		return false
+	}
+	errMsg := err.Error()
+	// Check if the error message contains "status 404"
+	return strings.Contains(errMsg, "status 404")
 }
