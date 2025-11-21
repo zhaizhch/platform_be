@@ -82,12 +82,11 @@ CREATE TABLE IF NOT EXISTS user_peer_relations (
     keep_storage_on_delete BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    deleted_at TIMESTAMP,
-    UNIQUE (user_id, peer_type, peer_id)
+    deleted_at TIMESTAMP
 );
 
 -- 用于查询用户和指定组织/项目的关系
-CREATE INDEX IF NOT EXISTS idx_user_peer ON user_peer_relations(user_id, peer_id, peer_type) WHERE deleted_at IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_user_peer ON user_peer_relations(user_id, peer_id, peer_type) WHERE deleted_at IS NULL;
 -- 用于查询用户所在的所有组织&项目
 CREATE INDEX IF NOT EXISTS idx_user ON user_peer_relations(user_id) WHERE deleted_at IS NULL;
 -- 用于查询用户所在的所有组织/项目

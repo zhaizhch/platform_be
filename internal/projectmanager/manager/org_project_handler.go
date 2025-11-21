@@ -330,6 +330,16 @@ func (m *PMCManager) AddMembers(ctx context.Context, request *pbcenter.ManageMem
 	containUserErr := false
 	// add members one by one and record the failed users
 	for _, member := range request.MemberRolesList {
+		// check if the user has kept storage
+		noKeptStorage, err := m.validateNoKeptStorage(orgUnitType, orgUnitID, member.UserId, logger)
+		if err != nil || !noKeptStorage {
+			failedUserIDs = append(failedUserIDs, member.UserId)
+			if !noKeptStorage {
+				containUserErr = true
+			}
+			continue
+		}
+
 		addMemberParam.UserID = member.UserId
 		if err := m.pmcDBModel.AddMember(orgUnitType, orgUnitID, member, addMemberParam); err != nil {
 			logger.Errorf("failed to add user %d into %s %v with roles %v: %s",
@@ -341,32 +351,8 @@ func (m *PMCManager) AddMembers(ctx context.Context, request *pbcenter.ManageMem
 		}
 	}
 	if len(failedUserIDs) > 0 {
-		// failed to add part users
-		if len(failedUserIDs) != len(request.MemberRolesList) {
-			if containUserErr {
-				return nil, errorrpc.NewRPCError(
-					codes.FailAddSomeMembers,
-					fmt.Sprintf(
-						"failed to add following users %v: some user(s) already exist in the %s with different roles"+
-							"or users are not active in organization",
-						failedUserIDs,
-						orgUnitType,
-					),
-				)
-			}
-			return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
-				fmt.Sprintf("failed to add following users %v due to failed DB operation",
-					failedUserIDs))
-		}
-		// failed to add all users
-		if containUserErr {
-			return nil, errorrpc.NewRPCError(codes.FailAddAllMembers,
-				fmt.Sprintf("failed to add all users: some user(s) already exist in the %s with different roles, "+
-					"or users are not active in organization",
-					orgUnitType))
-		}
-		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
-			"failed to add all users due to failed DB operation")
+		return nil, generateErrorForBatchUserOperations(len(request.MemberRolesList), failedUserIDs, containUserErr,
+			orgUnitType, orgUnitID, apicommon.AddMemberOperation)
 	}
 
 	if orgUnitType == types.OrganizationLevel {
@@ -385,16 +371,7 @@ func (m *PMCManager) AddMembers(ctx context.Context, request *pbcenter.ManageMem
 			request.OrgUnitType,
 			request.OrgUnitId,
 			rpcErr)
-
-		retryCount := 0
-		for retryCount < 3 {
-			err := m.pmcDBModel.RemoveMember(addMemberInfo.UserId, orgUnitType, []types.UUID{orgUnitID})
-			if err == nil {
-				break
-			}
-			retryCount++
-			time.Sleep(time.Millisecond * 100)
-		}
+		m.rollBackAddedMember(addMemberInfo.UserId, orgUnitType, orgUnitID)
 		return nil, rpcErr
 	}
 
@@ -448,34 +425,8 @@ func (m *PMCManager) RemoveMembers(ctx context.Context, request *pbcenter.Manage
 		}
 	}
 	if len(failedUserIDs) > 0 {
-		// failed to remove some members
-		if len(failedUserIDs) != len(request.MemberRolesList) {
-			if containUserErr {
-				return nil, errorrpc.NewRPCError(
-					codes.FailRemoveSomeMembers,
-					fmt.Sprintf(
-						"failed to remove following users %v: some user(s) does not exist in the %s or cannot be removed",
-						failedUserIDs,
-						orgUnitType,
-					),
-				)
-			}
-			return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
-				fmt.Sprintf("failed to remove following users %v due to failed DB operation",
-					failedUserIDs))
-		}
-		// failed to remove all members
-		if containUserErr {
-			return nil, errorrpc.NewRPCError(
-				codes.FailRemoveAllMembers,
-				fmt.Sprintf(
-					"failed to remove all users: some or all user(s) does not exist in the %s or cannot be removed",
-					orgUnitType,
-				),
-			)
-		}
-		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
-			"failed to remove all users due to failed DB operation")
+		return nil, generateErrorForBatchUserOperations(len(request.MemberRolesList), failedUserIDs, containUserErr,
+			orgUnitType, orgUnitID, apicommon.RemoveMemberOperation)
 	}
 
 	return &pbcommon.SuccessResponse{}, nil
@@ -770,4 +721,106 @@ func (m *PMCManager) DeleteMemberStorageQuota(
 	}
 
 	return &pbcommon.SuccessResponse{}, nil
+}
+
+func (m *PMCManager) validateNoKeptStorage(
+	orgUnitType string,
+	orgUnitID types.UUID,
+	userID int64,
+	logger *zap.SugaredLogger,
+) (bool, error) {
+	_, total, err := m.pmDBModel.GetMemberRelations(&api.QueryMemberRelationParam{
+		Paging:              types.NewNoPaging(),
+		KeepStorageOnDelete: true,
+		MemberDeleted:       true,
+		PeerIDs:             []types.UUID{orgUnitID},
+		UserIDs:             []int64{userID},
+	})
+	if err != nil {
+		return false, fmt.Errorf("failed to query user %d with %s %v member relations DB operations: %w",
+			userID, orgUnitType, orgUnitID, err)
+	}
+	if total > 0 {
+		logger.Errorf("the user %d still has kept storage in %s %v",
+			userID, orgUnitType, orgUnitID)
+		return false, nil
+	}
+	return true, nil
+}
+
+func (m *PMCManager) rollBackAddedMember(userID int64, orgUnitType string, orgUnitID types.UUID) {
+	retryCount := 0
+	for retryCount < 3 {
+		err := m.pmcDBModel.RemoveMember(userID, orgUnitType, []types.UUID{orgUnitID})
+		if err == nil {
+			break
+		}
+		retryCount++
+		time.Sleep(time.Millisecond * 100)
+	}
+	if retryCount == 3 {
+		m.orgUnitsDelHandler.AddOrgMemberDelItem(
+			orgUnitType,
+			orgUnitID,
+			userID, false)
+	}
+	return
+}
+
+func generateErrorForBatchUserOperations(
+	requestedUserNum int,
+	failedUserIDs []int64,
+	containUserErr bool,
+	orgUnitType string,
+	orgUnitID types.UUID,
+	operation string,
+) error {
+	var errMsg string
+	var rpcErrCode codes.ErrorCode
+
+	switch operation {
+	case apicommon.AddMemberOperation:
+		switch containUserErr {
+		case true:
+			if len(failedUserIDs) == requestedUserNum {
+				rpcErrCode = codes.FailAddAllMembers
+			} else {
+				rpcErrCode = codes.FailAddSomeMembers
+			}
+			errMsg = fmt.Sprintf(
+				"failed to add users '%v', "+
+					"fail reason can be: some user(s) already exist in the %s %v with different roles"+
+					"or user(s) are not active in upper levels or user(s) have kept storage not cleaned up.",
+				failedUserIDs,
+				orgUnitType,
+				orgUnitID,
+			)
+		case false:
+			rpcErrCode = codes.FailOnDBOperations
+			errMsg = fmt.Sprintf("failed to add users '%v' due to failed DB operation",
+				failedUserIDs)
+		}
+
+	case apicommon.RemoveMemberOperation:
+		switch containUserErr {
+		case true:
+			if len(failedUserIDs) == requestedUserNum {
+				rpcErrCode = codes.FailRemoveAllMembers
+			} else {
+				rpcErrCode = codes.FailRemoveSomeMembers
+			}
+			errMsg = fmt.Sprintf(
+				"failed to remove users '%v', fail reason can be: some user("+
+					"s) does not exist in the %s %v or cannot be removed as the owner of current level or lower levels",
+				failedUserIDs,
+				orgUnitType,
+				orgUnitID,
+			)
+		case false:
+			rpcErrCode = codes.FailOnDBOperations
+			errMsg = fmt.Sprintf("failed to remove users '%v' due to failed DB operation", failedUserIDs)
+		}
+	}
+
+	return errorrpc.NewRPCError(rpcErrCode, errMsg)
 }

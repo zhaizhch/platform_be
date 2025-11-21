@@ -496,6 +496,15 @@ class TestProjectManager:
         status, _, res_body = client.get(f"/api/v2/storage-kept?type=member", headers=header_admin)
         assert status == 200
         print(f"验证空组织中成员删除后查询成员类型的保留存储成功 {res_body}")
+        status, _, res_body = client.post(f"/api/v2/org-units/organizations/{organizationID}/members", body=add_member_body, headers=header_admin)
+        assert status == 400
+        print(f"验证存储未被删除时，再次添加成员失败： {res_body}")
+        status, _, res_body = client.delete(f"/api/v2/storage-kept/member?id=2&organization_id={organizationID}",
+        headers=header_admin)
+        assert status == 200
+        status, _, res_body = client.post(f"/api/v2/org-units/organizations/{organizationID}/members", body=add_member_body, headers=header_admin)
+        assert status == 200
+        print(f"存储被删除后，再次添加成员成功： {res_body}")
 
         print(f"✅ [3] 删除组织后再次创建重名组织")
         # 创建组织
