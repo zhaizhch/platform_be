@@ -480,6 +480,13 @@ func (s *PlatformAuthService) UpdateUser(
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
 	inManagementMode := in.GetHeader().GetContext().GetInManagementMode()
+	userName := in.GetHeader().GetUser().GetUsername()
+
+	// only built-in admin user can modify its account
+	if in.UserName == pbapi.AdminUsername && userName != pbapi.AdminUsername {
+		logger.Errorf("only build-in admin user can modify its account")
+		return nil, errors.NewRPCError(codes.PermissionDenied, "only build-in admin user can modify its account")
+	}
 
 	// check if user exists
 	_, err := s.iamService.GetUserDetail(in.UserId)
