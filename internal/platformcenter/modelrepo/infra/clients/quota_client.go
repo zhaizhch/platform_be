@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strconv"
 
+	"gitlab.bjuci.io/platform-be/internal/common/env"
 	"gitlab.bjuci.io/platform-be/internal/common/grpcdial"
 	"gitlab.bjuci.io/platform-be/internal/common/interceptor/timeout"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
@@ -100,6 +101,9 @@ func (c *realQuotaManagerClient) DeductStorageQuota(
 
 	// 构造请求
 	request := &pbqm.StorageQuotaUsageRequest{
+		Header: &pbcommon.Header{
+			Token: env.GetServiceTokenWithPrefix(),
+		},
 		StorageQuotaUsageList: []*pbcommon.StorageQuotaUsage{storageQuotaUsage},
 	}
 
@@ -178,6 +182,9 @@ func (c *realQuotaManagerClient) CheckStorageQuota(
 
 	// 构造请求
 	request := &pbqm.StorageQuotaUsageRequest{
+		Header: &pbcommon.Header{
+			Token: env.GetServiceTokenWithPrefix(),
+		},
 		StorageQuotaUsageList: []*pbcommon.StorageQuotaUsage{storageQuotaUsage},
 	}
 

@@ -45,45 +45,38 @@ func ValidateAuth(checkInfo types.CheckTokenInfo) (*types.TokenUser, error) {
 	if len(splitToken) < 2 {
 		return nil, errors.NewRPCErrorf(codes.InvalidAuthorizationFormat, "invalid authorization header format")
 	}
-
+	var err error
+	var tokenUser *types.TokenUser
 	switch splitToken[0] {
 	case auth.AuthzBearer:
-		tokenUser, err := auth.ParseJWT(splitToken[1])
+		tokenUser, err = auth.ParseJWT(splitToken[1])
 		if err != nil {
 			tokenUser, err = CheckAPIKey(apiKeyService, splitToken[1])
 			if err != nil {
 				return nil, errors.NewRPCErrorf(codes.InvalidBearerToken, "invalid bearer token: %v", err)
 			}
 		}
-		// check if the user is disabled
-		if err := CheckUserStatus(tokenUser); err != nil {
-			return nil, err
-		}
 		return tokenUser, nil
 	case auth.AuthzAPIKey:
-		tokenUser, err := CheckAPIKey(apiKeyService, splitToken[1])
+		tokenUser, err = CheckAPIKey(apiKeyService, splitToken[1])
 		if err != nil {
 			return nil, errors.NewRPCErrorf(codes.InvalidAPIKey, "invalid api key: %v", err)
 		}
-		// check if the user is disabled
-		if err := CheckUserStatus(tokenUser); err != nil {
-			return nil, err
-		}
-		return tokenUser, nil
+
 	case auth.AuthzUserPass:
 		// CheckUserPass will return formated RPC error
-		tokenUser, err := CheckUserPass(iamSrv, splitToken[1])
+		tokenUser, err = CheckUserPass(iamSrv, splitToken[1])
 		if err != nil {
 			return nil, err
 		}
-		// check if the user is disabled
-		if err := CheckUserStatus(tokenUser); err != nil {
-			return nil, err
-		}
-		return tokenUser, nil
 	default:
+		return nil, errors.NewRPCErrorf(codes.InvalidAuthorizationType, "the provided authorization type is not supported")
 	}
-	return nil, errors.NewRPCErrorf(codes.InvalidAuthorizationType, "the provided authorization type is not supported")
+	// check if the user is disabled
+	if err = CheckUserStatus(tokenUser); err != nil {
+		return nil, err
+	}
+	return tokenUser, nil
 }
 
 // CheckUserStatus checks if the user is disabled

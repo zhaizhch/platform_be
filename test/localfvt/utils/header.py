@@ -17,6 +17,18 @@ def get_basic_auth_header(username: str, password: str) -> dict:
     }
 
 """
+get_token generate the basic type token
+:return: 'Basic base64encoded'
+"""
+def get_token(username: str, password: str) -> str:
+    if not isinstance(username, str) or not isinstance(password, str):
+        raise TypeError("invalid username or password type")
+
+    credentials = f"{username}:{password}"
+    encoded_credentials = base64.b64encode(credentials.encode('utf-8')).decode('utf-8')
+    return f'Basic {encoded_credentials}'
+
+"""
 get_request_header generate the common request header with random trace-id
 :return: {'project-id': 'xxx', 'trace-id': 'yyy'}
 """

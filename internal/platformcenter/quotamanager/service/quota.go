@@ -5,6 +5,7 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/config"
+	"gitlab.bjuci.io/platform-be/internal/common/env"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/grpcdial"
 	"gitlab.bjuci.io/platform-be/internal/common/interceptor/timeout"
@@ -138,6 +139,7 @@ func (s *QuotaManagerService) UpdateComputingQuota(ctx context.Context,
 		return nil, errors.NewRPCErrorf(codes.PermissionDenied,
 			"user has no permission to edit %s's computing quota", req.EntityType)
 	}
+	req.Header.Token = env.GetServiceTokenWithPrefix()
 	return s.quotaClient.UpdateComputingQuota(ctx, req)
 }
 
@@ -153,6 +155,7 @@ func (s *QuotaManagerService) UpdateStorageQuota(ctx context.Context,
 		return nil, errors.NewRPCErrorf(codes.PermissionDenied,
 			"user has no permission to edit %s's storage quota", req.EntityType)
 	}
+	req.Header.Token = env.GetServiceTokenWithPrefix()
 	return s.quotaClient.UpdateStorageQuota(ctx, req)
 }
 
@@ -165,6 +168,7 @@ func (s *QuotaManagerService) UpdatePhysicalMachineModel(ctx context.Context,
 		return nil, errors.NewRPCErrorf(codes.PermissionDenied,
 			"user has no permission to list physicalMachineModel")
 	}
+	req.Header.Token = env.GetServiceTokenWithPrefix()
 	return s.quotaClient.UpdatePhysicalMachineModel(ctx, req)
 }
 
@@ -176,6 +180,7 @@ func (s *QuotaManagerService) SaveUserStorageQuota(ctx context.Context,
 		return nil, errors.NewRPCErrorf(codes.PermissionDenied,
 			"user has no permission to edit user's storage quota")
 	}
+	req.Header.Token = env.GetServiceTokenWithPrefix()
 	return s.quotaClient.SaveUserStorageQuota(ctx, req)
 }
 
@@ -191,6 +196,7 @@ func (s *QuotaManagerService) GetAvailableQuota(ctx context.Context,
 		return nil, errors.NewRPCErrorf(codes.PermissionDenied,
 			"user has no permission to view %s", request.EntityType)
 	}
+	request.Header.Token = env.GetServiceTokenWithPrefix()
 	return s.quotaClient.GetAvailableQuota(ctx, request)
 }
 
@@ -198,6 +204,7 @@ func (s *QuotaManagerService) GetAvailableQuota(ctx context.Context,
 func (s *QuotaManagerService) ListQuotaTree(ctx context.Context,
 	req *pbcenter.GetQuotaRequest,
 ) (*pbcenter.ListQuotaResponse, error) {
+	req.Header.Token = env.GetServiceTokenWithPrefix()
 	return s.quotaClient.ListQuotaTree(ctx, req)
 }
 
@@ -211,6 +218,7 @@ func (s *QuotaManagerService) ListQueueComputingQuota(ctx context.Context,
 		return nil, errors.NewRPCErrorf(codes.PermissionDenied,
 			"user has no permission to view queue's quota under project(%s)", request.ProjectId)
 	}
+	request.Header.Token = env.GetServiceTokenWithPrefix()
 	return s.quotaClient.ListQueueComputingQuota(ctx, request)
 }
 
@@ -238,5 +246,6 @@ func (s *QuotaManagerService) GetUserStorageUsage(ctx context.Context,
 		return nil, errors.NewRPCErrorf(codes.PermissionDenied,
 			"user has no permission to view other user's storage quota")
 	}
+	request.Header.Token = env.GetServiceTokenWithPrefix()
 	return s.quotaClient.GetUserStorageUsage(ctx, request)
 }

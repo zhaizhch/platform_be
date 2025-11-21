@@ -45,6 +45,7 @@ localfvt:
         fake-k8s-client: true
         log-level: 0
         mock-file-system: true
+        disable-auth: false
     - action: local-endpoint
       target: commands.start.flags.center-endpoint
     - action: local-endpoint

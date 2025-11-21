@@ -7,7 +7,9 @@ import (
 
 	authsrv "gitlab.bjuci.io/platform-be/internal/authmanager/service"
 	"gitlab.bjuci.io/platform-be/internal/common/client"
+	"gitlab.bjuci.io/platform-be/internal/common/components"
 	"gitlab.bjuci.io/platform-be/internal/common/grpcdial"
+	"gitlab.bjuci.io/platform-be/internal/common/interceptor/authn"
 	"gitlab.bjuci.io/platform-be/internal/common/interceptor/timeout"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	pmcsrv "gitlab.bjuci.io/platform-be/internal/projectmanager/service"
@@ -45,6 +47,7 @@ type arguments struct {
 	FakeK8SClient             bool
 	FakeCenterComponentClient bool
 	MockFileSystem            bool
+	DisableAuth               bool
 }
 
 func parseArguments() (args arguments) {
@@ -71,10 +74,21 @@ func parseArguments() (args arguments) {
 	flag.BoolVar(&args.MockFileSystem, "mock-file-system", false,
 		"quota manager with fake filesystem environment")
 	flag.StringVar(&args.HostRoot, "host-root", "", "host root path for file system")
+	flag.BoolVar(&args.DisableAuth, "disable-auth", false, "Disable the authentication")
 
 	flag.Parse()
 
 	return args
+}
+
+// authFuncBuilder 认证函数构建器
+func authFuncBuilder(comps components.PlatformComponents) (authn.AuthFunc, error) {
+	// do auth related initialization
+	if err := authn.Init(comps.GetDB()); err != nil {
+		return nil, err
+	}
+	// 实现认证相关的逻辑
+	return authn.ValidateAuth, nil
 }
 
 func main() {
@@ -88,6 +102,11 @@ func main() {
 	opts.MonitorPort = args.MonitorPort
 	opts.LogLevel = zapcore.Level(args.LogLevel) //nolint // zapcore.Level is int8
 	opts.EnableComponentDB = true
+	authBuilder := authFuncBuilder
+	if args.DisableAuth {
+		authBuilder = nil
+	}
+	opts.AuthFuncBuilder = authBuilder
 
 	platformConn, inferConn := createConnectionOrDie(&args)
 	opts.ResourceClientOptions = &client.ResourceClientOptions{

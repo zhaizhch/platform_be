@@ -75,8 +75,7 @@ class TestQuotaGrpcManager:
                 entity_id= str(uuid.uuid4()),
             )
         )
-
-
+        request.header.token = header.get_token("admin", "admin")
         response = client.CreateQuota(request)
         assert len(response.id) > 0, str(response)
 
@@ -112,6 +111,7 @@ class TestQuotaGrpcManager:
                 ],
             ),
         )
+        request.header.token = header.get_token("admin", "admin")
         response = client.PreCheckJobQuota(request)
         assert getattr(response, "pass") is True, str(response)
 
@@ -135,6 +135,7 @@ class TestQuotaGrpcManager:
                 ],
             ),
         )
+        request.header.token = header.get_token("admin", "admin")
         response = client.PreCheckJobQuota(request)
         assert getattr(response, "pass") is True, str(response)
 
@@ -216,6 +217,7 @@ class TestQuotaGrpcManager:
                 )
             ]
         )
+        request.header.token = header.get_token("admin", "admin")
         response = client.PutJobQuota(request)
         assert len(response.items) == 1, str(response)
         assert response.items[0].result == quota_manager_pb2.Result.SUCCESS, str(response)
@@ -271,6 +273,7 @@ class TestQuotaGrpcManager:
                 )
             ]
         )
+        request.header.token = header.get_token("admin", "admin")
         response = client.UpdatePhysicalMachineModel(request)
         # 如何成功执行，返回*emptypb.Empty，所以这里判断返回的类型是否为Empty
         assert type(response).__name__ == 'Empty', str(response)
@@ -336,6 +339,7 @@ class TestQuotaGrpcManager:
                 ),
             ]
         )
+        request.header.token = header.get_token("admin", "admin")
         response = grpc_client.UpdateComputingQuota(request)
         assert response.id == queue_id, str(response)
 
@@ -361,6 +365,7 @@ class TestQuotaGrpcManager:
         request =quota_center_pb2.GetQuotaRequest(
             entity_type="platform",
         )
+        request.header.token = header.get_token("admin", "admin")
         response = grpc_client.GetAvailableQuota(request)
         assert response.computing_quota_map["V100-1"].priority_quota_map["high"].accelerator_count ==0
         assert response.computing_quota_map["V100-1"].priority_quota_map["guaranteed"].accelerator_count ==0
@@ -403,10 +408,12 @@ class TestQuotaGrpcManager:
                 )
             )
         )
+        update_storage_request.header.token = header.get_token("admin", "admin")
         update_storage_response =grpc_client.UpdateStorageQuota(update_storage_request)
         assert update_storage_response.id is not None, str(update_storage_response)
 
         # 验证是否调整成功
+        request.header.token = header.get_token("admin", "admin")
         response = grpc_client.GetAvailableQuota(request)
         assert response.storage_quota.development_quota.total_quota == 800
         assert response.storage_quota.asset_quota.total_quota == 800
@@ -451,6 +458,7 @@ class TestQuotaGrpcManager:
                 ),
             ]
         )
+        request.header.token = header.get_token("admin", "admin")
         response = grpc_client.ListUserStorageQuota(request)
         assert len(response.storage_quota_map[project_id].user_storage_quota_map) == 3
         assert len(response.storage_quota_map[project_id2].user_storage_quota_map) == 1
@@ -488,6 +496,7 @@ class TestQuotaGrpcManager:
                 ),
             ]
         )
+        request.header.token = header.get_token("admin", "admin")
         response = grpc_client.ListUserStorageQuota(request)
         assert len(response.storage_quota_map[project_id].user_storage_quota_map) == 1
         assert response.storage_quota_map[project_id].user_storage_quota_map[5].development_storage_quota_gib== 50
@@ -561,6 +570,7 @@ class TestQuotaGrpcManager:
                 ),
             ]
         )
+        put_request.header.token = header.get_token("admin", "admin")
         response = grpc_client.PutStorageQuotaUsage(put_request)
         assert len(response.items) == 3, str(response)
         assert getattr(response.items[0], "pass") is True
@@ -578,6 +588,7 @@ class TestQuotaGrpcManager:
             delete_computing_quota = True,
             delete_storage_quota = True,
         )
+        delete_request.header.token = header.get_token("admin", "admin")
         response = grpc_client.DeleteQuota(delete_request)
         assert type(response).__name__ == 'Empty', str(response)
 
@@ -596,6 +607,7 @@ class TestQuotaGrpcManager:
 
         # 查询该用户的存储配额
         time.sleep(2)
+        request.header.token = header.get_token("admin", "admin")
         response = grpc_client.ListUserStorageQuota(request)
         assert len(response.storage_quota_map) == 0
 
@@ -608,6 +620,7 @@ class TestQuotaGrpcManager:
                 ),
             ]
         )
+        request1.header.token = header.get_token("admin", "admin")
         response = grpc_client.ListUserStorageQuota(request1)
         assert len(response.storage_quota_map) == 1
         request2 = quota_manager_pb2.ListStorageQuotaRequest(
@@ -618,6 +631,7 @@ class TestQuotaGrpcManager:
                 ),
             ]
         )
+        request2.header.token = header.get_token("admin", "admin")
         response = grpc_client.ListUserStorageQuota(request2)
         assert len(response.storage_quota_map) == 1
 
@@ -631,11 +645,14 @@ class TestQuotaGrpcManager:
             delete_computing_quota = True,
             delete_storage_quota = True,
         )
+        delete_request.header.token = header.get_token("admin", "admin")
         response = grpc_client.DeleteQuota(delete_request)
         assert type(response).__name__ == 'Empty', str(response)
         time.sleep(2)
+        request1.header.token = header.get_token("admin", "admin")
         response = grpc_client.ListUserStorageQuota(request1)
         assert len(response.storage_quota_map) == 0
+        request2.header.token = header.get_token("admin", "admin")
         response = grpc_client.ListUserStorageQuota(request2)
         assert len(response.storage_quota_map) == 0
 
@@ -648,6 +665,7 @@ class TestQuotaGrpcManager:
                 )
             )
         )
+        list_request.header.token = header.get_token("admin", "admin")
         response = grpc_client.ListQuotaTree(list_request)
         assert response.entity_type == "platform"
         assert len(response.children) == 2
@@ -691,6 +709,7 @@ class TestQuotaGrpcManager:
             ),
             entity_type="platform",
         )
+        list_request2.header.token = header.get_token("admin", "admin")
         response = grpc_client.ListQuotaTree(list_request2)
         assert response.entity_type == "platform"
         assert len(response.children) == 2
@@ -698,26 +717,17 @@ class TestQuotaGrpcManager:
         assert len(response.children[1].children) == 0
 
         list_request3 = quota_center_pb2.GetQuotaRequest(
-            header=header_pb2.Header(
-                user=header_pb2.User(
-                    id=1
-                )
-            ),
             entity_type="organization",
             entity_id="a1b2c3d4-e5f6-4890-abcd-ef1234567890"
         )
+        list_request3.header.token = header.get_token("admin", "admin")
         response = grpc_client.ListQuotaTree(list_request3)
         assert response.entity_type == "organization"
         assert len(response.children) == 2
 
         # 组织管理员
-        list_request3 = quota_center_pb2.GetQuotaRequest(
-            header=header_pb2.Header(
-                user=header_pb2.User(
-                    id=3
-                )
-            )
-        )
+        list_request3 = quota_center_pb2.GetQuotaRequest()
+        list_request3.header.token = header.get_token("testuser-1", "testuser-1")
         response = grpc_client.ListQuotaTree(list_request3)
         assert response.entity_type == "platform"
         assert len(response.children) == 1
@@ -727,13 +737,8 @@ class TestQuotaGrpcManager:
         assert str(response.children[0].quota) != ""
         assert len(response.children[0].children) == 2
         # 项目管理员
-        list_request3 = quota_center_pb2.GetQuotaRequest(
-            header=header_pb2.Header(
-                user=header_pb2.User(
-                    id=8
-                )
-            )
-        )
+        list_request3 = quota_center_pb2.GetQuotaRequest()
+        list_request3.header.token = header.get_token("testuser-6", "testuser-6")
         response = grpc_client.ListQuotaTree(list_request3)
         assert response.entity_type == "platform"
         assert len(response.children) == 1
@@ -755,19 +760,16 @@ class TestQuotaGrpcManager:
             delete_computing_quota = True,
             delete_storage_quota = False,
         )
+        delete_request.header.token = header.get_token("admin", "admin")
         response = grpc_client.DeleteQuota(delete_request)
         assert type(response).__name__ == 'Empty', str(response)
         # 查询获取已删除项目的存储配额
         list_request3 = quota_center_pb2.GetQuotaRequest(
-            header=header_pb2.Header(
-                user=header_pb2.User(
-                    id=1
-                )
-            ),
             entity_type="organization",
             entity_id="a1b2c3d4-e5f6-4890-abcd-ef1234567890",
             include_deleting=True
         )
+        list_request3.header.token = header.get_token("admin", "admin")
         while True:
             response = grpc_client.ListQuotaTree(list_request3)
             if response.entity_type == "organization" and len(response.children) == 2:
@@ -780,15 +782,11 @@ class TestQuotaGrpcManager:
                 assert str(proj.quota.computing_quota_map) == ""
 
         list_request3 = quota_center_pb2.GetQuotaRequest(
-            header=header_pb2.Header(
-                user=header_pb2.User(
-                    id=1
-                )
-            ),
             entity_type="organization",
             entity_id="a1b2c3d4-e5f6-4890-abcd-ef1234567890",
             include_deleting=False #不包含哪些被删除的存储数据
         )
+        list_request3.header.token = header.get_token("admin", "admin")
         response = grpc_client.ListQuotaTree(list_request3)
         assert response.entity_type == "organization"
         assert len(response.children) == 1 # 被删除的项目不会返回
@@ -801,18 +799,15 @@ class TestQuotaGrpcManager:
             delete_computing_quota = False,
             delete_storage_quota = True,
         )
+        delete_request.header.token = header.get_token("admin", "admin")
         response = grpc_client.DeleteQuota(delete_request)
         assert type(response).__name__ == 'Empty', str(response)
         list_request3 = quota_center_pb2.GetQuotaRequest(
-            header=header_pb2.Header(
-                user=header_pb2.User(
-                    id=1
-                )
-            ),
             entity_type="organization",
             entity_id="a1b2c3d4-e5f6-4890-abcd-ef1234567890",
             include_deleting=True
         )
+        list_request3.header.token = header.get_token("admin", "admin")
         while True:
             response = grpc_client.ListQuotaTree(list_request3)
             if response.entity_type == "organization" and len(response.children) == 1:
@@ -838,7 +833,7 @@ class TestQuotaGrpcManager:
                         "5e6f7a8b-9c0d-4123-e4f5-a6b7c8d9e0f1",
                         "6f7a8b9c-0d1e-4234-f5a6-b7c8d9e0f1a2"]
         )
-
+        request.header.token = header.get_token("admin", "admin")
         response = grpc_client.ListComputingQuota(request)
         assert response is not None, str(response)
         assert response.entity_quota_map["c3d4e5f6-a7b8-4901-cdef-345678901234"] is not None, str(response)
@@ -909,6 +904,7 @@ class TestQuotaGrpcManager:
         request = quota_center_pb2.ListQueueComputingQuotaRequest(
             project_id=project_id,
         )
+        request.header.token = header.get_token("admin", "admin")
         response = grpc_client.ListQueueComputingQuota(request)
         assert len(response.items) == 2, str(response)
         assert response.items[0].queue_name != ""
@@ -937,6 +933,7 @@ class TestQuotaGrpcManager:
             user_id=5,
             project_id=project_id,
         )
+        request.header.token = header.get_token("testuser-3", "testuser-3")
         response = grpc_client.GetUserStorageUsage(request)
         assert response.quota.development_storage_quota_gib == 100
         assert response.quota.asset_storage_quota_gib == 200

@@ -5096,7 +5096,7 @@ WHERE id = '{shared_revision_id}';
                 ),
                 storage_quota_usage_list=[storage_quota_usage],
             )
-
+            request.header.token = header.get_token("admin", "admin")
             response = quota_client.PutStorageQuotaUsage(request)
             print(f"Storage quota check response: {response}")
             assert len(response.items) == 1, f"Expected 1 response item, got {len(response.items)}"
@@ -5133,7 +5133,7 @@ WHERE id = '{shared_revision_id}';
                 ),
                 storage_quota_usage_list=[storage_quota_usage_deduct],
             )
-
+            request.header.token = header.get_token("admin", "admin")
             response_deduct = quota_client.PutStorageQuotaUsage(request_deduct)
             print(f"Storage quota deduct response: {response_deduct}")
             assert len(response_deduct.items) == 1, f"Expected 1 response item, got {len(response_deduct.items)}"
@@ -5249,7 +5249,7 @@ WHERE id = '{shared_revision_id}';
                 ),
                 storage_quota_usage_list=[storage_quota_usage],
             )
-
+            request.header.token = header.get_token("admin", "admin")
             response = quota_client.PutStorageQuotaUsage(request)
             result = self._get_quota_result(response.items[0])
             print(f"Pre-create quota check: {result}")
@@ -5281,7 +5281,7 @@ WHERE id = '{shared_revision_id}';
                     ),
                     storage_quota_usage_list=[storage_quota_usage_deduct],
                 )
-
+                request.header.token = header.get_token("admin", "admin")
                 response_deduct = quota_client.PutStorageQuotaUsage(request_deduct)
                 result = self._get_quota_result(response_deduct.items[0])
                 print(f"Model creation quota deduction: {result}")
@@ -5379,7 +5379,7 @@ WHERE id = '{shared_revision_id}';
                 ),
                 storage_quota_usage_list=[storage_quota_usage],
             )
-
+            request.header.token = header.get_token("admin", "admin")
             response = quota_client.PutStorageQuotaUsage(request)
             result = self._get_quota_result(response.items[0])
             print(f"Large quota check result: {result}")

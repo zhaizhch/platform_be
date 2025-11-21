@@ -1398,6 +1398,7 @@ def validate_user_storage_quota(quotamanager, project_id, user_id, expect_user_q
         ]
     )
     print(f"{qm_grpc_client}")
+    request.header.token = header.get_token("admin", "admin")
     res_body = qm_grpc_client.ListUserStorageQuota(request)
     assert len(res_body.storage_quota_map[project_id].user_storage_quota_map) == expect_user_quota_num
 
