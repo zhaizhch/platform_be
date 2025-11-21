@@ -101,6 +101,18 @@ const (
 	ModifyMember operationOnOrgUnit = "modify member"
 )
 
+func convertToOperation(in string) operationOnOrgUnit {
+	switch in {
+	case apicommon.AddMemberOperation:
+		return AddMember
+	case apicommon.ModifyMemberOperation:
+		return ModifyMember
+	case apicommon.RemoveMemberOperation:
+		return RemoveMember
+	}
+	return ""
+}
+
 // CreateOrgUnit - create organization or project.
 func (s *PlatformPMService) CreateOrgUnit(
 	ctx context.Context,
@@ -442,11 +454,12 @@ func (s *PlatformPMService) ManageMembers(ctx context.Context, request *pb.Manag
 	}
 
 	var err error
+	operation := convertToOperation(request.Operation)
 	if request.Operation == apicommon.RemoveMemberOperation {
 		_, err = s.preCheckOrgUnitStatus(
 			orgUnitType,
 			orgUnitID,
-			AddMember,
+			operation,
 			[]string{apicommon.ACTIVE, apicommon.FROZEN},
 			false, // there is no case to operate members of a project when its organization is deleting
 			logger)
@@ -455,7 +468,7 @@ func (s *PlatformPMService) ManageMembers(ctx context.Context, request *pb.Manag
 		_, err = s.preCheckOrgUnitStatus(
 			orgUnitType,
 			orgUnitID,
-			AddMember,
+			operation,
 			[]string{apicommon.ACTIVE},
 			true,
 			logger)
@@ -464,9 +477,10 @@ func (s *PlatformPMService) ManageMembers(ctx context.Context, request *pb.Manag
 		return nil, err
 	}
 
-	// for update and delete, ensure any user is not the owner
-	if request.Operation != apicommon.AddMemberOperation {
-		if err := s.checkNotOwner(orgUnitType, orgUnitID, request.MemberRolesList, logger); err != nil {
+	// for update, only one user is updated once, ensure the user is not the owner
+	if request.Operation == apicommon.ModifyMemberOperation {
+		err = s.checkNotOwner(orgUnitType, orgUnitID, request.MemberRolesList, logger)
+		if err != nil {
 			return nil, err
 		}
 	}
