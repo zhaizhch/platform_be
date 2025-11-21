@@ -153,30 +153,6 @@ func (m *MockServingTaskUsecase) PublishServingTask(
 	return args.Get(0).(*types.UUID), args.Error(1)
 }
 
-// 实例管理相关方法
-func (m *MockServingTaskUsecase) CreateServingInstance(
-	ctx context.Context,
-	servingID types.UUID,
-	instance *api.ServingInstancePO,
-) error {
-	args := m.Called(ctx, servingID, instance)
-	return args.Error(0)
-}
-
-func (m *MockServingTaskUsecase) UpdateServingInstance(
-	ctx context.Context,
-	servingID types.UUID,
-	instance *api.ServingInstancePO,
-) error {
-	args := m.Called(ctx, servingID, instance)
-	return args.Error(0)
-}
-
-func (m *MockServingTaskUsecase) DeleteServingInstance(ctx context.Context, servingID types.UUID) error {
-	args := m.Called(ctx, servingID)
-	return args.Error(0)
-}
-
 func (m *MockServingTaskUsecase) ExecuteTaskStateChange(ctx context.Context, event *commonpb.JobEvent, currentState string) (string, *pbjm.JobStatus, error) {
 	args := m.Called(ctx, event, currentState)
 	return args.Get(0).(string), args.Get(1).(*pbjm.JobStatus), args.Error(2)

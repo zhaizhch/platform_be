@@ -41,6 +41,7 @@ func buildJobMeta(jobReq *SubmitJobRequest) *pb.JobMeta {
 		OrganizationId: task.OrganizationID.String(),
 		ProjectId:      task.ProjectID.String(),
 		QueueId:        task.Resources.QueueID.String(),
+		Name:           task.Name,
 	}
 
 	// 设置模型资源引用

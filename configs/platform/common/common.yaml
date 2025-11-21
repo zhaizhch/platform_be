@@ -6,3 +6,9 @@ common:
   rdma:
     resource: rdma/hca_shared_devices_m
     unit: 1
+
+  dataplane:
+    endpoint: https://fqdn/apps/v2
+    internalEndpoint: http://localhost:8080
+    inferUrlPrefix: /serving
+    agentUrlPrefix: /agent

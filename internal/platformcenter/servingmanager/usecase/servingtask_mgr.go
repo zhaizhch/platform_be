@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"strings" // 添加 strings 包导入
 	"time"
 
@@ -37,6 +38,7 @@ type servingTaskMgr struct {
 	instanceRepo repo.ServingInstanceRepoInterface // 推理服务实例管理的数据库访问层
 	client       client.ExternalClient             // 外部服务客户端（用于调用外部服务）
 	factory      *runtime.FactoryWithAdapter       // 运行时模板工厂
+	cfg          *config.Configuration             // 配置信息
 
 	resMetaCache *lru.Cache[string, *types.AcceleratorResourceMeta] // 机型 -> 加速卡资源元信息
 }
@@ -54,6 +56,7 @@ func NewServingTaskMgr(
 		instanceRepo: repo.NewServingInstanceRepo(),
 		client:       client,
 		factory:      factory,
+		cfg:          config.GetConfig(),
 	}
 }
 
@@ -304,7 +307,7 @@ func (s *servingTaskMgr) selectRuntimeByAccelerator(
 	deployMode int32,
 ) (string, error) {
 	// 获取配置
-	cfg := config.GetConfig()
+	cfg := s.cfg
 	if cfg == nil || cfg.InferCenter.Runtime.Definitions == nil {
 		return "", fmt.Errorf("infer center config not available")
 	}
@@ -1252,6 +1255,8 @@ func (s *servingTaskMgr) updateTaskStateInTx(
 	}
 
 	// 更新任务状态和jobId
+	existingTask.DesiredReplicas = task.DesiredReplicas
+	existingTask.LastReplicas = task.LastReplicas
 	existingTask.State = int32(state)
 	if !keepJobID {
 		existingTask.JobID = types.NewUUID()
@@ -1420,85 +1425,6 @@ func (s *servingTaskMgr) PublishServingTask(
 	return &servicePO.ID, nil
 }
 
-// CreateServingInstance 创建推理任务运行时实例记录（任务启动时调用）
-// 该方法在推理任务实际启动后调用，记录运行时实例信息
-func (s *servingTaskMgr) CreateServingInstance(
-	ctx context.Context,
-	servingID types.UUID,
-	instance *api.ServingInstancePO,
-) error {
-	logger := trace.GetLogger(ctx)
-	logger.Infof("create serving instance for task: %v", servingID)
-
-	// 设置实例的关联信息
-	instance.InferServingID = servingID
-	if instance.ID.IsEmpty() {
-		instance.ID = types.NewUUID()
-	}
-
-	return executeInTx(ctx, s.db, func(tx *gorm.DB) error {
-		if err := s.instanceRepo.Add(ctx, tx, instance); err != nil {
-			return api.NewErrInternal(err)
-		}
-
-		logger.Infof("created serving instance: %v", instance.ID)
-
-		return nil
-	})
-}
-
-// UpdateServingInstance 更新推理任务运行时实例信息（监控数据更新）
-// 该方法用于更新实例的运行时状态、性能指标等动态信息
-func (s *servingTaskMgr) UpdateServingInstance(
-	ctx context.Context,
-	servingID types.UUID,
-	instance *api.ServingInstancePO,
-) error {
-	logger := trace.GetLogger(ctx)
-	logger.Infof("update serving instance for task: %v", servingID)
-
-	return executeInTx(ctx, s.db, func(tx *gorm.DB) error {
-		// 首先获取现有实例记录
-		existingInstance, err := s.instanceRepo.GetByServingID(ctx, tx, servingID)
-		if err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return api.NewErrNotFound("serving instance", servingID.String())
-			}
-
-			return api.NewErrInternal(err)
-		}
-
-		// 更新实例信息
-		instance.ID = existingInstance.ID
-		instance.InferServingID = servingID
-
-		if err := s.instanceRepo.Update(ctx, tx, instance); err != nil {
-			return api.NewErrInternal(err)
-		}
-
-		logger.Infof("updated serving instance: %v", instance.ID)
-
-		return nil
-	})
-}
-
-// DeleteServingInstance 删除推理任务运行时实例记录（任务停止时调用）
-// 该方法在推理任务停止时调用，清理运行时实例信息
-func (s *servingTaskMgr) DeleteServingInstance(ctx context.Context, servingID types.UUID) error {
-	logger := trace.GetLogger(ctx)
-	logger.Infof("delete serving instance for task: %v", servingID)
-
-	return executeInTx(ctx, s.db, func(tx *gorm.DB) error {
-		if err := s.instanceRepo.DeleteByServingID(ctx, tx, servingID); err != nil {
-			return api.NewErrInternal(err)
-		}
-
-		logger.Infof("deleted serving instance for task: %v", servingID)
-
-		return nil
-	})
-}
-
 // validateTaskForOperation 验证任务是否可以操作（启动、扩缩容）, 返回运行时配置
 func (s *servingTaskMgr) validateTaskForOperation(
 	task *api.ServingTaskPO,
@@ -1621,6 +1547,296 @@ func (s *servingTaskMgr) ExecuteTaskStateChange(
 	return newState, job.Status, nil
 }
 
+// getParallelParamsFromDemand 从ResourceDemand获取tensor-parallel-size和pipeline-parallel-size
+func (s *servingTaskMgr) getParallelParamsFromDemand(
+	demand *api.ServingResourceDemand,
+) *parallelParams {
+	result := &parallelParams{}
+
+	if demand == nil {
+		return result
+	}
+
+	if demand.Resource != nil {
+		// 单实例资源需求模式
+		s.extractInstanceParams(
+			demand.Resource,
+			&result.tensorParallelSize,
+			&result.pipelineParallelSize,
+		)
+		return result
+	}
+
+	if demand.Roleset != nil {
+		// P/D分离模式
+		result.isPDSeparated = true
+		s.extractInstanceParams(
+			demand.Roleset.Prefill,
+			&result.prefillTensorParallelSize,
+			&result.prefillPipelineParallelSize,
+		)
+		s.extractInstanceParams(
+			demand.Roleset.Decoder,
+			&result.decoderTensorParallelSize,
+			&result.decoderPipelineParallelSize,
+		)
+	}
+
+	return result
+}
+
+// extractInstanceParams 从InstanceResourceDemand中提取并行参数（通用函数）
+func (s *servingTaskMgr) extractInstanceParams(
+	demand *api.InstanceResourceDemand,
+	tensorParallelSize, pipelineParallelSize *int32,
+) {
+	if demand == nil {
+		return
+	}
+	if demand.ResourcePerNode != nil {
+		*tensorParallelSize = demand.ResourcePerNode.AcceleratorCount
+	}
+	*pipelineParallelSize = demand.Nodes
+}
+
+// buildRuntimeInfoFromTask 从taskPO的ServingConfig和ResourceDemand构建RuntimeInfo，并设置默认值
+func (s *servingTaskMgr) buildRuntimeInfoFromTask(taskPO *api.ServingTaskPO) *api.RuntimeParams {
+	// 默认值
+	defaultParams := api.RuntimeParams{
+		"trust_remote_code": true,
+		"uvicorn-log-level": "warning",
+	}
+
+	// 从ResourceDemand获取tensor-parallel-size和pipeline-parallel-size
+	if taskPO == nil {
+		return s.applyVllmParams(&defaultParams, taskPO)
+	}
+
+	params := s.getParallelParamsFromDemand(taskPO.Resources)
+
+	var runtimeInfo *api.RuntimeParams
+	if params.isPDSeparated {
+		// PD分离模式：构建 prefill 和 decode 两个部分
+		runtimeInfo = s.buildPDSeparatedRuntimeInfo(defaultParams, params)
+	} else {
+		// 单实例模式：构建 runtime 部分
+		runtimeInfo = s.buildSingleInstanceRuntimeInfo(defaultParams, params)
+	}
+
+	// 最后应用VllmParams，覆盖所有值
+	return s.applyVllmParams(runtimeInfo, taskPO)
+}
+
+// buildPDSeparatedRuntimeInfo 构建PD分离模式的RuntimeInfo
+func (s *servingTaskMgr) buildPDSeparatedRuntimeInfo(
+	defaultParams api.RuntimeParams,
+	params *parallelParams,
+) *api.RuntimeParams {
+	runtimeInfo := api.RuntimeParams{}
+
+	// 构建 prefill 和 decode 部分
+	runtimeInfo["prefill"] = s.buildRuntimeParamsWithParallel(
+		defaultParams,
+		params.prefillTensorParallelSize,
+		params.prefillPipelineParallelSize,
+	)
+	runtimeInfo["decode"] = s.buildRuntimeParamsWithParallel(
+		defaultParams,
+		params.decoderTensorParallelSize,
+		params.decoderPipelineParallelSize,
+	)
+
+	return &runtimeInfo
+}
+
+// buildSingleInstanceRuntimeInfo 构建单实例模式的RuntimeInfo
+func (s *servingTaskMgr) buildSingleInstanceRuntimeInfo(
+	defaultParams api.RuntimeParams,
+	params *parallelParams,
+) *api.RuntimeParams {
+	runtimeParams := s.buildRuntimeParamsWithParallel(
+		defaultParams,
+		params.tensorParallelSize,
+		params.pipelineParallelSize,
+	)
+	runtimeInfo := api.RuntimeParams{
+		"runtime": runtimeParams,
+	}
+	return &runtimeInfo
+}
+
+// buildRuntimeParamsWithParallel 构建包含并行参数的RuntimeParams
+func (s *servingTaskMgr) buildRuntimeParamsWithParallel(
+	defaultParams api.RuntimeParams,
+	tensorParallelSize, pipelineParallelSize int32,
+) api.RuntimeParams {
+	params := make(api.RuntimeParams)
+	maps.Copy(params, defaultParams)
+	if tensorParallelSize > 0 {
+		params["tensor-parallel-size"] = tensorParallelSize
+	}
+	if pipelineParallelSize > 0 {
+		params["pipeline-parallel-size"] = pipelineParallelSize
+	}
+	return params
+}
+
+// applyVllmParams 应用VllmParams到RuntimeInfo，在PD分离模式下同时覆盖prefill和decode
+func (s *servingTaskMgr) applyVllmParams(
+	runtimeInfo *api.RuntimeParams,
+	taskPO *api.ServingTaskPO,
+) *api.RuntimeParams {
+	if taskPO == nil || taskPO.ServingConfig == nil || len(taskPO.ServingConfig.VllmParams) == 0 {
+		return runtimeInfo
+	}
+
+	vllmParams := taskPO.ServingConfig.VllmParams
+
+	// 检查是否为PD分离模式（包含prefill和decode键）
+	if s.applyVllmParamsToPDSeparated(runtimeInfo, vllmParams) {
+		return runtimeInfo
+	}
+
+	// 单实例模式：覆盖runtime部分
+	if s.applyVllmParamsToSingleInstance(runtimeInfo, vllmParams) {
+		return runtimeInfo
+	}
+
+	// 如果没有嵌套结构，直接覆盖顶层
+	maps.Copy(*runtimeInfo, vllmParams)
+
+	return runtimeInfo
+}
+
+// applyVllmParamsToPDSeparated 在PD分离模式下应用VllmParams到prefill和decode
+func (s *servingTaskMgr) applyVllmParamsToPDSeparated(
+	runtimeInfo *api.RuntimeParams,
+	vllmParams api.RuntimeParams,
+) bool {
+	// 检查是否同时包含prefill和decode键
+	if !s.applyVllmParamsToKey(runtimeInfo, "prefill", vllmParams) {
+		return false
+	}
+	if !s.applyVllmParamsToKey(runtimeInfo, "decode", vllmParams) {
+		return false
+	}
+	return true
+}
+
+// applyVllmParamsToSingleInstance 在单实例模式下应用VllmParams到runtime
+func (s *servingTaskMgr) applyVllmParamsToSingleInstance(
+	runtimeInfo *api.RuntimeParams,
+	vllmParams api.RuntimeParams,
+) bool {
+	return s.applyVllmParamsToKey(runtimeInfo, "runtime", vllmParams)
+}
+
+// applyVllmParamsToKey 将VllmParams应用到指定键的RuntimeParams（通用函数）
+func (s *servingTaskMgr) applyVllmParamsToKey(
+	runtimeInfo *api.RuntimeParams,
+	key string,
+	vllmParams api.RuntimeParams,
+) bool {
+	val, hasKey := (*runtimeInfo)[key]
+	if !hasKey {
+		return false
+	}
+
+	params, ok := val.(api.RuntimeParams)
+	if !ok {
+		return false
+	}
+
+	maps.Copy(params, vllmParams)
+	(*runtimeInfo)[key] = params
+	return true
+}
+
+// createInstanceFromTask 从taskPO创建instance，包含从taskPO获取的额外信息
+func (s *servingTaskMgr) createInstanceFromTask(
+	ctx context.Context,
+	tx *gorm.DB,
+	taskPO *api.ServingTaskPO,
+	jobStatus *pbjm.JobStatus,
+) error {
+	if taskPO == nil {
+		return api.NewErrInternalWithMessage("taskPO is nil")
+	}
+
+	instance := &api.ServingInstancePO{
+		InferServingID: taskPO.ID,
+		Name:           taskPO.ModelInfo.ServedName, // 从taskPO获取实例名称
+	}
+
+	// 从taskPO的ServingConfig和ResourceDemand获取RuntimeInfo，并设置默认值
+	instance.RuntimeInfo = s.buildRuntimeInfoFromTask(taskPO)
+
+	// 如果有JobStatus，填充相关字段
+	if jobStatus != nil {
+		instance.ActualReplicas = jobStatus.ReadyReplicas
+		instance.InstanceState = jobStatus.State.String()
+		instance.StateReason = jobStatus.StateReason
+		if jobStatus.StartedAt != nil {
+			instance.StartedAt = jobStatus.StartedAt.AsTime()
+		}
+	}
+
+	// 设置URL（从配置文件中获取）
+	instance.EndpointURL = s.cfg.Common.Dataplane.Endpoint + s.cfg.Common.Dataplane.InferURLPrefix
+
+	return s.instanceRepo.Add(ctx, tx, instance)
+}
+
+// handleInstanceForStateChange 根据状态变更处理instance的创建和更新
+func (s *servingTaskMgr) handleInstanceForStateChange(
+	ctx context.Context,
+	tx *gorm.DB,
+	params *api.PostProcessTaskStateChangeParams,
+) error {
+	if params == nil || params.TaskID.IsEmpty() {
+		return api.NewErrInternalWithMessage("nil input params or task id is empty")
+	}
+
+	if params.State == api.ServingTaskStateDeployed || params.State == api.ServingTaskStateScaling {
+		// 先查询taskPO以获取额外信息
+		taskPO, err := s.taskRepo.Get(ctx, tx, params.TaskID)
+		if err != nil {
+			return fmt.Errorf("failed to get task: %w", err)
+		}
+
+		// 任务状态变为Deployed：先尝试更新instance，如果不存在则创建
+		if params.JobStatus == nil {
+			// 如果没有JobStatus，使用新函数创建instance
+			return s.createInstanceFromTask(ctx, tx, taskPO, nil)
+		}
+
+		// 构建更新数据
+		instanceUpdates := map[string]interface{}{
+			"actual_replicas": params.JobStatus.ReadyReplicas,
+			"instance_state":  params.JobStatus.State.String(),
+			"state_reason":    params.JobStatus.StateReason,
+			"updated_at":      time.Now(),
+		}
+
+		// 先尝试更新instance
+		result := tx.WithContext(ctx).
+			Model(&api.ServingInstancePO{}).
+			Where("infer_serving_id = ?", params.TaskID).
+			Updates(instanceUpdates)
+
+		if result.Error != nil {
+			return fmt.Errorf("failed to update instance status: %w", result.Error)
+		}
+
+		// 如果没有更新任何记录，说明instance不存在，需要创建
+		if result.RowsAffected == 0 {
+			return s.createInstanceFromTask(ctx, tx, taskPO, params.JobStatus)
+		}
+	}
+
+	return nil
+}
+
 // PostProcessTaskStateChange 执行任务状态变更后置处理
 func (s *servingTaskMgr) PostProcessTaskStateChange(
 	ctx context.Context,
@@ -1643,24 +1859,14 @@ func (s *servingTaskMgr) PostProcessTaskStateChange(
 		"ongoing_status": int32(newOngoingStatus),
 	}
 
-	// 3. 处理JobStatus相关逻辑
-	var instanceUpdates map[string]interface{}
-	var shouldDeleteInstance bool
-
 	if params.JobStatus != nil {
-		// 正常情况：有JobStatus，更新job_id和instance信息
+		// 正常情况：有JobStatus
 		taskUpdates["job_id"] = params.JobID
-		instanceUpdates = map[string]interface{}{
-			"actual_replicas": params.JobStatus.ReadyReplicas,
-			"state_reason":    params.JobStatus.StateReason,
-		}
-	} else {
-		// DELETE事件：JobStatus为nil，需要清理job_id并删除instance
-		zap.S().Infow("DELETE event detected, clearing job_id and deleting instance",
-			"taskId", params.TaskID,
-		)
-		taskUpdates["job_id"] = nil // 清理job_id
-		shouldDeleteInstance = true
+	}
+
+	// 3. 如果任务状态变为NotDeployed，清理job_id
+	if newState == api.ServingTaskStateNotDeployed {
+		taskUpdates["job_id"] = nil
 	}
 
 	// 4. 使用事务同时更新多个表
@@ -1670,33 +1876,24 @@ func (s *servingTaskMgr) PostProcessTaskStateChange(
 			return fmt.Errorf("failed to update task status: %w", err)
 		}
 
-		// 处理instance相关操作
-		if shouldDeleteInstance {
-			// DELETE事件：删除instance记录
-			if err := s.instanceRepo.DeleteByServingID(ctx, tx, params.TaskID); err != nil {
-				return fmt.Errorf("failed to delete instance: %w", err)
-			}
-		} else if len(instanceUpdates) > 0 {
-			// 正常情况：更新instance状态
-			if err := s.instanceRepo.UpdateStatus(ctx, tx, params.TaskID, instanceUpdates); err != nil {
-				return fmt.Errorf("failed to update instance status: %w", err)
-			}
-		}
-
 		// 根据任务状态更新推理服务状态
-		if newState == api.ServingTaskStateDeployed {
-			// 任务已部署，设置推理服务为启用
+		switch newState {
+		case api.ServingTaskStateDeployed, api.ServingTaskStateScaling:
 			if err := s.svcRepo.UpdateStateByTaskID(ctx, tx, params.TaskID, api.InferServiceStateOn); err != nil {
 				return fmt.Errorf("failed to update inference service state to On: %w", err)
 			}
-		} else if newState == api.ServingTaskStateNotDeployed {
-			// 任务未部署，设置推理服务为停用
+		case api.ServingTaskStateNotDeployed:
+			zap.S().Infow("Updating inference service state to Off and deleting instance", "taskId", params.TaskID)
 			if err := s.svcRepo.UpdateStateByTaskID(ctx, tx, params.TaskID, api.InferServiceStateOff); err != nil {
 				return fmt.Errorf("failed to update inference service state to Off: %w", err)
 			}
+			if err := s.instanceRepo.DeleteByServingID(ctx, tx, params.TaskID); err != nil {
+				return fmt.Errorf("failed to delete instance: %w", err)
+			}
 		}
 
-		return nil
+		// 根据任务状态处理instance
+		return s.handleInstanceForStateChange(ctx, tx, params)
 	})
 }
 

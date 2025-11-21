@@ -687,6 +687,22 @@ class TestServingManager:
         import aipilot.v2.common.workload_pb2 as workload_pb2
         import aipilot.v2.platformcenter.jobmanager.jobmanager_pb2 as jobmanager_pb2
         pc_client = platformcenter.client(endpoint="grpc", service="JobManagerService")
+
+        # 获取job并验证名字是否正确设置
+        get_job_request = jobmanager_pb2.GetJobRequest(
+            header=header_pb2.Header(
+                user=header_pb2.User(id=6),
+                token=headers['Authorization'],
+            ),
+            id=job_id,
+        )
+        get_job_response = pc_client.GetJob(get_job_request)
+        assert get_job_response.job.metadata.id == job_id, f"获取的job ID不匹配: {get_job_response.job.metadata.id} != {job_id}"
+        # 验证job的名字是否正确设置（应该与任务名称相关）
+        job_name = get_job_response.job.metadata.name
+        assert job_name, f"job名字不能为空"
+        print(f"获取job成功, jobID: {job_id}, jobName: {job_name}")
+
         request = jobmanager_pb2.UpdateJobForTestRequest(
             header=header_pb2.Header(
                 user=header_pb2.User(id=6),
@@ -717,36 +733,6 @@ class TestServingManager:
             assert svc_result.service.state == 1, f"任务部署后推理服务状态应该为启用(1)，实际: {svc_result.service.state}"
             print(f"验证任务部署后推理服务状态同步为启用成功")
 
-        # 因为JM不能真正处理ops，需要改数据库表的状态
-        db = ctx.pgsql_database("PlatformPgsqlDB")
-        #db.execute(f"UPDATE job_operations SET phase = 'OP_SUCCEEDED'", False)
-
-
-        # 扩容在线推理任务
-        status, _, result = client.post(f"/api/v2/onlineinference/{task_id}/scale", headers=headers, body={"demand": {"replicas": 2}})
-        # JM 目前无法启动job， 所以这里会返回500
-        assert status == 500, f"扩容在线推理任务失败: {result}"
-
-        status, _, result = client.get(
-            f"/api/v2/onlineinference/{task_id}",
-            headers=headers
-        )
-        assert status == 200, f"查询在线推理任务失败: {result}"
-        assert result.task.state == 4 or result.task.state == 5, f"扩容在线推理任务失败: {result}"
-
-        # 先手动设置成scaling状态
-        db.execute(f"UPDATE infer_serving SET state = 5, ongoing_status = 2 WHERE id = '{task_id}'", False)
-        # 取消扩容在线推理任务
-        status, _, result = client.post(f"/api/v2/onlineinference/{task_id}/cancel_scale", headers=headers)
-        # JM 目前无法启动job， 所以这里会返回500
-        assert status == 500, f"取消扩容在线推理任务失败: {result}"
-
-        status, _, result = client.get(
-            f"/api/v2/onlineinference/{task_id}",
-            headers=headers
-        )
-        assert status == 200, f"查询在线推理任务失败: {result}"
-        assert result.task.state == 4 or result.task.state == 5, f"扩容在线推理任务失败: {result}"
 
         # 停止在线推理任务
         status, _, result = client.post(f"/api/v2/onlineinference/{task_id}/stop", headers=headers)
@@ -779,6 +765,29 @@ class TestServingManager:
         # 任务状态为undeployed(1)时，推理服务状态应该为Off(2)
         assert svc_result.service.state == 2, f"任务停止后推理服务状态应该为停用(2)，实际: {svc_result.service.state}"
         print(f"验证推理服务状态同步成功")
+
+        # 扩容在线推理任务
+        existing_task_id = "019a6b67-3750-7cda-b233-0734c9006899"
+        organization, project, queue_id = get_queue_info("queue112", precreated_orgs_and_projects)
+        headers = get_request_header(project=project, organization=organization)
+        headers.update(platform_auth_headers["testuser-4"])
+        status, _, result = client.post(f"/api/v2/onlineinference/{existing_task_id}/scale", headers=headers, body={"demand": {"replicas": 2}})
+        assert status == 200, f"扩容在线推理任务失败: {result}"
+
+        status, _, result = client.get(f"/api/v2/onlineinference/{existing_task_id}", headers=headers)
+        assert status == 200, f"查询在线推理任务失败: {result}"
+        assert result.task.state == 5, f"扩容在线推理任务失败: {result}"
+        assert result.task.ongoing_status == 2, f"扩容在线推理任务失败: {result}"
+        assert result.task.desired_replicas == 2, f"扩容在线推理任务失败: {result}"
+
+        # 取消扩容在线推理任务
+        status, _, result = client.post(f"/api/v2/onlineinference/{existing_task_id}/cancel_scale", headers=headers)
+        assert status == 200, f"取消扩容在线推理任务失败: {result}"
+
+        status, _, result = client.get(f"/api/v2/onlineinference/{existing_task_id}",headers=headers)
+        assert status == 200, f"查询在线推理任务失败: {result}"
+        assert result.task.state == 4 or result.task.state == 5, f"扩容在线推理任务失败: {result}"
+        assert result.task.desired_replicas == 1, f"扩容在线推理任务失败: {result}"
 
     @pytest.mark.smoke
     def test_serving_task_batch_ops(self, ctx, platform_auth_headers, precreated_orgs_and_projects, serving_test_task_template):

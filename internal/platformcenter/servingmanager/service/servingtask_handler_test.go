@@ -1302,10 +1302,22 @@ func TestCancelScaleServingTask(t *testing.T) {
 				Name:          "test-task",
 				State:         int32(api.ServingTaskStateScaling),     // scaling状态
 				OngoingStatus: int32(api.ServingOngoingStatusPending), // pending状态
+				DeployMode:    int32(api.ServingDeployModeSingle),     // 单实例部署模式
 			},
 			Resources: &api.ServingResourceDemand{
 				QueueID:  types.NewUUID(),
 				Priority: "normal",
+				Resource: &api.InstanceResourceDemand{
+					Nodes: 1,
+					ResourcePerNode: &commonapi.ComputingResourceSpec{
+						AcceleratorCount: 1,
+					},
+				},
+			},
+			LastReplicas: &api.ServingScaleInfo{
+				Replicas:  2,
+				PReplicas: 0,
+				DReplicas: 0,
 			},
 		}
 
