@@ -79,6 +79,7 @@ func (m *MsgManager) HandleJobManagerMessage(ctx context.Context, msg []byte) er
 	}
 
 	// 更新训练任务状态
+	originalStatus := trainTask.TrainStatus
 	trainTask.TrainStatus = int32(jobStatus)
 	// 通过taskMgr更新任务而不是直接调用repo
 	current := time.Now()
@@ -90,12 +91,16 @@ func (m *MsgManager) HandleJobManagerMessage(ctx context.Context, msg []byte) er
 		trainTask.EndTime = &current
 	}
 	if err := m.taskMgr.UpdateTrainTask(ctx, trainTask); err != nil {
+		if errors.Is(err, api.ErrNotFound) {
+			zap.S().Warnf("Train task %s not found, skipping update", trainID.String())
+			return nil
+		}
 		zap.S().Errorf("Failed to update train task %s: %v", trainID.String(), err)
 		return err
 	}
 
 	zap.S().Infof("Successfully updated train task %s status from %d to %d",
-		trainID.String(), trainTask.TrainStatus, jobStatus)
+		trainID.String(), originalStatus, jobStatus)
 
 	return nil
 }
