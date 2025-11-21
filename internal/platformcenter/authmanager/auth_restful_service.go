@@ -232,6 +232,7 @@ func (s *PlatformAuthService) ListAPIKey(ctx context.Context,
 			CreatedTime: key.CreatedAt.Unix(),
 			ExpiredTime: key.ExpireTime,
 			ValidPeriod: key.ValidPeriod,
+			Key:         key.Key,
 		})
 	}
 	return &pb.ListAPIKeyResponse{

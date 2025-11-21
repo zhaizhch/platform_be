@@ -72,6 +72,8 @@ message ApiKeyInfo{
   int64 expired_time = 4;
   // validity period
   string valid_period = 5;
+  // API key
+  string key = 6;
 }
 
 message ListAPIKeyResponse{
