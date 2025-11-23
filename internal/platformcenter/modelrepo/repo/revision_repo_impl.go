@@ -169,6 +169,90 @@ func (r *modelRevisionRepoImpl) UpdateRevisionState(
 	return nil
 }
 
+// UpdateRevisionStateIfNotIn 条件更新模型版本状态（乐观锁，通用方法）
+// 只有当当前状态不在排除列表中时才更新
+// 使用原子性更新操作：UPDATE ... WHERE id = ? AND state NOT IN (...)
+// 一条 UPDATE 语句原子性地完成检查和更新，比两步操作更高效
+// 减少锁持有时间，提高并发性能
+//
+// 锁机制说明：
+// - PostgreSQL 的 UPDATE 语句会自动对匹配的行加行级排他锁（ROW-LEVEL EXCLUSIVE LOCK）
+// - 这是数据库的默认行为，无需显式加锁（如 SELECT FOR UPDATE）
+// - 在事务中，UPDATE 语句会对匹配的行加锁，直到事务提交或回滚
+// - 其他事务的 UPDATE/DELETE 操作会被阻塞，直到当前事务完成
+// - 这种自动行锁机制保证了并发安全，避免了竞态条件
+func (r *modelRevisionRepoImpl) UpdateRevisionStateIfNotIn(
+	ctx context.Context,
+	tx *gorm.DB,
+	revisionID types.UUID,
+	newState types.RevisionState,
+	excludeStates []types.RevisionState,
+) (bool, error) {
+	db := tx
+	if db == nil {
+		db = r.db
+	}
+
+	// 如果没有排除状态，直接更新
+	if len(excludeStates) == 0 {
+		result := db.WithContext(ctx).
+			Model(&domain.ModelRevisionEntity{}).
+			Where("id = ?", revisionID).
+			Update("state", string(newState))
+
+		if result.Error != nil {
+			return false, fmt.Errorf("failed to update revision state: %w", result.Error)
+		}
+
+		return result.RowsAffected > 0, nil
+	}
+
+	// 构建 NOT IN 条件
+	excludeStateStrings := make([]string, len(excludeStates))
+	for i, state := range excludeStates {
+		excludeStateStrings[i] = string(state)
+	}
+
+	// 使用原子性更新：只有当状态不在排除列表中时才更新
+	// 注意：PostgreSQL 的 UPDATE 语句会自动对匹配的行加行级排他锁
+	// 构建动态的 WHERE 条件
+	query := db.WithContext(ctx).
+		Model(&domain.ModelRevisionEntity{}).
+		Where("id = ?", revisionID)
+
+	// 使用 GORM 的 Not 方法构建 NOT IN 条件
+	query = query.Where("state NOT IN ?", excludeStateStrings)
+
+	// UPDATE 语句会自动加行锁，保证并发安全
+	result := query.Update("state", string(newState))
+
+	if result.Error != nil {
+		return false, fmt.Errorf("failed to update revision state: %w", result.Error)
+	}
+
+	// RowsAffected > 0 表示更新成功（当前状态不在排除列表中）
+	// RowsAffected == 0 表示当前状态在排除列表中，跳过更新
+	return result.RowsAffected > 0, nil
+}
+
+// UpdateRevisionStateIfNotTerminal 条件更新模型版本状态（乐观锁，便捷方法）
+// 只有当当前状态不是终态（AVAILABLE、UNAVAILABLE、DELETING）时才更新
+// 这是 UpdateRevisionStateIfNotIn 的便捷方法，使用默认的终态列表
+func (r *modelRevisionRepoImpl) UpdateRevisionStateIfNotTerminal(
+	ctx context.Context,
+	tx *gorm.DB,
+	revisionID types.UUID,
+	newState types.RevisionState,
+) (bool, error) {
+	// 使用默认的终态列表
+	terminalStates := []types.RevisionState{
+		types.RevisionStateAvailable,
+		types.RevisionStateUnavailable,
+		types.RevisionStateDeleting,
+	}
+	return r.UpdateRevisionStateIfNotIn(ctx, tx, revisionID, newState, terminalStates)
+}
+
 // GetFileStoragePathByModelAndRevision 根据模型ID和版本ID获取文件存储路径
 func (r *modelRevisionRepoImpl) GetFileStoragePathByModelAndRevision(
 	ctx context.Context,

@@ -151,6 +151,45 @@ type ModelRevisionRepo interface {
 		state types.RevisionState,
 	) error
 
+	// UpdateRevisionStateIfNotIn 条件更新模型版本状态（乐观锁，通用方法）
+	// 只有当当前状态不在排除列表中时才更新
+	// 使用原子性更新操作：UPDATE ... WHERE id = ? AND state NOT IN (...)
+	// 这样可以原子性地完成检查和更新，避免先查询再更新的竞态条件
+	// 参数:
+	//   - ctx: 上下文
+	//   - tx: 数据库连接或事务实例
+	//   - revisionID: 版本的UUID
+	//   - newState: 新的版本状态
+	//   - excludeStates: 要排除的状态列表（如果当前状态在此列表中，则不更新）
+	// 返回:
+	//   - updated: 是否成功更新（true表示更新成功，false表示当前状态在排除列表中）
+	//   - error: 更新失败时的错误信息
+	UpdateRevisionStateIfNotIn(
+		ctx context.Context,
+		tx *gorm.DB,
+		revisionID types.UUID,
+		newState types.RevisionState,
+		excludeStates []types.RevisionState,
+	) (bool, error)
+
+	// UpdateRevisionStateIfNotTerminal 条件更新模型版本状态（乐观锁，便捷方法）
+	// 只有当当前状态不是终态（AVAILABLE、UNAVAILABLE、DELETING）时才更新
+	// 这是 UpdateRevisionStateIfNotIn 的便捷方法，使用默认的终态列表
+	// 参数:
+	//   - ctx: 上下文
+	//   - tx: 数据库连接或事务实例
+	//   - revisionID: 版本的UUID
+	//   - newState: 新的版本状态
+	// 返回:
+	//   - updated: 是否成功更新（true表示更新成功，false表示当前状态是终态）
+	//   - error: 更新失败时的错误信息
+	UpdateRevisionStateIfNotTerminal(
+		ctx context.Context,
+		tx *gorm.DB,
+		revisionID types.UUID,
+		newState types.RevisionState,
+	) (bool, error)
+
 	// BatchGetModelRevisionQuotaUsages 获取模型版本配额占用情况
 	// 查询所有已分配配额的模型版本的配额占用情况
 	// 参数:
