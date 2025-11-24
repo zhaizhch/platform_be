@@ -5,9 +5,12 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 
 	"gitlab.bjuci.io/platform-be/internal/common/config"
-	"gitlab.bjuci.io/platform-be/internal/common/util"
+	"gitlab.bjuci.io/platform-be/internal/common/hierarchy"
+	"gitlab.bjuci.io/platform-be/internal/common/offlinejob/crd"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
 
@@ -32,7 +35,7 @@ func BuildMetricsVolumeAndMount(
 		Name: api.SecretVolumeName,
 		VolumeSource: corev1.VolumeSource{
 			Secret: &corev1.SecretVolumeSource{
-				SecretName: fmt.Sprintf("train-%s-secret", trainDetail.TrainID),
+				SecretName: fmt.Sprintf("train-secret-%s", trainDetail.TrainID),
 			},
 		},
 	}
@@ -58,7 +61,7 @@ func BuildContainers(jobContainer *corev1.Container, trainDetail *entity.TrainDe
 	}
 
 	jobContainer.Image = trainDetail.TrainResults.RuntimeInfo.Image
-	jobContainer.Command = []string{trainDetail.TrainResults.RuntimeInfo.Launcher}
+	jobContainer.Command = []string{"sh", "-c", trainDetail.TrainResults.RuntimeInfo.Launcher}
 
 	return nil
 }
@@ -70,14 +73,21 @@ func BuildJobParamsEnvVars(
 ) ([]corev1.EnvVar, error) {
 	var envVars []corev1.EnvVar
 
+	var trainCodeAddr string
+	if trainDetail.TrainCode.CodeSource == types.CodeSource[2] {
+		trainCodeAddr = "BUILTIN-TRAINING"
+	} else {
+		trainCodeAddr = trainDetail.TrainCode.CodeAddress
+	}
+
 	envVars = append(envVars, []corev1.EnvVar{
 		{
 			Name:  "DL_USER_CMD",
-			Value: trainDetail.TrainResults.RuntimeInfo.Launcher,
+			Value: trainDetail.TrainCode.LaunchCmd,
 		},
 		{
 			Name:  "DL_TRAIN_CODE",
-			Value: "BUILTIN-TRAINING",
+			Value: trainCodeAddr,
 		},
 	}...)
 
@@ -121,32 +131,9 @@ func BuildDLJobParamsWithBase64(
 ) (string, error) {
 	// 构建JSON结构
 	params := map[string]any{
-		"pretrain_model": func() map[string]string {
-			// 检查ModelRevisions切片是否为空
-			if len(trainDetail.TrainResults.ModelRevisions) == 0 {
-				return map[string]string{}
-			}
-			return map[string]string{
-				"id":   trainDetail.TrainResults.ModelRevisions[0].SourceName,
-				"path": api.ModelWorkspacePath + trainDetail.TrainResults.ModelRevisions[0].SourceName,
-			}
-		}(),
-		"datasets": func() map[string]string {
-			// 检查DatasetVersionInfo切片是否为空
-			if len(trainDetail.TrainResults.DatasetVersionInfo) == 0 {
-				return map[string]string{}
-			}
-			datasets := make(map[string]string)
-			for _, dataset := range trainDetail.TrainResults.DatasetVersionInfo {
-				_, _, datasetSubPath, _ := util.ParseStorageURI(dataset.StoragePath)
-
-				datasets[util.TransToBase62(datasetSubPath, 8)] = api.DatasetsWorkspacePath + util.TransToBase62(
-					datasetSubPath,
-					8,
-				)
-			}
-			return datasets
-		}(),
+		"params":         trainDetail.RuntimeConfig.Envs,
+		"pretrain_model": crd.BuildModelsMap(trainDetail.TrainResults.ModelRevisions),
+		"datasets":       crd.BuildDatasetsMap(trainDetail.TrainResults.DatasetVersionInfo),
 	}
 
 	// 转换为JSON字符串
@@ -161,13 +148,14 @@ func BuildDLJobParamsWithBase64(
 }
 
 // AddDLWorkDirEnvVar adds DL_WORK_DIR environment variable to the container
-func AddDLWorkDirEnvVar(container *corev1.Container, userName, trainID string) {
+func AddDLWorkDirEnvVar(container *corev1.Container, userName string) {
 	if container == nil {
 		return
 	}
 	// DL_WORK_DIR -- the path which contains the user code
 	container.Env = append(container.Env, corev1.EnvVar{
-		Name:  "DL_WORK_DIR",
-		Value: api.JobWorkSpacePath + userName + "/" + trainID + "/",
+		Name: "DL_WORK_DIR",
+		Value: filepath.Join(crd.Sep, hierarchy.WORKSPACE, userName,
+			hierarchy.JobResultPath),
 	})
 }

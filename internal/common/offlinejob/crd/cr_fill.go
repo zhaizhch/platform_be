@@ -212,14 +212,15 @@ func BuildVolumeAndVolumeMount(header *pbcommon.Header,
 		}
 		// 添加模型卷和挂载点
 		volume, mount := addVolumeAndMount(&volumeMountConfig{
-			name:         "model-" + model.ModelID,
-			mountPath:    filepath.Join(Sep, hierarchy.WORKSPACE, JobModelPath, model.ModelID),
+			name: "model-" + model.ModelID,
+			mountPath: filepath.Join(Sep, hierarchy.WORKSPACE,
+				hierarchy.JobModelPath, model.ModelID),
 			subPath:      mountPath,
 			protocol:     protocolName,
 			claimName:    claimName,
 			hostPath:     mountPath,
 			readOnly:     true,
-			hostPathType: nil,
+			hostPathType: &[]corev1.HostPathType{corev1.HostPathDirectory}[0],
 		})
 		volumes = append(volumes, *volume)
 		volumesMount = append(volumesMount, *mount)
@@ -234,14 +235,15 @@ func BuildVolumeAndVolumeMount(header *pbcommon.Header,
 		}
 		// 添加数据集卷和挂载点
 		volume, mount := addVolumeAndMount(&volumeMountConfig{
-			name:         "dataset-" + dataset.DatasetID,
-			mountPath:    filepath.Join(Sep, hierarchy.WORKSPACE, JobDatasetsPath, dataset.DatasetID),
+			name: "dataset-" + dataset.DatasetID,
+			mountPath: filepath.Join(Sep, hierarchy.WORKSPACE,
+				hierarchy.JobDatasetsPath, dataset.DatasetID),
 			subPath:      mountPath,
 			protocol:     protocolName,
 			claimName:    claimName,
 			hostPath:     mountPath,
 			readOnly:     true,
-			hostPathType: nil,
+			hostPathType: &[]corev1.HostPathType{corev1.HostPathDirectory}[0],
 		})
 		volumes = append(volumes, *volume)
 		volumesMount = append(volumesMount, *mount)
@@ -292,6 +294,14 @@ func addVolumeAndMount(config *volumeMountConfig,
 	return &volume, &mount
 }
 
+// sharedVolumeConfig 包含创建共享卷和挂载点所需的信息
+type sharedVolumeConfig struct {
+	directoryType hierarchy.DirectoryType
+	quotaType     quotaapi.StorageQuotaType
+	readOnly      bool
+	hostPathType  *corev1.HostPathType
+}
+
 // addSharedVolumesAndMounts 添加共享卷和挂载点（平台/组织/项目/用户）
 func addSharedVolumesAndMounts(volumes *[]corev1.Volume,
 	mounts *[]corev1.VolumeMount,
@@ -300,81 +310,38 @@ func addSharedVolumesAndMounts(volumes *[]corev1.Volume,
 	pvcName string,
 	trainID string,
 ) {
-	sharedConfigs := []struct {
-		directoryType hierarchy.DirectoryType
-		quotaType     quotaapi.StorageQuotaType
-		orgID         string
-		projectID     string
-		userID        int64
-		readOnly      bool
-		hostPathType  *corev1.HostPathType
-	}{
+	sharedConfigs := []sharedVolumeConfig{
 		{
-			directoryType: hierarchy.PlatformShare,
-			quotaType:     quotaapi.StorageQuotaTypeDevelopmentShare,
-			orgID:         "",
-			projectID:     "",
-			userID:        0,
-			readOnly:      true,
-			hostPathType:  &[]corev1.HostPathType{corev1.HostPathDirectory}[0],
+			hierarchy.PlatformShare, quotaapi.StorageQuotaTypeDevelopmentShare,
+			true, &[]corev1.HostPathType{corev1.HostPathDirectory}[0],
 		},
 		{
-			directoryType: hierarchy.OrganizationShare,
-			quotaType:     quotaapi.StorageQuotaTypeDevelopmentShare,
-			orgID:         header.GetContext().GetOrganizationId(),
-			projectID:     "",
-			userID:        0,
-			readOnly:      true,
-			hostPathType:  &[]corev1.HostPathType{corev1.HostPathDirectory}[0],
+			hierarchy.OrganizationShare, quotaapi.StorageQuotaTypeDevelopmentShare,
+			true, &[]corev1.HostPathType{corev1.HostPathDirectory}[0],
 		},
 		{
-			directoryType: hierarchy.ProjectShare,
-			quotaType:     quotaapi.StorageQuotaTypeDevelopmentShare,
-			orgID:         header.GetContext().GetOrganizationId(),
-			projectID:     header.GetContext().GetProjectId(),
-			userID:        0,
-			readOnly:      true,
-			hostPathType:  &[]corev1.HostPathType{corev1.HostPathDirectory}[0],
+			hierarchy.ProjectShare, quotaapi.StorageQuotaTypeDevelopmentShare,
+			true, &[]corev1.HostPathType{corev1.HostPathDirectory}[0],
 		},
 		{
-			directoryType: hierarchy.User,
-			quotaType:     quotaapi.StorageQuotaTypeDevelopment,
-			orgID:         header.GetContext().GetOrganizationId(),
-			projectID:     header.GetContext().GetProjectId(),
-			userID:        header.GetUser().GetId(),
-			readOnly:      false,
-			hostPathType:  &[]corev1.HostPathType{corev1.HostPathDirectory}[0],
+			hierarchy.User, quotaapi.StorageQuotaTypeDevelopment,
+			false, &[]corev1.HostPathType{corev1.HostPathDirectoryOrCreate}[0],
 		},
 		{
-			directoryType: hierarchy.UserResult,
-			quotaType:     quotaapi.StorageQuotaTypeDevelopment,
-			orgID:         header.GetContext().GetOrganizationId(),
-			projectID:     header.GetContext().GetProjectId(),
-			userID:        header.GetUser().GetId(),
-			readOnly:      false,
-			hostPathType:  &[]corev1.HostPathType{corev1.HostPathDirectoryOrCreate}[0],
+			hierarchy.UserResult, quotaapi.StorageQuotaTypeDevelopment,
+			false, &[]corev1.HostPathType{corev1.HostPathDirectoryOrCreate}[0],
 		},
 	}
 
 	username := header.GetUser().GetUsername()
 	commonConfig := config.GetConfig().Common
+
 	for _, conf := range sharedConfigs {
 		mountPath := hierarchy.GenerateContainerPath(conf.directoryType, username)
-		// 处理用户输出路径
-		var subPath string
-		if conf.directoryType == hierarchy.UserResult {
-			subPath = filepath.Join(Sep, commonConfig.SharefsRoot+hierarchy.GenerateDirectoryPath(conf.quotaType,
-				conf.orgID, conf.projectID, conf.userID), trainID, JobResultPath)
-		} else if conf.directoryType == hierarchy.User {
-			subPath = filepath.Join(Sep, commonConfig.SharefsRoot+hierarchy.GenerateDirectoryPath(conf.quotaType,
-				conf.orgID, conf.projectID, conf.userID), trainID)
-		} else {
-			subPath = commonConfig.SharefsRoot + hierarchy.GenerateDirectoryPath(conf.quotaType, conf.orgID,
-				conf.projectID, conf.userID)
-		}
+		subPath := generateSubPath(&commonConfig, conf, header, trainID)
 
 		volume, mount := addVolumeAndMount(&volumeMountConfig{
-			name:         string(conf.directoryType),
+			name:         strings.ReplaceAll(string(conf.directoryType), "_", "-"),
 			mountPath:    mountPath,
 			subPath:      subPath,
 			protocol:     storageProtocol,
@@ -389,7 +356,42 @@ func addSharedVolumesAndMounts(volumes *[]corev1.Volume,
 	}
 }
 
-// BuildOutputLocation 构建输出路径
+// generateSubPath 生成子路径
+func generateSubPath(
+	commonConfig *config.CommonConfig,
+	conf sharedVolumeConfig,
+	header *pbcommon.Header,
+	trainID string,
+) string {
+	orgID := ""
+	projectID := ""
+	userID := int64(0)
+
+	switch conf.directoryType {
+	case hierarchy.OrganizationShare:
+		orgID = header.GetContext().GetOrganizationId()
+	case hierarchy.ProjectShare:
+		orgID = header.GetContext().GetOrganizationId()
+		projectID = header.GetContext().GetProjectId()
+	case hierarchy.User, hierarchy.UserResult:
+		orgID = header.GetContext().GetOrganizationId()
+		projectID = header.GetContext().GetProjectId()
+		userID = header.GetUser().GetId()
+	}
+
+	// 处理用户输出路径
+	if conf.directoryType == hierarchy.UserResult {
+		return filepath.Join(Sep, commonConfig.SharefsRoot, hierarchy.DEVELOPMENT,
+			hierarchy.GenerateDirectoryPath(conf.quotaType, orgID, projectID, userID), trainID, hierarchy.JobResultPath)
+	} else if conf.directoryType == hierarchy.User {
+		return filepath.Join(Sep, commonConfig.SharefsRoot, hierarchy.DEVELOPMENT,
+			hierarchy.GenerateDirectoryPath(conf.quotaType, orgID, projectID, userID), trainID)
+	}
+	return filepath.Join(Sep, commonConfig.SharefsRoot, hierarchy.DEVELOPMENT,
+		hierarchy.GenerateDirectoryPath(conf.quotaType, orgID, projectID, userID))
+}
+
+// BuildOutputLocation 构建volume输出路径
 func BuildOutputLocation(header *pbcommon.Header,
 	workloadID string,
 ) string {
@@ -401,7 +403,27 @@ func BuildOutputLocation(header *pbcommon.Header,
 					header.GetContext().GetOrganizationId(),
 					header.GetContext().GetProjectId(),
 					header.GetUser().GetId()),
-			workloadID, JobResultPath)
+			workloadID, hierarchy.JobResultPath)
 
 	return path
+}
+
+// BuildDatasetsMap 构建数据集映射
+func BuildDatasetsMap(datasetsInfo []api.DatasetVersion) map[string]string {
+	datasets := make(map[string]string)
+	for _, dataset := range datasetsInfo {
+		datasets[dataset.DatasetID] = filepath.Join(Sep, hierarchy.WORKSPACE, hierarchy.JobDatasetsPath,
+			dataset.DatasetID)
+	}
+	return datasets
+}
+
+// BuildModelsMap 构建模型映射
+func BuildModelsMap(modelsInfo []api.ModelRevision) map[string]string {
+	models := make(map[string]string)
+	for _, model := range modelsInfo {
+		models[model.ModelID] = filepath.Join(Sep, hierarchy.WORKSPACE, hierarchy.JobModelPath,
+			model.ModelID)
+	}
+	return models
 }

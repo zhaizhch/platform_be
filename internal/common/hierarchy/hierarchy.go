@@ -9,6 +9,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
 )
 
+// 构建公共路径涉及的常量
 const (
 	// PUBLIC represents the public directory name
 	PUBLIC = "public"
@@ -16,6 +17,8 @@ const (
 	SHARE = "share"
 	// WORKSPACE represents the workspace directory name
 	WORKSPACE = "workspace"
+	// DEVELOPMENT represents the development directory name
+	DEVELOPMENT = "development"
 )
 
 // DirectoryType represents the type of directory in the storage hierarchy
@@ -32,6 +35,18 @@ const (
 	User DirectoryType = "user" // 用户目录
 	// UserResult represents user result directory
 	UserResult DirectoryType = "user_result" // 用户结果目录
+)
+
+// JobVolumeNameConst 任务卷名称常量
+const (
+	// JobDatasetsPath 训练任务数据集挂载路径 容器内
+	JobDatasetsPath = "datasets"
+
+	// JobModelPath 训练任务模型挂载路径 容器内
+	JobModelPath = "model"
+
+	// JobResultPath 训练任务结果挂载路径 容器内
+	JobResultPath = "result"
 )
 
 // GenerateDirectoryPath func
@@ -106,7 +121,7 @@ func GenerateContainerPath(directoryType DirectoryType, userName string) string 
 	case User:
 		return filepath.Join(sep, WORKSPACE, userName)
 	case UserResult:
-		return filepath.Join(sep, WORKSPACE, userName, "result")
+		return filepath.Join(sep, WORKSPACE, userName, JobResultPath)
 	}
 	return ""
 }

@@ -564,13 +564,13 @@ func (h *BatchHandler) CreateBatchJob(
 	// 5 调用JM创建任务 如成功 更新状态为Start
 	if _, err := external.CreateTrainingJob(ctx, req, batchJobEntity, h.jmClient); err != nil {
 		zap.S().Errorf("submit job failed: %v", err)
+		// 6 返回成功
+		batchJobEntity.Status = int32(types.Failed)
+		if err := h.batchManager.UpdateBatchJob(ctx, batchJobEntity); err != nil {
+			zap.S().Errorf("update batch job failed: %v", err)
+			return nil, dealManagerError(err)
+		}
 		return nil, errors.NewRPCErrorf(codes.CreateTrainTaskFailed, "failed to create %s: %v", req.GetJobType(), err)
-	}
-	// 6 返回成功
-	batchJobEntity.Status = int32(types.Pending)
-	if err := h.batchManager.UpdateBatchJob(ctx, batchJobEntity); err != nil {
-		zap.S().Errorf("update batch job failed: %v", err)
-		return nil, dealManagerError(err)
 	}
 	zap.S().Infof("task %s with ID %v created successfully", req.GetJobType(), jobID)
 

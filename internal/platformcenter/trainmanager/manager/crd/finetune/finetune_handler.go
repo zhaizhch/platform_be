@@ -163,7 +163,7 @@ func buildEnv(
 	jobContainer.Env = append(jobContainer.Env, corev1.EnvVar{
 		Name: "DL_WORK_DIR",
 		Value: filepath.Join(crd.Sep, hierarchy.WORKSPACE, req.GetHeader().GetUser().Username,
-			crd.JobResultPath),
+			hierarchy.JobResultPath),
 	})
 
 	// 添加运行时环境变量
@@ -396,10 +396,10 @@ func buildDLJobParamsWithBase64(
 		"params":          hyperParams,
 		"pretrain_model": map[string]string{
 			"id": trainDetail.TrainResults.ModelRevisions[0].ModelID,
-			"path": filepath.Join(crd.Sep, hierarchy.WORKSPACE, crd.JobModelPath,
+			"path": filepath.Join(crd.Sep, hierarchy.WORKSPACE, hierarchy.JobModelPath,
 				trainDetail.TrainResults.ModelRevisions[0].ModelID),
 		},
-		"datasets": buildDatasetsMap(trainDetail),
+		"datasets": crd.BuildDatasetsMap(trainDetail.TrainResults.DatasetVersionInfo),
 	}
 
 	// 转换为JSON字符串
@@ -459,14 +459,4 @@ func mergeExtraParams(req *pb.CreateFinetunesTaskRequest, hyperParams map[string
 		}
 		maps.Copy(hyperParams, extraParams)
 	}
-}
-
-// buildDatasetsMap 构建数据集映射
-func buildDatasetsMap(trainDetail *entity.TrainDetailEntity) map[string]string {
-	datasets := make(map[string]string)
-	for _, dataset := range trainDetail.TrainResults.DatasetVersionInfo {
-		datasets[dataset.DatasetID] = filepath.Join(crd.Sep, hierarchy.WORKSPACE, crd.JobDatasetsPath,
-			dataset.DatasetID)
-	}
-	return datasets
 }

@@ -129,7 +129,6 @@ func BuildPyTorchJobTemplate(req *pb.CreateFinetunesTaskRequest,
 	// 1 Get Template and config
 	var job kubeflowv1.PyTorchJob
 	// Convert originJob (any) to []byte for yaml.Unmarshal
-	zap.S().Debugf("[Kubeflow Template] originJob: %+v", originJob)
 	jobBytes, ok := originJob.([]byte)
 	if !ok {
 		zap.S().Error("[Kubeflow Template] Failed to convert originJob to []byte")

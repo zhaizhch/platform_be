@@ -1099,7 +1099,18 @@ class TestTrainManager:
                             "host_mem_mib": 2048
                         }
                     }
-                }
+                },
+                "envs": {
+                    "TRAIN_EPOCHS": "3",
+                    "LEARNING_RATE": "0.001",
+                    "BATCH_SIZE": "4",
+                    "MAX_SEQ_LENGTH": "512",
+                    "SAVE_STEPS": "1000",
+                    "LOGGING_STEPS": "10",
+                    "WARMUP_STEPS": "1000",
+                    "GRADIENT_ACCUMULATION_STEPS": "1",
+                    "MAX_GRAD_NORM": "1.0"
+                },
             },
             "train_code": {
                 "code_address": "/path/to/code#branch",

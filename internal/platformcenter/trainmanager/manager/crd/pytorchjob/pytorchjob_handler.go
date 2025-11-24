@@ -109,7 +109,7 @@ func buildEnv(
 	jobContainer.Env = append(jobContainer.Env, buildConfigEnvVars(trainConfig)...)
 
 	// 添加DL_WORK_DIR环境变量
-	crd.AddDLWorkDirEnvVar(jobContainer, req.GetHeader().GetUser().GetUsername(), trainDetail.TrainID.String())
+	crd.AddDLWorkDirEnvVar(jobContainer, req.GetHeader().GetUser().GetUsername())
 
 	return nil
 }

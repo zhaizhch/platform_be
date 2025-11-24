@@ -80,7 +80,7 @@ func (m *MsgManager) HandleJobManagerMessage(ctx context.Context, msg []byte) er
 	}
 
 	// 更新批处理任务状态
-	originStatus := batchJob.Status
+	originalStatus := batchJob.Status
 	batchJob.Status = int32(jobStatus)
 	// 通过batchMgr更新任务而不是直接调用repo
 	current := time.Now()
@@ -101,7 +101,7 @@ func (m *MsgManager) HandleJobManagerMessage(ctx context.Context, msg []byte) er
 	}
 
 	zap.S().Infof("Successfully updated batch job %s status from %d to %d",
-		jobID.String(), originStatus, jobStatus)
+		jobID.String(), originalStatus, jobStatus)
 
 	return nil
 }

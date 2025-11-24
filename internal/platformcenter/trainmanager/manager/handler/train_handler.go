@@ -605,12 +605,12 @@ func (h *TrainHandler) CreateFineTuneTask(
 	// 5 调用JM创建任务 如成功 更新状态为Start
 	if _, err := external.CreateFineTuneJob(ctx, req, trainEntity, h.jmClient, secret); err != nil {
 		logger.Errorf("[train-service] submit job failed: %v", err)
+		// 6 返回失败
+		trainEntity.TrainStatus = int32(types.Failed)
+		if err := h.taskMgr.UpdateTrainTask(ctx, trainEntity); err != nil {
+			return nil, errorutil.HandleDBError(err, string(jobType))
+		}
 		return nil, errors.NewRPCErrorf(codes.CreateTrainTaskFailed, "failed to create %s: %v", jobType, err)
-	}
-	// 6 返回成功
-	trainEntity.TrainStatus = int32(types.Pending)
-	if err := h.taskMgr.UpdateTrainTask(ctx, trainEntity); err != nil {
-		return nil, errorutil.HandleDBError(err, string(jobType))
 	}
 	logger.Infof("[train-service] task %s with ID %v created successfully", jobType, trainID)
 
@@ -686,6 +686,7 @@ func (h *TrainHandler) CreateTrainTask(
 	}
 	logger.Debugf("generate job crd : %+v", job)
 	trainEntity.TrainResults.Yaml, _ = util.ConvertToJSON(job)
+	logger.Debugf("[train-service] task yaml %+v", trainEntity.TrainResults.Yaml)
 
 	// 4.2 进行落盘入库
 	if err := h.taskMgr.AddTrainTask(ctx, trainEntity); err != nil {
@@ -694,13 +695,14 @@ func (h *TrainHandler) CreateTrainTask(
 	// 5 调用JM创建任务 如成功 更新状态为Start
 	if _, err := external.CreateTrainingJob(ctx, req, trainEntity, h.jmClient); err != nil {
 		logger.Errorf("[train-service] submit job failed: %v", err)
+		// 6 返回失败
+		trainEntity.TrainStatus = int32(types.Failed)
+		if err := h.taskMgr.UpdateTrainTask(ctx, trainEntity); err != nil {
+			return nil, errorutil.HandleDBError(err, string(jobType))
+		}
 		return nil, errors.NewRPCErrorf(codes.CreateTrainTaskFailed, "failed to create %s: %v", jobType, err)
 	}
-	// 6 返回成功
-	trainEntity.TrainStatus = int32(types.Pending)
-	if err := h.taskMgr.UpdateTrainTask(ctx, trainEntity); err != nil {
-		return nil, errorutil.HandleDBError(err, string(jobType))
-	}
+
 	logger.Infof("[train-service] task %s with ID %v created successfully", jobType, trainID)
 
 	return &commonpb.SuccessResponse{}, nil
