@@ -146,5 +146,8 @@ func buildReplicaSpec(
 		return fmt.Errorf("failed to set %s resources: %w", role, err)
 	}
 
+	// 添加PriorityClassName
+	crd.BuildPriorityClassName(req.GetRuntimeConfig().GetPriority(), &templateSpec.Template.Spec)
+
 	return nil
 }

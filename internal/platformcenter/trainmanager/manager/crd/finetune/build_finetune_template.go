@@ -64,6 +64,10 @@ func buildMasterReplicaSpec(job *kubeflowv1.PyTorchJob, req *pb.CreateFinetunesT
 				Template.Spec.Containers[0].SecurityContext)
 	}
 
+	// 添加PriorityClassName
+	crd.BuildPriorityClassName(req.GetRuntimeConfig().GetPriority(),
+		&job.Spec.PyTorchReplicaSpecs[kubeflowv1.PyTorchJobReplicaTypeMaster].Template.Spec)
+
 	return nil
 }
 
@@ -110,6 +114,10 @@ func buildWorkerReplicaSpec(job *kubeflowv1.PyTorchJob, req *pb.CreateFinetunesT
 			&job.Spec.PyTorchReplicaSpecs[kubeflowv1.PyTorchJobReplicaTypeWorker].
 				Template.Spec.Containers[0].SecurityContext)
 	}
+
+	// 添加PriorityClassName
+	crd.BuildPriorityClassName(req.GetRuntimeConfig().GetPriority(),
+		&job.Spec.PyTorchReplicaSpecs[kubeflowv1.PyTorchJobReplicaTypeWorker].Template.Spec)
 
 	return nil
 }
