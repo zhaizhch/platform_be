@@ -30,6 +30,21 @@ func NewUserRepo() *UserRepo {
 	}
 }
 
+// List 用户列表
+func (t *UserRepo) List(ctx context.Context, db *gorm.DB, status string) ([]*UserRepo, error) {
+	var users []*CloudStorageUser
+	err := db.WithContext(ctx).Where("status = ?", status).Find(&users).Error
+	if err != nil {
+		return nil, err
+	}
+
+	list := make([]*UserRepo, len(users))
+	for i, user := range users {
+		list[i] = (&UserRepo{DbUser: user}).UnmarshalUserInfo().UnmarshalBucketInfo()
+	}
+	return list, nil
+}
+
 // GetUserByUID 根据平台uid查询网盘user信息
 func (t *UserRepo) GetUserByUID(db *gorm.DB, uid int64) (*UserRepo, error) {
 	if uid == 0 {

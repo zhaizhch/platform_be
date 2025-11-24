@@ -7,9 +7,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"strings"
 	"time"
+
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/cloudstoragemanager/domain"
 
 	"github.com/minio/madmin-go/v3"
 	"github.com/minio/minio-go/v7"
@@ -18,7 +21,7 @@ import (
 )
 
 // DefaultQuota 网盘默认配额
-var DefaultQuota uint64 = 1024 * 1024 * 1024 * 5 // 5G
+const DefaultQuota uint64 = 1024 * 1024 * 1024 * 5 // 5G
 
 // Service contains the values used to contact to minio service
 type Service struct {
@@ -198,4 +201,59 @@ func (t *Service) GetLoginCookie(user, passwd string) (string, error) {
 	}
 
 	return resp.Header.Get("set-cookie"), nil
+}
+
+// GetBucketUsageInfo 批量获取数据桶的使用信息
+func (t *Service) GetBucketUsageInfo(ctx context.Context) (*madmin.DataUsageInfo, error) {
+	if t.adminCli == nil {
+		var err error
+		adminOptions := &madmin.Options{Creds: credentials.NewStaticV4(t.root, t.passwd, "")}
+		if t.adminCli, err = madmin.NewWithOptions(t.apiEndpoint, adminOptions); err != nil {
+			zap.S().Errorf("madmin.NewWithOptions: [%s], %v", t.apiEndpoint, err)
+			return nil, err
+		}
+	}
+
+	usageInfo, err := t.adminCli.DataUsageInfo(ctx)
+	if err != nil {
+		zap.S().Errorf("madmin.DataUsageInfo: [%s], %v", t.apiEndpoint, err)
+		return nil, err
+	}
+
+	return &usageInfo, err
+}
+
+// GetBucketUsageInfoByUserList 根据domain.UserRepo中bucketName逐个计算桶的已用大小和object count
+func (t *Service) GetBucketUsageInfoByUserList(
+	ctx context.Context,
+	list []*domain.UserRepo,
+) (*madmin.DataUsageInfo, error) {
+	if t.minioCli == nil {
+		var err error
+		t.minioCli, err = minio.New(t.apiEndpoint, &minio.Options{
+			Creds: credentials.NewStaticV4(t.root, t.passwd, ""),
+		})
+		if err != nil {
+			return nil, fmt.Errorf("NewStaticV4: [%s] %w", t.apiEndpoint, err)
+		}
+	}
+
+	usageInfo := &madmin.DataUsageInfo{BucketsUsage: make(map[string]madmin.BucketUsageInfo, len(list))}
+	for _, userRepo := range list {
+		bucket := userRepo.DbUser.Bucketname
+		objectCh := t.minioCli.ListObjects(ctx, bucket, minio.ListObjectsOptions{Recursive: true})
+		for obj := range objectCh {
+			if obj.Err != nil {
+				log.Fatalf("error listing object: %v", obj.Err)
+			}
+
+			u := usageInfo.BucketsUsage[bucket]
+			u.ObjectsCount++
+			if obj.Size > 0 {
+				u.Size += uint64(obj.Size)
+			}
+			usageInfo.BucketsUsage[bucket] = u
+		}
+	}
+	return usageInfo, nil
 }

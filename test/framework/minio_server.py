@@ -9,7 +9,8 @@ import os
 import logging
 import datetime
 
-import pytest
+import io
+from minio import Minio
 import requests
 
 from . import instance
@@ -130,6 +131,17 @@ class MinioServer(instance.Instance, instance.Startable, instance.Resetable):
             client_yaml = yaml_file.YamlFile(self._client_yaml_meta, ctx.cwd)
             client_yaml.make()
 
+    def create_test_data(self, test_bucket, test_file, test_data):
+        # create test bucket and test object file
+        client = Minio(f"127.0.0.1:{self._port}", self.meta["username"], self.meta["password"], secure=False)
+        client.put_object(
+            test_bucket,
+            test_file,
+            data=io.BytesIO(test_data),
+            length=len(test_data),
+            content_type="text/plain"
+        )
+        print(f"minio 测试数据上传成功: 127.0.0.1:{self._port},{self.meta}")
 
 def minio_health_check(host, port, user, password, timeout=30):
     try:
