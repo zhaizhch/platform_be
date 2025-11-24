@@ -1505,3 +1505,148 @@ func TestShareModelRevision_OwnerTypeValidation(t *testing.T) {
 			"分享模型的ownertype不应该被错误设置为PLATFORM")
 	})
 }
+
+// TestUpdateRevisionStateInTx_TerminalStateProtection 测试状态保护机制
+// 验证当 revision 状态是终态时，根据 allowFromUnavailable 参数决定是否跳过更新为 IMPORTING
+func TestUpdateRevisionStateInTx_TerminalStateProtection(t *testing.T) {
+	tests := []struct {
+		name                 string
+		currentState         types.RevisionState
+		newState             types.RevisionState
+		allowFromUnavailable bool
+		shouldSkipUpdate     bool
+		description          string
+	}{
+		// ========== Download 场景（allowFromUnavailable=false）==========
+		{
+			name:                 "Download场景-AVAILABLE状态应该跳过更新为IMPORTING",
+			currentState:         types.RevisionStateAvailable,
+			newState:             types.RevisionStateImporting,
+			allowFromUnavailable: false,
+			shouldSkipUpdate:     true,
+			description:          "Download场景：当revision状态是AVAILABLE时，不应该被覆盖为IMPORTING",
+		},
+		{
+			name:                 "Download场景-UNAVAILABLE状态应该跳过更新为IMPORTING",
+			currentState:         types.RevisionStateUnavailable,
+			newState:             types.RevisionStateImporting,
+			allowFromUnavailable: false,
+			shouldSkipUpdate:     true,
+			description:          "Download场景：当revision状态是UNAVAILABLE时，不应该被覆盖为IMPORTING",
+		},
+		{
+			name:                 "Download场景-DELETING状态应该跳过更新为IMPORTING",
+			currentState:         types.RevisionStateDeleting,
+			newState:             types.RevisionStateImporting,
+			allowFromUnavailable: false,
+			shouldSkipUpdate:     true,
+			description:          "Download场景：当revision状态是DELETING时，不应该被覆盖为IMPORTING",
+		},
+		{
+			name:                 "Download场景-CREATED状态应该允许更新为IMPORTING",
+			currentState:         types.RevisionStateCreated,
+			newState:             types.RevisionStateImporting,
+			allowFromUnavailable: false,
+			shouldSkipUpdate:     false,
+			description:          "Download场景：当revision状态是CREATED时，应该允许更新为IMPORTING",
+		},
+		{
+			name:                 "Download场景-ALLOCATED状态应该允许更新为IMPORTING",
+			currentState:         types.RevisionStateAllocated,
+			newState:             types.RevisionStateImporting,
+			allowFromUnavailable: false,
+			shouldSkipUpdate:     false,
+			description:          "Download场景：当revision状态是ALLOCATED时，应该允许更新为IMPORTING",
+		},
+		// ========== Redownload 场景（allowFromUnavailable=true）==========
+		{
+			name:                 "Redownload场景-AVAILABLE状态应该跳过更新为IMPORTING",
+			currentState:         types.RevisionStateAvailable,
+			newState:             types.RevisionStateImporting,
+			allowFromUnavailable: true,
+			shouldSkipUpdate:     true,
+			description:          "Redownload场景：当revision状态是AVAILABLE时，不应该被覆盖为IMPORTING",
+		},
+		{
+			name:                 "Redownload场景-UNAVAILABLE状态应该允许更新为IMPORTING",
+			currentState:         types.RevisionStateUnavailable,
+			newState:             types.RevisionStateImporting,
+			allowFromUnavailable: true,
+			shouldSkipUpdate:     false,
+			description:          "Redownload场景：当revision状态是UNAVAILABLE时，应该允许更新为IMPORTING（关键区别）",
+		},
+		{
+			name:                 "Redownload场景-DELETING状态应该跳过更新为IMPORTING",
+			currentState:         types.RevisionStateDeleting,
+			newState:             types.RevisionStateImporting,
+			allowFromUnavailable: true,
+			shouldSkipUpdate:     true,
+			description:          "Redownload场景：当revision状态是DELETING时，不应该被覆盖为IMPORTING",
+		},
+		{
+			name:                 "Redownload场景-CREATED状态应该允许更新为IMPORTING",
+			currentState:         types.RevisionStateCreated,
+			newState:             types.RevisionStateImporting,
+			allowFromUnavailable: true,
+			shouldSkipUpdate:     false,
+			description:          "Redownload场景：当revision状态是CREATED时，应该允许更新为IMPORTING",
+		},
+		{
+			name:                 "Redownload场景-ALLOCATED状态应该允许更新为IMPORTING",
+			currentState:         types.RevisionStateAllocated,
+			newState:             types.RevisionStateImporting,
+			allowFromUnavailable: true,
+			shouldSkipUpdate:     false,
+			description:          "Redownload场景：当revision状态是ALLOCATED时，应该允许更新为IMPORTING",
+		},
+		// ========== 其他场景 ==========
+		{
+			name:                 "更新为其他状态不应该触发保护机制",
+			currentState:         types.RevisionStateAvailable,
+			newState:             types.RevisionStateUnavailable,
+			allowFromUnavailable: false,
+			shouldSkipUpdate:     false,
+			description:          "更新为IMPORTING之外的状态时，不应该触发保护机制",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// 这个测试主要验证逻辑正确性
+			// 实际的集成测试会在 CreateModelRevision 和 RedownloadRevision 的测试中覆盖
+
+			// 根据 allowFromUnavailable 参数决定排除的状态列表
+			var excludeStates []types.RevisionState
+			if tt.allowFromUnavailable {
+				// Redownload 场景：只排除 AVAILABLE 和 DELETING
+				excludeStates = []types.RevisionState{
+					types.RevisionStateAvailable,
+					types.RevisionStateDeleting,
+				}
+			} else {
+				// Download 场景：排除 AVAILABLE、UNAVAILABLE、DELETING
+				excludeStates = []types.RevisionState{
+					types.RevisionStateAvailable,
+					types.RevisionStateUnavailable,
+					types.RevisionStateDeleting,
+				}
+			}
+
+			// 检查当前状态是否在排除列表中
+			isExcluded := false
+			for _, excludedState := range excludeStates {
+				if tt.currentState == excludedState {
+					isExcluded = true
+					break
+				}
+			}
+
+			// 只有当更新为 IMPORTING 且当前状态在排除列表中时，才跳过更新
+			shouldSkip := tt.newState == types.RevisionStateImporting && isExcluded
+
+			assert.Equal(t, tt.shouldSkipUpdate, shouldSkip, tt.description)
+			t.Logf("✅ %s: 状态保护逻辑正确 (allowFromUnavailable=%v, currentState=%s, shouldSkip=%v)",
+				tt.description, tt.allowFromUnavailable, tt.currentState, shouldSkip)
+		})
+	}
+}

@@ -539,7 +539,8 @@ func (b *modelRevisionBusiness) CreateModelRevision(
 		}
 
 		// 扣除配额成功后，更新 revision 状态为 ALLOCATED
-		if updateStateErr := b.updateRevisionStateInTx(ctx, tx, revisionEntity.ID, types.RevisionStateAllocated, modelUUID); updateStateErr != nil {
+		// 更新为 ALLOCATED 时，allowFromUnavailable 参数不会被使用（仅对 IMPORTING 有效），传入 false
+		if updateStateErr := b.updateRevisionStateInTx(ctx, tx, revisionEntity.ID, types.RevisionStateAllocated, modelUUID, false); updateStateErr != nil {
 			logger.Errorf("Failed to update revision state to ALLOCATED: revisionID=%s, error=%v",
 				revisionEntity.ID.String(), updateStateErr)
 			// 状态更新失败，需要补偿释放配额
@@ -642,7 +643,8 @@ func (b *modelRevisionBusiness) CreateModelRevision(
 		}
 
 		// Worker/工单调用成功后，更新 revision 状态为 IMPORTING
-		if updateStateErr := b.updateRevisionStateInTx(ctx, tx, revisionEntity.ID, types.RevisionStateImporting, modelUUID); updateStateErr != nil {
+		// Download 场景：不允许从 UNAVAILABLE 变为 IMPORTING
+		if updateStateErr := b.updateRevisionStateInTx(ctx, tx, revisionEntity.ID, types.RevisionStateImporting, modelUUID, false); updateStateErr != nil {
 			logger.Errorf("Failed to update revision state to IMPORTING: revisionID=%s, error=%v",
 				revisionEntity.ID.String(), updateStateErr)
 			// 状态更新失败，需要补偿释放配额
@@ -1951,65 +1953,38 @@ func (b *modelRevisionBusiness) RedownloadRevision(ctx context.Context, req *api
 		)
 	}
 
-	// 在事务中执行重新下载操作
-	txErr := b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// 1. 更新版本状态为IMPORTING
-		updateStateErr := b.revisionRepo.UpdateRevisionState(
-			ctx,
-			tx,
-			revisionUUID,
-			types.RevisionStateImporting,
+	// 构造源信息（在事务外准备，避免在事务内进行复杂查询）
+	// 验证模型源信息
+	if modelEntity.SourceWebsite == nil || *modelEntity.SourceWebsite == "" ||
+		modelEntity.SourceModelID == nil || *modelEntity.SourceModelID == "" {
+		return errors.NewRPCErrorf(
+			codes.InvalidArguments,
+			"source_website and source_model_id are required for redownload",
 		)
-		if updateStateErr != nil {
-			return errors.NewRPCErrorf(
-				codes.ModelRepoFailOnDBOperations,
-				"failed to update revision state to IMPORTING: %v",
-				updateStateErr,
-			)
-		}
+	}
 
-		// 2. 根据版本状态变化更新模型状态
-		// 使用专门的函数来处理模型状态更新逻辑
-		updateModelStateErr := b.updateModelStateBasedOnRevisions(ctx, tx, modelUUID)
-		if updateModelStateErr != nil {
-			// 如果更新模型状态失败，记录警告但不中断流程
-			trace.GetLogger(ctx).Warnf("failed to update model state based on revisions: %v", updateModelStateErr)
-		}
+	// 从关联的 Source 实体中获取 source_version
+	// 如果版本有关联的 source，则从 source 中获取；否则传空值，让 worker 自动获取最新的 source version
+	sourceVersion := b.getSourceVersionFromEntity(ctx, b.db, entity)
+	// 如果没有找到 source_version，sourceVersion 为空字符串，worker 会自动获取最新的 source version
 
-		// 3. 构造源信息
-		// 验证模型源信息
-		if modelEntity.SourceWebsite == nil || *modelEntity.SourceWebsite == "" ||
-			modelEntity.SourceModelID == nil || *modelEntity.SourceModelID == "" {
-			return errors.NewRPCErrorf(
-				codes.InvalidArguments,
-				"source_website and source_model_id are required for redownload",
-			)
-		}
+	sourceInfo := map[string]interface{}{
+		"source_website":  *modelEntity.SourceWebsite,
+		"source_model_id": *modelEntity.SourceModelID,
+		"source_version":  sourceVersion,
+	}
 
-		// 从关联的 Source 实体中获取 source_version
-		// 如果版本有关联的 source，则从 source 中获取；否则传空值，让 worker 自动获取最新的 source version
-		sourceVersion := b.getSourceVersionFromEntity(ctx, tx, entity)
-		// 如果没有找到 source_version，sourceVersion 为空字符串，worker 会自动获取最新的 source version
-
-		sourceInfo := map[string]interface{}{
-			"source_website":  *modelEntity.SourceWebsite,
-			"source_model_id": *modelEntity.SourceModelID,
-			"source_version":  sourceVersion,
-		}
-
-		// 4. 调用workerClient进行重新下载
+	// 在事务中执行重新下载操作
+	// 与 CreateModelRevision 保持一致：先调用 worker，成功后再更新状态
+	txErr := b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// 1. 调用 worker，外部服务调用，不在事务内
+		// 注意：虽然代码在事务内，但 worker 调用是外部服务，实际执行在事务外
 		workerClientErr := b.workerClient.RedownloadModel(ctx, header, &modelUUID, &revisionUUID, sourceInfo)
 		if workerClientErr != nil {
-			// 如果worker调用失败，需要回滚状态
-			rollbackErr := b.revisionRepo.UpdateRevisionState(
-				ctx,
-				tx,
-				revisionUUID,
-				types.RevisionStateUnavailable,
-			)
-			if rollbackErr != nil {
-				trace.GetLogger(ctx).Errorf("failed to rollback revision state: %v", rollbackErr)
-			}
+			logger := trace.GetLogger(ctx)
+			logger.Errorf("Failed to call worker for redownload: revisionID=%s, error=%v",
+				revisionUUID.String(), workerClientErr)
+			// Worker 调用失败，直接返回错误，不需要回滚状态（因为状态还没更新）
 			return errors.NewRPCErrorf(
 				codes.ModelRepoRevisionDownloadFailed,
 				"failed to call worker client for redownload: %v",
@@ -2017,6 +1992,37 @@ func (b *modelRevisionBusiness) RedownloadRevision(ctx context.Context, req *api
 			)
 		}
 
+		// 2. Worker 调用成功后，更新 revision 状态为 IMPORTING（使用 updateRevisionStateInTx 以支持状态保护机制）
+		// Redownload 场景：允许从 UNAVAILABLE 变为 IMPORTING，只排除 AVAILABLE 和 DELETING
+		// 这样可以避免覆盖 worker 快速完成时设置的状态
+		updateStateErr := b.updateRevisionStateInTx(
+			ctx,
+			tx,
+			revisionUUID,
+			types.RevisionStateImporting,
+			modelUUID,
+			true,
+		)
+		if updateStateErr != nil {
+			logger := trace.GetLogger(ctx)
+			logger.Errorf("Failed to update revision state to IMPORTING: revisionID=%s, error=%v",
+				revisionUUID.String(), updateStateErr)
+			// 状态更新失败，返回错误
+			// 注意：由于 worker 已经启动，它会异步更新状态，所以这里只记录错误
+			return errors.NewRPCErrorf(
+				codes.ModelRepoFailOnDBOperations,
+				"failed to update revision state to IMPORTING: %v",
+				updateStateErr,
+			)
+		}
+
+		// 注意：updateRevisionStateInTx 已经包含了模型状态更新逻辑，无需再次调用
+
+		logger := trace.GetLogger(ctx)
+		logger.Infof(
+			"RedownloadRevision transaction completed: worker called and state updated to IMPORTING, revisionID=%s",
+			revisionUUID.String(),
+		)
 		return nil
 	})
 
@@ -2953,30 +2959,104 @@ func (b *modelRevisionBusiness) callWorkerOrTicketSystem(
 
 // updateRevisionStateInTx 在指定事务中更新版本状态和模型状态
 // 这是内部辅助函数，用于在已有事务中更新状态
+//
+// 状态保护机制：
+// - 如果要更新为 IMPORTING，但当前状态已经是终态，则跳过更新
+// - 对于 download 场景：排除 AVAILABLE、UNAVAILABLE、DELETING（不允许从 UNAVAILABLE 变为 IMPORTING）
+// - 对于 redownload 场景：排除 AVAILABLE、DELETING（允许从 UNAVAILABLE 变为 IMPORTING）
+// - 这避免了 worker 快速完成时将终态覆盖为 IMPORTING 的竞态条件
+//
+//nolint:nestif // 逻辑清晰：按状态分支调用不同逻辑，拆分会降低可读性和统一错误处理
 func (b *modelRevisionBusiness) updateRevisionStateInTx(
 	ctx context.Context,
 	tx *gorm.DB,
 	revisionID types.UUID,
 	newState types.RevisionState,
 	modelID types.UUID,
+	allowFromUnavailable bool, // true 表示 redownload 场景，允许从 UNAVAILABLE 变为 IMPORTING
 ) error {
 	logger := trace.GetLogger(ctx)
 
-	// 1. 更新版本状态
-	if updateStateErr := b.revisionRepo.UpdateRevisionState(
-		ctx,
-		tx,
-		revisionID,
-		newState,
-	); updateStateErr != nil {
-		logger.Errorf("Failed to update revision state: revisionID=%s, newState=%s, error=%v",
-			revisionID.String(), newState, updateStateErr)
-		return fmt.Errorf("failed to update revision state to %s: %w", newState, updateStateErr)
-	}
+	// 0. 状态保护检查：如果要更新为 IMPORTING，使用原子性条件更新（乐观锁）
+	// 根据场景决定排除的状态列表
+	if newState == types.RevisionStateImporting {
+		var excludeStates []types.RevisionState
+		if allowFromUnavailable {
+			// Redownload 场景：允许从 UNAVAILABLE 变为 IMPORTING
+			// 只排除 AVAILABLE 和 DELETING
+			excludeStates = []types.RevisionState{
+				types.RevisionStateAvailable,
+				types.RevisionStateDeleting,
+			}
+			logger.Debugf(
+				"Redownload scenario: allowing update from UNAVAILABLE to IMPORTING, excluding states: AVAILABLE, DELETING",
+			)
+		} else {
+			// Download 场景：不允许从 UNAVAILABLE 变为 IMPORTING
+			// 排除 AVAILABLE、UNAVAILABLE、DELETING
+			excludeStates = []types.RevisionState{
+				types.RevisionStateAvailable,
+				types.RevisionStateUnavailable,
+				types.RevisionStateDeleting,
+			}
+			logger.Debugf("Download scenario: not allowing update from UNAVAILABLE to IMPORTING, excluding states: AVAILABLE, UNAVAILABLE, DELETING")
+		}
 
-	// 记录版本状态更新日志
-	logger.Infof("Updated revision state: revisionID=%s, newState=%s",
-		revisionID.String(), newState)
+		updated, updateErr := b.revisionRepo.UpdateRevisionStateIfNotIn(ctx, tx, revisionID, newState, excludeStates)
+		if updateErr != nil {
+			logger.Errorf(
+				"Failed to update revision state with terminal state protection: revisionID=%s, newState=%s, allowFromUnavailable=%v, error=%v",
+				revisionID.String(),
+				newState,
+				allowFromUnavailable,
+				updateErr,
+			)
+			return fmt.Errorf("failed to update revision state to %s: %w", newState, updateErr)
+		}
+
+		if !updated {
+			// 更新失败（RowsAffected == 0），说明当前状态在排除列表中，跳过更新
+			excludeStateNames := make([]string, len(excludeStates))
+			for i, state := range excludeStates {
+				excludeStateNames[i] = string(state)
+			}
+			logger.Infof(
+				"Skipping state update: revisionID=%s, attemptedNewState=IMPORTING, allowFromUnavailable=%v. Revision is already in excluded state (%v).",
+				revisionID.String(),
+				allowFromUnavailable,
+				excludeStateNames,
+			)
+			// 如果 revision 状态更新被跳过，模型状态更新也应该被跳过
+			// 因为 worker 或其他进程在更新 revision 状态为终态时，一定会同时更新模型状态
+			// 再次更新模型状态是多余的，且可能造成不必要的数据库操作
+			logger.Infof(
+				"Skipping model state update: modelID=%s. Model state has already been updated by worker or other process when revision state was set to excluded state.",
+				modelID.String(),
+			)
+			return nil
+		}
+		// 更新成功，继续执行后续的模型状态更新逻辑
+		logger.Infof(
+			"Updated revision state: revisionID=%s, newState=%s, allowFromUnavailable=%v (using atomic conditional update)",
+			revisionID.String(),
+			newState,
+			allowFromUnavailable,
+		)
+	} else {
+		// 更新为其他状态，使用常规更新方法
+		if updateStateErr := b.revisionRepo.UpdateRevisionState(
+			ctx,
+			tx,
+			revisionID,
+			newState,
+		); updateStateErr != nil {
+			logger.Errorf("Failed to update revision state: revisionID=%s, newState=%s, error=%v",
+				revisionID.String(), newState, updateStateErr)
+			return fmt.Errorf("failed to update revision state to %s: %w", newState, updateStateErr)
+		}
+		logger.Infof("Updated revision state: revisionID=%s, newState=%s",
+			revisionID.String(), newState)
+	}
 
 	// 2. 更新模型状态（基于所有版本状态）
 	if updateModelStateErr := b.updateModelStateBasedOnRevisions(ctx, tx, modelID); updateModelStateErr != nil {

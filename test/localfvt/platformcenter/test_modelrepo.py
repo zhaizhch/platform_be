@@ -262,7 +262,7 @@ class TestModelRepo:
 
             # 启动 PlatformCenter 服务
             print("Starting PlatformCenter service...")
-            platform_server.start()
+            platform_server.start(timeout=60)
             print("PlatformCenter service started successfully")
 
             # 等待 PlatformCenter 完全启动
@@ -445,6 +445,42 @@ class TestModelRepo:
                     assert body.model.name == "test-model-001"
                     assert body.model.type == "LLM"
                     print("Model created successfully")
+            
+            # 验证 DOWNLOAD 导入方式：检查 revision 状态
+            if created_revision_id:
+                print(f"\n=== Verifying DOWNLOAD revision state for revision {created_revision_id} ===")
+                import time
+                # 等待一下，让状态更新
+                time.sleep(1)
+                
+                # 获取 revision 详情
+                status_rev, _, body_rev = client.get(
+                    f"/api/v2/models/{created_model_id}/revisions/{created_revision_id}",
+                    headers=full_header
+                )
+                
+                assert status_rev == 200, f"Failed to get revision: {status_rev}, body={body_rev}"
+                
+                if hasattr(body_rev, 'revision'):
+                    revision = body_rev.revision
+                    revision_state = getattr(revision, 'state', None)
+                    print(f"Revision state: {revision_state}")
+                    print(f"Revision import_method: {getattr(revision, 'import_method', 'N/A')}")
+                    
+                    # 验证状态：应该是 IMPORTING（下载中）或 AVAILABLE（下载完成）
+                    # 注意：REST API 通过 protobuf 枚举返回，状态值带有 REVISION_ 前缀
+                    # 但根据代码，内部状态值没有前缀，所以同时支持两种格式
+                    assert revision_state in ["IMPORTING", "AVAILABLE", "REVISION_IMPORTING", "REVISION_AVAILABLE"], (
+                        f"Expected IMPORTING or AVAILABLE state (with or without REVISION_ prefix), but got {revision_state}"
+                    )
+                    # 统一处理：去掉前缀进行比较
+                    normalized_state = revision_state.replace("REVISION_", "") if revision_state else None
+                    if normalized_state == "AVAILABLE":
+                        print("✓ Revision is AVAILABLE (download completed)")
+                    elif normalized_state == "IMPORTING":
+                        print("✓ Revision is IMPORTING (download in progress)")
+                    else:
+                        print(f"⚠ Unexpected normalized state: {normalized_state}")
             print("✓ Create model test passed")
 
             # 测试3: 创建手动上传模型
@@ -1035,6 +1071,18 @@ class TestModelRepo:
             test_model_id = "660e8400-e29b-41d4-a716-446655440003"  # Test Model for Redownload (owner_id=5, testuser-3)
             test_revision_id = "660e8400-e29b-41d4-a716-446655440004"  # Test revision with UNAVAILABLE state
             
+            # 先获取 revision 的当前状态
+            print(f"Checking current state of revision {test_revision_id}...")
+            status_get, _, body_get = client.get(
+                f"/api/v2/models/{test_model_id}/revisions/{test_revision_id}",
+                headers=full_header
+            )
+            
+            initial_state = None
+            if status_get == 200 and hasattr(body_get, 'revision'):
+                initial_state = getattr(body_get.revision, 'state', None)
+                print(f"Initial revision state: {initial_state}")
+            
             print(f"Attempting to redownload revision {test_revision_id} for model {test_model_id}")
             status, _, body = client.post(
                 f"/api/v2/models/{test_model_id}/revisions/{test_revision_id}",
@@ -1055,16 +1103,56 @@ class TestModelRepo:
                     print(f"Error reason: {body.reason}")
                 if hasattr(body, 'details'):
                     print(f"Error details: {body.details}")
+                # 对于 redownload 失败，抛出异常
+                assert False, f"Redownload failed with status {status}: {body}"
             
-            # 对于redownload失败的情况，我们暂时跳过断言，只记录错误
-            if status in [200, 201, 204]:
-                print("✓ Redownload revision test passed")
-                if hasattr(body, 'id') and body.id:
-                    print(f"Resource ID: {body.id}")
-                print("Model revision redownload initiated successfully")
-            else:
-                print(f"⚠ Redownload revision test failed with status {status}, but continuing...")
-                # 不抛出异常，让测试继续
+            # 验证 redownload 请求成功
+            assert status in [200, 201, 204], (
+                f"Expected 200, 201 or 204 but got {status}. Response: {body}"
+            )
+            print("✓ Redownload request succeeded")
+            
+            # 等待一下，让状态更新
+            import time
+            time.sleep(1)
+            
+            # 验证 revision 状态变化
+            print(f"\n=== Verifying revision state after redownload ===")
+            status_after, _, body_after = client.get(
+                f"/api/v2/models/{test_model_id}/revisions/{test_revision_id}",
+                headers=full_header
+            )
+            
+            assert status_after == 200, f"Failed to get revision after redownload: {status_after}, body={body_after}"
+            
+            if hasattr(body_after, 'revision'):
+                revision = body_after.revision
+                after_state = getattr(revision, 'state', None)
+                print(f"Revision state after redownload: {after_state}")
+                print(f"Initial state: {initial_state}")
+                
+                # 验证状态变化
+                # 注意：REST API 可能返回带 REVISION_ 前缀的状态值，需要统一处理
+                normalized_initial = initial_state.replace("REVISION_", "") if initial_state else None
+                normalized_after = after_state.replace("REVISION_", "") if after_state else None
+                
+                if normalized_initial == "UNAVAILABLE":
+                    # 从 UNAVAILABLE 应该变为 IMPORTING（下载中）或 AVAILABLE（下载完成）
+                    assert normalized_after in ["IMPORTING", "AVAILABLE"], (
+                        f"Expected state to be IMPORTING or AVAILABLE after redownload, "
+                        f"but got {after_state} (normalized: {normalized_after}). Initial state was {initial_state} (normalized: {normalized_initial})"
+                    )
+                    if normalized_after == "AVAILABLE":
+                        print("✓ Revision state is AVAILABLE (redownload completed)")
+                    else:
+                        print("✓ Revision state is IMPORTING (redownload in progress)")
+                else:
+                    assert False, (
+                        f"Initial state should be UNAVAILABLE for redownload test, "
+                        f"but got {initial_state} (normalized: {normalized_initial})"
+                    )
+            
+            print("✓ Redownload revision test passed")
 
             print("\n=== All ModelRepo tests completed successfully! ===")
 
@@ -1087,7 +1175,7 @@ class TestModelRepo:
 
             # 启动 PlatformCenter 服务
             print("Starting PlatformCenter service...")
-            platform_server.start()
+            platform_server.start(timeout=60)
             print("PlatformCenter service started successfully")
 
             # 等待 PlatformCenter 完全启动
@@ -1181,7 +1269,7 @@ class TestModelRepo:
 
             # 启动 PlatformCenter 服务
             print("Starting PlatformCenter service...")
-            platform_server.start()
+            platform_server.start(timeout=60)
             print("PlatformCenter service started successfully")
 
             # 等待 PlatformCenter 完全启动
@@ -1295,7 +1383,7 @@ class TestModelRepo:
 
             # 启动 PlatformCenter 服务
             print("Starting PlatformCenter service...")
-            platform_server.start()
+            platform_server.start(timeout=60)
             print("PlatformCenter service started successfully")
 
             print("Getting HTTP client...")
@@ -1482,7 +1570,7 @@ class TestModelRepo:
 
             # 启动 PlatformCenter 服务
             print("Starting PlatformCenter service...")
-            platform_server.start()
+            platform_server.start(timeout=60)
             print("PlatformCenter service started successfully")
 
             print("Getting HTTP client...")
@@ -1637,7 +1725,7 @@ class TestModelRepo:
 
             # 启动 PlatformCenter 服务
             print("Starting PlatformCenter service...")
-            platform_server.start()
+            platform_server.start(timeout=60)
             print("PlatformCenter service started successfully")
 
             print("Getting HTTP client...")
@@ -2170,7 +2258,7 @@ class TestModelRepo:
 
             # 获取PlatformCenter服务器
             platform_server = ctx.grpc_server("PlatformCenter")
-            platform_server.start()
+            platform_server.start(timeout=60)
             client = platform_server.client(endpoint="restful")
 
             # 创建测试模型和版本
@@ -2407,7 +2495,7 @@ class TestModelRepo:
 
             # 启动 PlatformCenter 服务
             print("Starting PlatformCenter service...")
-            platform_server.start()
+            platform_server.start(timeout=60)
             print("PlatformCenter service started successfully")
 
             # 等待 PlatformCenter 完全启动
@@ -3037,7 +3125,7 @@ class TestModelRepo:
 
             # 获取PlatformCenter服务器
             platform_server = ctx.grpc_server("PlatformCenter")
-            platform_server.start()
+            platform_server.start(timeout=60)
             client = platform_server.client(endpoint="restful")
 
             # 测试 1: 空版本ID列表
@@ -3243,7 +3331,7 @@ class TestModelRepo:
 
             # 获取PlatformCenter服务器
             platform_server = ctx.grpc_server("PlatformCenter")
-            platform_server.start()
+            platform_server.start(timeout=60)
             client = platform_server.client(endpoint="restful")
 
             # 创建不同类型的模型
@@ -3452,7 +3540,7 @@ class TestModelRepo:
 
             # 启动 PlatformCenter 服务
             print("Starting PlatformCenter service...")
-            platform_server.start()
+            platform_server.start(timeout=60)
             print("PlatformCenter service started successfully")
 
             print("Getting HTTP client...")
@@ -3703,7 +3791,7 @@ class TestModelRepo:
 
             # 启动 PlatformCenter 服务
             print("Starting PlatformCenter service...")
-            platform_server.start()
+            platform_server.start(timeout=60)
             print("PlatformCenter service started successfully")
 
             print("Getting HTTP client...")
@@ -3957,7 +4045,7 @@ class TestModelRepo:
             # 启动 PlatformCenter 服务
             print("Starting PlatformCenter service...")
             platform_server = ctx.grpc_server("PlatformCenter")
-            platform_server.start()
+            platform_server.start(timeout=60)
             print("PlatformCenter service started successfully")
 
             # 等待 PlatformCenter 完全启动
@@ -4111,7 +4199,7 @@ class TestModelRepo:
             # 启动服务
             print("Starting services...")
             platform_server = ctx.grpc_server("PlatformCenter")
-            platform_server.start()
+            platform_server.start(timeout=60)
             print("PlatformCenter service started successfully")
             
             # 等待 PlatformCenter 完全启动
@@ -4245,7 +4333,7 @@ class TestModelRepo:
 
             # 启动服务
             platform_server = ctx.grpc_server("PlatformCenter")
-            platform_server.start()
+            platform_server.start(timeout=60)
             print("PlatformCenter service started successfully")
             
             # 等待 PlatformCenter 完全启动
@@ -4370,7 +4458,7 @@ class TestModelRepo:
 
             # 启动 PlatformCenter 服务
             print("Starting PlatformCenter service...")
-            platform_server.start()
+            platform_server.start(timeout=60)
             print("PlatformCenter service started successfully")
 
             print("Getting HTTP client...")
@@ -4504,7 +4592,7 @@ class TestModelRepo:
 
             # 启动 PlatformCenter 服务
             print("Starting PlatformCenter service...")
-            platform_server.start()
+            platform_server.start(timeout=60)
             print("PlatformCenter service started successfully")
 
             print("Getting HTTP client...")
@@ -4613,7 +4701,7 @@ class TestModelRepo:
 
             # 启动 PlatformCenter 服务
             print("Starting PlatformCenter service...")
-            platform_server.start()
+            platform_server.start(timeout=60)
             print("PlatformCenter service started successfully")
 
             print("Getting HTTP client...")
@@ -4747,7 +4835,7 @@ class TestModelRepo:
 
             # 启动 PlatformCenter 服务
             print("Starting PlatformCenter service...")
-            platform_server.start()
+            platform_server.start(timeout=60)
             print("PlatformCenter service started successfully")
 
             print("Getting gRPC client...")
@@ -4944,7 +5032,7 @@ class TestModelRepo:
 
             # 启动 PlatformCenter 服务
             print("Starting PlatformCenter service...")
-            platform_server.start()
+            platform_server.start(timeout=60)
             print("PlatformCenter service started successfully")
 
             print("Getting HTTP client...")
@@ -5133,7 +5221,7 @@ class TestModelRepo:
 
             # 启动 PlatformCenter 服务
             print("Starting PlatformCenter service...")
-            platform_server.start()
+            platform_server.start(timeout=60)
             print("PlatformCenter service started successfully")
 
             print("Getting HTTP client...")
@@ -5304,7 +5392,7 @@ class TestModelRepo:
 
             # 启动服务并获取HTTP客户端
             platform_server = ctx.grpc_server("PlatformCenter")
-            platform_server.start()
+            platform_server.start(timeout=60)
             client = platform_server.client(endpoint="restful")
 
             def pick_one_model_id_by_owner_type(owner_type: str, header_to_use):
@@ -5474,7 +5562,7 @@ class TestModelRepo:
 
             # 启动服务
             platform_server = ctx.grpc_server("PlatformCenter")
-            platform_server.start()
+            platform_server.start(timeout=60)
             
             import time
             time.sleep(2)
@@ -5663,7 +5751,7 @@ class TestModelRepo:
 
             # 启动服务
             platform_server = ctx.grpc_server("PlatformCenter")
-            platform_server.start()
+            platform_server.start(timeout=60)
             
             import time
             time.sleep(2)
@@ -5840,7 +5928,7 @@ class TestModelRepo:
 
             # 启动服务
             platform_server = ctx.grpc_server("PlatformCenter")
-            platform_server.start()
+            platform_server.start(timeout=60)
             import time
             time.sleep(2)
 
@@ -6001,7 +6089,7 @@ class TestModelRepo:
 
             # 启动服务
             platform_server = ctx.grpc_server("PlatformCenter")
-            platform_server.start()
+            platform_server.start(timeout=60)
             import time
             time.sleep(2)
 
