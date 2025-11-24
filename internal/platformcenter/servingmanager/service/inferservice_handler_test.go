@@ -914,18 +914,19 @@ func TestDeleteScopedInferenceService(t *testing.T) {
 		mockSvcMgr.ExpectedCalls = nil // Reset mock expectations
 		mockSvcMgr.Calls = nil
 
-		// SCOPE_PLATFORM (1) maps to OwnerTypeUser (1) via direct conversion
+		// SCOPE_PLATFORM (1) maps to OwnerTypePlatform (4) via conversion
+		// Repo will handle it as deleting user's private services when isRemoveMember=true
 		req := &commonpb.DeleteWithScopeRequest{
 			Header: &commonpb.Header{
 				User: &commonpb.User{Id: userID, Username: "testuser"},
 			},
-			ScopeType:      commonpb.ScopeType_SCOPE_PLATFORM, // Maps to OwnerTypeUser (1) via direct conversion
+			ScopeType:      commonpb.ScopeType_SCOPE_PLATFORM, // Maps to OwnerTypePlatform (4) via conversion
 			ScopeId:        "",
-			IsRemoveMember: false,
+			IsRemoveMember: true,
 			UserId:         userID,
 		}
 
-		mockSvcMgr.On("DeleteScopedInferService", mock.Anything, types.OwnerTypeUser, types.UUID{}, false, userID).Return(nil)
+		mockSvcMgr.On("DeleteScopedInferService", mock.Anything, types.OwnerTypePlatform, types.UUID{}, true, userID).Return(nil)
 
 		resp, err := s.DeleteScopedInferenceService(context.Background(), req)
 
@@ -938,12 +939,12 @@ func TestDeleteScopedInferenceService(t *testing.T) {
 		mockSvcMgr.ExpectedCalls = nil // Reset mock expectations
 		mockSvcMgr.Calls = nil
 
-		// SCOPE_PROJECT (3) maps to OwnerTypeOrganization (3) via direct conversion
+		// SCOPE_ORGANIZATION (2) maps to OwnerTypeOrganization (3) via conversion
 		req := &commonpb.DeleteWithScopeRequest{
 			Header: &commonpb.Header{
 				User: &commonpb.User{Id: userID, Username: "testuser"},
 			},
-			ScopeType:      commonpb.ScopeType_SCOPE_PROJECT, // Maps to OwnerTypeOrganization (3) via direct conversion
+			ScopeType:      commonpb.ScopeType_SCOPE_ORGANIZATION, // Maps to OwnerTypeOrganization (3) via conversion
 			ScopeId:        orgID.String(),
 			IsRemoveMember: true,
 			UserId:         userID,
@@ -962,12 +963,12 @@ func TestDeleteScopedInferenceService(t *testing.T) {
 		mockSvcMgr.ExpectedCalls = nil // Reset mock expectations
 		mockSvcMgr.Calls = nil
 
-		// SCOPE_PROJECT (3) maps to OwnerTypeOrganization (3) via direct conversion
+		// SCOPE_ORGANIZATION (2) maps to OwnerTypeOrganization (3) via conversion
 		req := &commonpb.DeleteWithScopeRequest{
 			Header: &commonpb.Header{
 				User: &commonpb.User{Id: userID, Username: "testuser"},
 			},
-			ScopeType:      commonpb.ScopeType_SCOPE_PROJECT, // Maps to OwnerTypeOrganization (3) via direct conversion
+			ScopeType:      commonpb.ScopeType_SCOPE_ORGANIZATION, // Maps to OwnerTypeOrganization (3) via conversion
 			ScopeId:        orgID.String(),
 			IsRemoveMember: false,
 			UserId:         0,
@@ -987,12 +988,12 @@ func TestDeleteScopedInferenceService(t *testing.T) {
 		mockSvcMgr.Calls = nil
 
 		projectID := types.NewUUID()
-		// SCOPE_ORGANIZATION (2) maps to OwnerTypeProject (2) via direct conversion
+		// SCOPE_PROJECT (3) maps to OwnerTypeProject (2) via conversion
 		req := &commonpb.DeleteWithScopeRequest{
 			Header: &commonpb.Header{
 				User: &commonpb.User{Id: userID, Username: "testuser"},
 			},
-			ScopeType:      commonpb.ScopeType_SCOPE_ORGANIZATION, // Maps to OwnerTypeProject (2) via direct conversion
+			ScopeType:      commonpb.ScopeType_SCOPE_PROJECT, // Maps to OwnerTypeProject (2) via conversion
 			ScopeId:        projectID.String(),
 			IsRemoveMember: false,
 			UserId:         0,
@@ -1098,18 +1099,19 @@ func TestDeleteScopedInferenceService(t *testing.T) {
 		mockSvcMgr.ExpectedCalls = nil // Reset mock expectations
 		mockSvcMgr.Calls = nil
 
-		// SCOPE_PROJECT (3) maps to OwnerTypeOrganization (3)
+		projectID := types.NewUUID()
+		// SCOPE_PROJECT (3) maps to OwnerTypeProject (2) via conversion
 		req := &commonpb.DeleteWithScopeRequest{
 			Header: &commonpb.Header{
 				User: &commonpb.User{Id: userID, Username: "testuser"},
 			},
-			ScopeType:      commonpb.ScopeType_SCOPE_PROJECT, // Maps to OwnerTypeOrganization (3)
-			ScopeId:        orgID.String(),
+			ScopeType:      commonpb.ScopeType_SCOPE_PROJECT, // Maps to OwnerTypeProject (2) via conversion
+			ScopeId:        projectID.String(),
 			IsRemoveMember: false,
 			UserId:         0,
 		}
 
-		mockSvcMgr.On("DeleteScopedInferService", mock.Anything, types.OwnerTypeOrganization, orgID, false, int64(0)).Return(stderrors.New("database error"))
+		mockSvcMgr.On("DeleteScopedInferService", mock.Anything, types.OwnerTypeProject, projectID, false, int64(0)).Return(stderrors.New("database error"))
 
 		resp, err := s.DeleteScopedInferenceService(context.Background(), req)
 
