@@ -90,6 +90,7 @@ class TestServingInternalManager:
                 token=service_token,
             ),
             scope_type=1,
+            is_remove_member=True,
             scope_id=str(uuid.uuid4()), #随便给个ID、因为删用户是平台级，没有scope_id
             user_id=6
         )

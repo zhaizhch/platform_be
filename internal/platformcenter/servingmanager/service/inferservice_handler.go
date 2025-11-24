@@ -413,7 +413,7 @@ func (s *Service) BatchDeleteInferenceService(
 // 权限：系统内部调用， （TODO）按servicetoken进行特殊鉴权。
 //
 // 用于处理三种清理场景：
-// 1. 彻底删除用户 - 删除指定用户的所有推理服务（is_remove_member=false, user_id>0）
+// 1. 彻底删除用户 - 删除指定用户的所有推理服务（is_remove_member=true, user_id>0）
 // 2. 从组织单元删除用户成员 - 删除用户在指定组织/项目中的推理服务（is_remove_member=true, user_id>0, scope_id非空）
 // 3. 彻底删除组织单元 - 删除指定组织/项目中的所有推理服务（is_remove_member=false, user_id=0, scope_id非空）
 //
@@ -438,25 +438,35 @@ func (s *Service) DeleteScopedInferenceService(
 	// TODO - 对service token进行特殊鉴权
 
 	// 1. 解析参数
-	scopeType := types.OwnerType(req.ScopeType)
+	scopeType := types.ScopeType(req.ScopeType)
 	scopeID := types.MustParseUUIDContainEmptyStr(req.ScopeId)
-	if scopeType != types.OwnerTypeUser && scopeType != types.OwnerTypeOrganization &&
-		scopeType != types.OwnerTypeProject {
+	if scopeType != types.ScopePlatform && scopeType != types.ScopeOrganization && scopeType != types.ScopeProject {
 		return nil, errors.NewRPCError(codes.InvalidArguments, "invalid scope type")
 	}
-	if scopeID.IsEmpty() && scopeType != types.OwnerTypeUser {
+	if scopeID.IsEmpty() && scopeType != types.ScopePlatform {
 		return nil, errors.NewRPCError(codes.InvalidArguments, "invalid scope ID format")
 	}
-	if req.UserId <= 0 {
-		if req.IsRemoveMember || scopeType == types.OwnerTypeUser {
-			return nil, errors.NewRPCError(codes.InvalidArguments, "invalid user ID")
-		}
+	if req.UserId <= 0 && req.IsRemoveMember {
+		return nil, errors.NewRPCError(codes.InvalidArguments, "invalid user ID")
 	}
 
-	// 2. 调用业务层进行批量删除
+	// 验证参数组合的有效性
+	// SCOPE_PLATFORM + isRemoveMember=false 是无效组合（平台级删除需要指定范围或删除用户）
+	if scopeType == types.ScopePlatform && !req.IsRemoveMember {
+		return nil, errors.NewRPCError(codes.InvalidArguments,
+			"invalid scope type: platform scope requires is_remove_member=true to delete user services")
+	}
+
+	// 2. 转换ScopeType到OwnerType
+	ownerType := types.ParseOwnerType(scopeType.String())
+	if !ownerType.IsValid() {
+		return nil, errors.NewRPCError(codes.InvalidArguments, "invalid scope type conversion")
+	}
+
+	// 3. 调用业务层进行批量删除
 	err := s.svcMgr.DeleteScopedInferService(
 		ctx,
-		scopeType,
+		ownerType,
 		scopeID,
 		req.IsRemoveMember,
 		req.UserId,

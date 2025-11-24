@@ -342,9 +342,9 @@ func TestInferServiceRepo_DeleteByScope(t *testing.T) {
 	}{
 		{
 			name:           "delete user all services",
-			scopeType:      types.OwnerTypeUser,
+			scopeType:      types.OwnerTypePlatform,
 			scopeID:        types.UUID{},
-			isRemoveMember: false,
+			isRemoveMember: true,
 			userID:         123,
 			expectError:    false,
 			setupMock: func(mock sqlmock.Sqlmock) {
