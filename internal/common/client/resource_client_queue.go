@@ -122,6 +122,7 @@ func (rc *resourceClient) CreateQueue(ctx context.Context, queueSpec *VolcanoQue
 			Reclaimable: &(queueSpec.Reclaimable),
 			Deserved:    deservedResSpec,
 			Capability:  capabilityResSpec,
+			Parent:      queueSpec.ParentQueueName,
 		},
 	}
 
