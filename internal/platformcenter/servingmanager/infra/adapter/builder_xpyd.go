@@ -105,6 +105,12 @@ func (a *PDSeparationBuilder) configureRole(
 		return fmt.Errorf("failed to add runtime resources: %w", err)
 	}
 
+	// 设置priorityClassName
+	className := types.GetPriorityClassName(ctx.Task.Resources.Priority)
+	if className != "" {
+		podSpec.PriorityClassName = className
+	}
+
 	// 填充模型存储
 	if err := addModelStorage(ctx, container); err != nil {
 		return fmt.Errorf("failed to add model storage: %w", err)
