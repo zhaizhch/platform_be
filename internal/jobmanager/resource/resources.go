@@ -21,8 +21,6 @@ import (
 	"k8s.io/client-go/informers"
 )
 
-var gracePeriodSeconds int64 = 3600 * 24
-
 type (
 	concreteResourceRepoInterface interface {
 		// List 列出与job相关的所有本类型资源
@@ -60,7 +58,6 @@ type (
 		DeleteJobResources(
 			ctx context.Context,
 			dbObjs types.WrappedK8sObjects,
-			graceful bool,
 		) (affectedResources int, err error)
 
 		// ListPods 列出任务关联的所有Pod
@@ -215,10 +212,9 @@ func (r *repo) CreateJobResources(ctx context.Context, job *domain.Job, dbObjs t
 func (r *repo) DeleteJobResources(
 	ctx context.Context,
 	dbObjs types.WrappedK8sObjects,
-	graceful bool,
 ) (affectedResources int, err error) {
 	for _, obj := range dbObjs {
-		curAffectedResources, err := r.deleteIfFound(ctx, &obj, graceful)
+		curAffectedResources, err := r.deleteIfFound(ctx, &obj)
 		if err != nil {
 			return affectedResources, err
 		}
@@ -245,7 +241,7 @@ func (r *repo) UpdateJobResources(
 	// delete removed resources
 	for _, obj := range oldDbObjs {
 		if _, ok := newMap[obj.FullName()]; !ok {
-			if _, err := r.deleteIfFound(ctx, &obj, false); err != nil {
+			if _, err := r.deleteIfFound(ctx, &obj); err != nil {
 				return err
 			}
 		}
@@ -260,7 +256,12 @@ func (r *repo) UpdateJobResources(
 	}
 	// update resources
 	for _, obj := range newDbObjs {
-		if _, ok := oldMap[obj.FullName()]; ok {
+		if oldObj, ok := oldMap[obj.FullName()]; ok {
+			oldResource, err := r.Get(oldObj)
+			if err != nil {
+				return err
+			}
+			obj.K8sObject.SetResourceVersion(oldResource.GetResourceVersion())
 			if err := r.update(ctx, job, &obj); err != nil {
 				return err
 			}
@@ -285,15 +286,10 @@ func (r *repo) createIfNotFound(ctx context.Context, job *domain.Job, dbObj *typ
 func (r *repo) deleteIfFound(
 	ctx context.Context,
 	dbObj *types.WrappedK8sObject,
-	graceful bool,
 ) (affectedResources int, err error) {
 	_, err = r.Get(dbObj)
 	if err == nil {
-		options := k8smeta.DeleteOptions{}
-		if graceful {
-			options.GracePeriodSeconds = &gracePeriodSeconds
-		}
-		return 1, r.repos[dbObj.Type].Delete(ctx, dbObj.K8sObject, &options)
+		return 1, r.repos[dbObj.Type].Delete(ctx, dbObj.K8sObject, &k8smeta.DeleteOptions{})
 	}
 	if errors.IsNotFound(err) {
 		return 0, nil

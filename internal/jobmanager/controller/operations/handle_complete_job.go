@@ -110,10 +110,6 @@ func (s *completeOpHandler) execute(op *domain.JobOperation) (ok bool) {
 	return true
 }
 
-func (s *completeOpHandler) DeleteResourcesGracefully() bool {
-	return s.CompleteOpType == CompleteOpTypeFail
-}
-
 func (s *completeOpHandler) JobCompleteState() domain.JobState {
 	switch s.CompleteOpType {
 	case CompleteOpTypeFail:
@@ -125,7 +121,7 @@ func (s *completeOpHandler) JobCompleteState() domain.JobState {
 	}
 }
 
-func (s *completeOpHandler) doExecution(op *domain.JobOperation) error {
+func (s *completeOpHandler) doExecution(op *domain.JobOperation) (err error) {
 	job := op.Metadata.Job
 	job.Lock.Lock()
 	defer job.Lock.Unlock()
@@ -134,10 +130,17 @@ func (s *completeOpHandler) doExecution(op *domain.JobOperation) error {
 		return ErrOperationObsolete
 	}
 
-	graceful := s.DeleteResourcesGracefully()
-	if affectedResources, err := resource.Repo.DeleteJobResources(context.Background(), job.Spec.K8sObjects, graceful); err != nil {
-		return err
-	} else if affectedResources == 0 {
+	// 仅当任务成功结束时删除k8s资源，任务失败时保留资源用于排查问题
+	var affectedResources int
+	if s.CompleteOpType == CompleteOpTypeSucceed {
+		affectedResources, err = resource.Repo.DeleteJobResources(context.Background(), job.Spec.K8sObjects)
+		if err != nil {
+			return err
+		}
+	}
+
+	// 若不需要等待k8s资源已清除的事件，直接将ResourceDeleted标志位设为true
+	if s.CompleteOpType == CompleteOpTypeFail || affectedResources == 0 {
 		op.Status.ResourceDeleted = true
 	}
 
