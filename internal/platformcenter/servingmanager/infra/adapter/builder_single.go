@@ -52,6 +52,12 @@ func (a *SingleNodeBuilder) BuildObjects(ctx *ServingContext) ([]types.WrappedK8
 		return nil, fmt.Errorf("failed to fill runtime resources: %w", err)
 	}
 
+	// 设置priorityClassName
+	className := types.GetPriorityClassName(ctx.Task.Resources.Priority)
+	if className != "" {
+		deployment.Spec.Template.Spec.PriorityClassName = className
+	}
+
 	// 填充模型存储
 	err = addModelStorage(ctx, &deployment.Spec.Template.Spec.Containers[0])
 	if err != nil {

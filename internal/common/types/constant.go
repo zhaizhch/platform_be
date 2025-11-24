@@ -74,6 +74,22 @@ const (
 	Low JobPriority = "low"
 )
 
+// JobPriorityToPriorityClass maps JobPriority to PriorityClass name
+var JobPriorityToPriorityClass = map[JobPriority]string{
+	High:   HighPriorityClass,
+	Medium: MediumPriorityCLass,
+	Low:    LowPriorityClass,
+}
+
+// GetPriorityClassName returns the PriorityClass name for the given JobPriority
+// Returns empty string if the priority is not found
+func GetPriorityClassName(priority JobPriority) string {
+	if className, ok := JobPriorityToPriorityClass[priority]; ok {
+		return className
+	}
+	return ""
+}
+
 // PriorityClassRepo are supported priority class
 var PriorityClassRepo = map[string]int32{
 	HighPriorityClass:   1000000,

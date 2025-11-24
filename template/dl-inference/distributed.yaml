@@ -136,7 +136,7 @@ spec:
                 - mountPath: /aipilot-tools/
                   name: aipilot-tools
       workerGroupSpecs:
-        - groupName: small-group
+        - groupName: worker
           replicas: 1
           minReplicas: 1
           maxReplicas: 1

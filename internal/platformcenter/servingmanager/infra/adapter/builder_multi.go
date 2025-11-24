@@ -7,6 +7,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 
 	orchestration "github.com/vllm-project/aibrix/api/orchestration/v1alpha1"
+	k8score "k8s.io/api/core/v1"
 )
 
 // MultiNodeBuilder implements ServingTaskBuilder for multi-node RayClusters.
@@ -23,13 +24,12 @@ func NewMultiNodeBuilder(factory *runtime.FactoryWithAdapter) *MultiNodeBuilder 
 
 // BuildObjects creates all k8s objects needed for a multi-node serving task.
 func (a *MultiNodeBuilder) BuildObjects(ctx *ServingContext) ([]types.WrappedK8sObject, error) {
-	// 构建模板参数
+	// 1. 构建模板参数并生成RayCluster骨架
 	params, err := a.buildTemplateParams(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to build template params: %w", err)
 	}
 
-	// 使用runtime factory生成RayCluster
 	RayClusterObj, err := a.factory.GenerateCR("dl-inference/distributed", MultiNodeAdapterName, params)
 	if err != nil {
 		return nil, fmt.Errorf("failed to generate RayClusterFleet skeleton from template: %w", err)
@@ -39,75 +39,38 @@ func (a *MultiNodeBuilder) BuildObjects(ctx *ServingContext) ([]types.WrappedK8s
 	if !ok {
 		return nil, fmt.Errorf("generated object is not a RayClusterFleet")
 	}
-	// 设置namespace
 	RayCluster.Namespace = ctx.Namespace
 
-	// 添加运行时环境变量
-	err = addRuntimeEnv(ctx, &RayCluster.Spec.Template.Spec.HeadGroupSpec.Template.Spec.Containers[0], "")
-	if err != nil {
-		return nil, fmt.Errorf("failed to fill runtime env: %w", err)
-	}
-	err = addRuntimeEnv(ctx, &RayCluster.Spec.Template.Spec.WorkerGroupSpecs[0].Template.Spec.Containers[0], "")
-	if err != nil {
-		return nil, fmt.Errorf("failed to fill runtime env: %w", err)
+	// 2. 配置HeadGroup
+	if err := a.configureGroup(ctx, &RayCluster.Spec.Template.Spec.HeadGroupSpec.Template.Spec, "head"); err != nil {
+		return nil, fmt.Errorf("failed to configure head group: %w", err)
 	}
 
-	// 添加资源请求和限制
-	err = addRuntimeResources(ctx, &RayCluster.Spec.Template.Spec.HeadGroupSpec.Template.Spec.Containers[0], "")
-	if err != nil {
-		return nil, fmt.Errorf("failed to fill runtime resources: %w", err)
+	// 3. 配置WorkerGroup
+	if err := a.configureGroup(ctx, &RayCluster.Spec.Template.Spec.WorkerGroupSpecs[0].Template.Spec, "worker"); err != nil {
+		return nil, fmt.Errorf("failed to configure worker group: %w", err)
 	}
-	err = addRuntimeResources(ctx, &RayCluster.Spec.Template.Spec.WorkerGroupSpecs[0].Template.Spec.Containers[0], "")
-	if err != nil {
-		return nil, fmt.Errorf("failed to fill runtime resources: %w", err)
-	}
-	// 设置每个实例的nodes数量（header默认占一个， 所以worker应该是总副本数-1）
+
+	// 4. 设置worker副本数（header默认占一个，所以worker应该是总副本数-1）
 	workerReplicas := ctx.Task.Resources.Resource.Nodes - 1
 	RayCluster.Spec.Template.Spec.WorkerGroupSpecs[0].Replicas = &workerReplicas
+	RayCluster.Spec.Template.Spec.WorkerGroupSpecs[0].MinReplicas = &workerReplicas
+	RayCluster.Spec.Template.Spec.WorkerGroupSpecs[0].MaxReplicas = &workerReplicas
 
-	// 填充模型存储
-	err = addModelStorage(ctx, &RayCluster.Spec.Template.Spec.HeadGroupSpec.Template.Spec.Containers[0])
-	if err != nil {
-		return nil, fmt.Errorf("failed to fill model storage: %w", err)
-	}
-	err = addModelStorage(ctx, &RayCluster.Spec.Template.Spec.WorkerGroupSpecs[0].Template.Spec.Containers[0])
-	if err != nil {
-		return nil, fmt.Errorf("failed to fill model storage: %w", err)
-	}
-
-	// 添加模型存储 volume 到 pod spec
-	if ctx.ModelStorage != nil {
-		RayCluster.Spec.Template.Spec.HeadGroupSpec.Template.Spec.Volumes = append(
-			RayCluster.Spec.Template.Spec.HeadGroupSpec.Template.Spec.Volumes,
-			ctx.ModelStorage.GetVolume(),
-		)
-		RayCluster.Spec.Template.Spec.WorkerGroupSpecs[0].Template.Spec.Volumes = append(
-			RayCluster.Spec.Template.Spec.WorkerGroupSpecs[0].Template.Spec.Volumes,
-			ctx.ModelStorage.GetVolume(),
-		)
+	// 设置priorityClassName
+	className := types.GetPriorityClassName(ctx.Task.Resources.Priority)
+	if className != "" {
+		RayCluster.Spec.Template.Spec.HeadGroupSpec.Template.Spec.PriorityClassName = className
+		RayCluster.Spec.Template.Spec.WorkerGroupSpecs[0].Template.Spec.PriorityClassName = className
 	}
 
-	// 添加共享内存 volume 到 pod spec
-	err = addSharedMemoryVolume(ctx.GetSharedMemorySize(""),
-		&RayCluster.Spec.Template.Spec.HeadGroupSpec.Template.Spec,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("failed to add shared memory volume in head group: %w", err)
-	}
-	err = addSharedMemoryVolume(ctx.GetSharedMemorySize(""),
-		&RayCluster.Spec.Template.Spec.WorkerGroupSpecs[0].Template.Spec,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("failed to add shared memory volume in worker group: %w", err)
-	}
-
-	// 设置实例数量
+	// 5. 设置实例数量
 	RayCluster.Spec.Replicas = &ctx.Task.DesiredReplicas
 
 	// FIXME: 打印RayCluster JSON (测试完删除)
 	_ = printObjectJSON(RayCluster, types.JobK8sObjectTypeRayClusterFleet)
 
-	// Crucial对象构建完毕
+	// 6. 构建K8s对象列表
 	k8sObjs := []types.WrappedK8sObject{
 		{
 			Type:      types.JobK8sObjectTypeRayClusterFleet,
@@ -116,7 +79,7 @@ func (a *MultiNodeBuilder) BuildObjects(ctx *ServingContext) ([]types.WrappedK8s
 		},
 	}
 
-	// 根据配置决定是否创建Service
+	// 7. 根据配置决定是否创建Service
 	if ctx.InferCenterCfg != nil && ctx.InferCenterCfg.Runtime.GenService {
 		svc := BuildService(RayCluster.Namespace, RayCluster.Name, servedModelName(ctx.Task))
 		k8sObjs = append(k8sObjs, types.WrappedK8sObject{
@@ -127,6 +90,45 @@ func (a *MultiNodeBuilder) BuildObjects(ctx *ServingContext) ([]types.WrappedK8s
 	}
 
 	return k8sObjs, nil
+}
+
+// configureGroup 配置单个组的容器和Pod规格
+func (a *MultiNodeBuilder) configureGroup(
+	ctx *ServingContext,
+	podSpec *k8score.PodSpec,
+	group string,
+) error {
+	if len(podSpec.Containers) == 0 {
+		return fmt.Errorf("pod spec has no containers")
+	}
+	container := &podSpec.Containers[0]
+
+	// 添加运行时环境变量
+	if err := addRuntimeEnv(ctx, container, group); err != nil {
+		return fmt.Errorf("failed to add runtime env: %w", err)
+	}
+
+	// 添加资源请求和限制
+	if err := addRuntimeResources(ctx, container, group); err != nil {
+		return fmt.Errorf("failed to add runtime resources: %w", err)
+	}
+
+	// 填充模型存储
+	if err := addModelStorage(ctx, container); err != nil {
+		return fmt.Errorf("failed to add model storage: %w", err)
+	}
+
+	// 添加模型存储volume到pod spec
+	if ctx.ModelStorage != nil {
+		podSpec.Volumes = append(podSpec.Volumes, ctx.ModelStorage.GetVolume())
+	}
+
+	// 添加共享内存volume
+	if err := addSharedMemoryVolume(ctx.GetSharedMemorySize(group), podSpec); err != nil {
+		return fmt.Errorf("failed to add shared memory volume: %w", err)
+	}
+
+	return nil
 }
 
 // buildTemplateParams 构建模板渲染所需的参数
