@@ -95,11 +95,21 @@ func (m *leaderElectionManager) setLeaderStatus(isLeader bool) {
 			}()
 			return
 		}
+
+		// 启动健康状态轮询器
+		zap.S().Info("Starting health poller")
+		if err := m.inferService.StartHealthPoller(); err != nil {
+			zap.S().Errorf("Failed to start health poller: %v", err)
+			// 健康轮询器启动失败不影响主流程，只记录错误
+		}
 	} else {
 		// 从主变成备
 		zap.S().Info("Role changed: Leader -> Follower, stopping MQ consumer and shutting down")
 		if err := m.inferService.StopMQConsumer(); err != nil {
 			zap.S().Errorf("Failed to stop MQ consumer: %v", err)
+		}
+		if err := m.inferService.StopHealthPoller(); err != nil {
+			zap.S().Errorf("Failed to stop health poller: %v", err)
 		}
 		// 发送退出信号，确保信号能够发送成功
 		select {

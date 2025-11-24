@@ -189,6 +189,11 @@ type InferCenterConfig struct {
 		PrefetchCount  int `mapstructure:"prefetchCount"`
 		MessageTimeout int `mapstructure:"messageTimeout"`
 	} `mapstructure:"mqConsumer"`
+	Prometheus struct {
+		Endpoint      string        `mapstructure:"endpoint"`
+		Job           string        `mapstructure:"job"`
+		PollingPeriod time.Duration `mapstructure:"pollingPeriod"`
+	} `mapstructure:"promethues"`
 }
 
 // MinioConfig minio配置

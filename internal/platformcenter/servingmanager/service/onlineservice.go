@@ -14,6 +14,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/infra/adapter"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/infra/client"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/infra/fsm"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/infra/metrics"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/infra/mq"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/usecase"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/serving"
@@ -140,6 +141,23 @@ func (s *Service) StartMQConsumer() error {
 		// 只有主节点注册MQ消费者，使用配置文件中的worker数量
 		err := mq.RegisterServingTaskConsumer(JobMQTopic, s.mqClient, s)
 		return err
+	}
+	return nil
+}
+
+// StartHealthPoller 启动健康状态轮询器
+func (s *Service) StartHealthPoller() error {
+	if s.isLeader {
+		// 只有主节点启动健康状态轮询器
+		return metrics.StartHealthPoller()
+	}
+	return nil
+}
+
+// StopHealthPoller 停止健康状态轮询器
+func (s *Service) StopHealthPoller() error {
+	if s.isLeader {
+		return metrics.StopHealthPoller()
 	}
 	return nil
 }
