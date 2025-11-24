@@ -174,14 +174,14 @@ BEGIN
     (
         'd99ab207-0723-4c4c-98d2-ea3fbe86155e',
         'system.framework.PyTorch',
-        '2.8.0'
+        '2.9.0+cu129'
     ) ON CONFLICT (image_id, key) DO NOTHING;
 
     INSERT INTO image_labels (image_id, key, value) VALUES
     (
         'd99ab207-0723-4c4c-98d2-ea3fbe86155e',
         'system.framework.vLLM',
-        '0.11.0'
+        '0.11.2+cu129'
     ) ON CONFLICT (image_id, key) DO NOTHING;
 
     INSERT INTO image_labels (image_id, key, value) VALUES
@@ -209,7 +209,7 @@ BEGIN
     (
         'd99ab207-0723-4c4c-98d2-ea3fbe86155e',
         'system.language.LMCACHE',
-        '0.3.7'
+        '0.3.9.post2'
     ) ON CONFLICT (image_id, key) DO NOTHING;
 
     INSERT INTO image_labels (image_id, key, value) VALUES
