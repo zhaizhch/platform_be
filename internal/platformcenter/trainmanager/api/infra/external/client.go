@@ -107,6 +107,7 @@ func buildTrainingJobSpecAndMeta(req *pb.CreateTrainingsTaskRequest,
 		OrganizationId: trainEntity.OrganizationID.String(),
 		QueueId:        req.GetRuntimeConfig().QueueId,
 		ResourceRefs:   resourceList,
+		Name:           req.GetName(),
 	}
 
 	resourceGroups := make([]*pbcommon.ComputingQuotaItem, 0, len(req.GetRuntimeConfig().GetResourceGroups()))
@@ -166,6 +167,7 @@ func buildFinetuneJobSpecAndMeta(req *pb.CreateFinetunesTaskRequest,
 		OrganizationId: trainEntity.OrganizationID.String(),
 		QueueId:        req.GetRuntimeConfig().QueueId,
 		ResourceRefs:   resourceList,
+		Name:           req.GetName(),
 	}
 
 	resourceGroups := make([]*pbcommon.ComputingQuotaItem, 0, 1)

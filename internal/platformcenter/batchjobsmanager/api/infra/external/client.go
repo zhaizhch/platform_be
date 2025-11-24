@@ -75,6 +75,7 @@ func buildTrainingJobSpecAndMeta(req *pb.CreateBatchJobRequest,
 		OrganizationId: trainEntity.OrganizationID.String(),
 		QueueId:        req.GetRuntimeConfig().QueueId,
 		ResourceRefs:   resourceList,
+		Name:           trainEntity.JobName,
 	}
 
 	resourceGroups := make([]*pbcommon.ComputingQuotaItem, 0, len(req.GetResourceConfig()))
