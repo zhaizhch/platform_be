@@ -3,32 +3,24 @@ syntax = "proto3";
 option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/cloudstoragemanager";
 package aipilot.v2.platformcenter.cloudstoragemanager;
 
-import "google/api/annotations.proto";
 import "aipilot/v2/common/header.proto";
 
-// Cloud Storage Service定义
-service CloudStorageService {
-  // 查询用户
-  rpc GetUser(GetUserRequest) returns (GetUserResponse) {
-    option (google.api.http) = {
-      get: "/api/v2/cloudstorage/user"
-    };
-  }
 
-  // 创建用户
-  rpc CreateUser(CreateUserRequest) returns (CreateUserResponse) {
-    option (google.api.http) = {
-      post: "/api/v2/cloudstorage/user"
-      body: "*"
-    };
-  }
+message UserListRequest {
+  aipilot.v2.common.Header header= 1;
+}
 
-  // 获取minio服务的用户token
-  rpc GetToken(GetTokenRequest) returns (GetTokenResponse) {
-    option (google.api.http) = {
-      get: "/api/v2/cloudstorage/token"
-    };
-  }
+message UserListResponse {
+  repeated UserInfo list = 1; // 用户数据列表
+}
+
+message UserInfo {
+  int64 user_id = 1; // 平台用户ID
+  string user_name = 2; // 平台用户名称
+  uint64 quota = 3; // 网盘配额
+  uint64 quota_used = 4; // 已用配额
+  uint64 objects_count = 5; // 数据桶内的对象数
+  string bucket_name = 6; // 用户数据桶name
 }
 
 message GetUserRequest {
@@ -57,7 +49,7 @@ message GetTokenRequest {
 
 message GetTokenResponse {
   string session_token = 1;       // minio服务接口token
-  string access_key_id = 2; 
+  string access_key_id = 2;
   string secret_access_key = 3;
   string expiration = 4;
 }

@@ -30,6 +30,20 @@ func GetUsersSimplifiedInfo(
 	return userInfo, nil
 }
 
+// GetNamesByUserIDs 根据用户ID列表获取用户名称
+func GetNamesByUserIDs(db *gorm.DB, userIDs []int64) (names map[int64]string, err error) {
+	result, err := GetUsersSimplifiedInfo(db, userIDs, false)
+	if err != nil {
+		return nil, err
+	}
+
+	names = make(map[int64]string)
+	for _, user := range result {
+		names[user.ID] = user.DisplayName
+	}
+	return names, err
+}
+
 // GetUsersSimplifiedInfoWithFuzzyName get users' simplified info with fuzzy username / displayname
 func GetUsersSimplifiedInfoWithFuzzyName(
 	db *gorm.DB,

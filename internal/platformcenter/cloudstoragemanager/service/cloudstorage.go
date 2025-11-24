@@ -14,6 +14,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/util"
+	authz "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/cloudstoragemanager/common/mapinter"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/cloudstoragemanager/common/mlock"
 	util2 "gitlab.bjuci.io/platform-be/internal/platformcenter/cloudstoragemanager/common/passwd"
@@ -326,4 +327,85 @@ func (s *CloudStorageManagerService) getConsoleEndpoint() string {
 
 func (s *CloudStorageManagerService) getMinioService(user, passwd string) *minio.Service {
 	return minio.New(s.getAPIEndpoint(), s.getConsoleEndpoint(), user, passwd)
+}
+
+// UserList 用户列表
+func (s *CloudStorageManagerService) UserList(
+	ctx context.Context,
+	req *pb.UserListRequest,
+) (*pb.UserListResponse, error) {
+	if !req.Header.GetContext().InManagementMode {
+		return nil, errors.NewRPCError(codes.PermissionDenied, "Not authorized")
+	}
+
+	logger := trace.GetLogger(ctx)
+	// 1. 数据库中网盘账号处于开通成功的用户列表
+	list, err := domain.NewUserRepo().List(ctx, s.db, UserStatusActivated)
+	if err != nil {
+		logger.Error(err.Error())
+		return nil, errors.NewRPCError(codes.FailOnDBOperations, err.Error())
+	}
+
+	// 2. minio服务批量获取所有数据桶的使用情况
+	minioClient := minio.New(s.getAPIEndpoint(), s.getConsoleEndpoint(), s.minioRootUser, s.minioRootPasswd)
+	usageInfo, err := minioClient.GetBucketUsageInfo(ctx)
+	if err != nil {
+		logger.Error(err.Error())
+		return nil, errors.NewRPCError(codes.UnknownInternalError, err.Error())
+	}
+
+	// 3. 如果minio scnaner未开始或未完成桶扫描，逐个桶计算数据
+	if usageInfo.LastUpdate.IsZero() {
+		if usageInfo, err = minioClient.GetBucketUsageInfoByUserList(ctx, list); err != nil {
+			logger.Error(err.Error())
+			return nil, errors.NewRPCError(codes.UnknownInternalError, err.Error())
+		}
+	}
+
+	// 4. IAM方法查询用户名称
+	userNames, err := fetchUserNames(ctx, s.db, list)
+	if err != nil {
+		logger.Error(err.Error())
+		return nil, errors.NewRPCError(codes.UnknownInternalError, err.Error())
+	}
+
+	// 5. 组装数据，用户ID/用户名/总配额/已用配额/桶内对象数/bucket name
+	data := make([]*pb.UserInfo, len(list))
+	for i, userRepo := range list {
+		bucket := userRepo.DbUser.Bucketname
+		userid := userRepo.DbUser.UID
+		data[i] = &pb.UserInfo{
+			UserId:     userid,
+			BucketName: bucket,
+			UserName:   userNames[userid],
+			Quota:      minio.DefaultQuota,
+		}
+
+		if usageInfo.BucketsUsage != nil {
+			data[i].QuotaUsed = usageInfo.BucketsUsage[bucket].Size
+			data[i].ObjectsCount = usageInfo.BucketsUsage[bucket].ObjectsCount
+		}
+	}
+
+	return &pb.UserListResponse{List: data}, nil
+}
+
+// fetchUserNames 批量获取用户名称
+func fetchUserNames(ctx context.Context, db *gorm.DB, userRepos []*domain.UserRepo) (map[int64]string, error) {
+	if len(userRepos) == 0 {
+		return make(map[int64]string), nil
+	}
+
+	userIDList := make([]int64, 0, len(userRepos))
+	for _, userRepo := range userRepos {
+		userIDList = append(userIDList, userRepo.DbUser.UID)
+	}
+
+	userNames, err := authz.GetNamesByUserIDs(db, userIDList)
+	if err != nil {
+		trace.GetLogger(ctx).Errorw("failed to get user names", "error", err)
+		return nil, err
+	}
+
+	return userNames, nil
 }
