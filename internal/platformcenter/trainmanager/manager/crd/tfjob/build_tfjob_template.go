@@ -87,6 +87,9 @@ func buildReplicaSpec(
 		buildSecurityContext(&templateSpec.Template.Spec.Containers[0].SecurityContext)
 	}
 
+	// 添加PriorityClassName
+	crd.BuildPriorityClassName(req.GetRuntimeConfig().GetPriority(), &templateSpec.Template.Spec)
+
 	return nil
 }
 

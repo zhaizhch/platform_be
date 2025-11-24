@@ -427,3 +427,11 @@ func BuildModelsMap(modelsInfo []api.ModelRevision) map[string]string {
 	}
 	return models
 }
+
+// BuildPriorityClassName 构建优先级类名称
+func BuildPriorityClassName(priority string, podSpec *corev1.PodSpec) {
+	className := types.GetPriorityClassName(priority)
+	if className != "" {
+		podSpec.PriorityClassName = className
+	}
+}
