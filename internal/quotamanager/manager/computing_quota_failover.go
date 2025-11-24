@@ -282,11 +282,13 @@ func (m *InternalQuotaManager) checkQueue(ctx context.Context,
 			logger.Errorf("update queue error: %v", err)
 			return errors.NewRPCErrorf(codes.UpdateVolcanoQueueErr, "update queue error: %v", err)
 		}
-		return nil
 	}
 	// check children
 	for _, child := range node.GetChildren() {
-		return m.checkQueue(ctx, child, volcanoQueues)
+		err := m.checkQueue(ctx, child, volcanoQueues)
+		if err != nil {
+			return err
+		}
 	}
 	return nil
 }
