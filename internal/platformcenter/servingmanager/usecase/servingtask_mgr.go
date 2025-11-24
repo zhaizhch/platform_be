@@ -1371,12 +1371,10 @@ func (s *servingTaskMgr) PublishServingTask(
 		return nil, api.NewErrValidation("project_id", "project_id mismatch")
 	}
 
-	// 4. 检查权限：如果非管理员，需要检查属主
-	mgmtMode := header.GetContext().InManagementMode
-	if !mgmtMode && task.CreatorID != header.GetUser().Id {
+	// 4. 检查权限：需要检查属主
+	if task.CreatorID != header.GetUser().Id {
 		logger.Errorf(
-			"you are not allowed to publish serving task owned by others, management mode: %v, task creator: %d, current user: %d",
-			mgmtMode,
+			"you are not allowed to publish serving task owned by others, task creator: %d, current user: %d",
 			task.CreatorID,
 			header.GetUser().Id,
 		)
