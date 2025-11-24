@@ -149,6 +149,13 @@ class TestServingManager:
             headers=headers)
         assert status == 400, f"创建名字不合法校验失败, 响应: {res_body}"
 
+        # PD分离模式 instance=2 的负向测试 - PD分离模式只支持1个实例
+        status, _, res_body = client.post("/api/v2/onlineinference", headers=headers,
+            body=serving_test_task_template_xpyd("serving_task_xpyd_instance_2",
+                desired_replicas=2,
+                queue_id=queue_id, priority="medium"))
+        assert status == 400, f"创建PD分离模式instance=2应该失败, 响应: {res_body}"
+
         # 获得在线推理任务列表，并解析得到id， 再循环启动它们
         status, _, res_body = client.get("/api/v2/onlineinference?deploy_mode=4", headers=headers)
         assert status == 200, f"查询在线推理列表失败, 响应: {res_body}"
