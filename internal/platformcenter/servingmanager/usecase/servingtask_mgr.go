@@ -258,6 +258,12 @@ func (s *servingTaskMgr) preCheckRuntime(ctx context.Context, task *api.ServingT
 		return api.NewErrValidation("deployMode", fmt.Sprintf("unsupported deploy mode: %d", task.DeployMode))
 	}
 
+	// PD分离池模式只支持1个实例
+	if task.DeployMode == int32(api.ServingDeployModeXpYdPool) && task.DesiredReplicas != 1 {
+		return api.NewErrValidation("deployMode",
+			fmt.Sprintf("P/D separation only supports 1 instance, current instance count: %d", task.DesiredReplicas))
+	}
+
 	if _, err := ValidateResourceDemand(api.ServingDeployMode(task.DeployMode), task.Resources); err != nil {
 		return err
 	}
@@ -1365,12 +1371,10 @@ func (s *servingTaskMgr) PublishServingTask(
 		return nil, api.NewErrValidation("project_id", "project_id mismatch")
 	}
 
-	// 4. 检查权限：如果非管理员，需要检查属主
-	mgmtMode := header.GetContext().InManagementMode
-	if !mgmtMode && task.CreatorID != header.GetUser().Id {
+	// 4. 检查权限：需要检查属主
+	if task.CreatorID != header.GetUser().Id {
 		logger.Errorf(
-			"you are not allowed to publish serving task owned by others, management mode: %v, task creator: %d, current user: %d",
-			mgmtMode,
+			"you are not allowed to publish serving task owned by others, task creator: %d, current user: %d",
 			task.CreatorID,
 			header.GetUser().Id,
 		)
