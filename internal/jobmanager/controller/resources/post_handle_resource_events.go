@@ -102,7 +102,7 @@ func (j *JobResourceEventPostHandler) updateJobStatusOthers(job *domain.Job, new
 
 func (j *JobResourceEventPostHandler) complteJob(job *domain.Job, jobFailed bool) {
 	mInstance := &manager.JobManager{}
-	err := mInstance.CompleteJob(context.Background(), job, true)
+	err := mInstance.CompleteJob(context.Background(), job, jobFailed)
 	if err != nil {
 		if gerrors.Is(err, domain.ErrInvalidJobTransition) {
 			// 此种情况下，已有其他complete op在执行，忽略报错

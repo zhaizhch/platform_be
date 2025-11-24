@@ -119,7 +119,7 @@ func (s *startOpHandler) doRollBackOp(op *domain.JobOperation, err error) error 
 		return ErrOperationObsolete
 	}
 
-	if _, err := resource.Repo.DeleteJobResources(context.Background(), op.Spec.K8sObjects, false); err != nil {
+	if _, err := resource.Repo.DeleteJobResources(context.Background(), op.Spec.K8sObjects); err != nil {
 		return err
 	}
 
