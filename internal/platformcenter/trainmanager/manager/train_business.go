@@ -13,7 +13,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	project "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
-	api2 "gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api"
+	trainapi "gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
 	traininternal "gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/internalapi"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
@@ -31,7 +31,7 @@ func CheckHeaderAndCreatePermissions(
 	db *gorm.DB,
 	header *pbcommon.Header,
 	queueID types.UUID,
-	jobType api2.JobType,
+	jobType trainapi.JobType,
 	priority string,
 ) (*api.HeaderAndPermissionCheckResult, error) {
 	// 1. 校验并解析请求对象，获得项目ID
@@ -84,7 +84,7 @@ func CheckHeaderAndManagementPermissions(
 	ctx context.Context,
 	db *gorm.DB,
 	header *pbcommon.Header,
-	jobType api2.JobType,
+	jobType trainapi.JobType,
 ) (*api.HeaderAndPermissionCheckResult, error) {
 	// 1. 校验并解析请求对象，获得项目ID
 	if err := types.ValidateHeader(header, true, true, false, true); err != nil {
@@ -128,7 +128,7 @@ func CheckHeaderAndListPermissions(
 	ctx context.Context,
 	db *gorm.DB,
 	header *pbcommon.Header,
-	jobType api2.JobType,
+	jobType trainapi.JobType,
 ) (*api.HeaderAndPermissionCheckResult, error) {
 	// 1. 校验并解析请求对象，获得项目ID
 	userID, _, _, traceID := types.GetHeaderInfo(header)
@@ -162,7 +162,7 @@ func CheckHeaderAndListPermissions(
 func BuildListTasksParams(
 	req *pb.ListTasksRequest,
 	userID int64,
-	jobType api2.JobType,
+	jobType trainapi.JobType,
 	projectList []types.UUID,
 ) api.TrainServiceQueryParams {
 	params := api.TrainServiceQueryParams{
@@ -318,7 +318,7 @@ func BuildEntityFromFineTuneRequest(
 		UserID:                    req.GetHeader().GetUser().GetId(),
 		ProjectID:                 types.MustParseUUIDContainEmptyStr(req.GetHeader().GetContext().GetProjectId()),
 		OrganizationID:            types.MustParseUUIDContainEmptyStr(req.GetHeader().GetContext().GetOrganizationId()),
-		JobType:                   string(api2.JobTypeFinetunes),
+		JobType:                   string(trainapi.JobTypeFinetunes),
 		TrainFramework:            v1.PyTorchJobKind, // 默认使用PyTorch框架
 		FineTuneType:              req.FineTuneType,
 		FineTuneParameterStrategy: req.FineTuneParameterStrategy,
@@ -366,9 +366,10 @@ func BuildEntityFromFineTuneRequest(
 			ExtraParams:               req.GetHyperParameters().GetExtraParams().AsMap(),
 			AccelerateMode:            req.GetHyperParameters().GetAccelerateMode(),
 			DistributionMode:          req.GetDistributionMode(),
+			Template:                  req.GetHyperParameters().GetTemplate(),
 		}
 		// 处理专属字段
-		if req.GetFineTuneType() == api2.FineTuneTypeList[0] {
+		if req.GetFineTuneType() == trainapi.FineTuneTypeList[0] {
 			result.HyperParameters.PTParams = &entity.PTParameters{
 				PerDeviceTrainBatchSize: req.GetHyperParameters().GetPtParams().GetPerDeviceTrainBatchSize(),
 				LrSchedulerType:         req.GetHyperParameters().GetPtParams().GetLrSchedulerType(),
@@ -380,7 +381,7 @@ func BuildEntityFromFineTuneRequest(
 				BF16:                    req.GetHyperParameters().GetPtParams().GetBf16(),
 				DdpTimeout:              req.GetHyperParameters().GetPtParams().GetDdpTimeout(),
 			}
-		} else if req.GetFineTuneType() == api2.FineTuneTypeList[1] {
+		} else if req.GetFineTuneType() == trainapi.FineTuneTypeList[1] {
 			result.HyperParameters.SFTParams = &entity.SFTParameters{
 				BatchSize:   req.GetHyperParameters().GetSftParams().GetBatchSize(),
 				MaxGradNorm: req.GetHyperParameters().GetSftParams().GetMaxGradNorm(),
@@ -423,7 +424,7 @@ func BuildEntityFromTrainRequest(req *pb.CreateTrainingsTaskRequest) *entity.Tra
 		UserID:         req.GetHeader().GetUser().GetId(),
 		ProjectID:      types.MustParseUUIDContainEmptyStr(req.GetHeader().GetContext().GetProjectId()),
 		OrganizationID: types.MustParseUUIDContainEmptyStr(req.GetHeader().GetContext().GetOrganizationId()),
-		JobType:        string(api2.JobTypeTrainings),
+		JobType:        string(trainapi.JobTypeTrainings),
 		TrainFramework: req.GetTrainFramework(),
 		TrainStatus:    int32(types.Pending),
 		Version:        1,
@@ -574,7 +575,7 @@ func ConvertToPBTrainDetail(ctx context.Context,
 	}
 
 	// 微调任务特有字段处理
-	if detailEntity.JobType == string(api2.JobTypeFinetunes) {
+	if detailEntity.JobType == string(trainapi.JobTypeFinetunes) {
 		detail.ParameterStrategy = detailEntity.FineTuneParameterStrategy
 		detail.TrainType = detailEntity.FineTuneType
 	} else {
@@ -779,7 +780,7 @@ func buildHyperParameters(entity *entity.TrainDetailEntity) *pb.HyperParameters 
 	}
 
 	// 检查 PTParams 是否为 nil 指针，避免在反射时发生 panic
-	if entity.HyperParameters.PTParams != nil && entity.FineTuneType == api2.FineTuneTypeList[0] {
+	if entity.HyperParameters.PTParams != nil && entity.FineTuneType == trainapi.FineTuneTypeList[0] {
 		pt := &pb.PTParameters{
 			PerDeviceTrainBatchSize: entity.HyperParameters.PTParams.PerDeviceTrainBatchSize,
 			LrSchedulerType:         entity.HyperParameters.PTParams.LrSchedulerType,
@@ -792,7 +793,7 @@ func buildHyperParameters(entity *entity.TrainDetailEntity) *pb.HyperParameters 
 			DdpTimeout:              entity.HyperParameters.PTParams.DdpTimeout,
 		}
 		result.PtParams = pt
-	} else if entity.HyperParameters.SFTParams != nil && entity.FineTuneType == api2.FineTuneTypeList[1] {
+	} else if entity.HyperParameters.SFTParams != nil && entity.FineTuneType == trainapi.FineTuneTypeList[1] {
 		sft := &pb.SFTParameters{
 			BatchSize:   entity.HyperParameters.SFTParams.BatchSize,
 			MaxGradNorm: entity.HyperParameters.SFTParams.MaxGradNorm,
