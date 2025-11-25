@@ -27,16 +27,34 @@ type (
 // Resolve implements concreteResourceResolver.
 func (r *stormServiceResolver) Resolve(resource k8smeta.Object) domain.JobStatus {
 	obj := resource.(*api.StormService)
+	replicaStatus := r.resolveReplicaStatus(&obj.Status)
 	if obj.Status.ReadyReplicas >= 1 {
 		return domain.JobStatus{
 			State:         domain.JobStateRunning,
 			ReadyReplicas: obj.Status.ReadyReplicas,
+			ReplicaStatus: replicaStatus,
 		}
 	}
 	return domain.JobStatus{
 		State:         domain.JobStateUnknown,
 		ReadyReplicas: obj.Status.ReadyReplicas,
+		ReplicaStatus: replicaStatus,
 	}
+}
+
+func (r *stormServiceResolver) resolveReplicaStatus(status *api.StormServiceStatus) types.ReplicaStatus {
+	output := types.ReplicaStatus{}
+	if len(status.RoleStatuses) == 0 {
+		return output
+	}
+	output.RoleStatuses = make([]types.RoleStatus, len(status.RoleStatuses))
+	for i := range status.RoleStatuses {
+		output.RoleStatuses[i] = types.RoleStatus{
+			Name:          status.RoleStatuses[i].Name,
+			ReadyReplicas: status.RoleStatuses[i].ReadyReplicas,
+		}
+	}
+	return output
 }
 
 func newStormServiceRepo(

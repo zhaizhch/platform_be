@@ -138,6 +138,7 @@ func JobStatus(status *domain.JobStatus) *pb.JobStatus {
 		StateReason:    status.StateReason,
 		StateMessage:   status.StateMessage,
 		ReadyReplicas:  status.ReadyReplicas,
+		ReplicaStatus:  ReplicaStatus(status.ReplicaStatus),
 		OngoingScaleOp: ongoingScaleOp,
 	}
 	if status.StartedAt != nil {
@@ -148,6 +149,23 @@ func JobStatus(status *domain.JobStatus) *pb.JobStatus {
 	}
 
 	return pbStatus
+}
+
+// ReplicaStatus converts ReplicaStatus
+func ReplicaStatus(status types.ReplicaStatus) *commonpb.JobReplicaStatus {
+	if len(status.RoleStatuses) == 0 {
+		return nil
+	}
+	output := &commonpb.JobReplicaStatus{
+		RoleStatuses: make([]*commonpb.RoleStatus, len(status.RoleStatuses)),
+	}
+	for i := range len(status.RoleStatuses) {
+		output.RoleStatuses[i] = &commonpb.RoleStatus{
+			Name:          status.RoleStatuses[i].Name,
+			ReadyReplicas: status.RoleStatuses[i].ReadyReplicas,
+		}
+	}
+	return output
 }
 
 // JobAPI converts JobAPI

@@ -1,7 +1,7 @@
 -- 任务1(RUNNING)
 INSERT INTO jobs (id, name, owner_id, queue_id, queue_name, project_id, organization_id, cluster_id, workload_type, 
 workload_id, priority, created_at, updated_at, deleted_at, state, state_reason, state_message, 
-ready_replicas, started_at, finished_at, latest_op_id, k8s_objects, job_quota_request_detail)
+ready_replicas, replica_status, started_at, finished_at, latest_op_id, k8s_objects, job_quota_request_detail)
  VALUES (
     '019a5d88-2a83-786c-bca8-e5ad25296bb9', 
     'job1',
@@ -20,7 +20,8 @@ ready_replicas, started_at, finished_at, latest_op_id, k8s_objects, job_quota_re
     'RUNNING', 
     '', 
     '', 
-    0, 
+    0,
+    '{}', 
     '2025-11-07 08:57:00.683322+00', 
     NULL, 
     '019a5d88-69a0-75ca-bf75-aa211a72d70d', 
@@ -65,7 +66,7 @@ VALUES (
 -- 任务2(STOPPED)
 INSERT INTO jobs (id, name, owner_id, queue_id, queue_name, project_id, organization_id, cluster_id, workload_type, 
 workload_id, priority, created_at, updated_at, deleted_at, state, state_reason, state_message, 
-ready_replicas, started_at, finished_at, latest_op_id, k8s_objects, job_quota_request_detail)
+ready_replicas, replica_status, started_at, finished_at, latest_op_id, k8s_objects, job_quota_request_detail)
 VALUES (
     '019a5dad-96b2-7673-9692-079f29bb9ca2', 
     'job2',
@@ -84,7 +85,8 @@ VALUES (
     'STOPPED', 
     '', 
     '', 
-    0, 
+    0,
+    '{}', 
     '2025-11-07 09:37:37.504545+00', 
     '2025-11-07 09:43:09.180999+00', 
     '019a5db2-c860-7ef3-8610-6defc75bc3f8', 
@@ -136,7 +138,7 @@ VALUES (
 
 -- 任务3(INFER, RUNNING)
 INSERT INTO jobs (id, name, owner_id, queue_id, queue_name, project_id, organization_id, cluster_id, workload_type, workload_id, 
-priority, created_at, updated_at, deleted_at, state, state_reason, state_message, ready_replicas, 
+priority, created_at, updated_at, deleted_at, state, state_reason, state_message, ready_replicas, replica_status, 
 started_at, finished_at, latest_op_id, k8s_objects, job_quota_request_detail) 
 VALUES (
     '019a6b67-4733-7194-8591-ec405bb4bcd9', 
@@ -156,7 +158,8 @@ VALUES (
     'RUNNING', 
     '', 
     '', 
-    0, 
+    0,
+    '{}', 
     '2025-11-10 01:33:12.392514+00', 
     NULL, 
     '019a6b65-4b9d-75fd-977f-4e05539fed56', 

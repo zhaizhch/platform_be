@@ -84,6 +84,8 @@ type (
 		StateMessage string
 		// ReadyReplicas 是推理服务中可用副本的数量
 		ReadyReplicas int32
+		// ReplicaStatus 副本状况
+		ReplicaStatus types.ReplicaStatus
 		// StartedAt 任务开始时间(进入SCHEDULED状态的时间)，只读
 		StartedAt *time.Time
 		// FinishedAt 任务结束时间(进入SUCCEEDED或FAILED或STOPPED状态的时间)，只读

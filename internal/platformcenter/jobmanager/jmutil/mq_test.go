@@ -3,12 +3,14 @@ package jmutil
 import (
 	"context"
 	"os"
+	"reflect"
 	"testing"
 
 	"gitlab.bjuci.io/platform-be/internal/common/controller/framework"
 	"gitlab.bjuci.io/platform-be/internal/common/mq"
 	"gitlab.bjuci.io/platform-be/internal/common/retryhandler"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/convert"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/domain"
 	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
@@ -48,6 +50,18 @@ func oneJobWithStatus() *domain.Job {
 		Status: domain.JobStatus{
 			State:         domain.JobStateStarting,
 			ReadyReplicas: 3,
+			ReplicaStatus: types.ReplicaStatus{
+				RoleStatuses: []types.RoleStatus{
+					{
+						Name:          "test-p",
+						ReadyReplicas: 1,
+					},
+					{
+						Name:          "test-d",
+						ReadyReplicas: 2,
+					},
+				},
+			},
 		},
 	}
 }
@@ -91,25 +105,28 @@ func consumeTestJobMsg(t *testing.T, msg []byte, assertF func(event *commonpb.Jo
 func TestNotifyJobReplicasAsync(t *testing.T) {
 	testMQ := setupMQ()
 	NotifyJobReplicasAsync(testMQ, oneJobWithStatus())
-	assertF := func(event *commonpb.JobEvent) bool {
-		return *event.ReadyReplicas == 3
-	}
 	testMQ.Consume("", func(b []byte) error {
-		consumeTestJobMsg(t, b, assertF)
+		consumeTestJobMsg(t, b, assertJobReplicas)
 		_ = testMQ.Close()
 		return nil
 	})
+}
+
+func assertJobReplicas(event *commonpb.JobEvent) bool {
+	if *event.ReadyReplicas != 3 {
+		return false
+	}
+	desiredJob := oneJobWithStatus()
+	desired := convert.ReplicaStatus(desiredJob.Status.ReplicaStatus)
+	return reflect.DeepEqual(desired, event.ReplicaStatus)
 }
 
 func TestNotifyJobReplicas(t *testing.T) {
 	testMQ := setupMQ()
 	defer testMQ.Close()
 
-	assertF := func(event *commonpb.JobEvent) bool {
-		return *event.ReadyReplicas == 3
-	}
 	testMQ.Consume("", func(b []byte) error {
-		consumeTestJobMsg(t, b, assertF)
+		consumeTestJobMsg(t, b, assertJobReplicas)
 		return nil
 	})
 
