@@ -224,10 +224,6 @@ func buildJobParamsEnvVars(
 
 	envVars = append(envVars, []corev1.EnvVar{
 		{
-			Name:  "DL_USER_CMD",
-			Value: trainDetail.TrainResults.RuntimeInfo.Launcher,
-		},
-		{
 			Name:  "DL_TRAIN_CODE",
 			Value: "BUILTIN-FINETUNE",
 		},
