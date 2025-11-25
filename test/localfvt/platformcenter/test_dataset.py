@@ -1052,7 +1052,7 @@ class TestDatasetManager:
                 user=header_pb2.User(id=1),
                 token=service_token,
             ),
-            scope_type=2,
+            scope_type=3,
             scope_id=precreated_orgs_and_projects["org1"]["projects"]["projectA"]["id"],
             is_remove_member=True,
             user_id=6
@@ -1067,7 +1067,7 @@ class TestDatasetManager:
                 user=header_pb2.User(id=1),
                 token=service_token,
             ),
-            scope_type=3,
+            scope_type=2,
             scope_id=precreated_orgs_and_projects["org1"]["id"],
             is_remove_member=True,
             user_id=6
@@ -1082,7 +1082,7 @@ class TestDatasetManager:
                 user=header_pb2.User(id=1),
                 token=service_token,
             ),
-            scope_type=2,
+            scope_type=3,
             scope_id=precreated_orgs_and_projects["org1"]["projects"]["projectA"]["id"],
         )
 
@@ -1095,8 +1095,23 @@ class TestDatasetManager:
                 user=header_pb2.User(id=1),
                 token=service_token,
             ),
-            scope_type=3,
+            scope_type=2,
             scope_id=precreated_orgs_and_projects["org1"]["id"],
+        )
+
+        response = client.DeleteScopedDataset(request)
+        assert type(response).__name__ == 'SuccessResponse', str(response)
+
+        # 平台删除用户成员
+        request = pm_delete_pb2.DeleteWithScopeRequest(
+            header=header_pb2.Header(
+                user=header_pb2.User(id=1),
+                token=service_token,
+            ),
+            scope_type=1,
+            scope_id="00000000-0000-0000-0000-000000000001",
+            is_remove_member=True,
+            user_id=7
         )
 
         response = client.DeleteScopedDataset(request)
@@ -1108,7 +1123,7 @@ class TestDatasetManager:
                 user=header_pb2.User(id=1),
                 token=service_token,
             ),
-            scope_type=4,
+            scope_type=1,
             scope_id=str(uuid.uuid4()), #随便给个ID、因为删用户是平台级，没有scope_id
             user_id=6
         )

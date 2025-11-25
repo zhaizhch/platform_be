@@ -546,19 +546,18 @@ func (s *DatasetManagerService) DeleteScopedDataset(
 	)
 
 	// 1. 解析参数
-	scopeType := types.OwnerType(req.ScopeType)
+	scopeType := types.ParseOwnerType(types.ScopeType(req.ScopeType).String())
+	logger.Debugf("scopeType conversion: %d(%s)->%d", req.ScopeType, types.ScopeType(req.ScopeType).String(), scopeType)
 	scopeID := types.MustParseUUIDContainEmptyStr(req.ScopeId)
 	if scopeType != types.OwnerTypePlatform && scopeType != types.OwnerTypeOrganization &&
 		scopeType != types.OwnerTypeProject {
 		return nil, commonerrors.NewRPCError(codes.InvalidArguments, "invalid scope type")
 	}
-	if scopeID.IsEmpty() && scopeType != types.OwnerTypeUser {
+	if scopeID.IsEmpty() && scopeType != types.OwnerTypePlatform {
 		return nil, commonerrors.NewRPCError(codes.InvalidArguments, "invalid scope ID format")
 	}
-	if req.UserId <= 0 {
-		if req.IsRemoveMember || scopeType == types.OwnerTypeUser {
-			return nil, commonerrors.NewRPCError(codes.InvalidArguments, "invalid user ID")
-		}
+	if req.UserId <= 0 && req.IsRemoveMember {
+		return nil, commonerrors.NewRPCError(codes.InvalidArguments, "invalid user ID")
 	}
 
 	// TODO: wy 权限检查

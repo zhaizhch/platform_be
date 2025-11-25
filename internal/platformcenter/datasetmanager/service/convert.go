@@ -511,7 +511,7 @@ func convertPurposeToProto(purpose types.WorkloadType) pbcommon.WorkloadType {
 	}
 }
 
-// ... existing code ...
+// convertDatasetCategory 转换数据集类别
 func convertDatasetCategory(pbCategory pb.DatasetCategory) types.DatasetCategory {
 	switch pbCategory {
 	case pb.DatasetCategory_LLM_FT:
