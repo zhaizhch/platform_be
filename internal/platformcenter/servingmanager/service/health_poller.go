@@ -7,11 +7,12 @@ import (
 	"sync"
 	"time"
 
+	"gitlab.bjuci.io/platform-be/internal/common/client"
 	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/infra/metrics"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/usecase"
 
+	"github.com/prometheus/common/model"
 	"go.uber.org/zap"
 )
 
@@ -25,9 +26,17 @@ type HealthPollerConfig struct {
 	Password      string
 }
 
+// InstanceHealth represents the health status of an instance from Prometheus
+type InstanceHealth struct {
+	WorkloadID string
+	InstanceID string
+	IsHealthy  bool
+	Timestamp  time.Time
+}
+
 // HealthPoller 健康状态轮询器
 type HealthPoller struct {
-	promClient    *metrics.PrometheusClient
+	promClient    *client.PrometheusClient
 	taskUsecase   usecase.ServingTaskUsecase
 	job           string
 	pollingPeriod time.Duration
@@ -39,17 +48,17 @@ type HealthPoller struct {
 }
 
 // NewHealthPoller 创建健康状态轮询器
-func NewHealthPoller(config HealthPollerConfig) *HealthPoller {
+func NewHealthPoller(promClient *client.PrometheusClient,
+	taskUsecase usecase.ServingTaskUsecase,
+	job string,
+	pollingPeriod time.Duration,
+) *HealthPoller {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &HealthPoller{
-		promClient: metrics.NewPrometheusClient(metrics.PrometheusClientConfig{
-			Endpoint: config.Endpoint,
-			Username: config.Username,
-			Password: config.Password,
-		}),
-		taskUsecase:   config.TaskUsecase,
-		job:           config.Job,
-		pollingPeriod: config.PollingPeriod,
+		promClient:    promClient,
+		taskUsecase:   taskUsecase,
+		job:           job,
+		pollingPeriod: pollingPeriod,
 		ctx:           ctx,
 		cancel:        cancel,
 	}
@@ -123,8 +132,11 @@ func (p *HealthPoller) pollOnce() {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
+	// 构建 PromQL 查询
+	query := fmt.Sprintf(`up{job=%q}`, p.job)
+
 	// 查询 Prometheus 获取所有实例的健康状态
-	instances, err := p.promClient.QueryInstances(ctx, p.job)
+	vector, err := p.promClient.Query(ctx, query)
 	if err != nil {
 		zap.S().Errorw("Failed to query Prometheus for instance health",
 			"error", err,
@@ -133,21 +145,20 @@ func (p *HealthPoller) pollOnce() {
 		return
 	}
 
-	if len(instances) == 0 {
+	if len(vector) == 0 {
 		zap.S().Debugw("No instances found in Prometheus query",
 			"job", p.job,
 		)
 		return
 	}
 
+	// 解析结果
+	instances := p.parseInstances(vector)
+
 	// 按 workload_id 分组统计健康实例数量
+	// 注意：parseInstances 已经过滤掉了没有 workload_id 的实例，这里不需要再次检查
 	workloadHealth := make(map[string]*workloadHealthInfo)
 	for _, instance := range instances {
-		if instance.WorkloadID == "" {
-			// 如果没有 workload_id，跳过
-			continue
-		}
-
 		if _, ok := workloadHealth[instance.WorkloadID]; !ok {
 			workloadHealth[instance.WorkloadID] = &workloadHealthInfo{
 				workloadID:     instance.WorkloadID,
@@ -167,25 +178,49 @@ func (p *HealthPoller) pollOnce() {
 	for workloadIDStr, healthInfo := range workloadHealth {
 		workloadID, err := types.ParseUUID(workloadIDStr)
 		if err != nil {
-			zap.S().Warnw("Failed to parse workload_id",
-				"workload_id", workloadIDStr,
-				"error", err,
-			)
+			zap.S().Warnw("Failed to parse workload_id, ignore", "workload_id", workloadIDStr, "error", err)
 			continue
 		}
 
 		if err := p.updateHealthStatus(ctx, workloadID, healthInfo); err != nil {
-			zap.S().Errorw("Failed to update health status",
-				"workload_id", workloadIDStr,
-				"error", err,
-			)
+			zap.S().Errorw("Failed to update health status", "workload_id", workloadIDStr, "error", err)
 		}
 	}
 
-	zap.S().Debugw("Health poll completed",
-		"total_instances", len(instances),
-		"workloads_checked", len(workloadHealth),
-	)
+	zap.S().Debugw("Health poll completed", "total_instances", len(instances), "workloads_checked", len(workloadHealth))
+}
+
+// parseInstances 解析 Prometheus 查询结果为 InstanceHealth 列表
+// 如果没有 workload_id 或 workload_id 为空，则忽略该实例
+func (p *HealthPoller) parseInstances(vector model.Vector) []InstanceHealth {
+	instances := make([]InstanceHealth, 0, len(vector))
+	for _, sample := range vector {
+		instance := InstanceHealth{}
+
+		// 提取 workload_id，如果没有或为空则忽略该实例
+		workloadID, ok := sample.Metric["workload_id"]
+		if !ok || string(workloadID) == "" {
+			continue
+		}
+		instance.WorkloadID = string(workloadID)
+
+		// 提取 instance_id (可能是 pod 名称或其他标识)
+		if pod, ok := sample.Metric["pod"]; ok {
+			instance.InstanceID = string(pod)
+		} else if instanceID, ok := sample.Metric["instance"]; ok {
+			instance.InstanceID = string(instanceID)
+		}
+
+		// 解析健康状态值
+		// up 指标：1 表示健康，0 表示不健康
+		instance.IsHealthy = float64(sample.Value) == 1.0
+
+		// 解析时间戳
+		instance.Timestamp = sample.Timestamp.Time()
+
+		instances = append(instances, instance)
+	}
+	return instances
 }
 
 type workloadHealthInfo struct {
@@ -225,15 +260,16 @@ func (s *Service) initHealthPoller(cfg *config.Configuration) error {
 		pollingPeriod = 30 * time.Second // 默认30秒
 	}
 
-	s.healthPoller = NewHealthPoller(HealthPollerConfig{
-		TaskUsecase:   s.taskMgr,
-		Endpoint:      cfg.InferCenter.Prometheus.Endpoint,
-		Job:           cfg.InferCenter.Prometheus.Job,
-		PollingPeriod: pollingPeriod,
-		Username:      cfg.InferCenter.Prometheus.Username,
-		Password:      cfg.InferCenter.Prometheus.Password,
-	})
+	s.healthPoller = NewHealthPoller(
+		client.NewPrometheusClient(client.PrometheusClientConfig{
+			Endpoint: cfg.InferCenter.Prometheus.Endpoint,
+			Username: cfg.InferCenter.Prometheus.Username,
+			Password: cfg.InferCenter.Prometheus.Password,
+		}),
+		s.taskMgr,
+		cfg.InferCenter.Prometheus.Job,
+		pollingPeriod,
+	)
 
 	return nil
 }
-
