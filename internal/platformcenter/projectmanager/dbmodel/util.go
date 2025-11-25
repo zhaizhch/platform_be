@@ -84,6 +84,9 @@ func getOrgUnits[T any](db *gorm.DB, queryParams *api.QueryOrgUnitsParam, model 
 	if queryParams.Deleted {
 		tx = tx.Unscoped().Where("deleted_at IS NOT NULL")
 	}
+	if len(queryParams.OwnerIDs) > 0 {
+		tx = tx.Where("owner IN ?", queryParams.OwnerIDs)
+	}
 
 	var total int64
 	if err := tx.Count(&total).Error; err != nil {

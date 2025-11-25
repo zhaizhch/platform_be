@@ -46,7 +46,7 @@ func (s *AuthTestSuite) SetupTest() {
 	s.DatabaseSuiteWithData.SetupTest()
 	s.testData = *internalapi.InitAndGetTestData(s.DB())
 	s.iamService = svc.New(s.DB())
-	s.authManager = NewAuthManager(s.DB())
+	s.authManager = NewAuthManager(s.DB(), nil)
 }
 
 func (s *AuthTestSuite) BeforeTest(suiteName, testName string) {

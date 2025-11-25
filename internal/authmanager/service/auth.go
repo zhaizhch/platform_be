@@ -12,6 +12,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/service"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/authmanager"
+	pbpmc "gitlab.bjuci.io/platform-be/proto/aipilot/v2/projectmanager"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"google.golang.org/grpc"
@@ -42,8 +43,8 @@ func (s *AuthManagerService) ServiceName() string {
 }
 
 // NewAuthManagerService  create a new auth-manager service
-func NewAuthManagerService(db *gorm.DB) (server.PlatformService, error) {
-	authManager := manager.NewAuthManager(db)
+func NewAuthManagerService(db *gorm.DB, pmcClient pbpmc.PMCServiceClient) (server.PlatformService, error) {
+	authManager := manager.NewAuthManager(db, pmcClient)
 	if authManager == nil {
 		panic(fmt.Errorf("failed to create AuthManager instance"))
 	}
@@ -114,9 +115,15 @@ func (s *AuthManagerService) DeleteUser(
 	ctx context.Context,
 	req *pb.DeleteUserRequest,
 ) (*common.SuccessResponse, error) {
-	_ = ctx
-	_ = req
-	// TODO：lijie
+	userID, _, _, traceID := types.GetHeaderInfo(req.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	err := s.authManager.DeleteUser(ctx, req)
+	if err != nil {
+		logger.Errorf("failed to delete user: %v", err)
+		return nil, err
+	}
 	return &common.SuccessResponse{}, nil
 }
 

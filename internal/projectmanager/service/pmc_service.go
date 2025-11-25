@@ -172,3 +172,11 @@ func (s *PMCService) DeleteStorageKeptItem(
 	}
 	return s.pmcManager.DeleteOrgUnitStorageQuota(ctx, request)
 }
+
+// DeleteUserFromAllOrgUnits internal API to delete a user from all org-units
+func (s *PMCService) DeleteUserFromAllOrgUnits(ctx context.Context,
+	request *pbpmc.DeleteUserRequest,
+) (*pbcommon.SuccessResponse, error) {
+	s.pmcManager.DeleteUserFromAllOrgUnits(ctx, request)
+	return &pbcommon.SuccessResponse{}, nil
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 
 	apicommon "gitlab.bjuci.io/platform-be/internal/api"
@@ -396,17 +397,6 @@ func freezeUnfreezePermissionCheck(
 	return nil
 }
 
-func (s *PlatformPMService) getOrgUnitByType(
-	orgUnitType string,
-	orgUnitID string,
-) ([]*api.SimplifiedOrgUnitInfo, error) {
-	id := types.MustParseUUID(orgUnitID)
-	if orgUnitType == types.OrganizationLevel {
-		return s.pmDBModel.GetOrganizationsWithIDs([]types.UUID{id})
-	}
-	return s.pmDBModel.GetProjectsWithIDs([]types.UUID{id})
-}
-
 // ManageMembers - add/delete multiple members or modify one member's role
 func (s *PlatformPMService) ManageMembers(ctx context.Context, request *pb.ManageMembersRequest) (
 	*common.SuccessResponse,
@@ -479,7 +469,7 @@ func (s *PlatformPMService) ManageMembers(ctx context.Context, request *pb.Manag
 
 	// for update, only one user is updated once, ensure the user is not the owner
 	if request.Operation == apicommon.ModifyMemberOperation {
-		err = s.checkNotOwner(orgUnitType, orgUnitID, request.MemberRolesList, logger)
+		err = s.checkForMemberUpdate(orgUnitType, orgUnitID, request, logger)
 		if err != nil {
 			return nil, err
 		}
@@ -977,34 +967,48 @@ func validateMemberCount(req *pb.ManageMembersRequest) error {
 	return nil
 }
 
-// checkNotOwner return error if the requested user is owner of the requested org-unit
-func (s *PlatformPMService) checkNotOwner(
+// checkForMemberUpdate
+// check if the updated user is the owner of the request org-unit. If it is owner,
+// check if roles get updated in the request
+func (s *PlatformPMService) checkForMemberUpdate(
 	orgUnitType string,
 	orgUnitID types.UUID,
-	memberRoles []*pb.MemberRoleRequest,
+	request *pb.ManageMembersRequest,
 	logger *zap.SugaredLogger,
 ) error {
-	orgUnit, err := s.getOrgUnitByType(orgUnitType, orgUnitID.String())
+	userIDs := []int64{request.MemberRolesList[0].UserId}
+	hasOwner, err := internalapi.HasOwnerOfOrgUnit(s.pmDBModel.GetDB(), userIDs, internalapi.OrgUnit{
+		Type: orgUnitType,
+		ID:   orgUnitID,
+	}, false)
 	if err != nil {
 		errMsg := fmt.Sprintf("failed on query %s DB operations: %s", orgUnitType, err)
 		logger.Error(errMsg)
 
 		return errorrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
 	}
-	if len(orgUnit) == 0 {
-		logger.Errorf("failed to get %s with id %v", orgUnitType, orgUnitID)
-		return errorrpc.NewRPCError(codes.InvalidParams,
-			fmt.Sprintf("the %s %v does not exist", orgUnitType, orgUnitID))
+	if !hasOwner {
+		return nil
 	}
 
-	ownerID := orgUnit[0].OwnerID
-	for _, m := range memberRoles {
-		if m.UserId == ownerID {
-			logger.Errorf("user %d is the owner of %s %v", m.UserId, orgUnitType, orgUnitID)
-			return errorrpc.NewRPCError(codes.InvalidParams,
-				"cannot update owner's roles or remove the owner")
-		}
+	// for update, if it is owner, check if roles are updated
+	roleIDs := request.MemberRolesList[0].RoleIdList
+	queryParams := &api.MemberQuery{
+		Paging: types.NewNoPaging(),
+		UserID: request.MemberRolesList[0].UserId,
 	}
+	var oldMemberInfo []*api.MemberInfo
+	oldMemberInfo, _, err = s.pmDBModel.GetMemberList(orgUnitType, orgUnitID, queryParams)
+	if err != nil {
+		errMsg := fmt.Sprintf("failed on member query DB operations: %s", err)
+		logger.Errorf(errMsg)
+		return errorrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
+	}
+	if len(oldMemberInfo) == 0 || !slices.Equal(oldMemberInfo[0].RoleIDs, roleIDs) {
+		return errorrpc.NewRPCError(codes.InvalidParams,
+			"cannot update owner's roles")
+	}
+
 	return nil
 }
 

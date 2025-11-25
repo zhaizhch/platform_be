@@ -21,6 +21,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/service"
+	internalapipm "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/authmanager"
 
@@ -575,6 +576,21 @@ func (s *PlatformAuthService) DeleteUser(
 	err := s.authUser(inManagementMode, userID, pbapi.PermissionDeleteUser, "delete user")
 	if err != nil {
 		return nil, err
+	}
+
+	var isOwner bool
+	isOwner, err = internalapipm.HasOwnerOfOrgUnit(s.db, []int64{in.UserId},
+		internalapipm.OrgUnit{
+			Type: types.PlatformLevel,
+			ID:   pbapi.GetPlatformID(),
+		}, true)
+	if err != nil {
+		return nil, errors.NewRPCErrorf(codes.FailOnDBOperations,
+			"failed to query user %d in organizations and projects", in.UserId)
+	}
+	if isOwner {
+		return nil, errors.NewRPCErrorf(codes.InvalidParams,
+			"user %d cannot be deleted as owner of at least one organization or project", in.UserId)
 	}
 
 	_, err = s.authClient.DeleteUser(ctx, in)

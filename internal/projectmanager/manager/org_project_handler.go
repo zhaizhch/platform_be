@@ -35,9 +35,10 @@ func (m *PMCManager) CreateOrgUnit(
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
 
+	orgUnitType := getEntityType(request.OrgUnitType)
 	orgUnitID := ""
 	var err error
-	if request.OrgUnitType == api.OrgUnitTypeOrganizations {
+	if orgUnitType == types.OrganizationLevel {
 		orgUnitID, err = m.createOrganizationInDB(request, logger)
 		if err != nil {
 			return nil, err
@@ -57,13 +58,13 @@ func (m *PMCManager) CreateOrgUnit(
 	_, rpcErr := m.qmcClient.CreateQuota(ctx, createQuotaReq)
 	if rpcErr != nil {
 		logger.Errorf("failed to create quota for %s %s: %s",
-			request.OrgUnitType, orgUnitID, rpcErr)
-		m.rollBackCreatedOrgUnit(request.OrgUnitType, types.MustParseUUIDContainEmptyStr(orgUnitID))
+			orgUnitType, orgUnitID, rpcErr)
+		m.rollBackCreatedOrgUnit(orgUnitType, types.MustParseUUIDContainEmptyStr(orgUnitID))
 
 		return nil, rpcErr
 	}
 
-	if request.OrgUnitType == api.OrgUnitTypeProjects {
+	if orgUnitType == types.ProjectLevel {
 		// create storage quota for the owner
 		_, rpcErr = m.qmcClient.SaveUserStorageQuota(ctx, &pbqm.UserStorageQuotaRequest{
 			Header: request.Header,
@@ -78,7 +79,7 @@ func (m *PMCManager) CreateOrgUnit(
 		if rpcErr != nil {
 			logger.Errorf("failed to add storage quota for owner %d of project %v: %s",
 				request.OwnerId, orgUnitID, rpcErr)
-			m.rollBackCreatedOrgUnit(request.OrgUnitType, types.MustParseUUIDContainEmptyStr(orgUnitID))
+			m.rollBackCreatedOrgUnit(orgUnitType, types.MustParseUUIDContainEmptyStr(orgUnitID))
 			return nil, err
 		}
 	}
@@ -823,4 +824,14 @@ func generateErrorForBatchUserOperations(
 	}
 
 	return errorrpc.NewRPCError(rpcErrCode, errMsg)
+}
+
+// DeleteUserFromAllOrgUnits delete the user asynchronously
+func (m *PMCManager) DeleteUserFromAllOrgUnits(ctx context.Context, request *pb.DeleteUserRequest) {
+	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	logger.Infof("start delete user %d from all org-units", request.UserId)
+	m.orgUnitsDelHandler.AddOrgMemberDelItem(types.PlatformLevel, apicommon.GetPlatformID(), request.UserId, false)
 }

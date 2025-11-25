@@ -157,7 +157,7 @@ func (s *authDBModel) UpdateUser(
 
 	// update user status of user peer relation
 	tx := db.Model(&pmapi.UserPeerRelation{}).
-		Where("user_id = ?", userID).
+		Where("user_id = ? and peer_type = ?", userID, types.PlatformLevel).
 		UpdateColumn("status", updatedValues["status"])
 	if tx.RowsAffected == 0 {
 		// normal user's role relation is not stored in DB, create a new record
@@ -181,9 +181,7 @@ func (s *authDBModel) UpdateUser(
 }
 
 func (s *authDBModel) DeleteUser(db *gorm.DB, userID int64) error {
-	_, _ = db, userID
-	// TODO：lijie
-	return nil
+	return db.Where("id = ?", userID).Delete(&api.User{}).Error
 }
 
 func filterOutNormalUserRole(roleIDs []int64) []int64 {

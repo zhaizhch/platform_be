@@ -141,4 +141,8 @@ var (
 		codes.FailedPrecondition,
 		http.StatusPreconditionFailed,
 	)
+
+	// FailedDeleteUser fail to delete the user
+	FailedDeleteUser = Factory.RegisterCode("070170", "FailedDeleteUser",
+		codes.Internal, http.StatusInternalServerError)
 )
