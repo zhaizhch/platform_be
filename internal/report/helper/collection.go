@@ -45,3 +45,13 @@ func Keys[Map ~map[K]V, K comparable, V any](m Map) []K {
 func Values[Map ~map[K]V, K comparable, V any](m Map) []V {
 	return slices.Collect(maps.Values(m))
 }
+
+// Find the first element matched with the function.
+func Find[T any](slice []T, fn func(i int) bool) *T {
+	for i := range slice {
+		if fn(i) {
+			return &slice[i]
+		}
+	}
+	return nil
+}

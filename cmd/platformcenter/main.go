@@ -4,17 +4,15 @@ package main
 import (
 	"fmt"
 
+	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 
-	"github.com/spf13/pflag"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 )
 
 func main() {
-	args := NewServerOptions()
-	args.AddFlags(pflag.CommandLine)
-	pflag.Parse()
+	args := config.Flags()
 
 	authBuilder := authFuncBuilder
 	if args.DisableAuth {

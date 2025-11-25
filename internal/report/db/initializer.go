@@ -9,7 +9,7 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/components"
 	"gitlab.bjuci.io/platform-be/internal/common/config"
-	"gitlab.bjuci.io/platform-be/internal/common/env"
+	"gitlab.bjuci.io/platform-be/internal/report/helper"
 
 	"github.com/spf13/viper"
 	"gorm.io/gorm"
@@ -60,26 +60,33 @@ type _ReportConfig struct {
 }
 
 func read[T _PrimeConfig | _ReportConfig](filename string) *T {
-	dir := env.GetEnvOrDefault("DB_CONFIG_DIR", filepath.Join(root(), "configs", "platform", "pgsql"))
 	viperNew := viper.New()
-	viperNew.SetConfigFile(filepath.Join(dir, filename))
+	paths, _ := filepath.Glob(config.Flags().ConfigPath)
+	// Re-glob using absolute path when the working directory is not the root of the project, e.g. in test.
+	if len(paths) == 0 {
+		paths, _ = filepath.Glob(filepath.Join(root(), config.Flags().ConfigPath))
+	}
+	path := helper.Find(paths, func(i int) bool { return filepath.Base(paths[i]) == filename })
+	if path != nil {
+		viperNew.SetConfigFile(*path)
+	}
 	viperNew.AutomaticEnv()
 	viperNew.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
 	viperNew.SetEnvPrefix("CONFIG")
 	if err := viperNew.ReadInConfig(); err != nil {
 		panic(err)
 	}
-	config := new(T)
-	if err := viperNew.Unmarshal(config); err != nil {
+	newConfig := new(T)
+	if err := viperNew.Unmarshal(newConfig); err != nil {
 		panic(err)
 	}
-	return config
+	return newConfig
 }
 
 func root() string {
 	dir, _ := os.Getwd()
 	for {
-		if files, _ := filepath.Glob(filepath.Join(dir, "go.mod")); len(files) > 0 {
+		if files, _ := filepath.Glob(filepath.Join(dir, "configs")); len(files) > 0 {
 			return dir
 		}
 		if parent := filepath.Dir(dir); parent != dir {

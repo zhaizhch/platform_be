@@ -2,6 +2,7 @@ package main
 
 import (
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
+	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager"
@@ -19,7 +20,7 @@ import (
 	"go.uber.org/zap"
 )
 
-func BuildServices(platformServer server.PlatformServer, args *Arguments) ([]server.PlatformService, error) {
+func BuildServices(platformServer server.PlatformServer, args *config.Arguments) ([]server.PlatformService, error) {
 	quotaManagerService, err := service.NewQuotaManagerService(
 		args.QuotaManagerEndpoint,
 		platformServer.GetComponents().GetDB(),

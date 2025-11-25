@@ -24,6 +24,9 @@ func TestCollection(t *testing.T) {
 	ast.Equal("a", Keys(m)[0])
 
 	ast.Equal(1, Values(m)[0])
+
+	ast.Equal(slice[0], *Find(slice, func(i int) bool { return slice[i] == 1 }))
+	ast.Nil(Find(slice, func(i int) bool { return slice[i] == 0 }))
 }
 
 func BenchmarkCollection(b *testing.B) {
