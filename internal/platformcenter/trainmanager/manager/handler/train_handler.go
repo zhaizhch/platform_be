@@ -341,7 +341,7 @@ func (h *TrainHandler) BatchCancelTask(
 	}
 
 	// 3，筛选可取消的任务
-	tasks, failedJobIDs, failedReasons, err := h.taskMgr.FilterTasksForCancel(
+	_, failedJobIDs, failedReasons, err := h.taskMgr.FilterTasksForCancel(
 		ctx,
 		trainIDs,
 		projectIDList,
@@ -364,20 +364,6 @@ func (h *TrainHandler) BatchCancelTask(
 	}
 	if resp.GetError() != nil {
 		return nil, errors.NewRPCErrorf(codes.TrainTaskUnCancellable, "failed to cancel job: %v", err)
-	}
-
-	// 5. 准备要取消的任务实体
-	taskEntities := manager.PrepareTasksForCancel(tasks)
-
-	// 6. 调用 manager 取消任务，传递任务实体
-	failedTasks, err := h.taskMgr.BatchUpdateStatus(ctx, taskEntities)
-	if err != nil {
-		return nil, errorutil.HandleDBError(err, string(jobType))
-	}
-
-	// 7. 将取消失败的任务ID添加到失败列表中
-	for _, failedTask := range failedTasks {
-		failedJobIDs = append(failedJobIDs, failedTask.TrainID.String())
 	}
 	logger.Infof("[train-service] tasks %s with IDs %v batcjCancelled successfully", jobType, trainIDs)
 
@@ -492,13 +478,6 @@ func (h *TrainHandler) CancelTask(
 	if resp.GetError() != nil {
 		return nil, errors.NewRPCErrorf(codes.TrainTaskUnCancellable, "failed to use jmClient to cancel job: %v", err)
 	}
-
-	// 5. 更新任务状态
-	err = h.taskMgr.CancelTrainTask(ctx, trainEntity)
-	if err != nil {
-		return nil, errorutil.HandleDBError(err, string(jobType))
-	}
-	logger.Infof("tasks %s with IDs %v cancel successfully", jobType, req.GetTrainId())
 
 	return &commonpb.SuccessResponse{}, nil
 }
