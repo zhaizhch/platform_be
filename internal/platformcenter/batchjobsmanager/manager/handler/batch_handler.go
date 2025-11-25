@@ -334,12 +334,6 @@ func (h *BatchHandler) CancelBatchJob(
 			resp.GetError().GetMessage(),
 		)
 	}
-	batchJob.Status = int32(types.Canceling)
-	err = h.batchManager.UpdateBatchJob(ctx, batchJob)
-	if err != nil {
-		zap.S().Errorf("[batch-service] cancel batch job failed: %v", err)
-		return nil, dealManagerError(err)
-	}
 	logger.Infof("[batch-service] cancel batch job success: %s", req.Header.GetTrace().Id)
 
 	return &commonpb.SuccessResponse{}, nil
@@ -473,13 +467,6 @@ func (h *BatchHandler) BatchCancelBatchJob(
 		if resp.GetError() != nil {
 			zap.S().Errorf("[batch-service] cancel batch job failed: %v", resp.GetError().GetMessage())
 			return nil, errors.NewRPCErrorf(codes.UnknownInternalError, "failed to cancel job: %v", err)
-		}
-
-		// 5.2 调用 manager 批量更新任务状态为取消状态（5）
-		failedJobIDs, err = h.batchManager.BatchUpdateBatchJobs(ctx, validTasks, int32(types.Canceling))
-		if err != nil {
-			zap.S().Errorf("[batch-service]batch cancel jobs failed: %v", err)
-			return nil, dealManagerError(err)
 		}
 	}
 

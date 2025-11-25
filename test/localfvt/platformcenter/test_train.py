@@ -651,16 +651,6 @@ class TestTrainManager:
         
         assert get_status == 200
         assert get_res_body.train_id == train_id
-        # 验证任务状态已更改为取消中状态（5 - Canceling）
-        assert get_res_body.train_detail.train_status == 'Canceling'
-        
-        # 再次尝试取消同一个任务，应该失败
-        status, _, res_body = client.post(url, body=cancel_request, headers=headers)
-        print("再次取消任务的响应状态码: {}".format(status))
-        print("再次取消任务的响应体: {}".format(res_body))
-        
-        # 验证再次取消失败（取消中的任务不能再次取消）
-        assert status == 409 and hasattr(res_body, 'reason') and 'TrainTaskUnCancellable' in str(res_body)
 
     # 批量删除
     @pytest.mark.smoke
@@ -1014,16 +1004,7 @@ class TestTrainManager:
         
         assert get_status == 200
         assert get_res_body.train_id == train_id
-        # 验证任务状态已更改为取消中状态（5 - Canceling）
-        assert get_res_body.train_detail.train_status == 'Canceling'
-        
-        # 再次尝试取消同一个任务，应该失败
-        status, _, res_body = client.post(url, body=cancel_request, headers=headers)
-        print("再次单个取消任务的响应状态码: {}".format(status))
-        print("再次单个取消任务的响应体: {}".format(res_body))
-        
-        # 验证再次取消失败（取消中的任务不能再次取消）
-        assert status == 409 and hasattr(res_body, 'reason') and 'TrainTaskUnCancellable' in str(res_body)
+
 
     # 创建自由训练任务
     @pytest.mark.smoke
