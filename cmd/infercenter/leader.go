@@ -59,60 +59,9 @@ func (m *leaderElectionManager) setLeaderStatus(isLeader bool) {
 
 	// 根据状态变化执行相应操作
 	if isLeader {
-		// 从备变成主
-		zap.S().Info("Role changed: Follower -> Leader, starting data reconciliation")
-
-		// 先执行JM数据同步和状态机初始化，确保数据一致性
-		// 设置超时时间，避免同步过程无限期阻塞
-		syncTimeout := m.getSyncTimeout()
-		ctx, cancel := context.WithTimeout(context.Background(), syncTimeout)
-		defer cancel()
-
-		startTime := time.Now()
-		zap.S().Info("[recover] Starting data recovery process for leader node")
-		if err := m.inferService.SyncDataFromJobManager(ctx); err != nil {
-			zap.S().Errorf("Failed to sync JM data and initialize FSM after role change: %v, exiting immediately", err)
-			// 同步失败时，不启动MQ消费者，立刻退出，避免数据不一致
-			go func() {
-				time.Sleep(100 * time.Millisecond) // 给日志时间输出
-				os.Exit(99)
-			}()
-			return
-		}
-		duration := time.Since(startTime)
-		zap.S().Infow("[recover] Data recovery process completed successfully",
-			"duration", duration.String(),
-		)
-
-		// 数据同步完成后，启动MQ消费者
-		zap.S().Info("Starting MQ consumer")
-		if err := m.startMQConsumerWithRetry(); err != nil {
-			zap.S().Errorf("Failed to start MQ consumer after retries: %v, exiting immediately", err)
-			// 启动失败，立刻退出
-			go func() {
-				time.Sleep(100 * time.Millisecond) // 给日志时间输出
-				os.Exit(99)
-			}()
-			return
-		}
+		m.handleBecomeLeader()
 	} else {
-		// 从主变成备
-		zap.S().Info("Role changed: Leader -> Follower, stopping MQ consumer and shutting down")
-		if err := m.inferService.StopMQConsumer(); err != nil {
-			zap.S().Errorf("Failed to stop MQ consumer: %v", err)
-		}
-		// 发送退出信号，确保信号能够发送成功
-		select {
-		case m.shutdownChan <- struct{}{}:
-			zap.S().Info("Shutdown signal sent successfully")
-		case <-time.After(5 * time.Second):
-			zap.S().Warn("Failed to send shutdown signal within timeout, forcing exit")
-			// 如果信号发送失败，直接退出
-			go func() {
-				time.Sleep(100 * time.Millisecond) // 给日志时间输出
-				os.Exit(0)
-			}()
-		}
+		m.handleBecomeFollower()
 	}
 }
 
@@ -139,6 +88,67 @@ func (m *leaderElectionManager) getMQConsumerRetryConfig() (int, time.Duration) 
 	}
 	// 默认配置：重试6次，间隔5秒
 	return 6, 5 * time.Second
+}
+
+// handleBecomeLeader 处理从备变成主的逻辑
+func (m *leaderElectionManager) handleBecomeLeader() {
+	zap.S().Info("Role changed: Follower -> Leader, starting data reconciliation")
+
+	syncTimeout := m.getSyncTimeout()
+	ctx, cancel := context.WithTimeout(context.Background(), syncTimeout)
+	defer cancel()
+
+	startTime := time.Now()
+	zap.S().Info("[recover] Starting data recovery process for leader node")
+	if err := m.inferService.SyncDataFromJobManager(ctx); err != nil {
+		zap.S().Errorf("Failed to sync JM data and initialize FSM after role change: %v, exiting immediately", err)
+		go func() {
+			time.Sleep(100 * time.Millisecond)
+			os.Exit(99)
+		}()
+		return
+	}
+	duration := time.Since(startTime)
+	zap.S().Infow("[recover] Data recovery process completed successfully",
+		"duration", duration.String(),
+	)
+
+	zap.S().Info("Starting MQ consumer")
+	if err := m.startMQConsumerWithRetry(); err != nil {
+		zap.S().Errorf("Failed to start MQ consumer after retries: %v, exiting immediately", err)
+		go func() {
+			time.Sleep(100 * time.Millisecond)
+			os.Exit(99)
+		}()
+		return
+	}
+
+	zap.S().Info("Starting health poller")
+	if err := m.inferService.StartHealthPoller(); err != nil {
+		zap.S().Errorf("Failed to start health poller: %v", err)
+	}
+}
+
+// handleBecomeFollower 处理从主变成备的逻辑
+func (m *leaderElectionManager) handleBecomeFollower() {
+	zap.S().Info("Role changed: Leader -> Follower, stopping MQ consumer and shutting down")
+	if err := m.inferService.StopMQConsumer(); err != nil {
+		zap.S().Errorf("Failed to stop MQ consumer: %v", err)
+	}
+	if err := m.inferService.StopHealthPoller(); err != nil {
+		zap.S().Errorf("Failed to stop health poller: %v", err)
+	}
+
+	select {
+	case m.shutdownChan <- struct{}{}:
+		zap.S().Info("Shutdown signal sent successfully")
+	case <-time.After(5 * time.Second):
+		zap.S().Warn("Failed to send shutdown signal within timeout, forcing exit")
+		go func() {
+			time.Sleep(100 * time.Millisecond)
+			os.Exit(0)
+		}()
+	}
 }
 
 // startMQConsumerWithRetry 启动MQ消费者，使用配置的重试参数

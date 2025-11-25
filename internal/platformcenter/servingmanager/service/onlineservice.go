@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"gitlab.bjuci.io/platform-be/internal/common/components"
+	"gitlab.bjuci.io/platform-be/internal/common/config"
 	commonmq "gitlab.bjuci.io/platform-be/internal/common/mq"
 	"gitlab.bjuci.io/platform-be/internal/common/runtime"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
@@ -44,6 +45,8 @@ type Service struct {
 	// FSM状态机管理 - 直接管理状态机映射（主节点）
 	staters  map[types.UUID]*fsm.ServingTaskStater
 	fsmMutex sync.RWMutex
+	// 健康状态轮询器
+	healthPoller *HealthPoller
 }
 
 // NewService create service for online inference manager
@@ -89,6 +92,11 @@ func NewService(
 
 	svc.AddDownwardClientConn("platform-center", platformConn)
 	return svc, nil
+}
+
+// InitHealthPoller 初始化健康状态轮询器（需要在配置加载后调用）
+func (s *Service) InitHealthPoller(cfg *config.Configuration) error {
+	return s.initHealthPoller(cfg)
 }
 
 // AttachToServer binds the RuntimeService to the given gRPC server.
@@ -140,6 +148,23 @@ func (s *Service) StartMQConsumer() error {
 		// 只有主节点注册MQ消费者，使用配置文件中的worker数量
 		err := mq.RegisterServingTaskConsumer(JobMQTopic, s.mqClient, s)
 		return err
+	}
+	return nil
+}
+
+// StartHealthPoller 启动健康状态轮询器
+func (s *Service) StartHealthPoller() error {
+	if s.isLeader && s.healthPoller != nil {
+		// 只有主节点启动健康状态轮询器
+		return s.healthPoller.Start()
+	}
+	return nil
+}
+
+// StopHealthPoller 停止健康状态轮询器
+func (s *Service) StopHealthPoller() error {
+	if s.isLeader && s.healthPoller != nil {
+		return s.healthPoller.Stop()
 	}
 	return nil
 }

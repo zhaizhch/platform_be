@@ -2004,3 +2004,88 @@ func (s *servingTaskMgr) ClearJobForTasks(ctx context.Context, tasks map[string]
 		return nil
 	})
 }
+
+// UpdateInstanceHealthStatus 更新推理任务实例的健康状态
+// 根据健康和不健康实例的数量，以及期望副本数，计算并更新整体健康状态
+func (s *servingTaskMgr) UpdateInstanceHealthStatus(
+	ctx context.Context,
+	servingID types.UUID,
+	healthyCount int,
+	unhealthyCount int,
+) error {
+	logger := trace.GetLogger(ctx)
+
+	// 查询 infer_serving 表获取期望副本数
+	task, err := s.taskRepo.Get(ctx, s.db, servingID)
+	if err != nil {
+		logger.Errorw("Failed to get serving task for desired_replicas",
+			"servingID", servingID,
+			"error", err,
+		)
+		return fmt.Errorf("failed to get serving task: %w", err)
+	}
+
+	desiredReplicas := int(task.DesiredReplicas)
+	if desiredReplicas <= 0 {
+		logger.Warnw("Invalid desired_replicas, ignore health status update",
+			"servingID", servingID,
+			"desiredReplicas", task.DesiredReplicas,
+			"state", task.State,
+		)
+		return nil
+	}
+
+	// 根据健康实例数量和期望副本数确定整体健康状态
+	// 规则：
+	// - 如果没有任何实例：未知 (0)
+	// - 如果健康实例数 >= 期望副本数
+	// - 如果健康实例数 < 期望副本数 或 有不健康实例：
+	//   - 如果有健康实例：降级 (3)
+	//   - 如果无健康实例：不健康 (2)
+	var healthStatus int32
+
+	totalInstances := healthyCount + unhealthyCount
+	if totalInstances == 0 {
+		healthStatus = int32(api.ServingHealthStatusUnknown)
+	} else if healthyCount >= desiredReplicas {
+		// 健康实例数达到或超过期望副本数
+		healthStatus = int32(api.ServingHealthStatusHealthy)
+	} else {
+		// 健康实例数不足或有不健康实例
+		if healthyCount > 0 {
+			// 部分健康，视为降级
+			healthStatus = int32(api.ServingHealthStatusDegraded)
+		} else {
+			// 全部不健康
+			healthStatus = int32(api.ServingHealthStatusUnhealthy)
+		}
+	}
+
+	// 更新数据库
+	updates := map[string]interface{}{
+		"health_status":     healthStatus,
+		"last_health_check": time.Now(),
+	}
+
+	if err := s.instanceRepo.UpdateStatus(ctx, s.db, servingID, updates); err != nil {
+		logger.Errorw("Failed to update instance health status",
+			"servingID", servingID,
+			"healthStatus", healthStatus,
+			"healthyCount", healthyCount,
+			"unhealthyCount", unhealthyCount,
+			"desiredReplicas", desiredReplicas,
+			"error", err,
+		)
+		return fmt.Errorf("failed to update instance health status: %w", err)
+	}
+
+	logger.Debugw("Updated instance health status",
+		"servingID", servingID,
+		"healthStatus", healthStatus,
+		"healthyCount", healthyCount,
+		"unhealthyCount", unhealthyCount,
+		"desiredReplicas", desiredReplicas,
+	)
+
+	return nil
+}
