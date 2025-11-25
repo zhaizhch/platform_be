@@ -969,15 +969,44 @@ func (vm *versionManager) handleManualUploadImportMethod(version *api.DatasetVer
 	return nil
 }
 
-// updateVersionToAvailable updates a version to available status
-func (vm *versionManager) updateVersionToAvailable(ctx context.Context, version *api.DatasetVersion) error {
-	version.Status = types.DatasetVersionStateAvailable
-	availableAt := time.Now()
-	version.AvailableAt = &availableAt
-	if err := vm.versionRepo.Update(ctx, vm.db, version); err != nil {
-		return NewErrInternal(fmt.Errorf("failed to update version status to available: %w", err))
-	}
-	return nil
+// updateVersionAndDatasetToAvailable updates both a version and its associated dataset to available status
+// using a transaction to ensure consistency
+func (vm *versionManager) updateVersionAndDatasetToAvailable(ctx context.Context, version *api.DatasetVersion) error {
+	// Use a transaction to ensure consistency between version and dataset updates
+	return vm.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Update version to available status
+		version.Status = types.DatasetVersionStateAvailable
+		availableAt := time.Now()
+		version.AvailableAt = &availableAt
+		if err := vm.versionRepo.Update(ctx, tx, version); err != nil {
+			return NewErrInternal(fmt.Errorf("failed to update version status to available: %w", err))
+		}
+
+		// Get the dataset associated with this version
+		dataset, err := vm.datasetRepo.GetByID(ctx, tx, version.DatasetID)
+		if err != nil {
+			// If we can't get the dataset, return an error
+			return NewErrInternal(fmt.Errorf(
+				"failed to get dataset %s for version %s when updating to available: %w",
+				version.DatasetID.String(), version.ID.String(), err,
+			))
+		}
+
+		// Check if dataset is already available
+		if dataset.AvailableAt != nil {
+			// Dataset is already available, no need to update
+			return nil
+		}
+
+		// Update dataset to available status
+		dataset.AvailableAt = &availableAt
+		if err := vm.datasetRepo.Update(ctx, tx, dataset); err != nil {
+			return NewErrInternal(fmt.Errorf("failed to update dataset %s to available status: %w",
+				version.DatasetID.String(), err))
+		}
+
+		return nil
+	})
 }
 
 // checkVersionOwnershipAndFinalState validates ownership and checks if version is in final state
@@ -1020,7 +1049,7 @@ func (vm *versionManager) handleManualUploadVersion(
 	// Special case for calculated status with manual upload
 	if version.ImportMethod == types.DatasetImportMethodManualUpload &&
 		version.Status == types.DatasetVersionStateCalculated {
-		if err := vm.updateVersionToAvailable(ctx, version); err != nil {
+		if err := vm.updateVersionAndDatasetToAvailable(ctx, version); err != nil {
 			return false, err
 		}
 		logger.Infof("Successfully updated version %s status from calculated to available", versionID.String())
@@ -1100,13 +1129,17 @@ func (vm *versionManager) completeVersionWithWorker(
 	}
 
 	// Update version status based on result size
+	// If version becomes available and dataset is not available, update both in a transaction
 	if result.TotalSize > 0 {
-		version.Status = types.DatasetVersionStateAvailable
+		// Update both version and dataset to available status using a common function
+		if err := vm.updateVersionAndDatasetToAvailable(ctx, version); err != nil {
+			return err
+		}
 	} else {
 		version.Status = types.DatasetVersionStateCompleteFailed
-	}
-	if err := vm.versionRepo.Update(ctx, vm.db, version); err != nil {
-		return NewErrInternal(err)
+		if err := vm.versionRepo.Update(ctx, vm.db, version); err != nil {
+			return NewErrInternal(err)
+		}
 	}
 
 	return nil
