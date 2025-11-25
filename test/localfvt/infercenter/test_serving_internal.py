@@ -321,7 +321,7 @@ class TestServingInternalManager:
         assert len(res_body.data) == 1, f"应该看到1个推理服务，实际: {pretty_print_json(res_body)}"
         print(f"✅ 查询平台可见推理服务列表测试通过，用户testuser-4可见的所有服务:{pretty_print_json(res_body)}")
 
-        # 普通用户查看项目/组织/平台
+        # 简略模式去重，普通用户查看项目/组织/平台
         request = serving_pb2.ListInferenceServiceByOpenaiRequest(
             header=header_pb2.Header(
                 token=platform_auth_headers["testuser-4"]['Authorization'],
@@ -337,7 +337,7 @@ class TestServingInternalManager:
         assert type(response).__name__ == 'ListInferenceServiceByOpenaiResponse', str(response)
         assert len(response.data) == 1, f"管理员查询推理服务列表失败: {response}"
 
-        # 按组织查看
+        # 简略模式去重，按组织查看，
         org_headers = get_request_header(organization=organization)
         org_headers.update(platform_auth_headers["testuser-4"])
         request = serving_pb2.ListInferenceServiceByOpenaiRequest(
@@ -348,6 +348,23 @@ class TestServingInternalManager:
                     organization_id=org_headers['Organization-ID'],
                 ),
             ),
+        )
+        response = rpc_client.ListInferenceServiceByOpenai(request)
+        assert type(response).__name__ == 'ListInferenceServiceByOpenaiResponse', str(response)
+        assert len(response.data) == 1, f"管理员查询推理服务列表失败: {response}"
+
+        # 详情模式不去重，返回全部数据，按组织查看
+        org_headers = get_request_header(organization=organization)
+        org_headers.update(platform_auth_headers["testuser-4"])
+        request = serving_pb2.ListInferenceServiceByOpenaiRequest(
+            header=header_pb2.Header(
+                token=platform_auth_headers["testuser-4"]['Authorization'],
+                user=header_pb2.User(id=6),
+                context=header_pb2.Context(
+                    organization_id=org_headers['Organization-ID'],
+                ),
+            ),
+            details_mode=True,
         )
         response = rpc_client.ListInferenceServiceByOpenai(request)
         assert type(response).__name__ == 'ListInferenceServiceByOpenaiResponse', str(response)
