@@ -309,11 +309,11 @@ func (s *MemberSuite) TestMember() {
 
 	gotErr = pmDB.UpdateMemberRole(types.ProjectLevel, s.testProjects[0].ID, 1,
 		[]int64{apicommon.RoleIDMap[apicommon.ProjectRoleUser]})
-	s.ErrorIs(gotErr, ErrOperationConstraintFailed)
+	s.Equal(nil, gotErr)
 
 	gotErr = pmDB.UpdateMemberRole(types.OrganizationLevel, s.testOrganizations[0].ID, 1,
 		[]int64{apicommon.RoleIDMap[apicommon.OrganizationRoleAdmin]})
-	s.ErrorIs(gotErr, ErrOperationConstraintFailed)
+	s.Equal(nil, gotErr)
 
 	gotErr = pmDB.UpdateMemberRole(types.OrganizationLevel, types.NewUUID(), 1,
 		[]int64{apicommon.RoleIDMap[apicommon.OrganizationRoleAdmin]})

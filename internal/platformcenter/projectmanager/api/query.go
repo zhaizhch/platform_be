@@ -86,4 +86,5 @@ type QueryOrgUnitsParam struct {
 	Status              string
 	KeepStorageOnDelete bool
 	Deleted             bool
+	OwnerIDs            []int64
 }

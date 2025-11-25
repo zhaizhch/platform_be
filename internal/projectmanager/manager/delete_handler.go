@@ -726,9 +726,19 @@ func (m *PMCManager) DelOrgUnitMemberFromDB(
 ) error {
 	err := m.pmcDBModel.RemoveMembersInAllSubs(orgUnitType, orgUnitID, userID)
 	if err != nil {
-		zap.S().Error("failed to delete member %d from %s %v: %s",
+		zap.S().Errorf("failed to delete member %d from %s %v: %s",
 			userID, orgUnitType, orgUnitID, err)
 		return err
+	}
+
+	if orgUnitType == types.PlatformLevel {
+		// delete the user from DB
+		err = m.iamDBModel.DeleteUser(m.pmDBModel.GetDB(), userID)
+		if err != nil {
+			zap.S().Error("failed to delete user %d: %s",
+				userID, err)
+			return err
+		}
 	}
 
 	return nil
@@ -788,8 +798,7 @@ func buildEntityUserInfoFromReq(
 
 	entityOrUserInfo := &pbqm.DeleteQuotaRequest_UserInfo{
 		UserInfo: &pbqm.DeleteUserStorageInfo{
-			UserId:    deleteReq.UserId,
-			ProjectId: deleteReq.ScopeId,
+			UserId: deleteReq.UserId,
 		},
 	}
 	if convertedScopeType.String() == types.ProjectLevel {

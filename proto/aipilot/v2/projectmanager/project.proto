@@ -26,6 +26,11 @@ message FreezeUnFreezeRequest{
   string operation = 13 [(validate.rules).string = {in: ["freeze", "unfreeze"]}];
 }
 
+message DeleteUserRequest{
+  aipilot.v2.common.Header header= 1;
+  int64 user_id = 11;
+}
+
 service PMCService{
   //Organization and Project related create/modify/delete operations
   rpc CreateOrgUnit(platformcenter.projectmanager.CreateOrgUnitRequest) returns (aipilot.v2.common.SuccessResponse) {}
@@ -44,4 +49,7 @@ service PMCService{
 
   // delete storage kept item
   rpc DeleteStorageKeptItem(platformcenter.projectmanager.DeleteStorageKeptRequest) returns (aipilot.v2.common.SuccessResponse){}
+
+  // internal rpc for iam to delete a user from all org-units async
+  rpc DeleteUserFromAllOrgUnits(DeleteUserRequest) returns (aipilot.v2.common.SuccessResponse) {}
 }

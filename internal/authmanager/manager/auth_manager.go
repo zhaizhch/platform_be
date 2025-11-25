@@ -2,6 +2,7 @@
 package manager
 
 import (
+	"context"
 	"errors"
 	"fmt"
 
@@ -13,6 +14,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
 	pcdb "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/dbmodel"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/authmanager"
+	pbpmc "gitlab.bjuci.io/platform-be/proto/aipilot/v2/projectmanager"
 
 	"go.uber.org/zap"
 	"gorm.io/gorm"
@@ -23,14 +25,16 @@ type AuthManager struct {
 	DB          *gorm.DB
 	AuthDBModel dbmodel.AuthDBModel
 	IAMDB       pcdb.IAMDB
+	PmcClient   pbpmc.PMCServiceClient
 }
 
 // NewAuthManager creates a new AuthManager with the given database connection.
-func NewAuthManager(db *gorm.DB) *AuthManager {
+func NewAuthManager(db *gorm.DB, pmcClient pbpmc.PMCServiceClient) *AuthManager {
 	return &AuthManager{
 		DB:          db,
 		AuthDBModel: dbmodel.NewAuthDBModel(),
 		IAMDB:       pcdb.NewIAMDB(),
+		PmcClient:   pmcClient,
 	}
 }
 
@@ -141,21 +145,39 @@ func (s *AuthManager) UpdateUser(req *pb.UpdateUserRequest) error {
 }
 
 // DeleteUser deletes a user from the system.
-func (s *AuthManager) DeleteUser(req *pb.DeleteUserRequest) error {
-	err := s.AuthDBModel.DeleteUser(s.DB, req.UserId)
-	// handle not found error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return errorsrpc.NewRPCError(
-			codes.UserNotExist,
-			fmt.Sprintf("no user record found for user %v", req.UserId),
-		)
-	}
-
-	// handle other errors
+func (s *AuthManager) DeleteUser(ctx context.Context, req *pb.DeleteUserRequest) error {
+	status, err := s.IAMDB.GetUserStatus(s.DB, req.UserId)
 	if err != nil {
 		return errorsrpc.NewRPCError(
 			codes.FailOnDBOperations,
 			fmt.Sprintf("the DB operation fails with error: %s", err.Error()),
+		)
+	}
+	if status == apicommon.DELETING {
+		return errorsrpc.NewRPCError(
+			codes.FailOnDBOperations,
+			fmt.Sprintf("the user is under deleting and cannot be deleted again."),
+		)
+	}
+
+	column := []dbmodel.UserColumn{dbmodel.Status}
+	colValues := []interface{}{apicommon.DELETING}
+	err = s.AuthDBModel.UpdateUser(s.DB, req.UserId, column, colValues)
+	if err != nil {
+		return errorsrpc.NewRPCError(
+			codes.FailOnDBOperations,
+			fmt.Sprintf("the DB operation fails with error: %s", err.Error()),
+		)
+	}
+
+	_, err = s.PmcClient.DeleteUserFromAllOrgUnits(ctx, &pbpmc.DeleteUserRequest{
+		UserId: req.UserId,
+	})
+	if err != nil {
+		return errorsrpc.NewRPCError(
+			codes.FailedDeleteUser,
+			fmt.Sprintf("failed to call project manager controller to delete user from all org-units with error: %s",
+				err.Error()),
 		)
 	}
 

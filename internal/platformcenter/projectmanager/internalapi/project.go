@@ -690,3 +690,99 @@ func GetProjectIDsByOrganization(ctx context.Context, db *gorm.DB, orgID types.U
 
 	return result, nil
 }
+
+// HasOwnerOfOrgUnit check if any of the provided user is the owner of specified org-unit and its descendants
+//
+// input params:
+//   - userID: the user id
+//   - orgUnit: the orgUnit to check, including its type and id.
+//     Its type supports: platform / organization / project
+//   - checkDescendants: whether check the org-unit's descendant
+//
+// return values:
+//   - true: when the user is an owner of the orgUnit (or its descendants if checkDescendants is true)
+func HasOwnerOfOrgUnit(db *gorm.DB, userIDs []int64, orgUnit OrgUnit, checkDescendants bool) (bool, error) {
+	if db == nil {
+		return false, fmt.Errorf("bad db parameter")
+	}
+
+	if orgUnit.Type == types.QueueLevel || (orgUnit.Type == types.PlatformLevel && !checkDescendants) {
+		// when do not check descendant, there is no owner for platform level
+		return false, nil
+	}
+
+	dbModel := dbmodel.NewDBModel(db)
+	var hasOwner bool
+	var err error
+	queryParam := &api.QueryOrgUnitsParam{
+		Paging:   types.NewNoPaging(),
+		IDs:      []types.UUID{orgUnit.ID},
+		OwnerIDs: userIDs,
+	}
+	if orgUnit.Type == types.PlatformLevel {
+		queryParam.IDs = []types.UUID{}
+	}
+
+	if orgUnit.Type != types.ProjectLevel {
+		// check if there is the owner of any organization
+		hasOwner, err = hasOwnerOfOrgUnit(dbModel, types.OrganizationLevel, queryParam)
+		if hasOwner || err != nil {
+			return hasOwner, err
+		}
+		if !checkDescendants {
+			return false, nil
+		}
+	}
+	if orgUnit.Type == types.OrganizationLevel {
+		// query projects under the organization
+		queryParam.IDs, err = getProjIDsInOrg(db, orgUnit.ID)
+		if err != nil {
+			return false, fmt.Errorf("failed on projects in organization: %w", err)
+		}
+	}
+
+	hasOwner, err = hasOwnerOfOrgUnit(dbModel, types.ProjectLevel, queryParam)
+	if hasOwner || err != nil {
+		return hasOwner, err
+	}
+
+	return false, nil
+}
+
+func hasOwnerOfOrgUnit(
+	dbModel dbmodel.ProjectManagementDBModel,
+	orgUnitType string,
+	queryParam *api.QueryOrgUnitsParam,
+) (bool, error) {
+	var total int64
+	var err error
+	if orgUnitType == types.OrganizationLevel {
+		_, total, err = dbModel.GetOrganizations(queryParam)
+	} else if orgUnitType == types.ProjectLevel {
+		_, total, err = dbModel.GetProjects(queryParam)
+	}
+	if err != nil {
+		return false, fmt.Errorf("failed on query %s: %w", orgUnitType, err)
+	}
+	if total > 0 {
+		return true, nil
+	}
+	return false, nil
+}
+
+func getProjIDsInOrg(db *gorm.DB, orgID types.UUID) ([]types.UUID, error) {
+	// query projects under the organization
+	projectIDs, err := GetProjectIDsByOrganization(context.Background(), db, orgID)
+	if err != nil {
+		return []types.UUID{}, fmt.Errorf("failed on projects in organization: %w", err)
+	}
+	if len(projectIDs) == 0 {
+		return []types.UUID{}, nil
+	}
+
+	projIDs := make([]types.UUID, 0, len(projectIDs))
+	for projectID := range projectIDs {
+		projIDs = append(projIDs, projectID)
+	}
+	return projIDs, nil
+}

@@ -110,3 +110,13 @@ func (c *FakePMCClient) DeleteStorageKeptItem(
 	out := new(common.SuccessResponse)
 	return out, nil
 }
+
+// DeleteUserFromAllOrgUnits the fake DeleteUserFromAllOrgUnits
+func (c *FakePMCClient) DeleteUserFromAllOrgUnits(
+	context.Context,
+	*pbpmc.DeleteUserRequest,
+	...grpc.CallOption,
+) (*common.SuccessResponse, error) {
+	out := new(common.SuccessResponse)
+	return out, nil
+}

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/api"
+	dbmodeliam "gitlab.bjuci.io/platform-be/internal/authmanager/dbmodel"
 	"gitlab.bjuci.io/platform-be/internal/common/client"
 	"gitlab.bjuci.io/platform-be/internal/common/env"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
@@ -30,6 +31,7 @@ type PMCManager struct {
 	resourceClient client.ResourceClientOperation
 	pmcDBModel     dbmodel.PMCDBModel
 	pmDBModel      dbmodelapiserver.ProjectManagementDBModel // the DB model for query operations
+	iamDBModel     dbmodeliam.AuthDBModel
 
 	// following two clients are standalone servers, not in platform api-server
 	qmcClient   quotamanager.QuotaManagerServiceClient
@@ -63,6 +65,7 @@ func NewPMCManager(
 			resourceClient: resourceClient,
 			pmcDBModel:     dbmodel.NewDBModel(db),
 			pmDBModel:      dbmodelapiserver.NewDBModel(db),
+			iamDBModel:     dbmodeliam.NewAuthDBModel(),
 
 			srvToken: env.GetServiceTokenWithPrefix(),
 

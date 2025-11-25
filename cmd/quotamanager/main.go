@@ -17,6 +17,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/storagemanager/filesystem/mock"
 	pbjob "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
 	inferpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/serving"
+	pbpm "gitlab.bjuci.io/platform-be/proto/aipilot/v2/projectmanager"
 	pbqm "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
 	"go.uber.org/zap"
@@ -139,7 +140,8 @@ func main() {
 	)
 
 	// create and register internal auth manager service
-	authService, _ := authsrv.NewAuthManagerService(quotaServer.GetComponents().GetDB())
+	pmcClient := pbpm.NewPMCServiceClient(qmConnection)
+	authService, _ := authsrv.NewAuthManagerService(quotaServer.GetComponents().GetDB(), pmcClient)
 
 	quotaServer.RegisterService(quotaService)
 	quotaServer.RegisterService(authService)

@@ -37,7 +37,8 @@ func (dbm *pmcDBModel) UpdateMemberRole(
 			return fmt.Errorf("failed to lock table for member update: %w", err)
 		}
 		if ownerID == userID {
-			return fmt.Errorf("%w. it is not allowed to update owner", ErrOperationConstraintFailed)
+			// do not update roles of owner
+			return nil
 		}
 
 		if err = tx.Model(&api.UserPeerRelation{}).Clauses(clause.Locking{Strength: "UPDATE"}).
@@ -173,7 +174,10 @@ func (dbm *pmcDBModel) RemoveMember(
 		// remove member's roles in the orgUnit
 		baseQuery := tx.
 			Model(&api.UserPeerRelation{}).
-			Where("peer_id IN ? AND user_id = ?", orgUnitIDs, userID)
+			Where("user_id = ?", userID)
+		if len(orgUnitIDs) > 0 {
+			baseQuery = baseQuery.Where("peer_id IN ?", orgUnitIDs)
+		}
 		if orgUnitType != "" {
 			baseQuery = baseQuery.Where("peer_type = ?", orgUnitType)
 		}
@@ -212,21 +216,24 @@ func (dbm *pmcDBModel) RemoveMembersInAllSubs(
 	return dbm.db.Transaction(func(tx *gorm.DB) error {
 		var projectIDs []types.UUID
 		// if it is removing organization's member, get all projects under this organization
-		if orgUnitType == api.OrgUnitTypeOrganizations {
-			if err := tx.Select("id").
+		if orgUnitType == types.PlatformLevel {
+			// remove all relations of this user
+			fullPeerIDs = []types.UUID{}
+		} else if orgUnitType == types.OrganizationLevel {
+			if err := tx.Model(&api.Project{}).Select("id").
 				Where("projects.organization_id = ?", orgUnitID).
 				Scan(&projectIDs).
 				Error; err != nil {
 				return fmt.Errorf("failed to query projects in organization %v: %w", orgUnitID, err)
 			}
 			fullPeerIDs = append(fullPeerIDs, projectIDs...)
-		} else if orgUnitType == api.OrgUnitTypeProjects {
+		} else if orgUnitType == types.ProjectLevel {
 			projectIDs = append(projectIDs, orgUnitID)
 		}
 		// when removing organization or project's member, get all queues under this organization / project
 		if len(projectIDs) > 0 {
 			var queueIDs []types.UUID
-			if err := tx.Select("id").
+			if err := tx.Model(&api.Queue{}).Select("id").
 				Where("queues.project_id IN ?", projectIDs).
 				Scan(&queueIDs).
 				Error; err != nil {

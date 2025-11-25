@@ -214,18 +214,9 @@ class TestProjectManager:
         assert res_body.member_roles_list[0].role_list[0].name == "OrganizationAdmin"
 
         # 新增组织成员
-        add_member_body = {
-            "operation": "add",
-            "member_roles_list": [
-               {
-                  "user_id": 2,
-                  "role_id_list": [4,5]
-               }
-            ]
-        }
-
-        status, _, res_body = client.post(f"/api/v2/org-units/organizations/{organizationID}/members", body=add_member_body, headers=header_user1)
+        status, res_body = add_member_in_orgunit(ctx,header_user1,"organization",organizationID,2,[4,5],0,0)
         assert status == 200
+        print(f"新增组织成员成功: {res_body}")
 
         status, _, res_body = client.get(f"/api/v2/org-units/organizations/{organizationID}/members", headers=header_admin)
         assert status == 200
@@ -283,19 +274,9 @@ class TestProjectManager:
         assert res_body.member_roles_list[0].role_list[0].name == "ProjectAdmin"
 
         # 新增项目成员
-        add_member_body = {
-           "operation": "add",
-           "member_roles_list": [
-                {
-                   "user_id": 2,
-                   "role_id_list": [6],
-                   "development_quota": 5,
-                   "asset_quota": 2
-                }
-           ]
-        }
-        status, _, res_body = client.post(f"/api/v2/org-units/projects/{projectID}/members", body=add_member_body, headers=header_user1)
+        status, res_body = add_member_in_orgunit(ctx,header_user1,"project",projectID,2,[6],5,2)
         assert status == 200
+        print(f"新增组织成员成功: {res_body}")
 
         status, _, res_body = client.get(f"/api/v2/org-units/projects/{projectID}/members", headers=header_admin)
         assert status == 200
@@ -462,48 +443,30 @@ class TestProjectManager:
         organizationID = create_simple_organization(ctx, header_admin,"test-empty-org1",1,1,0,1,0)
 
         # 新增组织成员
-        add_member_body = {
-            "operation": "add",
-            "member_roles_list": [
-                {
-                    "user_id": 2,
-                    "role_id_list": [4]
-                }
-            ]
-        }
-        status, _, res_body = client.post(f"/api/v2/org-units/organizations/{organizationID}/members", body=add_member_body, headers=header_admin)
+        status, res_body = add_member_in_orgunit(ctx,header_admin,"organization",organizationID,2,[4],0,0)
         assert status == 200
+        print(f"新增组织成员成功: {res_body}")
+
         # 删除组织成员
-        remove_member_body = {
-            "operation": "remove",
-            "member_roles_list": [
-                {
-                    "user_id": 2
-                }
-            ],
-            "keep_storage":True
-        }
-        status, _, res_body = client.post(f"/api/v2/org-units/organizations/{organizationID}/members", body=remove_member_body, headers=header_admin)
+        status, res_body = rm_member_in_orgunit(ctx,header_admin,"organization",organizationID,2,True)
         assert status == 200
+        print(f"删除组织成员成功: {res_body}")
+
         # 验证成员已成功删除
-        status, _, res_body = client.get(f"/api/v2/org-units/organizations/{organizationID}/members?name=guest", headers=header_admin)
-        assert status in [200, 404]
-        start_time = time.time()
-        while status == 200 and time.time() - start_time < 60:
-            time.sleep(1)
-            status, _, res_body = client.get(f"/api/v2/org-units/organizations/{organizationID}/members?name=guest", headers=header_admin)
-            assert status in [200, 404]
+        validate_member_deleted(ctx,header_admin,"organization",organizationID,"guest",True)
+
         # 查询成员类型保留存储
         status, _, res_body = client.get(f"/api/v2/storage-kept?type=member", headers=header_admin)
         assert status == 200
         print(f"验证空组织中成员删除后查询成员类型的保留存储成功 {res_body}")
-        status, _, res_body = client.post(f"/api/v2/org-units/organizations/{organizationID}/members", body=add_member_body, headers=header_admin)
+
+        status, res_body = add_member_in_orgunit(ctx,header_admin,"organization",organizationID,2,[4],0,0)
         assert status == 400
-        print(f"验证存储未被删除时，再次添加成员失败： {res_body}")
+        print(f"验证存储未被删除时，再次添加成员失败: {res_body}")
         status, _, res_body = client.delete(f"/api/v2/storage-kept/member?id=2&organization_id={organizationID}",
         headers=header_admin)
         assert status == 200
-        status, _, res_body = client.post(f"/api/v2/org-units/organizations/{organizationID}/members", body=add_member_body, headers=header_admin)
+        status, res_body = add_member_in_orgunit(ctx,header_admin,"organization",organizationID,2,[4],0,0)
         assert status == 200
         print(f"存储被删除后，再次添加成员成功： {res_body}")
 
@@ -542,6 +505,57 @@ class TestProjectManager:
         assert status == 200
         assert res_body.member_list[0].is_privileged_user == True
 
+        print("✅验证从上级组织结构删除成员后，成员成功从下级组织删除")
+        # 删除组织1成员testuser-5
+        organizationID="a1b2c3d4-e5f6-4890-abcd-ef1234567890"
+        status, res_body = rm_member_in_orgunit(ctx,header_admin,"organization",organizationID,7,False)
+        assert status == 200
+        print(f"删除组织成员成功: {res_body}")
+
+        # 验证成员已成功删除
+        validate_member_deleted(ctx,header_admin,"organization",organizationID,"testuser-5",True)
+        projectID_A="b2c3d4e5-f6a7-4891-bcde-f23456789012"
+        projectID_B="f6a7b8c9-d0e1-4f23-abcd-ef1234567890"
+        validate_member_deleted(ctx,header_admin,"project",projectID_A,"testuser-5",False)
+        validate_member_deleted(ctx,header_admin,"project",projectID_B,"testuser-5",False)
+        queueID="5e6f7a8b-9c0d-4123-e4f5-a6b7c8d9e0f1"
+        validate_member_deleted_in_queue(ctx,header_admin,projectID_A,queueID,"testuser-5")
+
+        print("✅验证仅修改项目负责人的quota")
+        modify_member_body = {
+            "operation":"modify",
+            "member_roles_list":[
+                {
+                    "user_id":6,
+                    "role_id_list":[6],
+                    "development_quota":99,
+                    "asset_quota":199
+                }
+             ]
+        }
+        projectID="f6a7b8c9-d0e1-4f23-abcd-ef1234567890"
+        status, _, res_body = client.post(f"/api/v2/org-units/projects/{projectID}/members",
+        body=modify_member_body, headers=header_admin)
+        assert status == 200
+        print(f"仅修改项目负责人quota成功: {res_body}")
+
+        print("✅验证从平台删除用户，用户成功从所有组织结构删除")
+        # 删除用户testuser-9
+        status,_, res_body = client.delete(f"/api/v2/iam/users/11", headers=header_admin)
+        assert status == 200
+        print(f"删除用户成功: {res_body}")
+
+        # 验证用户已成功删除 - todo 待Dataset&InferCenter fix后打开验证
+        #validate_user_deleted(ctx,header_admin,11,True)
+        #organizationID="f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
+        #validate_member_deleted(ctx,header_admin,"organization",organizationID,"testuser-9",False)
+        #projectID_A="1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
+        #projectID_B="a1b2c3d4-e5f6-4789-b0c1-d2e3f4a5b6c7"
+        #validate_member_deleted(ctx,header_admin,"project",projectID_A,"testuser-9",False)
+        #validate_member_deleted(ctx,header_admin,"project",projectID_B,"testuser-9",False)
+        #queueID="9c0d1e2f-3a4b-4567-c8d9-e0f1a2b3c4d5"
+        #validate_member_deleted_in_queue(ctx,header_admin,projectID_B,queueID,"testuser-9")
+
     @pytest.mark.smoke
     def test_pm_failover(self, ctx, platform_auth_headers):
         client,header_admin,header_guest = start_and_init(ctx,platform_auth_headers)
@@ -555,18 +569,9 @@ class TestProjectManager:
 
         # 删除组织成员
         organizationID="a1b2c3d4-e5f6-4890-abcd-ef1234567890"
-        remove_member_body = {
-           "operation": "remove",
-           "member_roles_list": [
-                {
-                   "user_id": 6
-                }
-           ],
-           "keep_storage":True
-        }
-        status, _, res_body = client.post(f"/api/v2/org-units/organizations/{organizationID}/members", body=remove_member_body, headers=header_admin)
+        status,res_body = rm_member_in_orgunit(ctx,header_admin,"organization",organizationID,6,True)
         assert status == 200
-        print("删除组织成员请求成功")
+        print("删除组织成员请求成功：{res_body}")
 
         # 触发failover
         stop_servers(ctx, platform_auth_headers)
@@ -591,18 +596,7 @@ class TestProjectManager:
 
 
         # 验证重启后成员删除状态
-        status, _, res_body = client.get(f"/api/v2/org-units/organizations/{organizationID}/members?name=testuser-4", headers=header_admin)
-        assert status in [200, 404]
-        if status == 200:
-            start_time = time.time()
-            while time.time() - start_time < 60:
-                status, _, res_body = client.get(f"/api/v2/org-units/organizations/{organizationID}/members?name=testuser-4", headers=header_admin)
-                assert status == 200
-                if not hasattr(res_body, 'total'):
-                    print(f"成员已成功删除")
-                    break
-                else:
-                    time.sleep(1)
+        validate_member_deleted(ctx,header_admin,"organization",organizationID,"testuser-4",True)
 
         print(f"✅[2] 验证failover后已删除成员和项目的存储配额状态")
         # 验证成员的存储配额状态
@@ -1118,3 +1112,87 @@ def delete_empty_organization(ctx,header,organizationID):
             else:
                 print(f"组织已成功删除 {res_body}")
                 break
+
+def add_member_in_orgunit(ctx, header, org_type, org_id, user_id, role_id_list, dev_quota, asset_quota):
+    client = ctx.grpc_server("PlatformCenter").client(endpoint="restful")
+
+    member_data = {
+        "user_id": user_id,
+        "role_id_list": role_id_list
+    }
+    if org_type == "project":
+        member_data["development_quota"] = dev_quota
+        member_data["asset_quota"] = asset_quota
+
+    add_member_body = {
+        "operation": "add",
+        "member_roles_list": [member_data]
+    }
+
+    if org_type == "organization":
+        endpoint = f"/api/v2/org-units/organizations/{org_id}/members"
+    elif org_type == "project":
+        endpoint = f"/api/v2/org-units/projects/{org_id}/members"
+    status, _, res_body = client.post(endpoint, body=add_member_body, headers=header)
+    return status,res_body
+
+def rm_member_in_orgunit(ctx, header, org_type, org_id, user_id, keep_storage):
+        client = ctx.grpc_server("PlatformCenter").client(endpoint="restful")
+
+        remove_member_body = {
+           "operation": "remove",
+           "member_roles_list": [
+                {
+                   "user_id": user_id
+                }
+           ],
+           "keep_storage":keep_storage
+        }
+        if org_type == "organization":
+            endpoint = f"/api/v2/org-units/organizations/{org_id}/members"
+        elif org_type == "project":
+            endpoint = f"/api/v2/org-units/projects/{org_id}/members"
+        status, _, res_body = client.post(endpoint,body=remove_member_body, headers=header)
+        return status,res_body
+
+def validate_member_deleted(ctx, header, org_type, org_id, user_name, with_retry):
+        client = ctx.grpc_server("PlatformCenter").client(endpoint="restful")
+
+        if org_type == "organization":
+            endpoint = f"/api/v2/org-units/organizations/{org_id}/members?name={user_name}"
+        elif org_type == "project":
+            endpoint = f"/api/v2/org-units/projects/{org_id}/members?name={user_name}"
+        status, _, res_body = client.get(endpoint, headers=header)
+        assert status == 200
+        print(f"查询成员成功: {res_body}")
+        if with_retry == True:
+            start_time = time.time()
+            while hasattr(res_body.page, 'total') and time.time() - start_time < 60:
+                time.sleep(1)
+                status, _, res_body = client.get(endpoint, headers=header)
+                assert status == 200
+        else:
+            assert not hasattr(res_body.page, 'total')
+
+def validate_member_deleted_in_queue(ctx, header, project_id, queue_id, user_name):
+        client = ctx.grpc_server("PlatformCenter").client(endpoint="restful")
+
+        endpoint = f"/api/v2/projects/{project_id}/queues/{queue_id}/members?name={user_name}"
+        status, _, res_body = client.get(endpoint, headers=header)
+        assert status == 200
+        assert not hasattr(res_body.page, 'total')
+
+def validate_user_deleted(ctx, header, user_id, with_retry):
+        client = ctx.grpc_server("PlatformCenter").client(endpoint="restful")
+
+        endpoint = f"/api/v2/iam/users/{user_id}"
+        status, _, res_body = client.get(endpoint, headers=header)
+        if with_retry == True:
+            assert status in [200, 404]
+            start_time = time.time()
+            while status == 200 and time.time() - start_time < 60:
+                time.sleep(1)
+                status, _, res_body = client.get(endpoint, headers=header)
+                assert status in [200, 404]
+        else:
+            assert status == 404
