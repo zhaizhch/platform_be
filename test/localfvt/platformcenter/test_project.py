@@ -1,6 +1,7 @@
 import pytest
 from test.localfvt.utils import header
 import time
+from urllib.parse import quote
 
 
 class TestProjectManager:
@@ -812,6 +813,14 @@ class TestProjectManager:
         assert res_body.member_roles_list[0].role_list[0].name == "ProjectAdmin"
         assert res_body.member_roles_list[0].development_quota == '100'
         assert res_body.member_roles_list[0].asset_quota == '200'
+
+        encoded_name = quote("用户3")
+        status, _, res_body = client.get(f"/api/v2/org-units/projects/{projectID}/members?name={encoded_name}",
+        headers=header_admin)
+        assert status == 200
+        assert len(res_body.member_roles_list) == 1
+        print(f"✅ 通过display_name查询成员成功: {res_body}")
+
 
         # 查询可管理树
         status, _, res_body = client.get(f"/api/v2/projects/manageable", headers=header_user5)
