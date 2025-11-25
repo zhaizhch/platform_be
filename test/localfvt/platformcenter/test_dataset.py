@@ -998,7 +998,21 @@ class TestDatasetManager:
         assert get_status == 200
         print(f"验证版本完成状态成功: {get_res_body}")
 
+        # 验证版本状态为AVAILABLE
+        assert get_res_body.version_item.status == "VERSION_AVAILABLE", f"Expected VERSION_AVAILABLE, got {get_res_body.version_item.status}"
+        print(f"版本状态验证通过: {get_res_body.version_item.status}")
 
+        # 获取数据集信息验证状态
+        dataset_status, _, dataset_res_body = client.get(f"/api/v2/datasets/{dataset_id}", 
+                                                        headers=get_headers)
+        
+        # 验证获取成功
+        assert dataset_status == 200
+        print(f"获取数据集信息成功: {dataset_res_body}")
+
+        # 验证数据集状态为AVAILABLE
+        assert dataset_res_body.dataset_item.available_at is not None, "Expected dataset available_at to be set"
+        print(f"数据集状态验证通过: available_at={dataset_res_body.dataset_item.available_at}")
 
         # 测试批量删除版本 - 不强制删除
         batch_delete_request = {
