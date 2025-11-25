@@ -37,7 +37,6 @@ spec:
         aipilot.bjuci.io/user: {{.user_id}}
         aipilot.bjuci.io/runtime-type: dl-inference
         aipilot.bjuci.io/runtime-name: {{.runtime_name}}
-        aipilot.bjuci.io/epoch: {{.task_epoch | default "1"}}
         ray.io/scheduler-name: {{.scheduler_name | default "volcano"}}
         ray.io/priority-class-name: {{.priority_class_name }}
         volcano.sh/queue-name: {{.queue_id}}
