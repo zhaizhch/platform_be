@@ -63,6 +63,10 @@ func TestBuildServingTaskQueryParams(t *testing.T) {
 				assert.Len(t, params.DeployModes, 2)
 				assert.Contains(t, params.DeployModes, api.ServingDeployMode(1))
 				assert.Contains(t, params.DeployModes, api.ServingDeployMode(2))
+				assert.False(t, params.QueueID.IsEmpty(), "QueueID should be set")
+				assert.Len(t, params.Priorities, 2)
+				assert.Contains(t, params.Priorities, "high")
+				assert.Contains(t, params.Priorities, "medium")
 			},
 		},
 		{

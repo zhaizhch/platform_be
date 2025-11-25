@@ -113,6 +113,14 @@ func (s *Service) ListServingTask(
 		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "permission denied")
 	}
 
+	if !params.QueueID.IsEmpty() && !params.ProjectID.IsEmpty() {
+		_, err := s.client.CheckQueueWithParentID(ctx, req.Header, params.ProjectID, params.QueueID)
+		if err != nil {
+			logger.Error(err)
+			return nil, errors.NewRPCErrorf(codes.ListServingTaskFailedWithQueue, "queue is not in the project")
+		}
+	}
+
 	// 3，调用业务逻辑层
 	ctx = types.WithHeader(ctx, req.Header)
 	_list, total, err := s.taskMgr.ListServingTask(ctx, params)
@@ -1082,6 +1090,16 @@ func buildServingTaskQueryParams(req *pb.ListServingTaskRequest) (*api.ServingTa
 
 	// 设置各种过滤条件
 	setFilterConditions(params, req)
+
+	if req.QueueId != "" {
+		// proto已经校验过格式了
+		params.QueueID = types.MustParseUUIDContainEmptyStr(req.QueueId)
+
+		if params.ProjectID.IsEmpty() {
+			return nil, errors.NewRPCError(codes.ListServingTaskFailedWithQueue,
+				fmt.Sprintf("project ID is empty when queue ID is provided, queue ID: %s", req.QueueId))
+		}
+	}
 
 	return params, nil
 }
