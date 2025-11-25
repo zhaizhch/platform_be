@@ -138,7 +138,7 @@ func (rc *ResourceController) failover() {
 		if job.Status.LatestOp == nil {
 			// 忽略不合法记录
 			zap.S().Errorf("resourceHandler.failover illegal job %s found", job)
-			return
+			continue
 		}
 		op := job.Status.LatestOp
 
@@ -165,7 +165,7 @@ func (rc *ResourceController) failover() {
 				Job:  job,
 			}
 			rc.PostHandleResourceEvent(event)
-			return
+			continue
 		}
 
 		// 对其他未完成的操作，可能需要进行schedule等动作，送入队列进行处理

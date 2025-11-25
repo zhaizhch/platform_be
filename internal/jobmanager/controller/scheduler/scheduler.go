@@ -159,7 +159,7 @@ func (sch *scheduler) sortOps(ops []*operation) {
 func (sch *scheduler) handleQuotaResp(op *operation, result qmpb.Result) {
 	switch result {
 	case qmpb.Result_FAILED:
-		zap.S().Debugf("scheduler.PutJobQuota denied for %s", op.op)
+		zap.S().Infof("scheduler.PutJobQuota denied for %s", op.op)
 	case qmpb.Result_PRECHECK_FAILED:
 		op.pendingForever = true
 		zap.S().Infof("scheduler.PutJobQuota preCheck failed for %s", op.op)
@@ -206,6 +206,10 @@ func ScheduleJobOperation(op *domain.JobOperation) (ok bool) {
 	queueID := op.Metadata.Job.Metadata.Ownership.QueueID
 	// 任务的优先级
 	priority := op.Metadata.Job.Metadata.Priority
+	// 释放配额的操作放入高优调度队列(仅影响调度顺序，不影响请求qm时的priority参数)
+	if op.IsCompleteOp() {
+		priority = domain.PriorityHigh
+	}
 
 	// 根据id获取queue，若还未创建则创建
 	q, ok := globalScheduler.queueMap[queueID]
