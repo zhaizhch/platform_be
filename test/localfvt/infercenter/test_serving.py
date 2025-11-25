@@ -229,6 +229,53 @@ class TestServingManager:
         status, _, res_body = client.get(f"/api/v2/onlineinference/{test_uuid}", headers=headers)
         assert status == 404, f"查询不存在在线推理失败, 响应: {res_body}"
 
+        # 查询推理任务(按队列ID过滤)
+        # 先创建多个任务用于测试队列ID过滤
+        task_ids_with_queue = []
+        for i in range(3):
+            status, _, res_body = client.post("/api/v2/onlineinference", headers=headers,
+                body=serving_test_task_template(f"queue_filter_test_task_{i}", queue_id=queue_id))
+            assert status == 200, f"创建队列过滤测试任务{i}失败, 响应: {res_body}"
+            task_ids_with_queue.append(res_body.id)
+            print(f"创建队列过滤测试任务{i}成功: {res_body.id}")
+
+        # 先查询不按队列ID过滤时的结果（用于对比）
+        headers = get_request_header(project=project, organization=organization)
+        headers.update(platform_auth_headers["testuser-4"])
+        status, _, res_body_all = client.get("/api/v2/onlineinference", headers=headers)
+        assert status == 200, f"查询所有在线推理列表失败, 响应: {res_body_all}"
+        total_all = int(res_body_all.paging.total) if hasattr(res_body_all.paging, 'total') else len(res_body_all.list)
+        print(f"不按队列ID过滤查询: 返回{len(res_body_all.list)}条记录，总记录数: {total_all}")
+
+        # 使用队列ID进行查询过滤
+        status, _, res_body = client.get(f"/api/v2/onlineinference?queue_id={queue_id}", headers=headers)
+        assert status == 200, f"按队列ID查询在线推理列表失败, 响应: {res_body}"
+        total_filtered = int(res_body.paging.total) if hasattr(res_body.paging, 'total') else len(res_body.list)
+        assert total_filtered > 0, "按队列ID查询应该返回至少一条记录"
+
+        # 验证过滤后的结果数量应该小于或等于未过滤的结果
+        assert total_filtered <= total_all, \
+            f"按队列ID过滤后的结果数({total_filtered})应该小于或等于未过滤的结果数({total_all})"
+        print(f"按队列ID查询成功: 返回{len(res_body.list)}条记录，总记录数: {total_filtered}")
+        print(f"查询的队列ID: {queue_id}")
+        print(f"过滤效果: 未过滤{total_all}条 -> 过滤后{total_filtered}条")
+
+        # 验证所有返回的任务都属于指定的队列
+        for task in res_body.list:
+            # 验证任务有queue_name字段（列表查询返回的任务应该有队列名称）
+            assert hasattr(task, 'queue_name'), \
+                f"任务{task.id}缺少队列名称字段"
+            # 如果返回了queue_id，验证它匹配
+            if hasattr(task, 'queue_id') and task.queue_id:
+                assert task.queue_id == queue_id, \
+                    f"任务{task.id}的队列ID({task.queue_id})与查询条件({queue_id})不匹配"
+
+        # 验证创建的测试任务都在结果中（至少部分）
+        found_tasks = [task.id for task in res_body.list if task.id in task_ids_with_queue]
+        assert len(found_tasks) > 0, \
+            f"按队列ID查询应该至少包含一个创建的测试任务，但未找到任何任务。创建的ID: {task_ids_with_queue}"
+        print(f"验证通过: 在查询结果中找到{len(found_tasks)}个创建的测试任务")
+
     @pytest.mark.smoke
     def test_serving_task_edit_and_deletion(self, ctx, platform_auth_headers, precreated_orgs_and_projects, serving_test_task_template):
         """ Serving Manager deletion function verify test """

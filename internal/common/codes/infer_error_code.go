@@ -155,6 +155,14 @@ var (
 		http.StatusUnprocessableEntity,
 	)
 
+	// ListServingTaskFailedWithQueue failed to list serving task as queue is not in the project
+	ListServingTaskFailedWithQueue = Factory.RegisterCode(
+		"100127",
+		"ListServingTaskFailedWithQueue",
+		codes.InvalidArgument,
+		http.StatusBadRequest,
+	)
+
 	// InferServiceNotFound inference service not found
 	InferServiceNotFound = Factory.RegisterCode("100131", "InferServiceNotFound", codes.NotFound, http.StatusNotFound)
 	// GetInferServiceFailed failed to get inference service
