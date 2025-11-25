@@ -23,8 +23,8 @@ func (m *InternalQuotaManager) buildResourceSpec(entityQuota *pbcenter.EntityQuo
 		return deserved, capability
 	}
 	computingQuotaList := entityQuota.QuotaInfo.ComputingQuotaItemList
-	guaranteed := &client.ResourceSpec{}
-	nonguaranteed := &client.ResourceSpec{}
+	guaranteed := client.NewResourceSpec()
+	nonguaranteed := client.NewResourceSpec()
 	for _, quota := range computingQuotaList {
 		physicalMachine, err := m.computingQuotaCache.GetPhysicalMachine(quota.ResourceSpec.MachineModel)
 		if err != nil {
