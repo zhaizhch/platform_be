@@ -2004,3 +2004,64 @@ func (s *servingTaskMgr) ClearJobForTasks(ctx context.Context, tasks map[string]
 		return nil
 	})
 }
+
+// UpdateInstanceHealthStatus 更新推理任务实例的健康状态
+// 根据健康和不健康实例的数量，计算并更新整体健康状态
+func (s *servingTaskMgr) UpdateInstanceHealthStatus(
+	ctx context.Context,
+	servingID types.UUID,
+	healthyCount int,
+	unhealthyCount int,
+) error {
+	logger := trace.GetLogger(ctx)
+
+	// 根据健康实例数量确定整体健康状态
+	// 规则：
+	// - 如果有健康实例且无不健康实例：健康 (1)
+	// - 如果有不健康实例：不健康 (2) 或降级 (3)
+	// - 如果没有任何实例：未知 (0)
+	var healthStatus int32 = int32(api.ServingHealthStatusUnknown)
+
+	totalInstances := healthyCount + unhealthyCount
+	if totalInstances == 0 {
+		healthStatus = int32(api.ServingHealthStatusUnknown)
+	} else if unhealthyCount > 0 {
+		// 有不健康实例
+		if healthyCount > 0 {
+			// 部分健康，视为降级
+			healthStatus = int32(api.ServingHealthStatusDegraded)
+		} else {
+			// 全部不健康
+			healthStatus = int32(api.ServingHealthStatusUnhealthy)
+		}
+	} else {
+		// 全部健康
+		healthStatus = int32(api.ServingHealthStatusHealthy)
+	}
+
+	// 更新数据库
+	updates := map[string]interface{}{
+		"health_status":     healthStatus,
+		"last_health_check": time.Now(),
+	}
+
+	if err := s.instanceRepo.UpdateStatus(ctx, s.db, servingID, updates); err != nil {
+		logger.Errorw("Failed to update instance health status",
+			"servingID", servingID,
+			"healthStatus", healthStatus,
+			"healthyCount", healthyCount,
+			"unhealthyCount", unhealthyCount,
+			"error", err,
+		)
+		return fmt.Errorf("failed to update instance health status: %w", err)
+	}
+
+	logger.Debugw("Updated instance health status",
+		"servingID", servingID,
+		"healthStatus", healthStatus,
+		"healthyCount", healthyCount,
+		"unhealthyCount", unhealthyCount,
+	)
+
+	return nil
+}

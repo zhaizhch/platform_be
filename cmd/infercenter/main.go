@@ -17,7 +17,6 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/runtime"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	infsvc "gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/service"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/infra/metrics"
 
 	"github.com/spf13/pflag"
 	"go.uber.org/zap"
@@ -222,10 +221,13 @@ func main() {
 
 	infercenter.RegisterService(inferService)
 
-	// 注册健康状态轮询器（在主节点启动时会自动启动）
+	// 初始化健康状态轮询器（在主节点启动时会自动启动）
 	if cfg != nil {
-		if err := metrics.RegisterHealthPoller(infercenter.GetComponents().GetDB(), cfg); err != nil {
-			zap.S().Warnf("Failed to register health poller: %v", err)
+		svc, ok := inferService.(*infsvc.Service)
+		if ok {
+			if err := svc.InitHealthPoller(cfg); err != nil {
+				zap.S().Warnf("Failed to initialize health poller: %v", err)
+			}
 		}
 	}
 

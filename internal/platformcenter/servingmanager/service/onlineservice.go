@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"gitlab.bjuci.io/platform-be/internal/common/components"
+	"gitlab.bjuci.io/platform-be/internal/common/config"
 	commonmq "gitlab.bjuci.io/platform-be/internal/common/mq"
 	"gitlab.bjuci.io/platform-be/internal/common/runtime"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
@@ -14,7 +15,6 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/infra/adapter"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/infra/client"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/infra/fsm"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/infra/metrics"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/infra/mq"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/usecase"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/serving"
@@ -45,6 +45,8 @@ type Service struct {
 	// FSM状态机管理 - 直接管理状态机映射（主节点）
 	staters  map[types.UUID]*fsm.ServingTaskStater
 	fsmMutex sync.RWMutex
+	// 健康状态轮询器
+	healthPoller *HealthPoller
 }
 
 // NewService create service for online inference manager
@@ -90,6 +92,11 @@ func NewService(
 
 	svc.AddDownwardClientConn("platform-center", platformConn)
 	return svc, nil
+}
+
+// InitHealthPoller 初始化健康状态轮询器（需要在配置加载后调用）
+func (s *Service) InitHealthPoller(cfg *config.Configuration) error {
+	return s.initHealthPoller(cfg)
 }
 
 // AttachToServer binds the RuntimeService to the given gRPC server.
@@ -147,17 +154,17 @@ func (s *Service) StartMQConsumer() error {
 
 // StartHealthPoller 启动健康状态轮询器
 func (s *Service) StartHealthPoller() error {
-	if s.isLeader {
+	if s.isLeader && s.healthPoller != nil {
 		// 只有主节点启动健康状态轮询器
-		return metrics.StartHealthPoller()
+		return s.healthPoller.Start()
 	}
 	return nil
 }
 
 // StopHealthPoller 停止健康状态轮询器
 func (s *Service) StopHealthPoller() error {
-	if s.isLeader {
-		return metrics.StopHealthPoller()
+	if s.isLeader && s.healthPoller != nil {
+		return s.healthPoller.Stop()
 	}
 	return nil
 }

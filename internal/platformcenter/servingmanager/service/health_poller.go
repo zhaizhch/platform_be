@@ -1,4 +1,5 @@
-package metrics
+// Package service implements the online inference service.
+package service
 
 import (
 	"context"
@@ -8,39 +9,36 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/repo"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/infra/metrics"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/usecase"
 
 	"go.uber.org/zap"
-	"gorm.io/gorm"
 )
 
 // HealthPoller 健康状态轮询器
 type HealthPoller struct {
-	promClient   *PrometheusClient
-	db           *gorm.DB
-	instanceRepo repo.ServingInstanceRepoInterface
-	job          string
+	promClient    *metrics.PrometheusClient
+	taskUsecase   usecase.ServingTaskUsecase
+	job           string
 	pollingPeriod time.Duration
-	isRunning    bool
-	mu           sync.RWMutex
-	ctx          context.Context
-	cancel       context.CancelFunc
-	wg           sync.WaitGroup
+	isRunning     bool
+	mu            sync.RWMutex
+	ctx           context.Context
+	cancel        context.CancelFunc
+	wg            sync.WaitGroup
 }
 
 // NewHealthPoller 创建健康状态轮询器
 func NewHealthPoller(
-	db *gorm.DB,
+	taskUsecase usecase.ServingTaskUsecase,
 	endpoint string,
 	job string,
 	pollingPeriod time.Duration,
 ) *HealthPoller {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &HealthPoller{
-		promClient:    NewPrometheusClient(endpoint),
-		db:            db,
-		instanceRepo:  repo.NewServingInstanceRepo(),
+		promClient:    metrics.NewPrometheusClient(endpoint),
+		taskUsecase:   taskUsecase,
 		job:           job,
 		pollingPeriod: pollingPeriod,
 		ctx:           ctx,
@@ -67,7 +65,7 @@ func (p *HealthPoller) Start() error {
 	go p.run()
 
 	zap.S().Infow("Health poller started",
-		"endpoint", p.promClient.endpoint,
+		"endpoint", p.promClient.GetEndpoint(),
 		"job", p.job,
 		"pollingPeriod", p.pollingPeriod,
 	)
@@ -143,8 +141,8 @@ func (p *HealthPoller) pollOnce() {
 
 		if _, ok := workloadHealth[instance.WorkloadID]; !ok {
 			workloadHealth[instance.WorkloadID] = &workloadHealthInfo{
-				workloadID:    instance.WorkloadID,
-				healthyCount:  0,
+				workloadID:     instance.WorkloadID,
+				healthyCount:   0,
 				unhealthyCount: 0,
 			}
 		}
@@ -193,70 +191,23 @@ func (p *HealthPoller) updateHealthStatus(
 	workloadID types.UUID,
 	healthInfo *workloadHealthInfo,
 ) error {
-	// 根据健康实例数量确定整体健康状态
-	// 规则：
-	// - 如果有健康实例且无不健康实例：健康 (1)
-	// - 如果有不健康实例：不健康 (2)
-	// - 如果没有任何实例：未知 (0)
-	var healthStatus int32 = int32(api.ServingHealthStatusUnknown)
-
-	totalInstances := healthInfo.healthyCount + healthInfo.unhealthyCount
-	if totalInstances == 0 {
-		healthStatus = int32(api.ServingHealthStatusUnknown)
-	} else if healthInfo.unhealthyCount > 0 {
-		// 有不健康实例
-		if healthInfo.healthyCount > 0 {
-			// 部分健康，视为降级
-			healthStatus = int32(api.ServingHealthStatusDegraded)
-		} else {
-			// 全部不健康
-			healthStatus = int32(api.ServingHealthStatusUnhealthy)
-		}
-	} else {
-		// 全部健康
-		healthStatus = int32(api.ServingHealthStatusHealthy)
-	}
-
-	// 更新数据库
-	updates := map[string]interface{}{
-		"health_status":    healthStatus,
-		"last_health_check": time.Now(),
-	}
-
-	if err := p.instanceRepo.UpdateStatus(ctx, p.db, workloadID, updates); err != nil {
+	// 通过 usecase 层更新健康状态
+	if err := p.taskUsecase.UpdateInstanceHealthStatus(
+		ctx,
+		workloadID,
+		healthInfo.healthyCount,
+		healthInfo.unhealthyCount,
+	); err != nil {
 		return fmt.Errorf("failed to update health status: %w", err)
 	}
-
-	zap.S().Debugw("Updated health status",
-		"workload_id", workloadID,
-		"health_status", healthStatus,
-		"healthy_count", healthInfo.healthyCount,
-		"unhealthy_count", healthInfo.unhealthyCount,
-	)
 
 	return nil
 }
 
-// RegisterHealthPoller 注册并启动健康状态轮询器（全局函数，类似 MQ）
-var (
-	healthPollerInstance *HealthPoller
-	healthPollerMu        sync.Mutex
-)
-
-// RegisterHealthPoller 注册健康状态轮询器
-func RegisterHealthPoller(
-	db *gorm.DB,
-	cfg *config.Configuration,
-) error {
-	healthPollerMu.Lock()
-	defer healthPollerMu.Unlock()
-
-	if healthPollerInstance != nil {
-		return fmt.Errorf("health poller already registered")
-	}
-
+// initHealthPoller 初始化健康状态轮询器
+func (s *Service) initHealthPoller(cfg *config.Configuration) error {
 	if cfg == nil || cfg.InferCenter.Prometheus.Endpoint == "" {
-		zap.S().Info("Prometheus endpoint not configured, skipping health poller registration")
+		zap.S().Info("Prometheus endpoint not configured, skipping health poller initialization")
 		return nil
 	}
 
@@ -266,39 +217,13 @@ func RegisterHealthPoller(
 		pollingPeriod = 30 * time.Second // 默认30秒
 	}
 
-	healthPollerInstance = NewHealthPoller(
-		db,
+	s.healthPoller = NewHealthPoller(
+		s.taskMgr,
 		cfg.InferCenter.Prometheus.Endpoint,
 		job,
 		pollingPeriod,
 	)
 
 	return nil
-}
-
-// StartHealthPoller 启动健康状态轮询器
-func StartHealthPoller() error {
-	healthPollerMu.Lock()
-	defer healthPollerMu.Unlock()
-
-	if healthPollerInstance == nil {
-		return fmt.Errorf("health poller not registered")
-	}
-
-	return healthPollerInstance.Start()
-}
-
-// StopHealthPoller 停止健康状态轮询器
-func StopHealthPoller() error {
-	healthPollerMu.Lock()
-	defer healthPollerMu.Unlock()
-
-	if healthPollerInstance == nil {
-		return nil
-	}
-
-	err := healthPollerInstance.Stop()
-	healthPollerInstance = nil
-	return err
 }
 

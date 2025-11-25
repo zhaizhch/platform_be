@@ -3,28 +3,15 @@ package metrics
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
-	"net/url"
-	"strconv"
 	"time"
+
+	"github.com/prometheus/client_golang/api"
+	v1 "github.com/prometheus/client_golang/api/prometheus/v1"
+	"github.com/prometheus/common/model"
 
 	"go.uber.org/zap"
 )
-
-// PrometheusResponse represents the response from Prometheus API
-type PrometheusResponse struct {
-	Status string `json:"status"`
-	Data   struct {
-		ResultType string `json:"resultType"`
-		Result     []struct {
-			Metric map[string]string `json:"metric"`
-			Value  []interface{}      `json:"value"`
-		} `json:"result"`
-	} `json:"data"`
-}
 
 // InstanceHealth represents the health status of an instance from Prometheus
 type InstanceHealth struct {
@@ -36,17 +23,29 @@ type InstanceHealth struct {
 
 // PrometheusClient provides methods to query Prometheus
 type PrometheusClient struct {
+	api      v1.API
 	endpoint string
-	client   *http.Client
 }
 
 // NewPrometheusClient creates a new Prometheus client
 func NewPrometheusClient(endpoint string) *PrometheusClient {
+	client, err := api.NewClient(api.Config{
+		Address: endpoint,
+	})
+	if err != nil {
+		zap.S().Warnw("Failed to create Prometheus client, will use nil client",
+			"endpoint", endpoint,
+			"error", err,
+		)
+		return &PrometheusClient{
+			api:      nil,
+			endpoint: endpoint,
+		}
+	}
+
 	return &PrometheusClient{
+		api:      v1.NewAPI(client),
 		endpoint: endpoint,
-		client: &http.Client{
-			Timeout: 30 * time.Second,
-		},
 	}
 }
 
@@ -61,81 +60,54 @@ func (c *PrometheusClient) QueryInstances(
 		return nil, nil
 	}
 
+	if c.api == nil {
+		return nil, fmt.Errorf("prometheus client not initialized")
+	}
+
 	// 构建 PromQL 查询
-	query := fmt.Sprintf(`up{job="%s"}`, job)
-	queryURL := fmt.Sprintf("%s/api/v1/query", c.endpoint)
-	params := url.Values{}
-	params.Set("query", query)
+	query := fmt.Sprintf(`up{job=%q}`, job)
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, queryURL+"?"+params.Encode(), http.NoBody)
+	// 使用 Prometheus API 客户端查询
+	result, warnings, err := c.api.Query(ctx, query, time.Time{})
 	if err != nil {
-		return nil, fmt.Errorf("failed to create request: %w", err)
+		return nil, fmt.Errorf("failed to query Prometheus: %w", err)
 	}
 
-	resp, err := c.client.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("failed to execute request: %w", err)
-	}
-	defer func() {
-		if closeErr := resp.Body.Close(); closeErr != nil {
-			zap.S().Warnw("Failed to close response body", "error", closeErr)
-		}
-	}()
-
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("prometheus query failed with status %d: %s", resp.StatusCode, string(body))
-	}
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, fmt.Errorf("failed to read response body: %w", err)
-	}
-
-	var promResp PrometheusResponse
-	if err := json.Unmarshal(body, &promResp); err != nil {
-		return nil, fmt.Errorf("failed to parse response: %w", err)
-	}
-
-	if promResp.Status != "success" {
-		return nil, fmt.Errorf("prometheus query returned non-success status: %s", promResp.Status)
+	if len(warnings) > 0 {
+		zap.S().Warnw("Prometheus query returned warnings",
+			"warnings", warnings,
+			"job", job,
+		)
 	}
 
 	// 解析结果
-	instances := make([]InstanceHealth, 0, len(promResp.Data.Result))
-	for _, result := range promResp.Data.Result {
+	vector, ok := result.(model.Vector)
+	if !ok {
+		return nil, fmt.Errorf("unexpected result type: %T, expected Vector", result)
+	}
+
+	instances := make([]InstanceHealth, 0, len(vector))
+	for _, sample := range vector {
 		instance := InstanceHealth{}
 
 		// 提取 workload_id
-		if workloadID, ok := result.Metric["workload_id"]; ok {
-			instance.WorkloadID = workloadID
+		if workloadID, ok := sample.Metric["workload_id"]; ok {
+			instance.WorkloadID = string(workloadID)
 		}
 
 		// 提取 instance_id (可能是 pod 名称或其他标识)
-		if instanceID, ok := result.Metric["instance"]; ok {
-			instance.InstanceID = instanceID
-		} else if pod, ok := result.Metric["pod"]; ok {
-			instance.InstanceID = pod
+		if instanceID, ok := sample.Metric["instance"]; ok {
+			instance.InstanceID = string(instanceID)
+		} else if pod, ok := sample.Metric["pod"]; ok {
+			instance.InstanceID = string(pod)
 		}
 
 		// 解析健康状态值
-		// Prometheus 返回的 value 格式: [timestamp, "value"]
-		if len(result.Value) >= 2 {
-			if valueStr, ok := result.Value[1].(string); ok {
-				value, err := strconv.ParseFloat(valueStr, 64)
-				if err == nil {
-					// up 指标：1 表示健康，0 表示不健康
-					instance.IsHealthy = value == 1.0
-				}
-			}
+		// up 指标：1 表示健康，0 表示不健康
+		instance.IsHealthy = float64(sample.Value) == 1.0
 
-			// 解析时间戳
-			if timestampStr, ok := result.Value[0].(string); ok {
-				if timestamp, err := strconv.ParseFloat(timestampStr, 64); err == nil {
-					instance.Timestamp = time.Unix(int64(timestamp), 0)
-				}
-			}
-		}
+		// 解析时间戳
+		instance.Timestamp = sample.Timestamp.Time()
 
 		instances = append(instances, instance)
 	}
@@ -143,3 +115,7 @@ func (c *PrometheusClient) QueryInstances(
 	return instances, nil
 }
 
+// GetEndpoint 获取 Prometheus 端点地址
+func (c *PrometheusClient) GetEndpoint() string {
+	return c.endpoint
+}

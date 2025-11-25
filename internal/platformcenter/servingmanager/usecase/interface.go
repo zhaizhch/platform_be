@@ -67,6 +67,14 @@ type ServingTaskUsecase interface {
 	HandleJobReplicasChanged(ctx context.Context, event *common.JobEvent) error
 	// ClearJobForTasks 清理指定任务的JobID，更新状态为未部署，并清理实例记录
 	ClearJobForTasks(ctx context.Context, tasks map[string]*api.ServingTaskPO) error
+	// UpdateInstanceHealthStatus 更新推理任务实例的健康状态
+	// 根据健康和不健康实例的数量，计算并更新整体健康状态
+	UpdateInstanceHealthStatus(
+		ctx context.Context,
+		servingID types.UUID,
+		healthyCount int,
+		unhealthyCount int,
+	) error
 }
 
 // InferServiceUsecase define the interface of Inference Service manager

@@ -173,6 +173,16 @@ func (m *MockServingTaskUsecase) ClearJobForTasks(ctx context.Context, tasks map
 	return args.Error(0)
 }
 
+func (m *MockServingTaskUsecase) UpdateInstanceHealthStatus(
+	ctx context.Context,
+	servingID types.UUID,
+	healthyCount int,
+	unhealthyCount int,
+) error {
+	args := m.Called(ctx, servingID, healthyCount, unhealthyCount)
+	return args.Error(0)
+}
+
 // MockInferServiceUsecase 模拟InferServiceUsecase接口
 type MockInferServiceUsecase struct {
 	mock.Mock
