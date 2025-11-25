@@ -193,7 +193,9 @@ type InferCenterConfig struct {
 		Endpoint      string        `mapstructure:"endpoint"`
 		Job           string        `mapstructure:"job"`
 		PollingPeriod time.Duration `mapstructure:"pollingPeriod"`
-	} `mapstructure:"promethues"`
+		Username      string        `mapstructure:"username"`
+		Password      string        `mapstructure:"password"`
+	} `mapstructure:"prometheus"`
 }
 
 // MinioConfig minio配置

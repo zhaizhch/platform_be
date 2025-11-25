@@ -3,7 +3,9 @@ package metrics
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
+	"net/http"
 	"time"
 
 	"github.com/prometheus/client_golang/api"
@@ -27,25 +29,61 @@ type PrometheusClient struct {
 	endpoint string
 }
 
+// PrometheusClientConfig 配置 Prometheus 客户端
+type PrometheusClientConfig struct {
+	Endpoint string
+	Username string
+	Password string
+}
+
+// basicAuthRoundTripper wraps an http.RoundTripper and adds Basic Auth
+type basicAuthRoundTripper struct {
+	username string
+	password string
+	base     http.RoundTripper
+}
+
+// RoundTrip implements http.RoundTripper interface
+func (rt *basicAuthRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	if rt.username != "" && rt.password != "" {
+		auth := rt.username + ":" + rt.password
+		encoded := base64.StdEncoding.EncodeToString([]byte(auth))
+		req.Header.Set("Authorization", "Basic "+encoded)
+	}
+	return rt.base.RoundTrip(req)
+}
+
 // NewPrometheusClient creates a new Prometheus client
-func NewPrometheusClient(endpoint string) *PrometheusClient {
+// If username and password are provided in config, Basic Auth will be used
+func NewPrometheusClient(config PrometheusClientConfig) *PrometheusClient {
+	// 创建带有 Basic Auth 的 HTTP Client（如果需要）
+	var roundTripper http.RoundTripper
+	if config.Username != "" || config.Password != "" {
+		roundTripper = &basicAuthRoundTripper{
+			username: config.Username,
+			password: config.Password,
+			base:     http.DefaultTransport,
+		}
+	}
+
 	client, err := api.NewClient(api.Config{
-		Address: endpoint,
+		Address:      config.Endpoint,
+		RoundTripper: roundTripper,
 	})
 	if err != nil {
 		zap.S().Warnw("Failed to create Prometheus client, will use nil client",
-			"endpoint", endpoint,
+			"endpoint", config.Endpoint,
 			"error", err,
 		)
 		return &PrometheusClient{
 			api:      nil,
-			endpoint: endpoint,
+			endpoint: config.Endpoint,
 		}
 	}
 
 	return &PrometheusClient{
 		api:      v1.NewAPI(client),
-		endpoint: endpoint,
+		endpoint: config.Endpoint,
 	}
 }
 

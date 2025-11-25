@@ -15,6 +15,16 @@ import (
 	"go.uber.org/zap"
 )
 
+// HealthPollerConfig 健康状态轮询器配置
+type HealthPollerConfig struct {
+	TaskUsecase   usecase.ServingTaskUsecase
+	Endpoint      string
+	Job           string
+	PollingPeriod time.Duration
+	Username      string
+	Password      string
+}
+
 // HealthPoller 健康状态轮询器
 type HealthPoller struct {
 	promClient    *metrics.PrometheusClient
@@ -29,18 +39,17 @@ type HealthPoller struct {
 }
 
 // NewHealthPoller 创建健康状态轮询器
-func NewHealthPoller(
-	taskUsecase usecase.ServingTaskUsecase,
-	endpoint string,
-	job string,
-	pollingPeriod time.Duration,
-) *HealthPoller {
+func NewHealthPoller(config HealthPollerConfig) *HealthPoller {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &HealthPoller{
-		promClient:    metrics.NewPrometheusClient(endpoint),
-		taskUsecase:   taskUsecase,
-		job:           job,
-		pollingPeriod: pollingPeriod,
+		promClient: metrics.NewPrometheusClient(metrics.PrometheusClientConfig{
+			Endpoint: config.Endpoint,
+			Username: config.Username,
+			Password: config.Password,
+		}),
+		taskUsecase:   config.TaskUsecase,
+		job:           config.Job,
+		pollingPeriod: config.PollingPeriod,
 		ctx:           ctx,
 		cancel:        cancel,
 	}
@@ -211,18 +220,19 @@ func (s *Service) initHealthPoller(cfg *config.Configuration) error {
 		return nil
 	}
 
-	job := cfg.InferCenter.Prometheus.Job
 	pollingPeriod := cfg.InferCenter.Prometheus.PollingPeriod
 	if pollingPeriod == 0 {
 		pollingPeriod = 30 * time.Second // 默认30秒
 	}
 
-	s.healthPoller = NewHealthPoller(
-		s.taskMgr,
-		cfg.InferCenter.Prometheus.Endpoint,
-		job,
-		pollingPeriod,
-	)
+	s.healthPoller = NewHealthPoller(HealthPollerConfig{
+		TaskUsecase:   s.taskMgr,
+		Endpoint:      cfg.InferCenter.Prometheus.Endpoint,
+		Job:           cfg.InferCenter.Prometheus.Job,
+		PollingPeriod: pollingPeriod,
+		Username:      cfg.InferCenter.Prometheus.Username,
+		Password:      cfg.InferCenter.Prometheus.Password,
+	})
 
 	return nil
 }
