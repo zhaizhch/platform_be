@@ -12,6 +12,7 @@ import (
 	pbjob "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
 
+	cmap "github.com/orcaman/concurrent-map/v2"
 	"github.com/stretchr/testify/mock"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/wait"
@@ -299,13 +300,13 @@ func (suite *ComputingQuotaManagerSuite) TestRestoreQueue() {
 	volcanoQueue := suite.manager.resourceClient.(*client.FakeResourceClient).QueueList[0]
 	volcanoQueue.Name = "00000000-0000-0000-0000-000000000004"
 	volcanoQueue.Spec.Parent = "00000000-0000-0000-0000-000000000003"
+	gpu := cmap.New[client.GPURes]()
+	gpu.Set("A100", client.GPURes{
+		Name:  "A100",
+		Cores: 8,
+	})
 	volcanoQueue.Spec.Deserved = client.GetResourceList(&client.ResourceSpec{
-		Gpu: []client.GPURes{
-			{
-				Name:  "A100",
-				Cores: 4,
-			},
-		},
+		Gpu:       gpu,
 		MemoryMiB: 800,
 		Cpu:       80,
 	})

@@ -9,6 +9,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
+	cmap "github.com/orcaman/concurrent-map/v2"
 	"go.uber.org/zap"
 	v1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
@@ -31,34 +32,41 @@ type GPURes struct {
 type ResourceSpec struct {
 	// for platform/organization/project levels' queue, there might multiple gpu card types
 	// for the same gpu card type, the value is the sum value from multiple quotas
-	Gpu []GPURes
+	Gpu cmap.ConcurrentMap[string, GPURes]
 	// for platform/organization/project levels' queue, the cpu and memory are the sum value from multiple quotas
 	Cpu       int //nolint // cpu is the sum value from multiple quotas
 	MemoryMiB int64
 }
 
+// NewResourceSpec create a new ResourceSpec instance
+func NewResourceSpec() *ResourceSpec {
+	return &ResourceSpec{
+		Gpu: cmap.New[GPURes](),
+	}
+}
+
 // Add  two ResourceSpec together and return a new ResourceSpec
 func Add(addend1, addend2 *ResourceSpec) ResourceSpec {
 	var res ResourceSpec
-	r1GpuMap := make(map[v1.ResourceName]int)
-	r2GpuMap := make(map[v1.ResourceName]int)
-	for _, gpu := range addend1.Gpu {
-		r1GpuMap[gpu.Name] += gpu.Cores
-	}
-	for _, gpu := range addend2.Gpu {
-		r2GpuMap[gpu.Name] += gpu.Cores
-	}
-	for gpuName, cores := range r2GpuMap {
-		r1GpuMap[gpuName] += cores
-	}
-	for resourceName, gpuCores := range r1GpuMap {
-		res.Gpu = append(res.Gpu, GPURes{
-			Name:  resourceName,
-			Cores: gpuCores,
-		})
-	}
+
 	res.Cpu = addend1.Cpu + addend2.Cpu
 	res.MemoryMiB = addend1.MemoryMiB + addend2.MemoryMiB
+
+	// 合并 GPU 资源
+	res.Gpu = cmap.New[GPURes]()
+	addend1.Gpu.IterCb(func(key string, val GPURes) {
+		res.Gpu.Set(key, val)
+	})
+	addend2.Gpu.IterCb(func(key string, val GPURes) {
+		if v, ok := res.Gpu.Get(key); ok {
+			// 同名 GPU 累加 Cores
+			v.Cores += val.Cores
+			res.Gpu.Set(key, v)
+		} else {
+			res.Gpu.Set(key, val)
+		}
+	})
+
 	return res
 }
 
@@ -66,10 +74,16 @@ func Add(addend1, addend2 *ResourceSpec) ResourceSpec {
 func (r *ResourceSpec) AddPbResourceSpec(resourceSpec *pbcommon.ComputingResourceSpec, resourceName v1.ResourceName) {
 	r.Cpu += int(resourceSpec.CpuCores)
 	r.MemoryMiB += resourceSpec.HostMemMib
-	r.Gpu = append(r.Gpu, GPURes{
-		Name:  resourceName,
-		Cores: int(resourceSpec.AcceleratorCount),
-	})
+	if r.Gpu.Has(resourceName.String()) {
+		gpuRes, _ := r.Gpu.Get(resourceName.String())
+		gpuRes.Cores += int(resourceSpec.AcceleratorCount)
+		r.Gpu.Set(resourceName.String(), gpuRes)
+	} else {
+		r.Gpu.Set(resourceName.String(), GPURes{
+			Name:  resourceName,
+			Cores: int(resourceSpec.AcceleratorCount),
+		})
+	}
 }
 
 // IsEqual compare two ResourceSpec, return true if equal
@@ -242,11 +256,9 @@ func GetResourceList(resSpec *ResourceSpec) v1.ResourceList {
 
 		resList[v1.ResourceCPU] = resource.MustParse(strconv.Itoa(resSpec.Cpu))
 		resList[v1.ResourceMemory] = resource.MustParse(strconv.FormatInt(resSpec.MemoryMiB, 10) + "Mi")
-		for _, gpuRes := range resSpec.Gpu {
-			if gpuRes.Name != "" {
-				resList[gpuRes.Name] = resource.MustParse(strconv.Itoa(gpuRes.Cores))
-			}
-		}
+		resSpec.Gpu.IterCb(func(_ string, val GPURes) {
+			resList[val.Name] = resource.MustParse(strconv.Itoa(val.Cores))
+		})
 
 		return resList
 	}
