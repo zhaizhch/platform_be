@@ -776,21 +776,26 @@ func convertInferServices2InUseModels(
 
 	var servedNameMap map[string]struct{}
 	results := make([]*pb.InUseModel, 0, len(_list))
-	if detailsModel {
+	if !detailsModel {
 		servedNameMap = make(map[string]struct{}, len(units))
 	}
 	for _, st := range _list {
-		if detailsModel && st.ModelInfo != nil {
+		// 详情模式全部返回
+		if detailsModel {
+			result := st.ToDTOOInUseModel(detailsModel)
+			result.ModelName = id2ModelUnitInfo[st.ModelInfo.ID.String()].Name
+			results = append(results, result)
+			continue
+		}
+
+		// 简略模式，去重返回
+		if st.ModelInfo != nil {
 			if _, ok := servedNameMap[st.ModelInfo.ServedName]; !ok {
 				servedNameMap[st.ModelInfo.ServedName] = struct{}{}
 				result := st.ToDTOOInUseModel(detailsModel)
 				result.ModelName = id2ModelUnitInfo[st.ModelInfo.ID.String()].Name
 				results = append(results, result)
 			}
-		} else {
-			result := st.ToDTOOInUseModel(detailsModel)
-			result.ModelName = id2ModelUnitInfo[st.ModelInfo.ID.String()].Name
-			results = append(results, result)
 		}
 	}
 
