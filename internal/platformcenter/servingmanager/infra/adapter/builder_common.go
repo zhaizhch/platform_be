@@ -74,7 +74,8 @@ func buildCommonParams(ctx *ServingContext) (map[string]any, error) {
 		"task_epoch": fmt.Sprintf("%d", ctx.Task.Epoch),
 
 		// 队列ID
-		"queue_id": ctx.Task.Resources.QueueID.String(),
+		"queue_id":            ctx.Task.Resources.QueueID.String(),
+		"priority_class_name": types.GetPriorityClassName(ctx.Task.Resources.Priority),
 	}
 
 	return params, nil

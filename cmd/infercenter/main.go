@@ -156,41 +156,69 @@ func createConnectionOrDie(copts *client.ResourceClientOptions) *grpc.ClientConn
 	return platformConn
 }
 
-func main() {
-	args := NewServerOptions()
-	args.AddFlags(pflag.CommandLine)
-	pflag.Parse()
-
+// buildServerOptions 构建服务器选项
+func buildServerOptions(args *Arguments) server.Options {
 	authBuilder := authFuncBuilder
 	if args.DisableAuth {
 		authBuilder = nil
 	}
 
-	var opts server.Options
-	opts.Name = "infercenter"
-	opts.BindingHost = args.BindingHost
-	opts.ServicePort = args.ServicePort
-	opts.MonitorPort = args.MonitorPort
-	opts.GatewayPort = args.GatewayPort
-	opts.ConfigPath = args.ConfigPath
-	opts.EnableComponentDB = true
-	opts.EnableComponentMQ = true
-	opts.EnableGateway = true
-	opts.AuthFuncBuilder = authBuilder
-	opts.LogLevel = zapcore.Level(args.LogLevel) //nolint:gosec // 后面会校验
-
-	// 配置HTTP header到gRPC请求字段的映射，确保认证信息正确传递
-	opts.ExtractIncomingMetadataFields = server.DefaultExtractIncomingMetadataFields
-
-	opts.ResourceClientOptions = &client.ResourceClientOptions{
-		Master:         args.Master,
-		KubeConfig:     args.KubeConfig,
-		FakeK8S:        args.FakeK8SClient,
-		CenterEndpoint: args.CenterEndpoint,
-		FakeCenter:     args.FakeCenterClient,
-		FakeQMClient:   args.FakeQuotaManagerClient,
-		QmClient:       nil, // 这里传nil，因为infercenter启动阶段不依赖
+	opts := server.Options{
+		Name:                          "infercenter",
+		BindingHost:                   args.BindingHost,
+		ServicePort:                   args.ServicePort,
+		MonitorPort:                   args.MonitorPort,
+		GatewayPort:                   args.GatewayPort,
+		ConfigPath:                    args.ConfigPath,
+		EnableComponentDB:             true,
+		EnableComponentMQ:             true,
+		EnableGateway:                 true,
+		AuthFuncBuilder:               authBuilder,
+		LogLevel:                      zapcore.Level(args.LogLevel), //nolint:gosec // 后面会校验
+		ExtractIncomingMetadataFields: server.DefaultExtractIncomingMetadataFields,
+		ResourceClientOptions: &client.ResourceClientOptions{
+			Master:         args.Master,
+			KubeConfig:     args.KubeConfig,
+			FakeK8S:        args.FakeK8SClient,
+			CenterEndpoint: args.CenterEndpoint,
+			FakeCenter:     args.FakeCenterClient,
+			FakeQMClient:   args.FakeQuotaManagerClient,
+			QmClient:       nil, // 这里传nil，因为infercenter启动阶段不依赖
+		},
 	}
+
+	return opts
+}
+
+// initializeService 初始化推理服务
+func initializeService(
+	factory *runtime.FactoryWithAdapter,
+	comps components.PlatformComponents,
+	platformConn *grpc.ClientConn,
+	qmEndpoint string,
+) (*infsvc.Service, error) {
+	svc, err := infsvc.NewService(factory, comps, platformConn, qmEndpoint)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create onlineinference manager service: %w", err)
+	}
+	return svc.(*infsvc.Service), nil
+}
+
+// setupShutdownHandler 设置关闭处理器
+func setupShutdownHandler(leaderMgr *leaderElectionManager) {
+	go func() {
+		<-leaderMgr.shutdownChan
+		zap.S().Info("Received shutdown signal due to leadership loss, exiting...")
+		os.Exit(0)
+	}()
+}
+
+func main() {
+	args := NewServerOptions()
+	args.AddFlags(pflag.CommandLine)
+	pflag.Parse()
+
+	opts := buildServerOptions(args)
 	platformConn := createConnectionOrDie(opts.ResourceClientOptions)
 
 	infercenter, err := server.NewPlatformServer(&opts)
@@ -198,49 +226,42 @@ func main() {
 		panic(err)
 	}
 
-	// 在 NewPlatformServer 之后获取配置
 	cfg := config.GetConfig()
 	if cfg != nil {
-		// 合并配置
 		mergeConfigWithArgs(args, cfg)
 	}
+
 	factory, err := runtime.NewFactoryWithAdapter(args.TemplatePath)
 	if err != nil {
 		zap.S().Panic("failed to initialize template factory: %v", err)
 	}
 
-	// 创建推理服务，初始状态为非leader
 	qmEndpoint := args.QuotaManagerEndpoint
 	if args.FakeQuotaManagerClient {
 		qmEndpoint = ""
 	}
-	inferService, err := infsvc.NewService(factory, infercenter.GetComponents(), platformConn, qmEndpoint)
+
+	inferService, err := initializeService(factory, infercenter.GetComponents(), platformConn, qmEndpoint)
 	if err != nil {
-		zap.S().Panic("failed to create onlineinference manager service: %v", err)
+		zap.S().Panic("%v", err)
 	}
 
 	infercenter.RegisterService(inferService)
 
-	// 初始化健康状态轮询器（在主节点启动时会自动启动）
 	if cfg != nil {
-		svc, ok := inferService.(*infsvc.Service)
-		if ok {
-			if err := svc.InitHealthPoller(cfg); err != nil {
-				zap.S().Warnf("Failed to initialize health poller: %v", err)
-			}
+		if err := inferService.InitHealthPoller(cfg); err != nil {
+			zap.S().Warnf("Failed to initialize health poller: %v", err)
 		}
 	}
 
-	// 创建选主管理器
 	leaderMgr := &leaderElectionManager{
 		shutdownChan: make(chan struct{}),
-		inferService: inferService.(*infsvc.Service),
+		inferService: inferService,
 	}
 	if err := setupLeaderElection(args, infercenter, leaderMgr, cfg); err != nil {
 		zap.S().Panic("failed to setup leader election: %v", err)
 	}
 
-	// 将选主管理器作为Runner添加到服务器
 	if leaderMgr.leaderManager != nil {
 		infercenter.AddRunner(leaderMgr)
 	}
@@ -255,12 +276,6 @@ func main() {
 		"leader-election-enabled", !args.DisableLeaderElection,
 	).Info("starting infercenter with arguments")
 
-	// 在goroutine中监听从主变成备的信号，为了防止脑裂直接退出
-	go func() {
-		<-leaderMgr.shutdownChan
-		zap.S().Info("Received shutdown signal due to leadership loss, exiting...")
-		os.Exit(0)
-	}()
-
+	setupShutdownHandler(leaderMgr)
 	infercenter.Serve()
 }

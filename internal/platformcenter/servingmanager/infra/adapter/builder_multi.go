@@ -41,6 +41,13 @@ func (a *MultiNodeBuilder) BuildObjects(ctx *ServingContext) ([]types.WrappedK8s
 	}
 	RayCluster.Namespace = ctx.Namespace
 
+	// 如果用户自定义了ray版本，则从Task的UserEnv中DL_RAY_VERSION中获得
+	if ctx.Task.ServingConfig != nil && len(ctx.Task.ServingConfig.UserEnvs) > 0 {
+		if version, ok := ctx.Task.ServingConfig.UserEnvs["DL_RAY_VERSION"]; ok {
+			RayCluster.Spec.Template.Spec.RayVersion = version
+		}
+	}
+
 	// 2. 配置HeadGroup
 	if err := a.configureGroup(ctx, &RayCluster.Spec.Template.Spec.HeadGroupSpec.Template.Spec, "head"); err != nil {
 		return nil, fmt.Errorf("failed to configure head group: %w", err)
@@ -57,12 +64,7 @@ func (a *MultiNodeBuilder) BuildObjects(ctx *ServingContext) ([]types.WrappedK8s
 	RayCluster.Spec.Template.Spec.WorkerGroupSpecs[0].MinReplicas = &workerReplicas
 	RayCluster.Spec.Template.Spec.WorkerGroupSpecs[0].MaxReplicas = &workerReplicas
 
-	// 设置priorityClassName
-	className := types.GetPriorityClassName(ctx.Task.Resources.Priority)
-	if className != "" {
-		RayCluster.Spec.Template.Spec.HeadGroupSpec.Template.Spec.PriorityClassName = className
-		RayCluster.Spec.Template.Spec.WorkerGroupSpecs[0].Template.Spec.PriorityClassName = className
-	}
+	// 设置priorityClassName（已经在template里设置了，这里不需要再设置）
 
 	// 5. 设置实例数量
 	RayCluster.Spec.Replicas = &ctx.Task.DesiredReplicas

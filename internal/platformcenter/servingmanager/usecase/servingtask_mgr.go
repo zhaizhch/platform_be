@@ -2020,7 +2020,7 @@ func (s *servingTaskMgr) UpdateInstanceHealthStatus(
 	// - 如果有健康实例且无不健康实例：健康 (1)
 	// - 如果有不健康实例：不健康 (2) 或降级 (3)
 	// - 如果没有任何实例：未知 (0)
-	var healthStatus int32 = int32(api.ServingHealthStatusUnknown)
+	var healthStatus int32
 
 	totalInstances := healthyCount + unhealthyCount
 	if totalInstances == 0 {
