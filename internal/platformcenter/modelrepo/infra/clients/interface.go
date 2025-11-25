@@ -149,13 +149,14 @@ type WorkerClient interface {
 	//   - revisionID: 版本ID
 	//   - readmeFilename: README文件名（可选，默认为"README.md"）
 	// 返回:
+	//   - []byte: 响应体内容（JSON格式）
 	//   - error: 错误信息，如果成功则为nil
 	CompleteUpload(
 		ctx context.Context,
 		header *common.Header,
 		modelID, revisionID *types.UUID,
 		readmeFilename string,
-	) error
+	) ([]byte, error)
 }
 
 // ExternalClient 统一的外部服务客户端接口

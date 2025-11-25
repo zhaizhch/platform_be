@@ -356,4 +356,19 @@ type ModelRevisionRepo interface {
 		tx *gorm.DB,
 		modelID types.UUID,
 	) ([]string, error)
+
+	// GetSourceFileStoragePath 根据 source ID 获取文件存储路径
+	// 通过 source ID 查询对应的 FileStoragePath
+	// 参数:
+	//   - ctx: 上下文
+	//   - tx: 数据库连接或事务实例
+	//   - sourceID: source 的 UUID
+	// 返回:
+	//   - string: 文件存储路径（相对路径）
+	//   - error: 查询失败时的错误信息
+	GetSourceFileStoragePath(
+		ctx context.Context,
+		tx *gorm.DB,
+		sourceID types.UUID,
+	) (string, error)
 }

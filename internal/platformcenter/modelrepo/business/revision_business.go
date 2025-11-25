@@ -2,6 +2,7 @@ package business
 
 import (
 	"context"
+	"encoding/json"
 	stderrors "errors"
 	"fmt"
 	"strings"
@@ -613,6 +614,25 @@ func (b *modelRevisionBusiness) CreateModelRevision(
 	transaction3Err := b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// 调用 worker/工单系统（外部服务调用，不在事务内）
 		var callErr error
+		// 获取 source 的 FileStoragePath（仅对 MANUAL_UPLOAD 方式）
+		var sourceFileStoragePath string
+		if req.Revision.ImportMethod == types.ImportMethodManualUpload && revisionEntity.SourceID != nil {
+			// 通过 repo 层获取 source 的 FileStoragePath
+			var getPathErr error
+			sourceFileStoragePath, getPathErr = b.revisionRepo.GetSourceFileStoragePath(
+				ctx,
+				tx,
+				*revisionEntity.SourceID,
+			)
+			if getPathErr != nil {
+				logger.Warnf("Failed to get source FileStoragePath: revisionID=%s, sourceID=%s, error=%v",
+					revisionEntity.ID.String(), revisionEntity.SourceID.String(), getPathErr)
+			} else {
+				logger.Debugf("Retrieved source FileStoragePath: revisionID=%s, sourceID=%s, path=%s",
+					revisionEntity.ID.String(), revisionEntity.SourceID.String(), sourceFileStoragePath)
+			}
+		}
+
 		importResult, callErr = b.callWorkerOrTicketSystem(
 			ctx,
 			header,
@@ -621,6 +641,7 @@ func (b *modelRevisionBusiness) CreateModelRevision(
 			revisionEntity.ID,
 			revisionEntity.TotalSize,
 			modelEntity,
+			sourceFileStoragePath,
 		)
 		if callErr != nil {
 			logger.Errorf("Failed to call worker/ticket system: revisionID=%s, error=%v",
@@ -667,7 +688,6 @@ func (b *modelRevisionBusiness) CreateModelRevision(
 		// 将 importResult 信息添加到 response（如果有）
 		if importResult != nil {
 			if importResult.TicketID != "" {
-				// TODO: 如果需要返回 ticketID，可以添加到 response
 				logger.Infof("Ticket created: revisionID=%s, ticketID=%s",
 					revisionEntity.ID.String(), importResult.TicketID)
 			}
@@ -2036,6 +2056,402 @@ func (b *modelRevisionBusiness) RedownloadRevision(ctx context.Context, req *api
 	return nil
 }
 
+// RemanualUpload 重新手动上传
+// 将 revision 的状态改为 IMPORTING，用于重新触发手动上传流程
+// 与 RedownloadRevision 类似，但不调用 worker，而是调用 ticket manager 创建工单
+//
+//nolint:gocyclo,funlen // 函数包含复杂的重新手动上传逻辑，包括状态检查和工单创建，复杂度较高但逻辑清晰
+func (b *modelRevisionBusiness) RemanualUpload(
+	ctx context.Context,
+	req *api.RemanualUploadRequest,
+) (*api.RemanualUploadResponse, error) {
+	if req == nil {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "remanual upload request is nil")
+	}
+
+	if req.ModelID == "" {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "model id is empty")
+	}
+	if req.RevisionID == "" {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "revision id is empty")
+	}
+
+	// 解析UUID并验证格式
+	revisionUUID, parseRevisionUUIDErr := types.ParseUUID(req.RevisionID)
+	if parseRevisionUUIDErr != nil {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid revision id: %v", parseRevisionUUIDErr)
+	}
+
+	modelUUID, parseModelUUIDErr := types.ParseUUID(req.ModelID)
+	if parseModelUUIDErr != nil {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid model id: %v", parseModelUUIDErr)
+	}
+
+	// 检查模型版本是否存在
+	entity, getRevisionErr := b.revisionRepo.GetModelRevisionByID(ctx, b.db, &revisionUUID)
+	if getRevisionErr != nil {
+		if stderrors.Is(getRevisionErr, domain.ErrEntityNotFound) {
+			return nil, errors.NewRPCErrorf(codes.ModelRepoRevisionNotFound, "model revision not found")
+		}
+		return nil, errors.NewRPCErrorf(
+			codes.ModelRepoRevisionGetFailed,
+			"failed to get model revision: %v",
+			getRevisionErr,
+		)
+	}
+
+	// 验证revision是否属于指定的model
+	if entity.ModelID != modelUUID {
+		return nil, errors.NewRPCErrorf(
+			codes.ModelRepoRevisionNotFound,
+			"revision %s does not belong to model %s",
+			req.RevisionID,
+			req.ModelID,
+		)
+	}
+
+	// 检查版本状态：不能是 AVAILABLE、IMPORTING、DELETING
+	if entity.State == string(types.RevisionStateAvailable) {
+		return nil, errors.NewRPCErrorf(
+			codes.ModelRepoRevisionStateInvalid,
+			"revision is already available, cannot re-upload",
+		)
+	}
+	if entity.State == string(types.RevisionStateImporting) {
+		return nil, errors.NewRPCErrorf(
+			codes.ModelRepoRevisionStateInvalid,
+			"revision is currently importing, cannot re-upload",
+		)
+	}
+	if entity.State == string(types.RevisionStateDeleting) {
+		return nil, errors.NewRPCErrorf(
+			codes.ModelRepoRevisionStateInvalid,
+			"revision is currently being deleted, cannot re-upload",
+		)
+	}
+
+	// 获取 header（用于创建工单）
+	header, ok := types.HeaderFromContext(ctx)
+	if !ok {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
+	}
+
+	// 获取模型信息以检查模型状态
+	modelEntity, getModelErr := b.modelRepo.GetModelByID(ctx, b.db, &modelUUID)
+	if getModelErr != nil {
+		if stderrors.Is(getModelErr, domain.ErrEntityNotFound) {
+			return nil, errors.NewRPCErrorf(codes.ModelRepoModelNotFound, "model not found")
+		}
+		return nil, errors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "failed to get model: %v", getModelErr)
+	}
+
+	// 验证模型状态：模型不能是下载中或删除中
+	if modelEntity.State == string(types.ModelStateImporting) {
+		return nil, errors.NewRPCErrorf(
+			codes.ModelRepoRevisionStateInvalid,
+			"model is currently importing, cannot re-upload revision",
+		)
+	}
+	if modelEntity.State == string(types.ModelStateDeleting) {
+		return nil, errors.NewRPCErrorf(
+			codes.ModelRepoRevisionStateInvalid,
+			"model is currently being deleted, cannot re-upload revision",
+		)
+	}
+
+	logger := trace.GetLogger(ctx)
+	logger.Infof("RemanualUpload: modelID=%s, revisionID=%s, currentState=%s",
+		modelUUID.String(), revisionUUID.String(), entity.State)
+
+	// 准备工单创建所需的信息
+	// 获取 source 的 FileStoragePath（实际存储文件的路径）
+	var sourceFileStoragePath string
+	if entity.SourceID != nil && !entity.SourceID.IsEmpty() {
+		// 通过 repo 层获取 source 的 FileStoragePath
+		var getPathErr error
+		sourceFileStoragePath, getPathErr = b.revisionRepo.GetSourceFileStoragePath(ctx, b.db, *entity.SourceID)
+		if getPathErr != nil {
+			logger.Warnf("Failed to get source FileStoragePath: revisionID=%s, sourceID=%s, error=%v",
+				revisionUUID.String(), entity.SourceID.String(), getPathErr)
+		} else {
+			logger.Debugf("Retrieved source FileStoragePath: revisionID=%s, sourceID=%s, path=%s",
+				revisionUUID.String(), entity.SourceID.String(), sourceFileStoragePath)
+		}
+	}
+
+	// 构造文件路径：使用 source 的 FileStoragePath（相对路径），转换为协议路径
+	// FileStoragePath 是实际存储文件的路径，必须存在，否则报错
+	if sourceFileStoragePath == "" {
+		return nil, errors.NewRPCErrorf(
+			codes.ModelRepoRevisionSourceNotFound,
+			"source FileStoragePath is required for re-manual upload, but not found: revisionID=%s, sourceID=%v",
+			revisionUUID.String(),
+			entity.SourceID,
+		)
+	}
+
+	// 使用 FileStoragePath（相对路径）转换为协议路径（包含 hostpath 头）
+	filePath := mapper.FormatProtocolPathForAPI(sourceFileStoragePath, mapper.ModelPathTypeStorage)
+	logger.Debugf(
+		"Using source FileStoragePath for ticket: relativePath=%s, protocolPath=%s",
+		sourceFileStoragePath,
+		filePath,
+	)
+
+	// 获取文件大小（优先使用 UploadEstimatedSize，如果没有则使用 TotalSize）
+	// 与 create revision 逻辑保持一致：ManualUpload 使用 UploadEstimatedSize
+	var fileSize int64
+	if entity.UploadEstimatedSize != nil && *entity.UploadEstimatedSize > 0 {
+		fileSize = *entity.UploadEstimatedSize
+	} else if entity.TotalSize > 0 {
+		fileSize = entity.TotalSize
+	} else {
+		return nil, errors.NewRPCErrorf(
+			codes.InvalidArguments,
+			"revision has no valid size information (TotalSize=%d, UploadEstimatedSize=%v)",
+			entity.TotalSize, entity.UploadEstimatedSize,
+		)
+	}
+
+	// 构造工单标题和描述
+	title := fmt.Sprintf("模型导入工单 - %s", modelEntity.Name)
+
+	// 处理UploadModelID，可能为nil
+	uploadModelID := ""
+	if entity.UploadModelID != nil {
+		uploadModelID = *entity.UploadModelID
+	}
+
+	description := fmt.Sprintf("模型ID: %s\n版本ID: %s\n预估大小: %d bytes (%.2f MB)\n上传模型ID: %s",
+		modelUUID.String(), revisionUUID.String(), fileSize, float64(fileSize)/(1024*1024), uploadModelID)
+	comment := "通过重新手动上传方式创建模型版本"
+
+	// 在事务中执行：创建工单 → 更新状态
+	var ticketID string
+	txErr := b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// 1. 调用 ticket manager 创建工单（外部服务调用，不在事务内）
+		// 注意：虽然代码在事务内，但 ticket manager 调用是外部服务，实际执行在事务外
+		if b.ticketClient == nil {
+			return errors.NewRPCErrorf(
+				codes.ModelRepoRevisionCreateFailed,
+				"ticket client is not configured, cannot create import ticket",
+			)
+		}
+
+		var createTicketErr error
+		ticketID, createTicketErr = b.ticketClient.CreateModelImportTicket(
+			ctx,
+			header,
+			modelUUID,
+			revisionUUID,
+			filePath,
+			fileSize,
+			title,
+			description,
+			comment,
+		)
+		if createTicketErr != nil {
+			logger.Errorf("Failed to create model import ticket: revisionID=%s, error=%v",
+				revisionUUID.String(), createTicketErr)
+			return errors.NewRPCErrorf(
+				codes.ModelRepoRevisionCreateFailed,
+				"failed to create model import ticket: %v",
+				createTicketErr,
+			)
+		}
+
+		logger.Infof("Model import ticket created successfully: revisionID=%s, ticketID=%s",
+			revisionUUID.String(), ticketID)
+
+		// 2. 工单创建成功后，更新 revision 状态为 IMPORTING（使用条件更新，类似 redownload 逻辑）
+		// 允许从 UNAVAILABLE 变为 IMPORTING，只排除 AVAILABLE 和 DELETING
+		excludeStates := []types.RevisionState{
+			types.RevisionStateAvailable,
+			types.RevisionStateDeleting,
+		}
+
+		updated, updateErr := b.revisionRepo.UpdateRevisionStateIfNotIn(
+			ctx,
+			tx,
+			revisionUUID,
+			types.RevisionStateImporting,
+			excludeStates,
+		)
+		if updateErr != nil {
+			logger.Errorf("Failed to update revision state to IMPORTING: revisionID=%s, error=%v",
+				revisionUUID.String(), updateErr)
+			return errors.NewRPCErrorf(
+				codes.ModelRepoFailOnDBOperations,
+				"failed to update revision state to IMPORTING: %v",
+				updateErr,
+			)
+		}
+
+		if !updated {
+			// 更新失败（RowsAffected == 0），说明当前状态在排除列表中
+			logger.Infof(
+				"Skipping state update: revisionID=%s, attemptedNewState=IMPORTING. Revision is already in excluded state (AVAILABLE or DELETING).",
+				revisionUUID.String(),
+			)
+			// 如果 revision 状态更新被跳过，模型状态更新也应该被跳过
+			logger.Infof(
+				"Skipping model state update: modelID=%s. Model state has already been updated by other process when revision state was set to excluded state.",
+				modelUUID.String(),
+			)
+			return nil
+		}
+
+		logger.Infof(
+			"Updated revision state: revisionID=%s, newState=IMPORTING (using atomic conditional update)",
+			revisionUUID.String(),
+		)
+
+		// 3. 更新模型状态（基于所有版本状态）
+		if updateModelStateErr := b.updateModelStateBasedOnRevisions(ctx, tx, modelUUID); updateModelStateErr != nil {
+			logger.Warnf("Failed to update model state after revision state update: modelID=%s, error=%v",
+				modelUUID.String(), updateModelStateErr)
+			// 不中断流程，模型状态更新失败不应该影响版本状态更新
+			// 但记录警告日志，便于后续排查
+		}
+
+		return nil
+	})
+
+	if txErr != nil {
+		return nil, txErr
+	}
+
+	logger.Infof("RemanualUpload completed successfully: modelID=%s, revisionID=%s, ticketID=%s",
+		modelUUID.String(), revisionUUID.String(), ticketID)
+
+	return &api.RemanualUploadResponse{
+		TicketID: ticketID,
+	}, nil
+}
+
+// CompleteUpload 完成手动上传
+// 转发请求到 worker 的 complete 接口，完成手动上传流程
+// 此接口使用 service token 鉴权，不需要检查用户权限
+//
+//nolint:funlen // 函数包含复杂的完成上传逻辑，但逻辑清晰
+func (b *modelRevisionBusiness) CompleteUpload(
+	ctx context.Context,
+	req *api.CompleteUploadRequest,
+) (*api.CompleteUploadResponse, error) {
+	if req == nil {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "complete upload request is nil")
+	}
+
+	if req.ModelID == "" {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "model id is empty")
+	}
+	if req.RevisionID == "" {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "revision id is empty")
+	}
+
+	// 解析UUID并验证格式
+	revisionUUID, parseRevisionUUIDErr := types.ParseUUID(req.RevisionID)
+	if parseRevisionUUIDErr != nil {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid revision id: %v", parseRevisionUUIDErr)
+	}
+
+	modelUUID, parseModelUUIDErr := types.ParseUUID(req.ModelID)
+	if parseModelUUIDErr != nil {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid model id: %v", parseModelUUIDErr)
+	}
+
+	// 获取 header（用于转发到 worker）
+	header, ok := types.HeaderFromContext(ctx)
+	if !ok {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
+	}
+
+	logger := trace.GetLogger(ctx)
+	logger.Infof("CompleteUpload: modelID=%s, revisionID=%s",
+		modelUUID.String(), revisionUUID.String())
+
+	// 处理 readme_filename（可选）
+	readmeFilename := "README.md"
+	if req.ReadmeFilename != nil && *req.ReadmeFilename != "" {
+		readmeFilename = *req.ReadmeFilename
+	}
+
+	// 转发请求到 worker
+	responseBody, err := b.workerClient.CompleteUpload(
+		ctx,
+		header,
+		&modelUUID,
+		&revisionUUID,
+		readmeFilename,
+	)
+	if err != nil {
+		logger.Errorf("CompleteUpload failed: %v", err)
+		return nil, errors.NewRPCErrorf(
+			codes.ModelRepoRevisionUploadFailed,
+			"failed to complete upload: %v",
+			err,
+		)
+	}
+
+	// 检查响应体是否为空
+	if len(responseBody) == 0 {
+		logger.Error("Worker returned empty response body")
+		return nil, errors.NewRPCErrorf(
+			codes.ModelRepoRevisionUploadFailed,
+			"worker returned empty response body",
+		)
+	}
+
+	// 解析 worker 响应
+	var workerResponse struct {
+		Message     string `json:"message"`
+		ModelID     string `json:"model_id"`
+		RevisionID  string `json:"revision_id"`
+		SourceID    string `json:"source_id"`
+		FileCount   int32  `json:"file_count"`
+		TotalSize   int64  `json:"total_size"`
+		StoragePath string `json:"storage_path"`
+	}
+	if err := json.Unmarshal(responseBody, &workerResponse); err != nil {
+		logger.Errorf("Failed to unmarshal worker response: %v, response body: %s", err, string(responseBody))
+		return nil, errors.NewRPCErrorf(
+			codes.ModelRepoRevisionUploadFailed,
+			"failed to parse worker response: %v, response body: %s",
+			err, string(responseBody),
+		)
+	}
+
+	// 验证响应字段的完整性（检查关键字段是否为空）
+	if workerResponse.ModelID == "" {
+		return nil, errors.NewRPCErrorf(
+			codes.ModelRepoRevisionUploadFailed,
+			"worker response missing model_id field",
+		)
+	}
+	if workerResponse.RevisionID == "" {
+		return nil, errors.NewRPCErrorf(
+			codes.ModelRepoRevisionUploadFailed,
+			"worker response missing revision_id field",
+		)
+	}
+	if workerResponse.SourceID == "" {
+		return nil, errors.NewRPCErrorf(
+			codes.ModelRepoRevisionUploadFailed,
+			"worker response missing source_id field",
+		)
+	}
+
+	return &api.CompleteUploadResponse{
+		Message:     workerResponse.Message,
+		ModelID:     workerResponse.ModelID,
+		RevisionID:  workerResponse.RevisionID,
+		SourceID:    workerResponse.SourceID,
+		FileCount:   workerResponse.FileCount,
+		TotalSize:   workerResponse.TotalSize,
+		StoragePath: workerResponse.StoragePath,
+	}, nil
+}
+
 // getSourceVersionFromEntity 从版本实体中获取 source_version
 // 优化嵌套逻辑：优先从已加载的 Source 中获取，否则查询数据库
 // 参数:
@@ -2798,6 +3214,7 @@ type ImportMethodResult struct {
 //   - revisionID: 版本ID
 //   - modelSize: 模型大小
 //   - modelEntity: 模型实体
+//   - sourceFileStoragePath: source 的文件存储路径（相对路径）
 //
 // 返回:
 //   - *ImportMethodResult: 导入方法处理结果
@@ -2811,6 +3228,7 @@ func (b *modelRevisionBusiness) callWorkerOrTicketSystem(
 	modelID, revisionID types.UUID,
 	modelSize int64,
 	modelEntity *domain.ModelEntity,
+	sourceFileStoragePath string,
 ) (*ImportMethodResult, error) {
 	logger := trace.GetLogger(ctx)
 
@@ -2869,8 +3287,23 @@ func (b *modelRevisionBusiness) callWorkerOrTicketSystem(
 			modelID.String(), revisionID.String(), modelSize, float64(modelSize)/(1024*1024), uploadModelID)
 		comment := "通过手动上传方式创建模型版本"
 
-		// 构造文件路径（使用软链接路径）
-		filePath := fmt.Sprintf("/models/%s/%s", modelID.String(), revisionID.String())
+		// 构造文件路径：使用 source 的 FileStoragePath（相对路径），转换为协议路径
+		// FileStoragePath 是实际存储文件的路径，必须存在，否则报错
+		if sourceFileStoragePath == "" {
+			return nil, errors.NewRPCErrorf(
+				codes.ModelRepoRevisionCreateFailed,
+				"source FileStoragePath is required for manual upload, but not found: revisionID=%s",
+				revisionID.String(),
+			)
+		}
+
+		// 使用 FileStoragePath（相对路径）转换为协议路径（包含 hostpath 头）
+		filePath := mapper.FormatProtocolPathForAPI(sourceFileStoragePath, mapper.ModelPathTypeStorage)
+		logger.Debugf(
+			"Using source FileStoragePath for ticket: relativePath=%s, protocolPath=%s",
+			sourceFileStoragePath,
+			filePath,
+		)
 
 		// 创建模型导入工单
 		ticketID, err := b.ticketClient.CreateModelImportTicket(

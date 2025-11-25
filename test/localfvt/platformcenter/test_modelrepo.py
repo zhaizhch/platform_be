@@ -13,6 +13,7 @@ from test.localfvt.utils import header
 import traceback
 import pytest
 import re
+import uuid
 from test.localfvt.utils import(SHARE_SCOPE_PLATFORM, SHARE_SCOPE_ORGANIZATION, SHARE_SCOPE_PROJECT,
                                 SHARE_SCOPE_USER, SHARE_SCOPE_UNKNOWN, OWNER_TYPE_USER, OWNER_TYPE_PROJECT, OWNER_TYPE_ORGANIZATION, OWNER_TYPE_PLATFORM, ORG_UNIT_TYPE_PLATFORM, ORG_UNIT_TYPE_ORGANIZATION, ORG_UNIT_TYPE_PROJECT)
 
@@ -5904,6 +5905,152 @@ class TestModelRepo:
 
         except Exception as e:
             print(f"Error in test_manual_upload_quota_validation: {e}")
+            import traceback
+            traceback.print_exc()
+            raise
+
+    @pytest.mark.smoke
+    @pytest.mark.regression
+    def test_complete_upload_and_remanual_upload(self, ctx, platform_auth_headers):
+        """测试 CompleteUpload 和 RemanualUpload 接口
+        
+        使用测试数据中的 unavailable manual upload revision 进行测试：
+        - revision_id: d1111111-2222-4333-8444-555566667777 (BGE-M3 的 v1.0.1，状态: UNAVAILABLE, import_method: MANUAL_UPLOAD)
+        - model_id: 26dc0915-25fe-4100-a8d9-73ad1edc36d9
+        
+        测试场景：
+        1. CompleteUpload: 完成手动上传，验证返回的文件统计信息
+        2. RemanualUpload: 重新手动上传，验证返回的工单ID
+        """
+        try:
+            print("Starting CompleteUpload and RemanualUpload test...")
+
+            # 启动服务
+            platform_server = ctx.grpc_server("PlatformCenter")
+            platform_server.start(timeout=60)
+            
+            import time
+            time.sleep(2)
+            
+            quota_server = ctx.grpc_server("QuotaManagerServer")
+            quota_server.start(timeout=60)
+            time.sleep(1)
+
+            # 获取 gRPC 客户端
+            grpc_client = platform_server.client(endpoint="grpc", service="ModelService")
+
+            # 导入必要的 protobuf 模块
+            import aipilot.v2.platformcenter.modelrepo.messages_pb2 as modelrepo_pb2
+            import aipilot.v2.common.header_pb2 as header_pb2
+
+            # 获取 service token（参考其他模块的做法）
+            # 从 platform_auth_headers 中获取 Authorization 头，直接作为 token 使用
+            service_token = platform_auth_headers["testuser-3"]['Authorization']
+            
+            # 构建 gRPC 请求头 - 使用 Basic 认证
+            # 参考 test_dataset.py 和 test_serving_internal.py 的实现方式
+            request_header = header_pb2.Header(
+                user=header_pb2.User(id=5),  # testuser-3 的 ID
+                token=service_token,  # 直接使用从 platform_auth_headers 获取的 Authorization 头
+                context=header_pb2.Context(
+                    organization_id="a1b2c3d4-e5f6-4890-abcd-ef1234567890",
+                    project_id="b2c3d4e5-f6a7-4891-bcde-f23456789012"
+                ),
+                trace=header_pb2.Trace(id=str(uuid.uuid4()))
+            )
+
+            # 使用测试数据中的 unavailable manual upload revision
+            # 从 03-models.sql: BGE-M3 的 v1.0.1 (状态: UNAVAILABLE, import_method: MANUAL_UPLOAD)
+            test_model_id = "26dc0915-25fe-4100-a8d9-73ad1edc36d9"
+            test_revision_id = "d1111111-2222-4333-8444-555566667777"
+
+            print(f"\nUsing test data:")
+            print(f"  Model ID: {test_model_id}")
+            print(f"  Revision ID: {test_revision_id} (UNAVAILABLE, MANUAL_UPLOAD)")
+
+            # ========== 测试场景 1: CompleteUpload ==========
+            print("\n" + "="*60)
+            print("Test Scenario 1: CompleteUpload")
+            print("="*60)
+
+            # 构建 CompleteUpload 请求
+            complete_upload_request = modelrepo_pb2.CompleteUploadRequest(
+                header=request_header,
+                model_id=test_model_id,
+                revision_id=test_revision_id,
+                readme_filename="README.md"  # 可选参数
+            )
+
+            print(f"\n=== Calling CompleteUpload ===")
+            print(f"Model ID: {test_model_id}")
+            print(f"Revision ID: {test_revision_id}")
+            print(f"Readme Filename: README.md")
+
+            # 调用 gRPC 接口
+            complete_upload_response = grpc_client.CompleteUpload(complete_upload_request)
+
+            print(f"CompleteUpload Response: {complete_upload_response}")
+
+            # 验证响应
+            assert complete_upload_response is not None, "CompleteUpload response should not be None"
+            assert hasattr(complete_upload_response, 'model_id'), "Response should have model_id field"
+            assert hasattr(complete_upload_response, 'revision_id'), "Response should have revision_id field"
+            assert hasattr(complete_upload_response, 'source_id'), "Response should have source_id field"
+            assert hasattr(complete_upload_response, 'file_count'), "Response should have file_count field"
+            assert hasattr(complete_upload_response, 'total_size'), "Response should have total_size field"
+            assert hasattr(complete_upload_response, 'storage_path'), "Response should have storage_path field"
+
+            # 验证关键字段不为空
+            assert complete_upload_response.model_id != "", "model_id should not be empty"
+            assert complete_upload_response.revision_id != "", "revision_id should not be empty"
+            assert complete_upload_response.source_id != "", "source_id should not be empty"
+
+            print(f"✓ CompleteUpload succeeded:")
+            print(f"  Model ID: {complete_upload_response.model_id}")
+            print(f"  Revision ID: {complete_upload_response.revision_id}")
+            print(f"  Source ID: {complete_upload_response.source_id}")
+            print(f"  File Count: {complete_upload_response.file_count}")
+            print(f"  Total Size: {complete_upload_response.total_size} bytes")
+            print(f"  Storage Path: {complete_upload_response.storage_path}")
+
+            print("\n✓ Test Scenario 1 (CompleteUpload) passed!")
+
+            # ========== 测试场景 2: RemanualUpload ==========
+            print("\n" + "="*60)
+            print("Test Scenario 2: RemanualUpload")
+            print("="*60)
+
+            # 构建 RemanualUpload 请求
+            remanual_upload_request = modelrepo_pb2.RemanualUploadRequest(
+                header=request_header,
+                model_id=test_model_id,
+                revision_id=test_revision_id
+            )
+
+            print(f"\n=== Calling RemanualUpload ===")
+            print(f"Model ID: {test_model_id}")
+            print(f"Revision ID: {test_revision_id}")
+
+            # 调用 gRPC 接口
+            remanual_upload_response = grpc_client.RemanualUpload(remanual_upload_request)
+
+            print(f"RemanualUpload Response: {remanual_upload_response}")
+
+            # 验证响应
+            assert remanual_upload_response is not None, "RemanualUpload response should not be None"
+            assert hasattr(remanual_upload_response, 'ticket_id'), "Response should have ticket_id field"
+
+            # 验证工单ID不为空
+            assert remanual_upload_response.ticket_id != "", "ticket_id should not be empty"
+
+            print(f"✓ RemanualUpload succeeded:")
+            print(f"  Ticket ID: {remanual_upload_response.ticket_id}")
+
+            print("\n✓ Test Scenario 2 (RemanualUpload) passed!")
+            print("\n✓ All CompleteUpload and RemanualUpload tests passed!")
+
+        except Exception as e:
+            print(f"Error in test_complete_upload_and_remanual_upload: {e}")
             import traceback
             traceback.print_exc()
             raise

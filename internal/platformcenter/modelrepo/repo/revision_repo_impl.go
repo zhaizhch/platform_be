@@ -745,6 +745,29 @@ func (r *modelRevisionRepoImpl) GetModelRevisionStates(
 	return revisionStates, nil
 }
 
+// GetSourceFileStoragePath 根据 source ID 获取文件存储路径
+func (r *modelRevisionRepoImpl) GetSourceFileStoragePath(
+	ctx context.Context,
+	tx *gorm.DB,
+	sourceID types.UUID,
+) (string, error) {
+	db := tx
+	if db == nil {
+		db = r.db
+	}
+
+	// 查询 ModelRevisionSourceEntity 获取 FileStoragePath
+	var source domain.ModelRevisionSourceEntity
+	if err := db.WithContext(ctx).Where("id = ?", sourceID).First(&source).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return "", fmt.Errorf("%w: model revision source not found", domain.ErrEntityNotFound)
+		}
+		return "", fmt.Errorf("failed to get model revision source: %w", err)
+	}
+
+	return source.FileStoragePath, nil
+}
+
 // GetModelIDsByRevisionIDs 根据版本ID列表获取对应的模型ID列表
 func (r *modelRevisionRepoImpl) GetModelIDsByRevisionIDs(
 	ctx context.Context,
