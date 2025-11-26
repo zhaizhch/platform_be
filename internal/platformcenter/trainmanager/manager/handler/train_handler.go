@@ -3,14 +3,12 @@ package handler
 
 import (
 	"context"
-	"fmt"
 
 	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/check"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/grpcdial"
-	"gitlab.bjuci.io/platform-be/internal/common/interceptor/authn"
 	"gitlab.bjuci.io/platform-be/internal/common/interceptor/timeout"
 	"gitlab.bjuci.io/platform-be/internal/common/offlinejob/crd"
 	"gitlab.bjuci.io/platform-be/internal/common/runtime"
@@ -528,9 +526,8 @@ func (h *TrainHandler) CreateFineTuneTask(
 		return nil, err
 	}
 	trainEntity.TrainResults.TaskKeyInfo.ID = resp.GetId()
-	token := fmt.Sprintf("%s %s", authn.AuthzBearer, resp.GetTaskApiKey())
-	trainEntity.TrainResults.TaskKeyInfo.TaskAPIKey = token
-	trainEntity.Token = token
+	trainEntity.TrainResults.TaskKeyInfo.TaskAPIKey = resp.GetTaskApiKey()
+	trainEntity.Token = resp.GetTaskApiKey()
 	logger.Infof("[train-service] generate secret successfully: %v", trainEntity.TrainResults.TaskKeyInfo)
 
 	// 3.2 获取vendor
@@ -644,7 +641,7 @@ func (h *TrainHandler) CreateTrainTask(
 		return nil, err
 	}
 	trainEntity.TrainResults.TaskKeyInfo.ID = resp.GetId()
-	trainEntity.TrainResults.TaskKeyInfo.TaskAPIKey = fmt.Sprintf("%s %s", authn.AuthzBearer, resp.GetTaskApiKey())
+	trainEntity.TrainResults.TaskKeyInfo.TaskAPIKey = resp.GetTaskApiKey()
 	logger.Infof("[train-service] generate secret successfully: %v", trainEntity.TrainResults.TaskKeyInfo)
 
 	// 3.2 获取vendor
