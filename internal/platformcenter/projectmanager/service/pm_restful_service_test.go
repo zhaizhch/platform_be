@@ -742,7 +742,7 @@ func (s *RestSvcTestSuite) TestGetOrgUnits() {
 				OrgUnitType: api.OrgUnitTypeProjects,
 			},
 			expectErrCode:   nil,
-			expectResultNum: 1,
+			expectResultNum: 2,
 		},
 		{
 			request: &pb.GetOrgUnitListRequest{
@@ -816,16 +816,13 @@ func (s *RestSvcTestSuite) TestGetQueueList() {
 			expectErrCode:   nil,
 			expectResultNum: 1,
 		},
-		/*
-			todo lxj - there is a bug for such case
-				{
-					request: &pb.GetQueueListRequest{
-						Header: getHeaderOfUser(6, "testuser-4"),
-					},
-					expectErrCode:   nil,
-					expectResultNum: 1,
-				},
-		*/
+		{
+			request: &pb.GetQueueListRequest{
+				Header: getHeaderOfUser(6, "testuser-4"),
+			},
+			expectErrCode:   nil,
+			expectResultNum: 1,
+		},
 		{
 			request: &pb.GetQueueListRequest{
 				Header:  getHeaderOfUser(6, "testuser-4"),

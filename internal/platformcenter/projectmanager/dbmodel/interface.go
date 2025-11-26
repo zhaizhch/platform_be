@@ -51,6 +51,10 @@ type ProjectManagementDBModel interface {
 	GetQueueList(queryParams *api.QueueQuery) ([]*api.QueueInfo, int64, error)
 	// GetQueuesWithIDs get queue list with ID list
 	GetQueuesWithIDs(ids []types.UUID) ([]*api.SimplifiedOrgUnitInfo, error)
+	GetQueuesInOrg(
+		organizationID types.UUID,
+		projectID types.UUID,
+	) (queueIDs []types.UUID, err error)
 
 	// GetMemberList get the user list in the organization / project with query params
 	GetMemberList(orgUnitType string, orgUnitID types.UUID, queryParams *api.MemberQuery) (

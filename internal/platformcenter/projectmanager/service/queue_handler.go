@@ -64,6 +64,14 @@ func (s *PlatformPMService) GetQueueList(
 		if err != nil {
 			return nil, err
 		}
+		if len(orgUnitIDList) == 0 {
+			return &pb.QueueInfoList{
+				Page: &common.PagingInfo{
+					PageSize: queryParams.PageSize,
+					Page:     queryParams.Page,
+				},
+			}, nil
+		}
 		queryParams.CommonQueryParam.IDs = orgUnitIDList
 	}
 

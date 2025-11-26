@@ -409,20 +409,49 @@ func isGlobalAdmin(db *gorm.DB, userID int64) bool {
 	return true
 }
 
+// getOrgUnitIDsWithPermission return the org-units ids that the user has specified permission
+// when returnType is specified, the returned ids are the org-units with this type
 func getOrgUnitIDsWithPermission(
 	db *gorm.DB,
 	userID int64,
 	permissionID int64,
+	returnType string,
 	inManagementMode bool,
 ) ([]types.UUID, error) {
 	orgUnits, err := iaminternal.GetOrgUnitsUserHasPermission(db, userID, permissionID, inManagementMode)
 	if err != nil {
 		return nil, err
 	}
-	resultIDs := make([]types.UUID, len(orgUnits))
-	for index, orgUnit := range orgUnits {
-		resultIDs[index] = orgUnit.ID
+
+	resultIDs := make([]types.UUID, 0, len(orgUnits))
+	dbModel := dbmodel.NewDBModel(db)
+	var ids []types.UUID
+
+	for _, orgUnitHasPermission := range orgUnits {
+		// 型匹配或没有类型限制，直接添加
+		if returnType == "" || orgUnitHasPermission.Type == returnType {
+			resultIDs = append(resultIDs, orgUnitHasPermission.ID)
+			continue
+		}
+
+		// 处理需要获取下级的情况
+		switch {
+		case orgUnitHasPermission.Type == types.OrganizationLevel && returnType == types.ProjectLevel:
+			ids, err = dbModel.GetProjectsInOrg(context.Background(), orgUnitHasPermission.ID)
+		case orgUnitHasPermission.Type == types.OrganizationLevel && returnType == types.QueueLevel:
+			ids, err = dbModel.GetQueuesInOrg(orgUnitHasPermission.ID, types.UUID{})
+		case orgUnitHasPermission.Type == types.ProjectLevel && returnType == types.QueueLevel:
+			ids, err = dbModel.GetQueuesInOrg(types.UUID{}, orgUnitHasPermission.ID)
+		default:
+			continue
+		}
+
+		if err != nil {
+			return nil, err
+		}
+		resultIDs = append(resultIDs, ids...)
 	}
+
 	return resultIDs, nil
 }
 
@@ -468,6 +497,7 @@ func getOrgUnitListUserHasPermission(
 		db,
 		checkReq.userID,
 		apicommon.PermissionIDMap[checkReq.permissionID],
+		checkReq.orgUnit.Type,
 		checkReq.inManagementMode)
 	if err != nil {
 		logMsg := fmt.Sprintf(
@@ -529,17 +559,20 @@ func getStorageKeptPermissionCheck(
 	queryType string,
 ) (orgUnitIDs []types.UUID, err error) {
 	var permissionID apicommon.PlatformPermission
+	checkPermissionOnType := ""
 	switch queryType {
 	case types.MemberStr:
 		permissionID = apicommon.PermissionManageMember
 	case types.ProjectLevel:
 		permissionID = apicommon.PermissionDeleteProject
+		checkPermissionOnType = types.OrganizationLevel
 	}
 
 	orgUnitIDs, err = getOrgUnitIDsWithPermission(
 		db,
 		userID,
 		apicommon.PermissionIDMap[permissionID],
+		checkPermissionOnType,
 		true)
 	if err != nil {
 		logMsg := fmt.Sprintf(
