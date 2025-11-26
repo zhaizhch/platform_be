@@ -545,16 +545,16 @@ class TestProjectManager:
         assert status == 200
         print(f"删除用户成功: {res_body}")
 
-        # 验证用户已成功删除 - todo 待Dataset&InferCenter fix后打开验证
-        #validate_user_deleted(ctx,header_admin,11,True)
-        #organizationID="f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
-        #validate_member_deleted(ctx,header_admin,"organization",organizationID,"testuser-9",False)
-        #projectID_A="1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
-        #projectID_B="a1b2c3d4-e5f6-4789-b0c1-d2e3f4a5b6c7"
-        #validate_member_deleted(ctx,header_admin,"project",projectID_A,"testuser-9",False)
-        #validate_member_deleted(ctx,header_admin,"project",projectID_B,"testuser-9",False)
-        #queueID="9c0d1e2f-3a4b-4567-c8d9-e0f1a2b3c4d5"
-        #validate_member_deleted_in_queue(ctx,header_admin,projectID_B,queueID,"testuser-9")
+        # 验证用户已成功删除
+        validate_user_deleted(ctx,header_admin,11,True)
+        organizationID="f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
+        validate_member_deleted(ctx,header_admin,"organization",organizationID,"testuser-9",False)
+        projectID_A="1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
+        projectID_B="a1b2c3d4-e5f6-4789-b0c1-d2e3f4a5b6c7"
+        validate_member_deleted(ctx,header_admin,"project",projectID_A,"testuser-9",False)
+        validate_member_deleted(ctx,header_admin,"project",projectID_B,"testuser-9",False)
+        queueID="9c0d1e2f-3a4b-4567-c8d9-e0f1a2b3c4d5"
+        validate_member_deleted_in_queue(ctx,header_admin,projectID_B,queueID,"testuser-9")
 
     @pytest.mark.smoke
     def test_pm_failover(self, ctx, platform_auth_headers):

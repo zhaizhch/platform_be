@@ -192,7 +192,10 @@ func (dbm *pmcDBModel) RemoveMember(
 
 		// remove member's relation with the orgUnit
 		relationDeleteQuery := tx.Model(&api.UserPeerRelation{}).
-			Where("peer_id IN ? AND user_id = ?", orgUnitIDs, userID)
+			Where("user_id = ?", userID)
+		if len(orgUnitIDs) > 0 {
+			relationDeleteQuery = relationDeleteQuery.Where("peer_id IN ? ", orgUnitIDs)
+		}
 		if orgUnitType != "" {
 			relationDeleteQuery = relationDeleteQuery.Where("peer_type = ?", orgUnitType)
 		}
