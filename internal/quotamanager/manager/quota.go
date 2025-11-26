@@ -407,6 +407,10 @@ func hasSufficientResources(parentAvailable *pbcenter.QuotaResponse, childReques
 	if err := parentAvailableQuota.HasEnoughQuota(childRequestQuota); err != nil {
 		return err
 	}
+	// 创建队列时无需检测存储配额
+	if childRequest.EntityType == types.QueueLevel {
+		return nil
+	}
 	// parentAvailableQuota has enough storage quota for childRequest
 	parentAvailableStorageQuota := parentAvailable.StorageQuota
 	childRequestStorageQuota := childRequest.QuotaInfo.StorageQuota
