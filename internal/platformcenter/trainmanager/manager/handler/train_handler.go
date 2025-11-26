@@ -3,12 +3,14 @@ package handler
 
 import (
 	"context"
+	"fmt"
 
 	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/check"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/grpcdial"
+	"gitlab.bjuci.io/platform-be/internal/common/interceptor/authn"
 	"gitlab.bjuci.io/platform-be/internal/common/interceptor/timeout"
 	"gitlab.bjuci.io/platform-be/internal/common/offlinejob/crd"
 	"gitlab.bjuci.io/platform-be/internal/common/runtime"
@@ -516,7 +518,6 @@ func (h *TrainHandler) CreateFineTuneTask(
 	trainID := types.NewUUID()
 	trainEntity := manager.BuildEntityFromFineTuneRequest(req)
 	trainEntity.TrainID = trainID
-	var token string
 	if trainEntity, err = h.CheckFineTuneResource(ctx, req, trainEntity); err != nil {
 		logger.Errorf("[train-service] check train resource failed: %v", err)
 		return nil, err
@@ -527,7 +528,9 @@ func (h *TrainHandler) CreateFineTuneTask(
 		return nil, err
 	}
 	trainEntity.TrainResults.TaskKeyInfo.ID = resp.GetId()
-	trainEntity.TrainResults.TaskKeyInfo.TaskAPIKey = resp.GetTaskApiKey()
+	token := fmt.Sprintf("%s %s", authn.AuthzBearer, resp.GetTaskApiKey())
+	trainEntity.TrainResults.TaskKeyInfo.TaskAPIKey = token
+	trainEntity.Token = token
 	logger.Infof("[train-service] generate secret successfully: %v", trainEntity.TrainResults.TaskKeyInfo)
 
 	// 3.2 获取vendor
@@ -565,9 +568,7 @@ func (h *TrainHandler) CreateFineTuneTask(
 	trainEntity.TrainResults.Location = crd.BuildOutputLocation(req.GetHeader(), trainID.String())
 	logger.Infof("[train-service] get runtime successfully: %+v", trainEntity.TrainResults)
 
-	// 4 构建实体 落盘init状态
-	trainEntity.Token = token
-
+	// 4 构建实体 落盘Pending状态
 	// 4.1 组装yaml
 	pytorchJob, secret, err := buildFineTuneJobCR(req, trainEntity, h.factory, machineModel)
 	if err != nil {
@@ -643,7 +644,7 @@ func (h *TrainHandler) CreateTrainTask(
 		return nil, err
 	}
 	trainEntity.TrainResults.TaskKeyInfo.ID = resp.GetId()
-	trainEntity.TrainResults.TaskKeyInfo.TaskAPIKey = resp.GetTaskApiKey()
+	trainEntity.TrainResults.TaskKeyInfo.TaskAPIKey = fmt.Sprintf("%s %s", authn.AuthzBearer, resp.GetTaskApiKey())
 	logger.Infof("[train-service] generate secret successfully: %v", trainEntity.TrainResults.TaskKeyInfo)
 
 	// 3.2 获取vendor
