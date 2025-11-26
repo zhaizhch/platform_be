@@ -987,34 +987,23 @@ func buildServingTaskScaleParams(req *pb.ScaleServingTaskRequest, task *api.Serv
 	if cancelScale {
 		task.LastReplicas = nil
 	} else {
-		// 1. 从现有任务信息构建当前的副本配置信息
-		currentScaleInfo := buildCurrentScaleInfo(task)
-
 		// 2. 检查是否真正改变了scale info
-		if isScaleInfoUnchanged(currentScaleInfo, req.Demand, task.DeployMode) {
-			return errors.NewRPCError(
+		if err := updateScaleInfo(req.Demand, task); err != nil {
+			return err
+		}
+	}
+
+	// 4. 校验部署模式与资源配置的匹配性
+	if task.DesiredReplicas <= 0 {
+		_, err := usecase.ValidateResourceDemand(api.ServingDeployMode(task.DeployMode), task.Resources)
+		if err != nil {
+			return errors.NewRPCErrorf(
 				codes.ScaleFailedByValidation,
-				"scale parameters are unchanged, no scaling operation needed",
+				"invalid resource demand for deploy mode: %d",
+				task.DeployMode,
 			)
 		}
-
-		// 3. 保存当前副本配置为LastReplicas
-		task.LastReplicas = currentScaleInfo
 	}
-
-	// 4. 更新任务的期望副本数为新的目标值
-	task.DesiredReplicas = req.Demand.Replicas
-
-	// 5. 根据部署模式更新P/D角色的副本数
-	switch api.ServingDeployMode(task.DeployMode) {
-	case api.ServingDeployModeXpYdMulti, api.ServingDeployModeXpYdPool:
-		if task.Resources != nil && task.Resources.Roleset != nil {
-			task.Resources.Roleset.PReplicas = req.Demand.PReplicas
-			task.Resources.Roleset.DReplicas = req.Demand.DReplicas
-		}
-	}
-
-	// 6. 校验部署模式与资源配置的匹配性
 	_, err := usecase.ValidateResourceDemand(api.ServingDeployMode(task.DeployMode), task.Resources)
 	if err != nil {
 		return errors.NewRPCErrorf(
@@ -1027,43 +1016,46 @@ func buildServingTaskScaleParams(req *pb.ScaleServingTaskRequest, task *api.Serv
 	return nil
 }
 
-// isScaleInfoUnchanged 检查scale info是否真正发生了改变
-func isScaleInfoUnchanged(current *api.ServingScaleInfo, update *pb.ServingScaleInfo, deployMode int32) bool {
-	// 比较基础副本数
-	if current.Replicas != update.Replicas {
-		return false
+// updateScaleInfo 检查scale info是否真正发生了改变,并更新task
+func updateScaleInfo(scaleInfo *pb.ServingScaleInfo, task *api.ServingTaskPO) error {
+	current := usecase.BuildCurrentScaleInfo(task)
+
+	// 更新基础副本数
+	if scaleInfo.Replicas > 0 {
+		task.DesiredReplicas = scaleInfo.Replicas
 	}
 
-	// 根据部署模式比较P/D角色的副本数
-	switch api.ServingDeployMode(deployMode) {
-	case api.ServingDeployModeXpYdMulti, api.ServingDeployModeXpYdPool:
-		if current.PReplicas != update.PReplicas || current.DReplicas != update.DReplicas {
-			return false
-		}
-	}
-
-	// 所有相关字段都没有改变
-	return true
-}
-
-// buildCurrentScaleInfo 构建当前的副本信息 (先不考虑autoscaling， 后续再考虑)
-func buildCurrentScaleInfo(task *api.ServingTaskPO) *api.ServingScaleInfo {
-	scaleInfo := &api.ServingScaleInfo{
-		Replicas:  task.DesiredReplicas,
-		PReplicas: 0,
-		DReplicas: 0,
-	}
-
-	// 根据部署模式设置P/D角色的副本数
+	// 根据部署模式更新P/D角色的副本数
 	switch api.ServingDeployMode(task.DeployMode) {
 	case api.ServingDeployModeXpYdMulti, api.ServingDeployModeXpYdPool:
-		if task.Resources != nil && task.Resources.Roleset != nil {
-			scaleInfo.PReplicas = task.Resources.Roleset.PReplicas
-			scaleInfo.DReplicas = task.Resources.Roleset.DReplicas
+		if task.Resources == nil {
+			return errors.NewRPCError(codes.InvalidArguments, "resources is not set for xPyD mode")
+		}
+		if task.Resources.Roleset == nil {
+			return errors.NewRPCError(codes.InvalidArguments, "roleset is not set for xPyD mode")
+		}
+		if scaleInfo.PReplicas > 0 {
+			task.Resources.Roleset.PReplicas = scaleInfo.PReplicas
+		}
+		if scaleInfo.DReplicas > 0 {
+			task.Resources.Roleset.DReplicas = scaleInfo.DReplicas
 		}
 	}
 
-	return scaleInfo
+	update := usecase.BuildCurrentScaleInfo(task)
+
+	if current.Equal(update) {
+		return errors.NewRPCError(codes.ScaleFailedByValidation,
+			"scale parameters are unchanged, no scaling operation needed")
+	}
+
+	if err := usecase.ValidateReplicasDemand(api.ServingDeployMode(task.DeployMode), update); err != nil {
+		return err
+	}
+
+	task.LastReplicas = current
+
+	return nil
 }
 
 // buildServingTaskQueryParams builds the query parameters for serving tasks.

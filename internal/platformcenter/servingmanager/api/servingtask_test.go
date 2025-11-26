@@ -270,6 +270,74 @@ func TestServingScaleInfo_IsZero(t *testing.T) {
 	})
 }
 
+func TestServingScaleInfo_Equal(t *testing.T) {
+	t.Run("both nil", func(t *testing.T) {
+		var s1 *ServingScaleInfo
+		var s2 *ServingScaleInfo
+		// Both are nil, so they should be considered equal
+		// Using a helper variable to avoid lint warning
+		result := s1.Equal(s2)
+		assert.True(t, result)
+	})
+
+	t.Run("one nil", func(t *testing.T) {
+		s1 := &ServingScaleInfo{Replicas: 2}
+		var s2 *ServingScaleInfo
+		assert.False(t, s1.Equal(s2))
+		assert.False(t, s2.Equal(s1))
+	})
+
+	t.Run("equal values", func(t *testing.T) {
+		s1 := &ServingScaleInfo{
+			Replicas:     2,
+			PReplicas:    1,
+			DReplicas:    1,
+			MinReplicas:  1,
+			MinPReplicas: 1,
+			MinDReplicas: 1,
+		}
+		s2 := &ServingScaleInfo{
+			Replicas:     2,
+			PReplicas:    1,
+			DReplicas:    1,
+			MinReplicas:  1,
+			MinPReplicas: 1,
+			MinDReplicas: 1,
+		}
+		assert.True(t, s1.Equal(s2))
+	})
+
+	t.Run("different Replicas", func(t *testing.T) {
+		s1 := &ServingScaleInfo{Replicas: 2}
+		s2 := &ServingScaleInfo{Replicas: 3}
+		assert.False(t, s1.Equal(s2))
+	})
+
+	t.Run("different PReplicas", func(t *testing.T) {
+		s1 := &ServingScaleInfo{Replicas: 2, PReplicas: 1}
+		s2 := &ServingScaleInfo{Replicas: 2, PReplicas: 2}
+		assert.False(t, s1.Equal(s2))
+	})
+
+	t.Run("different DReplicas", func(t *testing.T) {
+		s1 := &ServingScaleInfo{Replicas: 2, DReplicas: 1}
+		s2 := &ServingScaleInfo{Replicas: 2, DReplicas: 2}
+		assert.False(t, s1.Equal(s2))
+	})
+
+	t.Run("different MinReplicas", func(t *testing.T) {
+		s1 := &ServingScaleInfo{Replicas: 2, MinReplicas: 1}
+		s2 := &ServingScaleInfo{Replicas: 2, MinReplicas: 2}
+		assert.False(t, s1.Equal(s2))
+	})
+
+	t.Run("zero values equal", func(t *testing.T) {
+		s1 := &ServingScaleInfo{}
+		s2 := &ServingScaleInfo{}
+		assert.True(t, s1.Equal(s2))
+	})
+}
+
 func TestServingResourceDemand_Scan(t *testing.T) {
 	tests := []struct {
 		name    string

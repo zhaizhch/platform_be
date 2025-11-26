@@ -1741,7 +1741,7 @@ func TestBuildServingTaskScaleParams(t *testing.T) {
 	t.Run("Success - XpYd Mode", func(t *testing.T) {
 		task := &api.ServingTaskPO{
 			ServingTaskInfo: api.ServingTaskInfo{
-				DesiredReplicas: 2,
+				DesiredReplicas: 1,
 				DeployMode:      int32(api.ServingDeployModeXpYdPool),
 			},
 			Resources: &api.ServingResourceDemand{
@@ -1768,7 +1768,7 @@ func TestBuildServingTaskScaleParams(t *testing.T) {
 
 		req := &pb.ScaleServingTaskRequest{
 			Demand: &pb.ServingScaleInfo{
-				Replicas:  4,
+				Replicas:  1,
 				PReplicas: 2,
 				DReplicas: 2,
 			},
@@ -1777,7 +1777,7 @@ func TestBuildServingTaskScaleParams(t *testing.T) {
 		err := buildServingTaskScaleParams(req, task)
 
 		assert.NoError(t, err)
-		assert.Equal(t, int32(4), task.DesiredReplicas)
+		assert.Equal(t, int32(1), task.DesiredReplicas)
 		assert.Equal(t, int32(2), task.Resources.Roleset.PReplicas)
 		assert.Equal(t, int32(2), task.Resources.Roleset.DReplicas)
 	})
@@ -2079,7 +2079,7 @@ func TestBuildCurrentScaleInfo(t *testing.T) {
 			},
 		}
 
-		scaleInfo := buildCurrentScaleInfo(task)
+		scaleInfo := usecase.BuildCurrentScaleInfo(task)
 
 		assert.NotNil(t, scaleInfo)
 		assert.Equal(t, int32(2), scaleInfo.Replicas)
@@ -2101,7 +2101,7 @@ func TestBuildCurrentScaleInfo(t *testing.T) {
 			},
 		}
 
-		scaleInfo := buildCurrentScaleInfo(task)
+		scaleInfo := usecase.BuildCurrentScaleInfo(task)
 
 		assert.NotNil(t, scaleInfo)
 		assert.Equal(t, int32(4), scaleInfo.Replicas)
@@ -2118,78 +2118,11 @@ func TestBuildCurrentScaleInfo(t *testing.T) {
 			Resources: nil,
 		}
 
-		scaleInfo := buildCurrentScaleInfo(task)
+		scaleInfo := usecase.BuildCurrentScaleInfo(task)
 
 		assert.NotNil(t, scaleInfo)
 		assert.Equal(t, int32(2), scaleInfo.Replicas)
 		assert.Equal(t, int32(0), scaleInfo.PReplicas)
 		assert.Equal(t, int32(0), scaleInfo.DReplicas)
-	})
-}
-
-// TestIsScaleInfoUnchanged 测试检查scale info是否改变
-func TestIsScaleInfoUnchanged(t *testing.T) {
-	t.Run("Changed - Single Mode", func(t *testing.T) {
-		current := &api.ServingScaleInfo{
-			Replicas: 2,
-		}
-		update := &pb.ServingScaleInfo{
-			Replicas: 3,
-		}
-		deployMode := int32(api.ServingDeployModeSingle)
-
-		unchanged := isScaleInfoUnchanged(current, update, deployMode)
-
-		assert.False(t, unchanged)
-	})
-
-	t.Run("Unchanged - Single Mode", func(t *testing.T) {
-		current := &api.ServingScaleInfo{
-			Replicas: 2,
-		}
-		update := &pb.ServingScaleInfo{
-			Replicas: 2,
-		}
-		deployMode := int32(api.ServingDeployModeSingle)
-
-		unchanged := isScaleInfoUnchanged(current, update, deployMode)
-
-		assert.True(t, unchanged)
-	})
-
-	t.Run("Changed - XpYd Mode PReplicas", func(t *testing.T) {
-		current := &api.ServingScaleInfo{
-			Replicas:  4,
-			PReplicas: 2,
-			DReplicas: 2,
-		}
-		update := &pb.ServingScaleInfo{
-			Replicas:  4,
-			PReplicas: 3,
-			DReplicas: 2,
-		}
-		deployMode := int32(api.ServingDeployModeXpYdMulti)
-
-		unchanged := isScaleInfoUnchanged(current, update, deployMode)
-
-		assert.False(t, unchanged)
-	})
-
-	t.Run("Unchanged - XpYd Mode", func(t *testing.T) {
-		current := &api.ServingScaleInfo{
-			Replicas:  4,
-			PReplicas: 2,
-			DReplicas: 2,
-		}
-		update := &pb.ServingScaleInfo{
-			Replicas:  4,
-			PReplicas: 2,
-			DReplicas: 2,
-		}
-		deployMode := int32(api.ServingDeployModeXpYdPool)
-
-		unchanged := isScaleInfoUnchanged(current, update, deployMode)
-
-		assert.True(t, unchanged)
 	})
 }

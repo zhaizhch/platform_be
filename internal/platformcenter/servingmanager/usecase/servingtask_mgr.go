@@ -258,10 +258,9 @@ func (s *servingTaskMgr) preCheckRuntime(ctx context.Context, task *api.ServingT
 		return api.NewErrValidation("deployMode", fmt.Sprintf("unsupported deploy mode: %d", task.DeployMode))
 	}
 
-	// PD分离池模式只支持1个实例
-	if task.DeployMode == int32(api.ServingDeployModeXpYdPool) && task.DesiredReplicas != 1 {
-		return api.NewErrValidation("deployMode",
-			fmt.Sprintf("P/D separation only supports 1 instance, current instance count: %d", task.DesiredReplicas))
+	// 校验副本数量是否符合部署模式要求
+	if err := ValidateReplicasDemand(api.ServingDeployMode(task.DeployMode), BuildCurrentScaleInfo(task)); err != nil {
+		return err
 	}
 
 	if _, err := ValidateResourceDemand(api.ServingDeployMode(task.DeployMode), task.Resources); err != nil {

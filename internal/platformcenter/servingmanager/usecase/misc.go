@@ -46,6 +46,65 @@ func executeInTx(ctx context.Context, db *gorm.DB, fn func(tx *gorm.DB) error) (
 	return err
 }
 
+// ValidateReplicasDemand 校验部署模式与副本数量的匹配性
+func ValidateReplicasDemand(
+	mode api.ServingDeployMode,
+	scaleInfo *api.ServingScaleInfo,
+) error {
+	if scaleInfo.Replicas <= 0 {
+		return fmt.Errorf("%w: replicas is not set", api.ErrValidation)
+	}
+	switch mode {
+	case api.ServingDeployModeSingleCPU, api.ServingDeployModeSingle, api.ServingDeployModeMulti:
+		return nil
+	case api.ServingDeployModeXpYdPool:
+		if scaleInfo.Replicas != 1 {
+			return fmt.Errorf("%w: xPyD pool mode only supports 1 instance, current instance count: %d",
+				api.ErrValidation,
+				scaleInfo.Replicas,
+			)
+		}
+		if scaleInfo.PReplicas <= 0 {
+			return fmt.Errorf("%w: p replicas is not set", api.ErrValidation)
+		}
+		if scaleInfo.DReplicas <= 0 {
+			return fmt.Errorf("%w: d replicas is not set", api.ErrValidation)
+		}
+		return nil
+	case api.ServingDeployModeXpYdMulti:
+		if scaleInfo.PReplicas <= 0 {
+			return fmt.Errorf("%w: p replicas is not set", api.ErrValidation)
+		}
+		if scaleInfo.DReplicas <= 0 {
+			return fmt.Errorf("%w: d replicas is not set", api.ErrValidation)
+		}
+		return nil
+	default:
+		return fmt.Errorf("%w: unsupported deploy mode: %v", api.ErrValidation, mode)
+	}
+}
+
+// BuildCurrentScaleInfo 构建当前的副本信息 (先不考虑autoscaling， 后续再考虑)
+func BuildCurrentScaleInfo(task *api.ServingTaskPO) *api.ServingScaleInfo {
+	scaleInfo := &api.ServingScaleInfo{
+		Replicas:  task.DesiredReplicas,
+		PReplicas: 0,
+		DReplicas: 0,
+	}
+
+	// 根据部署模式设置P/D角色的副本数
+	switch api.ServingDeployMode(task.DeployMode) {
+	case api.ServingDeployModeXpYdMulti, api.ServingDeployModeXpYdPool:
+		if task.Resources != nil && task.Resources.Roleset != nil {
+			scaleInfo.PReplicas = task.Resources.Roleset.PReplicas
+			scaleInfo.DReplicas = task.Resources.Roleset.DReplicas
+		}
+	default:
+	}
+
+	return scaleInfo
+}
+
 // ValidateResourceDemand 校验部署模式与资源配置的匹配性
 func ValidateResourceDemand(
 	mode api.ServingDeployMode,

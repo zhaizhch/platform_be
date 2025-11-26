@@ -268,6 +268,23 @@ func (s *ServingScaleInfo) IsZero() bool {
 		s.MinReplicas == 0 && s.MinPReplicas == 0 && s.MinDReplicas == 0
 }
 
+// Equal 判断两个 ServingScaleInfo 是否相等
+// 比较所有字段的值是否完全相同
+func (s *ServingScaleInfo) Equal(other *ServingScaleInfo) bool {
+	if s == other {
+		return true
+	}
+	if s == nil || other == nil {
+		return false
+	}
+	return s.Replicas == other.Replicas &&
+		s.PReplicas == other.PReplicas &&
+		s.DReplicas == other.DReplicas &&
+		s.MinReplicas == other.MinReplicas &&
+		s.MinPReplicas == other.MinPReplicas &&
+		s.MinDReplicas == other.MinDReplicas
+}
+
 // ServingResourceDemand 服务资源需求定义
 type ServingResourceDemand struct {
 	QueueID   types.UUID `json:"queue_id"`
