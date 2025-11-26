@@ -48,7 +48,7 @@ class TestIam:
         assert res_body.user_name == "testuser-12"
         assert res_body.display_name == "TestUser12"
         assert res_body.email == "testuser-12@test.com"
-        assert res_body.global_role_list[0].id == '1'
+        assert res_body.global_role_list[0].id == "1"
         assert res_body.global_role_list[0].name == "Admin"
         assert res_body.global_role_list[0].display_name == "平台管理员"
         user_id_12 = res_body.user_id
@@ -188,10 +188,10 @@ class TestIam:
         assert res_body.user_name == "testuser-13"
         assert res_body.display_name == "TestUser13"
         assert res_body.email == "testuser-13@test.com"
-        assert res_body.global_role_list[0].id == '11'
+        assert res_body.global_role_list[0].id == "11"
         assert res_body.global_role_list[0].name == "User"
         assert res_body.global_role_list[0].display_name == "平台用户"
-        print(f"创建用户成功！")
+        print(f"创建用户成功！用户ID为：",res_body.user_id)
 
         print(
             f"✅ 更新普通用户 testuser-13的全局角色为Admin和PlatformReportingAnalyst："
@@ -211,10 +211,16 @@ class TestIam:
         )
         assert status == 200
         assert len(res_body.user_info_list[0].global_role_list) == 2
-        assert res_body.user_info_list[0].global_role_list[0].id in['1','2']
-        assert res_body.user_info_list[0].global_role_list[0].name in ["Admin","PlatformReportingAnalyst"]
-        assert res_body.user_info_list[0].global_role_list[1].id in['1','2']
-        assert res_body.user_info_list[0].global_role_list[1].name in ["Admin","PlatformReportingAnalyst"]
+        assert res_body.user_info_list[0].global_role_list[0].id in ["1", "2"]
+        assert res_body.user_info_list[0].global_role_list[0].name in [
+            "Admin",
+            "PlatformReportingAnalyst",
+        ]
+        assert res_body.user_info_list[0].global_role_list[1].id in ["1", "2"]
+        assert res_body.user_info_list[0].global_role_list[1].name in [
+            "Admin",
+            "PlatformReportingAnalyst",
+        ]
         print(f"更新用户成功!")
 
         print(f"✅ 更新普通用户 testuser-13的全局角色为空：")
@@ -336,10 +342,10 @@ class TestIam:
         print(f"guest用户无权限更新其他用户的全局角色！")
 
         # 查询指定用户，返回所有级别角色
-        status, _, res_body = client.get(
-            f"/api/v2/iam/users/5", headers=header_admin
+        status, _, res_body = client.get(f"/api/v2/iam/users/5", headers=header_admin)
+        assert set(res_body.role_name_list) == set(
+            ["User", "OrganizationAdmin", "ProjectAdmin", "QueueUser"]
         )
-        assert set(res_body.role_name_list) == set(["User", "OrganizationAdmin", "ProjectAdmin","QueueUser"])
         print(f"查询指定用户成功!")
 
         print(f"=================IAM用户生命周期测试 End =================")
@@ -482,6 +488,108 @@ class TestIam:
         assert status == 200
         print(f"解禁后的用户可以正常使用系统！")
         print("=================测试用户禁用/解禁功能 End =================")
+
+        print(f"=================组织管理员ViewUser权限测试 Start =================")
+        print(f"✅ [1] 创建组织 test-org1：")
+        # 创建组织
+        create_org_body = {
+            "name": "test-org1",
+            "owner_id": 3,
+            "description": "fvt test organization-1",
+            "computing_quota_item_list": [
+                {
+                    "resource_spec": {
+                        "machine_model": "A100-1",
+                        "accelerator_count": 1,
+                        "cpu_cores": 4,
+                        "host_mem_mib": 2000,
+                    },
+                    "priority": "guaranteed",
+                },
+                {
+                    "resource_spec": {
+                        "machine_model": "A100-1",
+                        "accelerator_count": 1,
+                        "cpu_cores": 2,
+                        "host_mem_mib": 1000,
+                    },
+                    "priority": "high",
+                },
+            ],
+            "storage_quota": {
+                "development_quota": {"total_quota": 20, "share_quota": 5},
+                "asset_quota": {"total_quota": 10, "share_quota": 2},
+            },
+        }
+
+        status, _, res_body = client.post(
+            "/api/v2/org-units/organizations",
+            body=create_org_body,
+            headers=header_admin,
+        )
+        assert status == 200
+        print(f"创建组织成功: {res_body}")
+
+        organizationID = res_body.id
+        print(f"组织ID: {organizationID}")
+
+
+        print(f"✅ [2] 组织管理员 testuser-1 查询用户列表：")
+        header_user1['Organization-ID'] = organizationID
+        status, _, res_body = client.get(
+            f"/api/v2/iam/users",
+            headers=header_user1,
+        )
+        assert status == 200
+        print(f"查询成功!")
+    
+
+        # 添加平台普通用户user_id_13到组织内，角色为普通用户和组织报表分析员
+        print(f"✅ [3] 组织管理员 testuser-1 添加组织内普通用户 testuser-15：")
+
+        add_member_data = {
+            "operation": "add",
+            "member_roles_list": [{"user_id": user_id_13, "role_id_list": [4, 5]}],
+        }
+        
+        status, _, res_body = client.post(
+            f"/api/v2/org-units/organizations/{organizationID}/members",
+            body=add_member_data,
+            headers=header_user1,
+        )
+        assert status == 200
+        print(f"添加组织成员成功: {res_body}")
+
+        status, _, res_body = client.get(
+            f"/api/v2/org-units/organizations/{organizationID}/members",
+            headers=header_admin,
+        )
+        assert status == 200
+        print(f"查询新增后的组织成员成功: {res_body}")
+        assert len(res_body.member_roles_list) == 2
+        assert res_body.member_roles_list[0].user_info.user_id == user_id_13
+        assert len(res_body.member_roles_list[0].role_list) == 2
+        assert res_body.member_roles_list[0].role_list[0].name in [
+            "OrganizationNormalUser",
+            "OrganizationReportingAnalyst",
+        ]
+        assert res_body.member_roles_list[0].role_list[1].name in [
+            "OrganizationNormalUser",
+            "OrganizationReportingAnalyst",
+        ]
+
+        # testuser-13查询用户列表
+        print(f"✅ [4] 组织内普通用户 testuser-13 查询用户列表：")
+        header_user13 = header.get_basic_auth_header("testuser-13", "Test13!")
+        header_user13['Organization-ID'] = organizationID
+        status, _, res_body = client.get(
+            f"/api/v2/iam/users",
+            headers=header_user13,
+        )
+        print(res_body)
+        assert status == 403
+        print(f"查询失败!")
+        print(f"=================组织管理员ViewUser权限测试 End =================")
 
 
 def start_and_init(ctx, platform_auth_headers):

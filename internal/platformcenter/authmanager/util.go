@@ -11,6 +11,7 @@ import (
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
 	"go.uber.org/zap"
+	"gorm.io/gorm"
 )
 
 func getRoleInfoFromIDs(roleIDs []int64) []*api.RoleSimplifiedInfo {
@@ -74,26 +75,67 @@ func (s *PlatformAuthService) auth(context *common.Context, roleType string, use
 }
 
 func (s *PlatformAuthService) authUser(
-	inManagementMode bool,
+	header *common.Header,
 	userID int64,
 	permission apicommon.PlatformPermission,
 	msg string,
 ) error {
+	inManagementMode := header.GetContext().GetInManagementMode()
 	if !inManagementMode {
 		return errors.NewRPCError(codes.PermissionDenied, "user has no permission to "+msg)
 	}
-	hasPermission, lackedPermissions, err := internalapi.VerifyPermissions(s.db, userID,
+	// check platform level permission
+	hasPermission, err := hasPermissionOnOrgUnit(
+		s.db,
+		userID,
+		permission,
+		apipm.OrgUnit{Type: types.PlatformLevel, ID: apicommon.GetPlatformID()},
+	)
+	if err != nil {
+		return err
+	}
+	if hasPermission {
+		return nil
+	}
+
+	// check organization level permission for view user
+	if permission == apicommon.PermissionViewUser {
+		orgID := header.GetContext().GetOrganizationId()
+		if orgID == "" {
+			zap.S().Errorf("user %d has no permission to %s: organization ID is empty", userID, msg)
+			return errors.NewRPCError(codes.PermissionDenied, "user has no permission to "+msg)
+		}
+		hasPermission, err := hasPermissionOnOrgUnit(
+			s.db,
+			userID,
+			permission,
+			apipm.OrgUnit{Type: types.OrganizationLevel, ID: types.MustParseUUID(orgID)},
+		)
+		if err != nil {
+			return err
+		}
+		if hasPermission {
+			return nil
+		}
+	}
+	zap.S().Errorf("user %d has no permission to %s", userID, msg)
+	return errors.NewRPCError(codes.PermissionDenied, "user has no permission to "+msg)
+}
+
+func hasPermissionOnOrgUnit(
+	db *gorm.DB,
+	userID int64,
+	permission apicommon.PlatformPermission,
+	orgUnit apipm.OrgUnit,
+) (bool, error) {
+	hasPermission, _, err := internalapi.VerifyPermissions(db, userID,
 		[]internalapi.VerifyPermissionItem{{
-			OrgUnit:       apipm.OrgUnit{Type: types.PlatformLevel, ID: apicommon.GetPlatformID()},
+			OrgUnit:       orgUnit,
 			PermissionIDs: []int64{int64(permission)},
 		}}, true, false)
 	if err != nil {
 		zap.S().Errorf("failed to verify permissions: %v", err)
-		return errors.NewRPCError(codes.FailCheckPermissions, "failed to verify permissions")
+		return false, errors.NewRPCError(codes.FailCheckPermissions, "failed to verify permissions")
 	}
-	if !hasPermission {
-		zap.S().Errorf("user %d lacks permissions %+v to %s", userID, lackedPermissions, msg)
-		return errors.NewRPCError(codes.PermissionDenied, "user has no permission to "+msg)
-	}
-	return nil
+	return hasPermission, nil
 }
