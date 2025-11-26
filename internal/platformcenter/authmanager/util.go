@@ -32,16 +32,8 @@ func getOrgUnit(context *common.Context, roleType string) (apipm.OrgUnit, error)
 	case types.PlatformLevel, "":
 		return apipm.OrgUnit{Type: "platform", ID: apicommon.GetPlatformID()}, nil
 	case types.OrganizationLevel:
-		if context.OrganizationId == "" {
-			return apipm.OrgUnit{}, errors.NewRPCErrorf(codes.InvalidParams,
-				"organization ID is required for organization role")
-		}
-		return apipm.OrgUnit{Type: "organization", ID: types.MustParseUUID(context.OrganizationId)}, nil
+		return apipm.OrgUnit{Type: "organization", ID: types.MustParseUUIDContainEmptyStr(context.OrganizationId)}, nil
 	case types.ProjectLevel:
-		if context.ProjectId == "" {
-			return apipm.OrgUnit{}, errors.NewRPCErrorf(codes.InvalidParams,
-				"project ID is required for project role")
-		}
 		return apipm.OrgUnit{Type: "project", ID: types.MustParseUUIDContainEmptyStr(context.ProjectId)}, nil
 	default:
 		return apipm.OrgUnit{}, errors.NewRPCErrorf(codes.InvalidParams, "invalid role type: %s", roleType)
@@ -54,13 +46,31 @@ func (s *PlatformAuthService) auth(context *common.Context, roleType string, use
 		zap.S().Errorf("failed to get org unit: %v", err)
 		return false, err
 	}
-	hasPermission, lackedPermissions, err := internalapi.VerifyPermissions(s.db, userID,
-		[]internalapi.VerifyPermissionItem{
-			{
-				OrgUnit:       orgUnit,
-				PermissionIDs: []int64{int64(apicommon.PermissionViewRole)},
-			},
-		}, true, false)
+	var hasPermission bool
+	var lackedPermissions []*internalapi.LackedPermissionItem
+	var orgUnitsHasPermission []*apipm.OrgUnit
+	if !orgUnit.ID.IsEmpty() {
+		hasPermission, lackedPermissions, err = internalapi.VerifyPermissions(s.db, userID,
+			[]internalapi.VerifyPermissionItem{
+				{
+					OrgUnit:       orgUnit,
+					PermissionIDs: []int64{apicommon.PermissionIDMap[apicommon.PermissionViewRole]},
+				},
+			}, true, false)
+	} else {
+		// When the request is from global role management, there is no organization/project id can be provided
+		orgUnitsHasPermission, err = internalapi.GetOrgUnitsUserHasPermission(s.db, userID,
+			apicommon.PermissionIDMap[apicommon.
+				PermissionViewRole], true)
+		if err == nil {
+			for _, orgUnitHasPermission := range orgUnitsHasPermission {
+				if isSameOrHighLevelType(orgUnitHasPermission.Type, roleType) {
+					hasPermission = true
+					break
+				}
+			}
+		}
+	}
 	if err != nil {
 		zap.S().Errorf("failed to verify permissions: %v", err)
 		return false, err
@@ -138,4 +148,22 @@ func hasPermissionOnOrgUnit(
 		return false, errors.NewRPCError(codes.FailCheckPermissions, "failed to verify permissions")
 	}
 	return hasPermission, nil
+}
+
+// isSameOrHighLevelType check if the typeToCheck is same level or higher level of typeBeChecked
+func isSameOrHighLevelType(typeToCheck, typeBeChecked string) bool {
+	switch {
+	case typeToCheck == types.PlatformLevel:
+		return true
+	case typeToCheck == types.OrganizationLevel && typeBeChecked != types.PlatformLevel:
+		return true
+	case typeToCheck == types.ProjectLevel && (typeBeChecked == types.ProjectLevel || typeBeChecked == types.
+		QueueLevel):
+		return true
+	case typeToCheck == types.QueueLevel && typeBeChecked == types.QueueLevel:
+		return true
+	default:
+		return false
+
+	}
 }

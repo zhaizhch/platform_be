@@ -25,6 +25,18 @@ class TestAuthManager:
         assert len(res_body.role_info_list) == 1
         assert len(res_body.role_info_list[0].permission_info_list) == 40
 
+        # get project type roles without specify project id but with user that has permission
+        basic_auth_header["Project-ID"] =""
+        status, _, res_body = client.get("/api/v2/iam/roles?role_name=ProjectAdmin&list_permissions=True&role_type=project&page.page=0&page.page_size=10", headers=basic_auth_header)
+        assert status == 200
+        assert len(res_body.role_info_list) == 1
+        assert len(res_body.role_info_list[0].permission_info_list) == 40
+
+        # query role with not existing name
+        status, _, res_body = client.get("/api/v2/iam/roles?role_name=Fake&role_type=project&page.page=0&page.page_size=10", headers=basic_auth_header)
+        assert status == 200
+        not hasattr(res_body,'role_info_list')
+
         status, _, res_body = client.get("/api/v2/iam/roles/1/permissions", headers=basic_auth_header)
         assert status == 200
         assert len(res_body.permission_info_list) == 52
