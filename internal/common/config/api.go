@@ -193,11 +193,13 @@ type InferCenterConfig struct {
 
 // MinioConfig minio配置
 type MinioConfig struct {
-	Hostname    string `mapstructure:"hostname"`
-	Port        int    `mapstructure:"port"`
-	ConsolePort int    `mapstructure:"consolePort"`
-	UserName    string `mapstructure:"username"`
-	Password    string `mapstructure:"password"`
+	Hostname          string `mapstructure:"hostname"`
+	Port              int    `mapstructure:"port"`
+	ConsoleURL        string `mapstructure:"consoleURL"`
+	DefaultConsoleURL string `mapstructure:"defaultConsoleURL"`
+	ConsolePort       int    `mapstructure:"consolePort"`
+	UserName          string `mapstructure:"username"`
+	Password          string `mapstructure:"password"`
 }
 
 // CommonConfig Platform通用配置

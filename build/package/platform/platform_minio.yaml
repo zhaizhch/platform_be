@@ -4,6 +4,7 @@ meta:
   hostname: localhost
   port: 9000
   consolePort: 9090
+  consoleURL: ""
   username: admin
   password: your_secure_password
   image: "hub.bjuci.io/library/minio:RELEASE.2025-04-22T22-12-26Z"
@@ -15,6 +16,8 @@ meta:
         minio:
           hostname: ${meta.hostname}
           port: ${meta.port}
+          consoleURL: ${meta.consoleURL}
+          defaultConsoleURL: http://${meta.hostname}:${meta.consolePort}/browser
           consolePort: ${meta.consolePort}
           username: ${meta.username}
           password: ${meta.password}

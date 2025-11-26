@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"strings"
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
@@ -44,13 +45,13 @@ const (
 type CloudStorageManagerService struct {
 	server.PlatformServiceBase
 	pb.UnimplementedCloudStorageServiceServer
-	db      *gorm.DB
-	aeadkey []byte
-	consoleURL,
-	host,
+	db          *gorm.DB
+	aeadkey     []byte
+	consoleURL, // minio console浏览器链接，http://host:port/browser
+	consoleEndpoint, // minio console接口地址，host:port
+	endpoint, // minio api接口地址，host:port
 	minioRootUser,
 	minioRootPasswd string
-	apiPort, consolePort int
 }
 
 // NewService create a CloudStorageManagerService
@@ -61,23 +62,33 @@ func NewService(comp components.PlatformComponents) (server.PlatformService, err
 	}
 
 	minioConfig := comp.GetConfig().Minio
-	browserURL := fmt.Sprintf("http://%s:%d/browser", minioConfig.Hostname, minioConfig.ConsolePort)
 	service := &CloudStorageManagerService{
 		db:              comp.GetDB(),
 		aeadkey:         keybytes,
-		host:            minioConfig.Hostname,
-		apiPort:         minioConfig.Port,
-		consolePort:     minioConfig.ConsolePort,
-		consoleURL:      browserURL,
+		consoleURL:      minioConfig.ConsoleURL,
 		minioRootUser:   minioConfig.UserName,
 		minioRootPasswd: minioConfig.Password,
+		consoleEndpoint: fmt.Sprintf("%s:%d", minioConfig.Hostname, minioConfig.ConsolePort),
+	}
+	zap.S().Infof("mini config", mapinter.MapStrInter{}.Set("minio config", minioConfig).String())
+
+	// localfvt没有前端的同源地址，用默认的地址
+	if service.consoleURL == "" || strings.EqualFold(service.consoleURL, "none") {
+		zap.S().Errorw("Empty consoleURL, causing cross domain issues on the front-end page！")
+		service.consoleURL = minioConfig.DefaultConsoleURL
+	}
+
+	if minioConfig.Port != 0 {
+		service.endpoint = fmt.Sprintf("%s:%d", minioConfig.Hostname, minioConfig.Port)
+	} else {
+		service.endpoint = minioConfig.Hostname
 	}
 
 	offline, err := service.getMinioService(service.minioRootUser, service.minioRootPasswd).IsOffline()
 	if err != nil {
 		zap.S().Errorf("minio.IsOffline failed: [%v]", err)
 	} else if offline {
-		zap.S().Errorf("minio Offline: [%s:%d]", service.host, service.apiPort)
+		zap.S().Errorf("minio Offline: [%s]", service.endpoint)
 	}
 
 	return service, nil
@@ -317,16 +328,8 @@ func (s *CloudStorageManagerService) GetToken(
 	}, nil
 }
 
-func (s *CloudStorageManagerService) getAPIEndpoint() string {
-	return fmt.Sprintf("%s:%d", s.host, s.apiPort)
-}
-
-func (s *CloudStorageManagerService) getConsoleEndpoint() string {
-	return fmt.Sprintf("%s:%d", s.host, s.consolePort)
-}
-
 func (s *CloudStorageManagerService) getMinioService(user, passwd string) *minio.Service {
-	return minio.New(s.getAPIEndpoint(), s.getConsoleEndpoint(), user, passwd)
+	return minio.New(s.endpoint, s.consoleEndpoint, user, passwd)
 }
 
 // UserList 用户列表
@@ -347,7 +350,7 @@ func (s *CloudStorageManagerService) UserList(
 	}
 
 	// 2. minio服务批量获取所有数据桶的使用情况
-	minioClient := minio.New(s.getAPIEndpoint(), s.getConsoleEndpoint(), s.minioRootUser, s.minioRootPasswd)
+	minioClient := minio.New(s.endpoint, s.consoleEndpoint, s.minioRootUser, s.minioRootPasswd)
 	usageInfo, err := minioClient.GetBucketUsageInfo(ctx)
 	if err != nil {
 		logger.Error(err.Error())
