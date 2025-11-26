@@ -2,6 +2,15 @@ apiVersion: orchestration.aibrix.ai/v1alpha1
 kind: StormService
 metadata:
   name: {{.workload_name}}
+labels:
+  model.aibrix.ai/engine: vllm
+  model.aibrix.ai/name: {{.model_id}}
+  aipilot.bjuci.io/id: {{.serv_id}}
+  aipilot.bjuci.io/project: {{.project_id}}
+  aipilot.bjuci.io/user: {{.user_id}}
+  aipilot.bjuci.io/runtime-type: dl-inference
+  aipilot.bjuci.io/runtime-name: {{.runtime_name}}
+  aipilot.bjuci.io/epoch: {{.task_epoch | default "1"}}
 spec:
   replicas: 1
   updateStrategy:
@@ -33,7 +42,6 @@ spec:
                 aipilot.bjuci.io/user: {{.user_id}}
                 aipilot.bjuci.io/runtime-type: dl-inference
                 aipilot.bjuci.io/runtime-name: {{.runtime_name}}
-                aipilot.bjuci.io/epoch: {{.task_epoch | default "1"}}
             spec:
               containers:
                 - name: prefill
@@ -121,7 +129,6 @@ spec:
                 aipilot.bjuci.io/user: {{.user_id}}
                 aipilot.bjuci.io/runtime-type: dl-inference
                 aipilot.bjuci.io/runtime-name: {{.runtime_name}}
-                aipilot.bjuci.io/epoch: {{.task_epoch | default "1"}}
             spec:
               containers:
                 - name: decode

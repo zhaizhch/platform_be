@@ -81,15 +81,13 @@ func (a *MultiNodeBuilder) BuildObjects(ctx *ServingContext) ([]types.WrappedK8s
 		},
 	}
 
-	// 7. 根据配置决定是否创建Service
-	if ctx.InferCenterCfg != nil && ctx.InferCenterCfg.Runtime.GenService {
-		svc := BuildService(RayCluster.Namespace, RayCluster.Name, servedModelName(ctx.Task))
-		k8sObjs = append(k8sObjs, types.WrappedK8sObject{
-			Type:      types.JobK8sObjectTypeService,
-			IsCrucial: false,
-			K8sObject: svc,
-		})
-	}
+	// 7. 分布式的也需要创建Service
+	svc := BuildService(RayCluster.Namespace, RayCluster.Name, servedModelName(ctx.Task))
+	k8sObjs = append(k8sObjs, types.WrappedK8sObject{
+		Type:      types.JobK8sObjectTypeService,
+		IsCrucial: false,
+		K8sObject: svc,
+	})
 
 	return k8sObjs, nil
 }
