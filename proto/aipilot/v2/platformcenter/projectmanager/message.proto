@@ -365,6 +365,10 @@ message DeleteQueueRequest{
 
 message GetManageableTreeRequest{
   aipilot.v2.common.Header header = 1;
+
+  // by default, returns the asset manageable tree;
+  // when is_orgunit_manageable_tree=true, returns the org-unit manageable tree
+  bool is_orgunit_manageable_tree = 11;
 }
 
 message ManageableTree{

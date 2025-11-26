@@ -105,3 +105,24 @@ func (dbm *pmDBModel) GetQueues(queryParams *api.QueryOrgUnitsParam) ([]*api.Que
 	}
 	return queues, nil
 }
+
+// GetQueuesInOrg get queue ids in an organization or project
+func (dbm *pmDBModel) GetQueuesInOrg(
+	organizationID types.UUID,
+	projectID types.UUID,
+) (queueIDs []types.UUID, err error) {
+	tx := dbm.db.Model(&api.Queue{}).Select("queues.id")
+
+	if !projectID.IsEmpty() {
+		tx = tx.Where("project_id = ?", projectID)
+	} else if !organizationID.IsEmpty() {
+		tx = tx.Joins("INNER JOIN projects ON queues.project_id = projects.id").
+			Where("projects.organization_id = ? AND projects.deleted_at IS NULL", organizationID)
+	}
+	err = tx.Scan(&queueIDs).Error
+	if err != nil {
+		return nil, fmt.Errorf("failed to query queues: %w", err)
+	}
+
+	return queueIDs, nil
+}

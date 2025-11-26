@@ -18,6 +18,9 @@ import (
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/authmanager"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/projectmanager"
 	pbqmc "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
+
+	"github.com/bytedance/gopkg/util/logger"
+	"go.uber.org/zap"
 )
 
 // this file defines the organization and project related business logic of api-server side
@@ -69,6 +72,15 @@ func (s *PlatformPMService) getOrganizationList(
 		)
 		if err != nil {
 			return nil, err
+		}
+		if len(orgUnitIDList) == 0 {
+			return &pb.OrgUnitInfoList{
+				OrgUnitType: types.OrganizationLevel,
+				Page: &common.PagingInfo{
+					PageSize: queryParams.PageSize,
+					Page:     queryParams.Page,
+				},
+			}, nil
 		}
 		queryParams.CommonQueryParam.IDs = orgUnitIDList
 	}
@@ -131,6 +143,15 @@ func (s *PlatformPMService) getProjectList(
 		)
 		if err != nil {
 			return nil, err
+		}
+		if len(orgUnitIDList) == 0 {
+			return &pb.OrgUnitInfoList{
+				OrgUnitType: types.ProjectLevel,
+				Page: &common.PagingInfo{
+					PageSize: queryParams.PageSize,
+					Page:     queryParams.Page,
+				},
+			}, nil
 		}
 		queryParams.CommonQueryParam.IDs = orgUnitIDList
 	}
@@ -340,6 +361,11 @@ func (s *PlatformPMService) GetUserProjectListGroupByOrganizations(
 	queryParam := &api.UserInOrgUnitQuery{
 		Paging:    types.NewPagingFromRequest(request.Page),
 		OrgUnitID: organizationID,
+		UserAsRoles: []int64{
+			// do not return the organization when the user is only an analyst
+			apicommon.RoleIDMap[apicommon.OrganizationRoleAdmin],
+			apicommon.RoleIDMap[apicommon.OrganizationRoleUser],
+		},
 	}
 	// query user located organizations, the requested paging works at organization level
 	userOrganizations, totalOrgs, err := s.pmDBModel.GetUserLocatedOrganizations(
@@ -363,6 +389,11 @@ func (s *PlatformPMService) GetUserProjectListGroupByOrganizations(
 		Paging:    types.NewNoPaging(),
 		Parents:   orgIDs,
 		OrgUnitID: projectID,
+		UserAsRoles: []int64{
+			// do not return the project when the user is only an analyst
+			apicommon.RoleIDMap[apicommon.ProjectRoleAdmin],
+			apicommon.RoleIDMap[apicommon.ProjectRoleUser],
+		},
 	}
 	userProjects, totalProjs, err := s.pmDBModel.GetUserLocatedProjects(
 		userID, queryParamProjs, request.ReturnUserRoles)
@@ -707,8 +738,17 @@ func (s *PlatformPMService) GetManageableTree(
 		return nil, errorsrpc.NewRPCError(codes.PermissionDenied, "no permission in non-management mode")
 	}
 
-	// get the user manageable trees (from top to down, which can include some standalone project subtrees without organization)
-	orgUnitsManageable, err := internalapi.GetUserLocatedOrgUnitTree(s.pmDBModel.GetDB(), userID, true, false, true)
+	var orgUnitsManageable []*internalapi.OrgUnitInTree
+	var err error
+	if request.IsOrgunitManageableTree {
+		// get the user org-unit manageable trees (from top to down,
+		// which can include some standalone project subtrees without organization)
+		orgUnitsManageable, err = s.GetUserManageableOrgUnitTree(userID, logger)
+	} else {
+		// get the user assets manageable trees (from top to down,
+		// which can include some standalone project subtrees without organization)
+		orgUnitsManageable, err = internalapi.GetUserLocatedOrgUnitTree(s.pmDBModel.GetDB(), userID, true, false, true)
+	}
 	if err != nil {
 		logger.Errorf("failed to get user manageable trees, err: %v", err)
 		return nil, errorsrpc.NewRPCError(codes.FailOnDBOperations, err.Error())
@@ -790,4 +830,79 @@ func (s *PlatformPMService) GetOrgUnitStatusStatistics(
 	return &pb.OrgUnitStatistic{
 		StatusNumCount: statusNumMap,
 	}, nil
+}
+
+// GetUserManageableOrgUnitTree get user's manageable organization-project trees
+// When user can only manage the project, it will be a standalone node without parent
+func (s *PlatformPMService) GetUserManageableOrgUnitTree(
+	userID int64,
+	logger *zap.SugaredLogger,
+) ([]*internalapi.OrgUnitInTree, error) {
+	if isGlobalAdmin(s.pmDBModel.GetDB(), userID) {
+		return internalapi.GetFullOrgUnitTree(s.pmDBModel.GetDB())
+	}
+
+	organizations, projects, err := s.getManageableOrgUnits(userID)
+	if err != nil {
+		logger.Errorf("failed to get user %d manageable organizations and projects, err: %v", userID, err)
+		return nil, err
+	}
+
+	manageableOrgUnits := internalapi.ConvertToOrgUnitInTree(projects, organizations, nil, true)
+
+	return manageableOrgUnits, nil
+}
+
+// getManageableOrgUnits get user manageable organizations and projects
+func (s *PlatformPMService) getManageableOrgUnits(userID int64) (
+	organizations []*api.Organization,
+	projects []*api.Project,
+	err error,
+) {
+	var filteredIDs []types.UUID
+	filteredIDs, err = getOrgUnitIDsWithPermission(
+		s.pmDBModel.GetDB(),
+		userID,
+		apicommon.PermissionIDMap[apicommon.PermissionModifyOrganizationMeta],
+		types.OrganizationLevel,
+		true,
+	)
+	if err != nil {
+		logger.Errorf("failed to get user manageable organizations, err: %v", err)
+		return nil, nil, err
+	}
+
+	if len(filteredIDs) > 0 {
+		organizations, _, err = s.pmDBModel.GetOrganizations(&api.QueryOrgUnitsParam{
+			Paging: types.NewNoPaging(),
+			IDs:    filteredIDs,
+		})
+		if err != nil {
+			logger.Errorf("failed to get query organizations, err: %v", err)
+			return nil, nil, err
+		}
+	}
+
+	filteredIDs, err = getOrgUnitIDsWithPermission(
+		s.pmDBModel.GetDB(),
+		userID,
+		apicommon.PermissionIDMap[apicommon.PermissionModifyProjectMeta],
+		types.ProjectLevel,
+		true,
+	)
+	if err != nil {
+		logger.Errorf("failed to get user manageable projects, err: %v", err)
+		return nil, nil, err
+	}
+	if len(filteredIDs) > 0 {
+		projects, _, err = s.pmDBModel.GetProjects(&api.QueryOrgUnitsParam{
+			Paging: types.NewNoPaging(),
+			IDs:    filteredIDs,
+		})
+		if err != nil {
+			logger.Errorf("failed to get query projects, err: %v", err)
+			return nil, nil, err
+		}
+	}
+	return organizations, projects, nil
 }
