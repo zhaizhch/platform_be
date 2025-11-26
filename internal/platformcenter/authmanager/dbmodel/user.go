@@ -91,7 +91,7 @@ func (iamdb *iamDB) GetUserGlobalRolesAndStatus(db *gorm.DB, users []*api.User) 
 	error,
 ) {
 	platformType := types.PlatformLevel
-	platformID := types.MustParseUUID(types.PlatformEntityID)
+	platformID := apicommon.GetPlatformID()
 
 	userBasicInfos := make([]*pb.UserBasicInfo, 0, len(users))
 	platformRoleUser := apicommon.RoleInfoMap[apicommon.RoleIDMap[apicommon.PlatformRoleUser]]
@@ -232,7 +232,7 @@ deleted_at IS NULL`, types.PlatformLevel).
 
 func (iamdb *iamDB) GetUserStatus(db *gorm.DB, userID int64) (string, error) {
 	platformType := types.PlatformLevel
-	platformID := types.MustParseUUID(types.PlatformEntityID)
+	platformID := apicommon.GetPlatformID()
 
 	var upr pbapi.UserPeerRelation
 	if err := db.Model(&pbapi.UserPeerRelation{}).

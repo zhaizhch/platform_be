@@ -171,7 +171,7 @@ func (s *RestSvcTestSuite) TestCreateOrgUnit() {
 	_, gotErr := s.pmSrv.CreateOrgUnit(context.Background(), &pb.CreateOrgUnitRequest{
 		Header:      s.headerWithAdmin,
 		OrgUnitType: api.OrgUnitTypeOrganizations,
-		ParentId:    types.PlatformEntityID,
+		ParentId:    apicommon.GetPlatformID().String(),
 	})
 	s.Equal(nil, gotErr)
 
