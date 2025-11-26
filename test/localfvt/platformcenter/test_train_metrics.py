@@ -67,10 +67,6 @@ class TestTrainMetrics:
 
         # 正常创建训练指标
         create_request = {
-            "header": {
-                "user": {"id": self.user_id, "username": "testuser-7"},
-                "context": {"project_id": self.project_id, "organization_id": self.organization}
-            },
             "list": [
                 {
                     "meta": {

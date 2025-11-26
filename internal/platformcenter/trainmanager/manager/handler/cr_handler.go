@@ -93,7 +93,9 @@ func buildFineTuneJobCR(req *pb.CreateFinetunesTaskRequest,
 		"train_framework": kubeflowv1.PyTorchJobKind,
 		"job_type":        req.JobType,
 		"parallelism":     int32(4),
-		"runtime_name":    "", // 根据需要填充实际值
+		"username":        req.GetHeader().GetUser().GetUsername(),
+		"organization_id": req.GetHeader().GetContext().GetOrganizationId(),
+		"runtime_name":    trainDetail.TrainResults.RuntimeInfo.Name, // 根据需要填充实际值
 	}
 
 	// 生成Job CR（需要先注册training适配器）
