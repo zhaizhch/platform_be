@@ -176,7 +176,7 @@ func (s *PlatformPMService) CreateOrgUnit(
 		} else {
 			permissionItem.OrgUnit = &internalapi.OrgUnit{
 				Type: types.PlatformLevel,
-				ID:   types.MustParseUUID(types.PlatformEntityID),
+				ID:   apicommon.GetPlatformID(),
 			}
 			permissionItem.Permissions = []apicommon.PlatformPermission{
 				apicommon.PermissionCreateOrganization,

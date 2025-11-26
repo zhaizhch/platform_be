@@ -3,6 +3,7 @@
 package internalapi
 
 import (
+	api2 "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
 	pmapi "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
@@ -319,7 +320,7 @@ func (s *TestData) initTestPeerRelations() {
 		{
 			UserID:   1,
 			PeerType: "platform",
-			PeerID:   types.MustParseUUID(types.PlatformEntityID),
+			PeerID:   api2.GetPlatformID(),
 			Status:   "active",
 		},
 	}
