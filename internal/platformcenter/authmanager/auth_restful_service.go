@@ -19,6 +19,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/dbmodel"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/service"
 	internalapipm "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
@@ -42,6 +43,7 @@ type PlatformAuthService struct {
 	iamService    service.IAMService
 	apiKeyService service.APIKeyInterface
 	db            *gorm.DB
+	iamDB         dbmodel.IAMDB
 }
 
 // NewPlatformAuthService just empty for now.
@@ -65,6 +67,7 @@ func NewPlatformAuthService(
 		authClient:    pb.NewAuthServiceClient(conn),
 		apiKeyService: service.NewAPIKeyService(components.GetDB()),
 		db:            components.GetDB(),
+		iamDB:         dbmodel.NewIAMDB(),
 	}
 	// keep track of downward connection
 	svc.AddDownwardClientConn("auth-manager", conn)
@@ -376,10 +379,9 @@ func (s *PlatformAuthService) CreateUser(ctx context.Context, in *pb.CreateUserR
 	userID, _, _, traceID := types.GetHeaderInfo(in.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
-	inManagementMode := in.GetHeader().GetContext().GetInManagementMode()
 
 	// permission check: CreateUser
-	err := s.authUser(inManagementMode, userID, pbapi.PermissionCreateUser, "create user")
+	err := s.authUser(in.GetHeader(), userID, pbapi.PermissionCreateUser, "create user")
 	if err != nil {
 		return nil, err
 	}
@@ -415,10 +417,9 @@ func (s *PlatformAuthService) GetUserList(
 	userID, _, _, traceID := types.GetHeaderInfo(in.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
-	inManagementMode := in.GetHeader().GetContext().GetInManagementMode()
 
 	// permission check: ViewUser
-	err := s.authUser(inManagementMode, userID, pbapi.PermissionViewUser, "view users")
+	err := s.authUser(in.GetHeader(), userID, pbapi.PermissionViewUser, "view users")
 	if err != nil {
 		return nil, err
 	}
@@ -439,11 +440,10 @@ func (s *PlatformAuthService) GetUser(
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
-	inManagementMode := request.GetHeader().GetContext().GetInManagementMode()
 
 	// permission check: ViewUser for viewing other user detail
 	if userID != request.GetUserId() {
-		err := s.authUser(inManagementMode, userID, pbapi.PermissionViewUser, "view other user detail")
+		err := s.authUser(request.GetHeader(), userID, pbapi.PermissionViewUser, "view other user detail")
 		if err != nil {
 			return nil, err
 		}
@@ -481,7 +481,6 @@ func (s *PlatformAuthService) UpdateUser(
 	userID, _, _, traceID := types.GetHeaderInfo(in.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
-	inManagementMode := in.GetHeader().GetContext().GetInManagementMode()
 	userName := in.GetHeader().GetUser().GetUsername()
 
 	// only built-in admin user can modify its account
@@ -499,7 +498,7 @@ func (s *PlatformAuthService) UpdateUser(
 
 	// permission check: ModifyUser
 	if userID != in.GetUserId() {
-		err := s.authUser(inManagementMode, userID, pbapi.PermissionModifyUser, "modify other user")
+		err := s.authUser(in.GetHeader(), userID, pbapi.PermissionModifyUser, "modify other user")
 		if err != nil {
 			return nil, err
 		}
@@ -521,7 +520,6 @@ func (s *PlatformAuthService) UpdateUserGlobalRole(
 	userID, _, _, traceID := types.GetHeaderInfo(in.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
-	inManagementMode := in.GetHeader().GetContext().GetInManagementMode()
 
 	// check if user exists
 	_, err := s.iamService.GetUserDetail(in.UserId)
@@ -549,7 +547,7 @@ func (s *PlatformAuthService) UpdateUserGlobalRole(
 	}
 
 	// permission check: ManageUserRole
-	err = s.authUser(inManagementMode, userID, pbapi.PermissionManageUserRole, "manage user roles")
+	err = s.authUser(in.GetHeader(), userID, pbapi.PermissionManageUserRole, "manage user roles")
 	if err != nil {
 		return nil, err
 	}
@@ -570,10 +568,9 @@ func (s *PlatformAuthService) DeleteUser(
 	userID, _, _, traceID := types.GetHeaderInfo(in.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
-	inManagementMode := in.GetHeader().GetContext().GetInManagementMode()
 
 	// permission check: DeleteUser
-	err := s.authUser(inManagementMode, userID, pbapi.PermissionDeleteUser, "delete user")
+	err := s.authUser(in.GetHeader(), userID, pbapi.PermissionDeleteUser, "delete user")
 	if err != nil {
 		return nil, err
 	}
@@ -609,10 +606,9 @@ func (s *PlatformAuthService) BlockUser(
 	userID, _, _, traceID := types.GetHeaderInfo(in.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
-	inManagementMode := in.GetHeader().GetContext().GetInManagementMode()
 
 	// permission check: PermissionModifyUser
-	err := s.authUser(inManagementMode, userID, pbapi.PermissionModifyUser, "block user")
+	err := s.authUser(in.GetHeader(), userID, pbapi.PermissionModifyUser, "block user")
 	if err != nil {
 		return nil, err
 	}
@@ -634,10 +630,8 @@ func (s *PlatformAuthService) UnBlockUser(
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
 
-	inManagementMode := in.GetHeader().GetContext().GetInManagementMode()
-
 	// permission check: PermissionModifyUser
-	err := s.authUser(inManagementMode, userID, pbapi.PermissionModifyUser, "block user")
+	err := s.authUser(in.GetHeader(), userID, pbapi.PermissionModifyUser, "block user")
 	if err != nil {
 		return nil, err
 	}
