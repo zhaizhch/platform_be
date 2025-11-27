@@ -19,7 +19,7 @@ import (
 func TestBuildRunPolicy(t *testing.T) {
 	t.Run("empty queueID should return error", func(t *testing.T) {
 		runPolicy := &v1.RunPolicy{}
-		err := BuildRunPolicy(runPolicy, "")
+		err := BuildRunPolicy(runPolicy, "", "")
 		assert.Error(t, err)
 		assert.Equal(t, "queueID is empty", err.Error())
 	})
@@ -27,7 +27,8 @@ func TestBuildRunPolicy(t *testing.T) {
 	t.Run("valid queueID should set scheduling policy", func(t *testing.T) {
 		runPolicy := &v1.RunPolicy{}
 		queueID := "test-queue-id"
-		err := BuildRunPolicy(runPolicy, queueID)
+		priority := "low"
+		err := BuildRunPolicy(runPolicy, queueID, priority)
 		assert.NoError(t, err)
 		assert.NotNil(t, runPolicy.SchedulingPolicy)
 		assert.Equal(t, queueID, runPolicy.SchedulingPolicy.Queue)
