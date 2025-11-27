@@ -511,6 +511,19 @@ class TestQuotaGrpcManager:
         response = grpc_client.DeleteQuota(delete_request)
         assert type(response).__name__ == 'Empty', str(response)
 
+        delete_request = quota_manager_pb2.DeleteQuotaRequest(
+            user_info=quota_manager_pb2.DeleteUserStorageInfo(
+                user_id=1,
+                project_id=project_id,
+            ),
+            entity_type = "user",
+            organization_id="a1b2c3d4-e5f6-4890-abcd-ef1234567890",
+            delete_computing_quota = True,
+            delete_storage_quota = True,
+        )
+        response = grpc_client.DeleteQuota(delete_request)
+        assert type(response).__name__ == 'Empty', str(response)
+
         # 查询该用户的存储配额
         time.sleep(2)
         response = grpc_client.ListUserStorageQuota(request)
