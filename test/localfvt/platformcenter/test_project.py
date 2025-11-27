@@ -11,8 +11,9 @@ class TestProjectManager:
         """ Project Manager management portal related RESTful test """
         client,header_admin,header_guest = start_and_init(ctx,platform_auth_headers)
 
-        header_user1=platform_auth_headers["testuser-1"]
-        header_user1["In-Management-Mode"] = True
+        header_user1_global=platform_auth_headers["testuser-1"]
+        header_user1 = header.get_request_header(in_management_mode=True)
+        header_user1.update(header_user1_global)
 
         print(f"=================组织项目队列管理生命周期测试 Start =================")
 
@@ -708,16 +709,18 @@ class TestProjectManager:
 
 
         print(f"✅ [1 - 2] 根据filter获取用户testuser-4所在项目")
-        header_user4['Project-ID'] = "f6a7b8c9-d0e1-4f23-abcd-ef1234567890"
-        status, _, res_body = client.get(f"/api/v2/projects/me?return_user_roles=true&return_details=true", headers=header_user4)
+        request_header_user4 = header.get_request_header(project="f6a7b8c9-d0e1-4f23-abcd-ef1234567890",in_management_mode=True)
+        request_header_user4.update(header_user4)
+        status, _, res_body = client.get(f"/api/v2/projects/me?return_user_roles=true&return_details=true", headers=request_header_user4)
         assert status == 200
         print(f"获取testuser-4所在项目成功: {res_body}")
         assert res_body.page.total == expected_data_simple["total"]
         assert len(res_body.organization_project_list[0].user_project_list) == 1
 
-        header_user4['Organization-ID'] = "a1b2c3d4-e5f6-4890-abcd-ef1234567890"
-        header_user4['Project-ID'] = ""
-        status, _, res_body = client.get(f"/api/v2/projects/me?return_user_roles=true&return_details=true", headers=header_user4)
+
+        request_header_user4 = header.get_request_header(organization="a1b2c3d4-e5f6-4890-abcd-ef1234567890",in_management_mode=True)
+        request_header_user4.update(header_user4)
+        status, _, res_body = client.get(f"/api/v2/projects/me?return_user_roles=true&return_details=true", headers=request_header_user4)
         assert status == 200
         print(f"获取testuser-4所在项目成功: {res_body}")
         assert res_body.page.total == expected_data_simple["total"]
@@ -792,14 +795,21 @@ class TestProjectManager:
     @pytest.mark.smoke
     def test_query(self, ctx, platform_auth_headers):
         client,header_admin,header_guest = start_and_init(ctx,platform_auth_headers)
-        header_user5=platform_auth_headers["testuser-5"]
-        header_user5["In-Management-Mode"] = True
-        header_user1=platform_auth_headers["testuser-1"]
-        header_user1["In-Management-Mode"] = True
-        header_user3=platform_auth_headers["testuser-3"]
-        header_user3["In-Management-Mode"] = True
-        header_user4=platform_auth_headers["testuser-4"]
-        header_user4["In-Management-Mode"] = True
+        header_user5_global=platform_auth_headers["testuser-5"]
+        header_user5 = header.get_request_header(in_management_mode=True)
+        header_user5.update(header_user5_global)
+
+        header_user1_global=platform_auth_headers["testuser-1"]
+        header_user1=header.get_request_header(in_management_mode=True)
+        header_user1.update(header_user1_global)
+
+        header_user3_global=platform_auth_headers["testuser-3"]
+        header_user3=header.get_request_header(in_management_mode=True)
+        header_user3.update(header_user3_global)
+
+        header_user4_global=platform_auth_headers["testuser-4"]
+        header_user4=header.get_request_header(in_management_mode=True)
+        header_user4.update(header_user4_global)
 
         projectID = "b2c3d4e5-f6a7-4891-bcde-f23456789012"
         status, _, res_body = client.get(f"/api/v2/org-units/projects/{projectID}/members?name=testuser-3", headers=header_admin)
@@ -1103,10 +1113,14 @@ def start_and_init(ctx,platform_auth_headers):
 
         client = platformcenter.client(endpoint="restful")
 
-        header_admin=platform_auth_headers["admin"]
-        header_admin["In-Management-Mode"] = True
-        header_guest=platform_auth_headers["guest"]
-        header_guest["In-Management-Mode"] = True
+        header_admin_global=platform_auth_headers["admin"]
+        header_admin = header.get_request_header(in_management_mode=True)
+        header_admin.update(header_admin_global)
+
+        header_guest_global=platform_auth_headers["guest"]
+        header_guest = header.get_request_header(in_management_mode=True)
+        header_guest.update(header_guest_global)
+
 
         return client,header_admin,header_guest
 
