@@ -535,10 +535,11 @@ class TestIam:
 
 
         print(f"✅ [2] 组织管理员 testuser-1 查询用户列表：")
-        header_user1['Organization-ID'] = organizationID
+        request_header_user1 = header.get_request_header(organization=organizationID,in_management_mode=True)
+        request_header_user1.update(header_user1)
         status, _, res_body = client.get(
             f"/api/v2/iam/users",
-            headers=header_user1,
+            headers=request_header_user1,
         )
         assert status == 200
         print(f"查询成功!")
