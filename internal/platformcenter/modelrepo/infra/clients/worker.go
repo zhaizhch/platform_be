@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/env"
@@ -269,21 +270,52 @@ func (c *workerClient) CopyModel(
 
 // GetLocalModelSize 获取本地模型的大小
 // 用于save as模式，worker端通过内部文件系统的统计接口计算模型文件的真实大小
-// 注意：此方法在 worker_api.md 中没有对应的接口，保留为占位符
+// 接口路径: GET /internalapi/v2/models/saveas/local-model-size
 func (c *workerClient) GetLocalModelSize(
 	ctx context.Context,
 	header *common.Header,
 	sourcePath string,
 ) (int64, error) {
-	_ = header // 保留参数以保持接口一致性，未来实现时可能需要用于认证
 	logger := trace.GetLogger(ctx)
 	logger.Infof("Calling worker service to get local model size: sourcePath=%s", sourcePath)
 
-	// TODO: 实现实际的HTTP调用
-	// 目前先返回模拟数据，等待worker服务的具体实现
+	// 验证 sourcePath 必须是 hostpath 格式
+	const hostpathPrefix = "hostpath://"
+	if sourcePath == "" {
+		return 0, fmt.Errorf("source_path is required and cannot be empty")
+	}
+	if !strings.HasPrefix(sourcePath, hostpathPrefix) {
+		return 0, fmt.Errorf("source_path must be a hostpath URL starting with 'hostpath://', got: %s", sourcePath)
+	}
 
-	logger.Infof("Worker service get local model size call completed (mock)")
-	return 1024 * 1024 * 200, nil // 返回200MB作为示例
+	// 构建查询参数
+	queryParams := url.Values{}
+	queryParams.Set("source_path", sourcePath)
+
+	// 构建请求URL
+	requestURL := fmt.Sprintf("%s/internalapi/v2/models/saveas/local-model-size?%s",
+		c.baseURL, queryParams.Encode())
+
+	// 使用通用函数执行GET请求
+	body, err := c.doRequest(ctx, http.MethodGet, requestURL, http.NoBody, header, "", "")
+	if err != nil {
+		return 0, err
+	}
+
+	// 解析响应
+	var response struct {
+		TotalSize int64 `json:"total_size"`
+	}
+	if err := json.Unmarshal(body, &response); err != nil {
+		return 0, fmt.Errorf("failed to unmarshal response: %w", err)
+	}
+
+	logger.Infof(
+		"Local model size obtained: %d bytes (%.2f MB)",
+		response.TotalSize,
+		float64(response.TotalSize)/(1024*1024),
+	)
+	return response.TotalSize, nil
 }
 
 // DeleteRevision 删除模型版本
