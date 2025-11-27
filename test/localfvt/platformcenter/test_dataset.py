@@ -745,7 +745,7 @@ class TestDatasetManager:
         share_project_request = {
             "dataset_id": dataset_id,
             "version_id": version_id,
-            "scope_type": "PROJECT",  # 2 in proto enum
+            "scope_type": 2,  # 2 in proto enum
             "scope_id": "a1b2c3d4-e5f6-4789-b0c1-d2e3f4a5b6c7",
             "name": "SharedDatasetToProject",
             "description": "Dataset shared to project",
@@ -760,8 +760,20 @@ class TestDatasetManager:
         )
         
         # # 验证分享到项目成功，版本不是available，分享不成功，符合预期
-        # assert share_project_status == 400
+        assert share_project_status == 200
         print(f"分享版本到项目成功: {share_project_res_body}")
+
+        # 验证分享成功的版本详情，确认response有size字段
+        shared_version_id = share_project_res_body.version_id
+        shared_dataset_id = share_project_res_body.dataset_id
+        get_shared_version_status, _, get_shared_version_res_body = client.get(
+            f"/api/v2/datasets/{shared_dataset_id}/versions/{shared_version_id}",
+            headers=headers
+        )
+        assert get_shared_version_status == 200
+        assert get_shared_version_res_body.version_item.total_size_bytes is not None
+        print(f"验证分享成功的版本详情成功: {get_shared_version_res_body}")
+
 
         # 测试列出版本文件
         list_files_status, _, list_files_res_body = client.get(

@@ -53,6 +53,8 @@ func DeductStorageQuota(
 	version *api.DatasetVersion,
 	sizeBytes int64,
 	quotaManagerClient qmpb.QuotaManagerServiceClient,
+	enforce bool,
+	precheck bool,
 ) error {
 	// Create a fake header for the quota call (add apikey/service token)
 	header := &commonpb.Header{}
@@ -74,8 +76,8 @@ func DeductStorageQuota(
 				AssetType:  node.AssetTypeData,
 				AssetId:    version.ID.String(),
 				UsageBytes: sizeBytes, // Positive value to deduct quota
-				Enforce:    true,
-				Precheck:   false,
+				Enforce:    enforce,
+				Precheck:   precheck,
 			},
 		}
 	} else {
@@ -93,8 +95,8 @@ func DeductStorageQuota(
 				AssetType:  node.AssetTypeData,
 				AssetId:    version.ID.String(),
 				UsageBytes: sizeBytes, // Positive value to deduct quota
-				Enforce:    true,
-				Precheck:   false,
+				Enforce:    enforce,
+				Precheck:   precheck,
 			},
 		}
 	}
