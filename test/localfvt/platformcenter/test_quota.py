@@ -140,6 +140,7 @@ class TestQuotaManager:
         basic_auth_header_3 = header.get_basic_auth_header("testuser-10","testuser-10")
         basic_auth_header_3["In-Management-Mode"] = True
         status, _, res_body = client.get("/api/v2/quota/tree", headers=basic_auth_header_3)
+        assert res_body.message == "user don't has permission to list quota"
         assert status == 403
 
         #  查询套餐
