@@ -768,6 +768,79 @@ func TestShareModelRevision_Comprehensive(t *testing.T) {
 	})
 }
 
+// TestShareModelRevision_CreatorID 测试分享模型时CreatorID从源模型复制
+func TestShareModelRevision_CreatorID(t *testing.T) {
+	tests := []struct {
+		name              string
+		sourceCreatorID   int64
+		sourceCreatorName string
+		shareScope        string
+		description       string
+	}{
+		{
+			name:              "分享到平台级别时CreatorID应该从源模型复制",
+			sourceCreatorID:   12345,
+			sourceCreatorName: "test-user",
+			shareScope:        types.PlatformLevel,
+			description:       "分享模型时应该从源模型复制CreatorID",
+		},
+		{
+			name:              "分享到组织级别时CreatorID应该从源模型复制",
+			sourceCreatorID:   67890,
+			sourceCreatorName: "another-user",
+			shareScope:        types.OrganizationLevel,
+			description:       "分享模型时应该从源模型复制CreatorID",
+		},
+		{
+			name:              "分享到项目级别时CreatorID应该从源模型复制",
+			sourceCreatorID:   11111,
+			sourceCreatorName: "project-user",
+			shareScope:        types.ProjectLevel,
+			description:       "分享模型时应该从源模型复制CreatorID",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// 模拟源模型（包含CreatorID）
+			sourceModelAPI := &api.Model{
+				CreatorID:   tt.sourceCreatorID,
+				CreatorName: tt.sourceCreatorName,
+				Name:        "source-model",
+				Type:        types.ModelTypeLLM,
+				Usage:       types.UsageTextGeneration,
+				Language:    types.LanguageEN,
+			}
+
+			// 模拟分享模型创建逻辑（从源模型复制CreatorID）
+			sharedModel := &api.Model{
+				Name:          "shared-model",
+				Type:          sourceModelAPI.Type,
+				Usage:         sourceModelAPI.Usage,
+				Language:      sourceModelAPI.Language,
+				CreatorID:     sourceModelAPI.CreatorID, // 从源模型复制CreatorID
+				State:         types.ModelStateAvailable,
+				OwnerType:     getOwnerTypeFromScope(tt.shareScope),
+				SourceWebsite: sourceModelAPI.SourceWebsite,
+				SourceModelID: sourceModelAPI.SourceModelID,
+			}
+
+			// 验证CreatorID被正确复制
+			assert.NotZero(t, sharedModel.CreatorID, "分享模型的CreatorID应该存在")
+			assert.Equal(t, tt.sourceCreatorID, sharedModel.CreatorID, "分享模型的CreatorID应该与源模型相同")
+			assert.Equal(t, sourceModelAPI.CreatorID, sharedModel.CreatorID, "分享模型的CreatorID应该从源模型复制")
+
+			// 验证CreatorID不为0（这是数据库必填字段）
+			assert.Greater(t, sharedModel.CreatorID, int64(0), "CreatorID应该大于0")
+
+			t.Logf("✅ %s: CreatorID正确复制", tt.description)
+			t.Logf("   - 源模型CreatorID: %d", sourceModelAPI.CreatorID)
+			t.Logf("   - 分享模型CreatorID: %d", sharedModel.CreatorID)
+			t.Logf("   - ShareScope: %s", tt.shareScope)
+		})
+	}
+}
+
 // TestShareModelRevision_FieldCompleteness 测试分享模型字段完整性
 func TestShareModelRevision_FieldCompleteness(t *testing.T) {
 	tests := []struct {

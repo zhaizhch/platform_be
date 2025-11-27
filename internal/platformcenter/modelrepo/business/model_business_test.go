@@ -455,3 +455,248 @@ func TestModelBusiness_SetModelRecommend_PlatformLevelCheck(t *testing.T) {
 		})
 	}
 }
+
+// TestModelBusiness_ListModels_CreatorName 测试ListModels时CreatorName的填充
+// 验证在列表查询时，CreatorName能够被正确填充，特别是对于共享模型
+func TestModelBusiness_ListModels_CreatorName(t *testing.T) {
+	ctx := context.Background()
+
+	tests := []struct {
+		name         string
+		apiModels    []*api.Model
+		description  string
+		expectFilled bool
+	}{
+		{
+			name: "私人模型CreatorName应该被填充",
+			apiModels: []*api.Model{
+				{
+					ID:        "550e8400-e29b-41d4-a716-446655440000",
+					CreatorID: 12345,
+					OwnerID:   util.Int64Ptr(12345),
+					OwnerType: types.OwnerTypeUser,
+				},
+			},
+			description:  "私人模型的CreatorName应该被正确填充",
+			expectFilled: true,
+		},
+		{
+			name: "平台级共享模型CreatorName应该被填充",
+			apiModels: []*api.Model{
+				{
+					ID:        "550e8400-e29b-41d4-a716-446655440001",
+					CreatorID: 67890,
+					OwnerID:   nil,
+					OwnerType: types.OwnerTypePlatform,
+				},
+			},
+			description:  "平台级共享模型的CreatorName应该被正确填充",
+			expectFilled: true,
+		},
+		{
+			name: "组织级共享模型CreatorName应该被填充",
+			apiModels: []*api.Model{
+				{
+					ID:             "550e8400-e29b-41d4-a716-446655440002",
+					CreatorID:      11111,
+					OwnerID:        nil,
+					OwnerType:      types.OwnerTypeOrganization,
+					OrganizationID: util.StringPtr("550e8400-e29b-41d4-a716-446655440003"),
+				},
+			},
+			description:  "组织级共享模型的CreatorName应该被正确填充",
+			expectFilled: true,
+		},
+		{
+			name: "项目级共享模型CreatorName应该被填充",
+			apiModels: []*api.Model{
+				{
+					ID:             "550e8400-e29b-41d4-a716-446655440004",
+					CreatorID:      22222,
+					OwnerID:        nil,
+					OwnerType:      types.OwnerTypeProject,
+					OrganizationID: util.StringPtr("550e8400-e29b-41d4-a716-446655440005"),
+					ProjectID:      util.StringPtr("550e8400-e29b-41d4-a716-446655440006"),
+				},
+			},
+			description:  "项目级共享模型的CreatorName应该被正确填充",
+			expectFilled: true,
+		},
+		{
+			name: "CreatorID为0时CreatorName不应该被填充",
+			apiModels: []*api.Model{
+				{
+					ID:        "550e8400-e29b-41d4-a716-446655440007",
+					CreatorID: 0,                   // CreatorID为0
+					OwnerType: types.OwnerTypeUser, // 使用私人模型，因为共享模型必须有CreatorID
+				},
+			},
+			description:  "CreatorID为0时CreatorName不应该被填充",
+			expectFilled: false,
+		},
+		{
+			name: "多个模型CreatorName都应该被填充",
+			apiModels: []*api.Model{
+				{
+					ID:        "550e8400-e29b-41d4-a716-446655440008",
+					CreatorID: 33333,
+					OwnerType: types.OwnerTypePlatform,
+				},
+				{
+					ID:        "550e8400-e29b-41d4-a716-446655440009",
+					CreatorID: 44444,
+					OwnerType: types.OwnerTypeOrganization,
+				},
+			},
+			description:  "多个模型的CreatorName都应该被正确填充",
+			expectFilled: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// 创建测试用的 modelBusiness 实例
+			// 注意：batchGetUserNames 目前使用模拟数据，返回 fmt.Sprintf("User-%d", id)
+			business := createTestModelBusiness(nil, nil, nil)
+
+			// 调用批量名称补全方法（这是ListModels中会调用的方法）
+			err := business.batchEnrichNamesWithExternalAPIs(ctx, tt.apiModels)
+
+			// 验证没有错误
+			require.NoError(t, err, "batchEnrichNamesWithExternalAPIs should not return error")
+
+			// 验证CreatorName填充结果
+			for _, model := range tt.apiModels {
+				if tt.expectFilled && model.CreatorID != 0 {
+					// 如果期望填充且CreatorID不为0，应该被填充
+					// 注意：batchGetUserNames 返回格式为 "User-{id}"
+					expectedName := fmt.Sprintf("User-%d", model.CreatorID)
+					assert.Equal(t, expectedName, model.CreatorName,
+						"CreatorName should be filled correctly for model %s", model.ID)
+					assert.NotEmpty(t, model.CreatorName,
+						"CreatorName should not be empty for model %s", model.ID)
+				} else if model.CreatorID == 0 {
+					// CreatorID为0时，CreatorName不应该被填充
+					assert.Empty(t, model.CreatorName,
+						"CreatorName should be empty when CreatorID is 0 for model %s", model.ID)
+				}
+
+				// 验证CreatorID存在（对于共享模型特别重要）
+				// 注意：只在期望填充的测试用例中验证共享模型的CreatorID
+				if tt.expectFilled && model.OwnerType != types.OwnerTypeUser {
+					// 共享模型必须有CreatorID
+					assert.NotZero(t, model.CreatorID,
+						"Shared model should have CreatorID for model %s", model.ID)
+				}
+			}
+
+			t.Logf("✅ %s: CreatorName填充验证通过", tt.description)
+		})
+	}
+}
+
+// TestModelBusiness_ListModelsInStatistics_CreatorName 测试ListModelsInStatistics时CreatorName的填充
+// 验证在统计模式列表查询时，CreatorName能够被正确填充
+func TestModelBusiness_ListModelsInStatistics_CreatorName(t *testing.T) {
+	ctx := context.Background()
+
+	tests := []struct {
+		name         string
+		apiModels    []*api.Model
+		description  string
+		expectFilled bool
+	}{
+		{
+			name: "统计模式中私人模型CreatorName应该被填充",
+			apiModels: []*api.Model{
+				{
+					ID:        "550e8400-e29b-41d4-a716-446655440010",
+					CreatorID: 55555,
+					OwnerID:   util.Int64Ptr(55555),
+					OwnerType: types.OwnerTypeUser,
+				},
+			},
+			description:  "统计模式中私人模型的CreatorName应该被正确填充",
+			expectFilled: true,
+		},
+		{
+			name: "统计模式中共享模型CreatorName应该被填充",
+			apiModels: []*api.Model{
+				{
+					ID:             "550e8400-e29b-41d4-a716-446655440011",
+					CreatorID:      66666,
+					OwnerID:        nil,
+					OwnerType:      types.OwnerTypeProject,
+					OrganizationID: util.StringPtr("550e8400-e29b-41d4-a716-446655440012"),
+					ProjectID:      util.StringPtr("550e8400-e29b-41d4-a716-446655440013"),
+				},
+			},
+			description:  "统计模式中共享模型的CreatorName应该被正确填充",
+			expectFilled: true,
+		},
+		{
+			name: "统计模式中多个模型CreatorName都应该被填充",
+			apiModels: []*api.Model{
+				{
+					ID:        "550e8400-e29b-41d4-a716-446655440014",
+					CreatorID: 77777,
+					OwnerType: types.OwnerTypePlatform,
+				},
+				{
+					ID:        "550e8400-e29b-41d4-a716-446655440015",
+					CreatorID: 88888,
+					OwnerType: types.OwnerTypeOrganization,
+				},
+				{
+					ID:        "550e8400-e29b-41d4-a716-446655440016",
+					CreatorID: 99999,
+					OwnerID:   util.Int64Ptr(99999),
+					OwnerType: types.OwnerTypeUser,
+				},
+			},
+			description:  "统计模式中多个模型的CreatorName都应该被正确填充",
+			expectFilled: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// 创建测试用的 modelBusiness 实例
+			// 注意：batchGetUserNames 目前使用模拟数据，返回 fmt.Sprintf("User-%d", id)
+			business := createTestModelBusiness(nil, nil, nil)
+
+			// 调用批量名称补全方法（ListModelsInStatistics中也会调用这个方法）
+			err := business.batchEnrichNamesWithExternalAPIs(ctx, tt.apiModels)
+
+			// 验证没有错误
+			require.NoError(t, err, "batchEnrichNamesWithExternalAPIs should not return error")
+
+			// 验证CreatorName填充结果
+			for _, model := range tt.apiModels {
+				if tt.expectFilled && model.CreatorID != 0 {
+					// 如果期望填充且CreatorID不为0，应该被填充
+					// 注意：batchGetUserNames 返回格式为 "User-{id}"
+					expectedName := fmt.Sprintf("User-%d", model.CreatorID)
+					assert.Equal(t, expectedName, model.CreatorName,
+						"CreatorName should be filled correctly in statistics mode for model %s", model.ID)
+					assert.NotEmpty(t, model.CreatorName,
+						"CreatorName should not be empty in statistics mode for model %s", model.ID)
+				}
+
+				// 验证CreatorID存在（对于共享模型特别重要）
+				// 注意：只在期望填充的测试用例中验证共享模型的CreatorID
+				if tt.expectFilled && model.OwnerType != types.OwnerTypeUser {
+					// 共享模型必须有CreatorID
+					assert.NotZero(t, model.CreatorID,
+						"Shared model should have CreatorID in statistics mode for model %s", model.ID)
+				}
+			}
+
+			t.Logf("✅ %s: CreatorName填充验证通过", tt.description)
+		})
+	}
+}
+
+// 注意：batchGetUserNames 方法在 modelBusiness 中实现，目前使用模拟数据
+// 它会返回 fmt.Sprintf("User-%d", id) 格式的用户名称
+// 因此测试中我们验证的是 CreatorName 是否被正确填充，而不是验证具体的用户名称值

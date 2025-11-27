@@ -1683,6 +1683,7 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 		State:       types.ModelStateAvailable, // 分享模型初始状态为AVAILABLE
 		Builtin:     false,
 		Recommended: false,
+		CreatorID:   sourceModelAPI.CreatorID, // 从源模型复制创建者ID
 		ClusterID:   &platformEntityIDStr,
 		OwnerType:   ownerType, // 设置OwnerType字段
 		// 分享模型的OwnerID应该为空（共享模型没有个人拥有者）
