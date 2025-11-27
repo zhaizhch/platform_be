@@ -41,6 +41,10 @@ const (
 	// JobQueueIDLabel is job queue ID label
 	JobQueueIDLabel = JobHeadLabel + "queue-id"
 
+	nodeLabel = "machine" + BJUCILabelPostfix
+	// MachineModelLabel is machine model label
+	MachineModelLabel = nodeLabel + "model"
+
 	// ServedModelNameLabel is model name label
 	ServedModelNameLabel = "model.aibrix.ai/name"
 	// PrometheusDiscoveryLabel is prometheus discovery label

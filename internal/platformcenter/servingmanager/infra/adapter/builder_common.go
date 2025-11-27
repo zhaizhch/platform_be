@@ -400,6 +400,99 @@ func addRuntimeResources(ctx *ServingContext, c *k8score.Container, role string)
 	return nil
 }
 
+// addNodeAffinity 添加节点硬亲和性到Pod规格
+// 如果配置启用，则添加requiredDuringSchedulingIgnoredDuringExecution规则
+// 限制Pod必须调度到带有指定标签的节点上
+// 如果启用了node affinity，会自动添加machine.bjuci.io/model标签，值为机型名称
+func addNodeAffinity(ctx *ServingContext, podSpec *k8score.PodSpec, role string) error {
+	if podSpec == nil {
+		return fmt.Errorf("pod spec is nil")
+	}
+
+	// 检查配置是否存在且启用
+	if ctx.CommonCfg == nil || !ctx.CommonCfg.NodeAffinity.Enabled {
+		return nil
+	}
+
+	// 收集所有需要添加的标签
+	labels := make(map[string]string)
+
+	// 1. 先添加配置中的标签（如果配置文件中提供了labels字段）
+	// 注意：如果配置文件中没有提供labels字段，Labels可能为nil，这是安全的
+	if ctx.CommonCfg.NodeAffinity.Labels != nil {
+		for key, value := range ctx.CommonCfg.NodeAffinity.Labels {
+			labels[key] = value
+		}
+	}
+
+	// 2. 自动添加machine.bjuci.io/model标签（如果启用了node affinity且机型名称存在）
+	// 即使配置文件中没有提供labels，只要机型名称存在，也会添加此标签
+	machineModel := getMachineModel(ctx, role)
+	if machineModel != "" {
+		labels[types.MachineModelLabel] = machineModel
+	}
+
+	// 如果没有标签（既没有配置标签，也没有机型名称），则不添加亲和性
+	if len(labels) == 0 {
+		return nil
+	}
+
+	// 构建节点选择器要求
+	matchExpressions := make([]k8score.NodeSelectorRequirement, 0, len(labels))
+	for key, value := range labels {
+		matchExpressions = append(matchExpressions, k8score.NodeSelectorRequirement{
+			Key:      key,
+			Operator: k8score.NodeSelectorOpIn,
+			Values:   []string{value},
+		})
+	}
+
+	// 如果podSpec.Affinity为nil，需要初始化
+	if podSpec.Affinity == nil {
+		podSpec.Affinity = &k8score.Affinity{}
+	}
+
+	// 如果NodeAffinity为nil，需要初始化
+	if podSpec.Affinity.NodeAffinity == nil {
+		podSpec.Affinity.NodeAffinity = &k8score.NodeAffinity{}
+	}
+
+	// 添加硬亲和性规则（requiredDuringSchedulingIgnoredDuringExecution）
+	podSpec.Affinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution = &k8score.NodeSelector{
+		NodeSelectorTerms: []k8score.NodeSelectorTerm{
+			{
+				MatchExpressions: matchExpressions,
+			},
+		},
+	}
+
+	return nil
+}
+
+// getMachineModel 根据role获取机型名称
+func getMachineModel(ctx *ServingContext, role string) string {
+	if ctx.Task == nil || ctx.Task.Resources == nil {
+		return ""
+	}
+
+	// 单实例模式
+	if ctx.Task.Resources.Resource != nil {
+		return ctx.Task.Resources.Resource.AcceleratorMachineModel()
+	}
+
+	// PD分离模式
+	if ctx.Task.Resources.Roleset != nil {
+		if role == "prefill" && ctx.Task.Resources.Roleset.Prefill != nil {
+			return ctx.Task.Resources.Roleset.Prefill.AcceleratorMachineModel()
+		}
+		if role == "decode" && ctx.Task.Resources.Roleset.Decoder != nil {
+			return ctx.Task.Resources.Roleset.Decoder.AcceleratorMachineModel()
+		}
+	}
+
+	return ""
+}
+
 // printObjectJSON 打印任意对象的JSON格式用于调试
 func printObjectJSON(obj interface{}, objectType string) error {
 	jsonBytes, err := json.MarshalIndent(obj, "", "  ")

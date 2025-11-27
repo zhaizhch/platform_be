@@ -126,6 +126,11 @@ func (a *PDSeparationBuilder) configureRole(
 		return fmt.Errorf("failed to add shared memory volume: %w", err)
 	}
 
+	// 添加节点亲和性
+	if err := addNodeAffinity(ctx, podSpec, role); err != nil {
+		return fmt.Errorf("failed to add node affinity: %w", err)
+	}
+
 	return nil
 }
 

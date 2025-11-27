@@ -77,6 +77,11 @@ func (a *SingleNodeBuilder) BuildObjects(ctx *ServingContext) ([]types.WrappedK8
 		return nil, fmt.Errorf("failed to add shared memory volume: %w", err)
 	}
 
+	// 添加节点亲和性
+	if err := addNodeAffinity(ctx, &deployment.Spec.Template.Spec, ""); err != nil {
+		return nil, fmt.Errorf("failed to add node affinity: %w", err)
+	}
+
 	// 设置实例数量
 	deployment.Spec.Replicas = &ctx.Task.DesiredReplicas
 
