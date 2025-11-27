@@ -256,10 +256,14 @@ func (b *modelRevisionBusiness) createModelRevision(
 		}
 
 		// 构造源信息
+		sourceVersion := ""
+		if req.Revision.SourceVersion != nil {
+			sourceVersion = *req.Revision.SourceVersion
+		}
 		sourceInfo := map[string]interface{}{
 			"source_website":  *modelEntity.SourceWebsite,
 			"source_model_id": *modelEntity.SourceModelID,
-			"source_version":  req.Revision.SourceVersion,
+			"source_version":  sourceVersion,
 		}
 
 		// 调用 worker 获取下载模型的大小
@@ -3243,10 +3247,14 @@ func (b *modelRevisionBusiness) callWorkerOrTicketSystem(
 			)
 		}
 
+		sourceVersion := ""
+		if req.Revision.SourceVersion != nil {
+			sourceVersion = *req.Revision.SourceVersion
+		}
 		sourceInfo := map[string]interface{}{
 			"source_website":  *modelEntity.SourceWebsite,
 			"source_model_id": *modelEntity.SourceModelID,
-			"source_version":  req.Revision.SourceVersion,
+			"source_version":  sourceVersion,
 		}
 
 		err := b.workerClient.DownloadModel(

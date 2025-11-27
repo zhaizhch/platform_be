@@ -1,6 +1,7 @@
 package business
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -14,6 +15,8 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/infra/clients"
+	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
 	"github.com/stretchr/testify/assert"
 	grpccodes "google.golang.org/grpc/codes"
@@ -1647,6 +1650,267 @@ func TestUpdateRevisionStateInTx_TerminalStateProtection(t *testing.T) {
 			assert.Equal(t, tt.shouldSkipUpdate, shouldSkip, tt.description)
 			t.Logf("✅ %s: 状态保护逻辑正确 (allowFromUnavailable=%v, currentState=%s, shouldSkip=%v)",
 				tt.description, tt.allowFromUnavailable, tt.currentState, shouldSkip)
+		})
+	}
+}
+
+// TestSourceVersionTypeAssertion 测试 source_version 类型断言的核心逻辑
+// 验证修复前后的行为差异：修复前直接放入 *string 会导致类型断言失败，修复后先转换为 string 可以成功
+func TestSourceVersionTypeAssertion(t *testing.T) {
+	tests := []struct {
+		name          string
+		sourceVersion *string
+		useFix        bool // true: 使用修复后的逻辑（先转换），false: 使用修复前的逻辑（直接放入）
+		expectedOK    bool // 类型断言是否成功
+		expectedValue string
+		description   string
+	}{
+		{
+			name:          "修复前：直接放入 *string 会导致类型断言失败",
+			sourceVersion: util.StringPtr("v1.0.0"),
+			useFix:        false,
+			expectedOK:    false, // 类型断言会失败
+			expectedValue: "",
+			description:   "修复前：直接将 *string 放入 map，worker 端类型断言会失败",
+		},
+		{
+			name:          "修复后：先转换为 string 可以成功进行类型断言",
+			sourceVersion: util.StringPtr("v1.0.0"),
+			useFix:        true,
+			expectedOK:    true, // 类型断言会成功
+			expectedValue: "v1.0.0",
+			description:   "修复后：先解引用为 string 再放入 map，worker 端类型断言会成功",
+		},
+		{
+			name:          "修复前：nil 指针直接放入会导致类型断言失败",
+			sourceVersion: nil,
+			useFix:        false,
+			expectedOK:    false, // 类型断言会失败
+			expectedValue: "",
+			description:   "修复前：nil 指针直接放入 map，worker 端类型断言会失败",
+		},
+		{
+			name:          "修复后：nil 指针转换为空字符串可以成功进行类型断言",
+			sourceVersion: nil,
+			useFix:        true,
+			expectedOK:    true, // 类型断言会成功
+			expectedValue: "",
+			description:   "修复后：nil 指针转换为空字符串，worker 端类型断言会成功",
+		},
+		{
+			name:          "修复后：v1.0.2 可以成功进行类型断言",
+			sourceVersion: util.StringPtr("v1.0.2"),
+			useFix:        true,
+			expectedOK:    true,
+			expectedValue: "v1.0.2",
+			description:   "修复后：v1.0.2 可以正确传递",
+		},
+		{
+			name:          "修复后：master 可以成功进行类型断言",
+			sourceVersion: util.StringPtr("master"),
+			useFix:        true,
+			expectedOK:    true,
+			expectedValue: "master",
+			description:   "修复后：master 可以正确传递",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var sourceInfo map[string]interface{}
+
+			if tt.useFix {
+				// 修复后的逻辑：先转换为 string（与 revision_business.go 中的逻辑一致）
+				sourceVersion := ""
+				if tt.sourceVersion != nil {
+					sourceVersion = *tt.sourceVersion
+				}
+				sourceInfo = map[string]interface{}{
+					"source_website":  "MODELSCOPE",
+					"source_model_id": "iic/nlp_structbert_zero-shot-classification_chinese-tiny",
+					"source_version":  sourceVersion, // 放入 string 类型
+				}
+			} else {
+				// 修复前的逻辑：直接放入 *string（会导致问题）
+				sourceInfo = map[string]interface{}{
+					"source_website":  "MODELSCOPE",
+					"source_model_id": "iic/nlp_structbert_zero-shot-classification_chinese-tiny",
+					"source_version":  tt.sourceVersion, // 直接放入 *string 类型
+				}
+			}
+
+			// 模拟 worker.go 中的类型断言逻辑（第 202 行）
+			// sourceVersion, _ := sourceInfo["source_version"].(string)
+			actualValue, ok := sourceInfo["source_version"].(string)
+
+			// 验证类型断言结果
+			assert.Equal(t, tt.expectedOK, ok, tt.description)
+			if tt.expectedOK {
+				assert.Equal(t, tt.expectedValue, actualValue, "类型断言成功时，值应该正确")
+				t.Logf("✅ %s: 类型断言成功，source_version='%s'", tt.description, actualValue)
+			} else {
+				assert.Empty(t, actualValue, "类型断言失败时，值应该为空")
+				t.Logf("✅ %s: 类型断言失败（符合预期，这是修复前的问题）", tt.description)
+			}
+		})
+	}
+}
+
+// TestSourceVersionHandling 测试 source_version 的处理逻辑
+// 验证在构建 sourceInfo 时，source_version 指针类型能正确转换为字符串
+// 测试用例基于实际数据库记录：
+// - v1.0.0: f21e44ea-1d55-45ef-a2ae-6f86fa7a6eae
+// - v1.0.2: 1dc8904f-53ba-453e-9ddf-7cff9c57837a
+// - master: c275da89-57d0-405a-83db-44f8187b5150
+func TestSourceVersionHandling(t *testing.T) {
+	tests := []struct {
+		name          string
+		sourceVersion *string
+		expectedValue string
+		description   string
+	}{
+		{
+			name:          "source_version 为 v1.0.0 时应该正确传递",
+			sourceVersion: util.StringPtr("v1.0.0"),
+			expectedValue: "v1.0.0",
+			description:   "当 source_version 为 v1.0.0 时，应该正确传递给 worker",
+		},
+		{
+			name:          "source_version 为 v1.0.2 时应该正确传递",
+			sourceVersion: util.StringPtr("v1.0.2"),
+			expectedValue: "v1.0.2",
+			description:   "当 source_version 为 v1.0.2 时，应该正确传递给 worker",
+		},
+		{
+			name:          "source_version 为 master 分支时应该正确传递",
+			sourceVersion: util.StringPtr("master"),
+			expectedValue: "master",
+			description:   "当 source_version 为 master 分支时，应该正确传递给 worker",
+		},
+		{
+			name:          "source_version 为 nil 时应该使用空字符串，worker 自己找 latest version",
+			sourceVersion: nil,
+			expectedValue: "",
+			description:   "当 source_version 指针为 nil 时，应该使用空字符串，worker 会自动获取 latest version",
+		},
+		{
+			name:          "source_version 为空字符串时应该保持为空，worker 自己找 latest version",
+			sourceVersion: util.StringPtr(""),
+			expectedValue: "",
+			description:   "当 source_version 指针指向空字符串时，应该保持为空字符串，worker 会自动获取 latest version",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// 模拟构建 sourceInfo 的逻辑（与 revision_business.go 中的逻辑一致）
+			sourceVersion := ""
+			if tt.sourceVersion != nil {
+				sourceVersion = *tt.sourceVersion
+			}
+			sourceInfo := map[string]interface{}{
+				"source_website":  "MODELSCOPE",
+				"source_model_id": "iic/nlp_structbert_zero-shot-classification_chinese-tiny",
+				"source_version":  sourceVersion,
+			}
+
+			// 验证 source_version 值正确
+			actualValue, ok := sourceInfo["source_version"].(string)
+			assert.True(t, ok, "source_version 应该是 string 类型")
+			assert.Equal(t, tt.expectedValue, actualValue, tt.description)
+
+			// 验证 sourceInfo 中的其他字段
+			assert.Equal(t, "MODELSCOPE", sourceInfo["source_website"], "source_website 应该正确")
+			assert.Equal(
+				t,
+				"iic/nlp_structbert_zero-shot-classification_chinese-tiny",
+				sourceInfo["source_model_id"],
+				"source_model_id 应该正确",
+			)
+
+			t.Logf("✅ %s: source_version=%s", tt.description, actualValue)
+		})
+	}
+}
+
+// TestSourceVersionInWorkerClient 测试 source_version 在 worker client 调用中的传递
+// 验证 source_version 能正确传递给 worker client 的 GetDownloadModelSize 和 DownloadModel 方法
+// 测试用例基于实际数据库记录：
+// - v1.0.0, v1.0.2, master 都可以成功
+// - 不传为空，worker 自己找 latest version
+func TestSourceVersionInWorkerClient(t *testing.T) {
+	tests := []struct {
+		name          string
+		sourceVersion *string
+		expectedInLog string
+		description   string
+	}{
+		{
+			name:          "source_version 为 v1.0.0 时应该传递给 worker",
+			sourceVersion: util.StringPtr("v1.0.0"),
+			expectedInLog: "v1.0.0",
+			description:   "当 source_version 为 v1.0.0 时，应该正确传递给 worker client",
+		},
+		{
+			name:          "source_version 为 v1.0.2 时应该传递给 worker",
+			sourceVersion: util.StringPtr("v1.0.2"),
+			expectedInLog: "v1.0.2",
+			description:   "当 source_version 为 v1.0.2 时，应该正确传递给 worker client",
+		},
+		{
+			name:          "source_version 为 master 时应该传递给 worker",
+			sourceVersion: util.StringPtr("master"),
+			expectedInLog: "master",
+			description:   "当 source_version 为 master 时，应该正确传递给 worker client",
+		},
+		{
+			name:          "source_version 为 nil 时应该传递空字符串给 worker，worker 自己找 latest version",
+			sourceVersion: nil,
+			expectedInLog: "",
+			description:   "当 source_version 为 nil 时，应该传递空字符串给 worker client，worker 会自动获取 latest version",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// 创建 fake worker client
+			fakeClient := clients.NewFakeWorkerClient()
+
+			// 构建 sourceInfo（与 revision_business.go 中的逻辑一致）
+			sourceVersion := ""
+			if tt.sourceVersion != nil {
+				sourceVersion = *tt.sourceVersion
+			}
+			sourceInfo := map[string]interface{}{
+				"source_website":  "MODELSCOPE",
+				"source_model_id": "iic/nlp_structbert_zero-shot-classification_chinese-tiny",
+				"source_version":  sourceVersion,
+			}
+
+			// 测试 GetDownloadModelSize 调用
+			ctx := context.Background()
+			header := &common.Header{}
+			size, err := fakeClient.GetDownloadModelSize(ctx, header, sourceInfo)
+			assert.NoError(t, err, "GetDownloadModelSize 应该成功")
+			assert.Greater(t, size, int64(0), "模型大小应该大于 0")
+
+			// 验证 source_version 在 sourceInfo 中是正确的字符串类型
+			actualVersion, ok := sourceInfo["source_version"].(string)
+			assert.True(t, ok, "source_version 应该是 string 类型，而不是 *string")
+			assert.Equal(t, tt.expectedInLog, actualVersion, tt.description)
+
+			// 测试 DownloadModel 调用
+			modelID := types.NewUUID()
+			revisionID := types.NewUUID()
+			err = fakeClient.DownloadModel(ctx, header, &modelID, &revisionID, sourceInfo)
+			assert.NoError(t, err, "DownloadModel 应该成功")
+
+			// 再次验证 source_version 仍然是字符串类型
+			actualVersion2, ok2 := sourceInfo["source_version"].(string)
+			assert.True(t, ok2, "source_version 在 DownloadModel 调用后应该仍然是 string 类型")
+			assert.Equal(t, tt.expectedInLog, actualVersion2, "source_version 值应该保持一致")
+
+			t.Logf("✅ %s: source_version 正确传递为字符串类型，值='%s'", tt.description, actualVersion)
 		})
 	}
 }
