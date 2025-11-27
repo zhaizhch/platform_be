@@ -3067,9 +3067,8 @@ func (vm *versionManager) getVersionSourceFileSize(
 
 	// Call worker to get the actual size from the storage path
 	tempStoragePath := fmt.Sprintf(
-		"%s/%s/%s",
+		"%s/%s",
 		constants.TempAssetsRoot,
-		constants.DatasetsPath,
 		versionSource.FileStoragePath,
 	)
 	dirSizeResp, err := workerclient.GetDirectorySizeWithProvider(
