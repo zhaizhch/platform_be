@@ -1,5 +1,5 @@
 {
-  "quota.lst.permission": {
+  "quota.list.permission": {
     "hash": "sha1-bbcdccf9fedd7c44141c9f5fbd018da1c66c1ff9",
     "other": "用户没有查看配额权限"
   }
