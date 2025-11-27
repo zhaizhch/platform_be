@@ -4,6 +4,7 @@ package jmutil
 import (
 	"gitlab.bjuci.io/platform-be/internal/common/mq"
 	"gitlab.bjuci.io/platform-be/internal/common/retryhandler"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/convert"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/domain"
 	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
@@ -65,6 +66,7 @@ func NotifyJobReplicas(mqClient mq.PlatformMQ, job *domain.Job) error {
 		WorkloadId:    job.Metadata.WorkloadID.String(),
 		WorkloadType:  commonpb.WorkloadType(commonpb.WorkloadType_value[string(job.Metadata.WorkloadType)]),
 		ReadyReplicas: &readyReplicas,
+		ReplicaStatus: convert.ReplicaStatus(job.Status.ReplicaStatus),
 		PublishedAt:   timestamppb.Now(),
 	}
 	return sendJobEvent(mqClient, event)
@@ -101,7 +103,8 @@ func NotifyJobReplicasAsync(mqClient mq.PlatformMQ, job *domain.Job) {
 			return false
 		}),
 		retryhandler.AfterSucceed(func() {
-			zap.S().Infof("NotifyJobReplicasAsync %s ok, replicas: %v", job, job.Status.ReadyReplicas)
+			zap.S().
+				Infof("NotifyJobReplicasAsync %s ok, replicas: %v, details: %+v", job, job.Status.ReadyReplicas, job.Status.ReplicaStatus)
 		}),
 	))
 }

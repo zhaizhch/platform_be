@@ -2,6 +2,7 @@ package resources
 
 import (
 	"context"
+	"reflect"
 
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/controller/operations"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/manager"
@@ -68,7 +69,7 @@ func (j *JobResourceEventPostHandler) postHandleEventUpdated(event *ResourceEven
 }
 
 // updateJobStatusOthers 更新status的非state字段
-// 目前只有ReadyReplicas字段
+// 目前只有ReadyReplicas/ReplicaStatus字段
 // 本方法的触发较为频繁，因此失败后不进行重试了
 func (j *JobResourceEventPostHandler) updateJobStatusOthers(job *domain.Job, newStatus *domain.JobStatus) {
 	job.Lock.Lock()
@@ -84,20 +85,23 @@ func (j *JobResourceEventPostHandler) updateJobStatusOthers(job *domain.Job, new
 	}()
 
 	// 状态未改变，直接返回
-	if newStatus.ReadyReplicas == oldStatus.ReadyReplicas {
+	if newStatus.ReadyReplicas == oldStatus.ReadyReplicas &&
+		reflect.DeepEqual(newStatus.ReadyReplicas, oldStatus.ReadyReplicas) {
 		return
 	}
 
 	job.Status.ReadyReplicas = newStatus.ReadyReplicas
+	job.Status.ReplicaStatus = newStatus.ReplicaStatus
 	err = repo.JobRepo.UpdateJob(context.Background(), repo.DB(), job)
 	if err != nil {
-		zap.S().Errorf("updateJobStatusOthers update %s readyReplicas failed: %v", job, err)
+		zap.S().Errorf("updateJobStatusOthers update %s failed: %v", job, err)
 		return
 	}
 
 	jmutil.NotifyJobReplicasAsync(j.mq, job)
 
-	zap.S().Infof("updateJobStatusOthers update %s readyReplicas %v", job, newStatus.ReadyReplicas)
+	zap.S().Infof("updateJobStatusOthers update %s: readyReplicas %v, replicaStatus %+v", job,
+		newStatus.ReadyReplicas, newStatus.ReplicaStatus)
 }
 
 func (j *JobResourceEventPostHandler) complteJob(job *domain.Job, jobFailed bool) {

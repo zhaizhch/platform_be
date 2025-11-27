@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS jobs (
    state_reason    VARCHAR(63),
    state_message   TEXT,
    ready_replicas  INTEGER,
+   replica_status  JSONB,
    started_at      TIMESTAMP WITH TIME ZONE,
    finished_at     TIMESTAMP WITH TIME ZONE,
    latest_op_id    uuid NOT NULL,

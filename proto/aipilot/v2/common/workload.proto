@@ -82,4 +82,20 @@ message JobEvent {
   optional int32 ready_replicas = 6;
   // 事件发布时间
   google.protobuf.Timestamp published_at = 7;
+  // (更详细的)任务副本状况
+  optional JobReplicaStatus replica_status = 8;
+}
+
+// JobReplicaStatus 任务副本状况
+message JobReplicaStatus {
+  // RoleStatuses 角色状况列表
+  repeated RoleStatus RoleStatuses = 1;
+}
+
+// RoleStatus 角色状况
+message RoleStatus {
+  // Role名称
+  string name = 1;
+  // 就续复本数
+  int32 ready_replicas = 2;
 }
