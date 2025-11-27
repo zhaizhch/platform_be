@@ -1730,7 +1730,7 @@ func TestBuildServingTaskScaleParams(t *testing.T) {
 			},
 		}
 
-		err := buildServingTaskScaleParams(req, task)
+		err := buildServingTaskScaleParams(req, task, false)
 
 		assert.NoError(t, err)
 		assert.Equal(t, int32(3), task.DesiredReplicas)
@@ -1774,7 +1774,7 @@ func TestBuildServingTaskScaleParams(t *testing.T) {
 			},
 		}
 
-		err := buildServingTaskScaleParams(req, task)
+		err := buildServingTaskScaleParams(req, task, false)
 
 		assert.NoError(t, err)
 		assert.Equal(t, int32(1), task.DesiredReplicas)
@@ -1804,7 +1804,7 @@ func TestBuildServingTaskScaleParams(t *testing.T) {
 			},
 		}
 
-		err := buildServingTaskScaleParams(req, task)
+		err := buildServingTaskScaleParams(req, task, false)
 
 		assert.Error(t, err)
 		rpcErr := &errors.RPCError{}
@@ -1820,7 +1820,7 @@ func TestBuildServingTaskScaleParams(t *testing.T) {
 			},
 		}
 
-		err := buildServingTaskScaleParams(nil, task)
+		err := buildServingTaskScaleParams(nil, task, false)
 
 		assert.Error(t, err)
 		rpcErr := &errors.RPCError{}
@@ -1836,7 +1836,7 @@ func TestBuildServingTaskScaleParams(t *testing.T) {
 			},
 		}
 
-		err := buildServingTaskScaleParams(req, nil)
+		err := buildServingTaskScaleParams(req, nil, false)
 
 		assert.Error(t, err)
 		rpcErr := &errors.RPCError{}
