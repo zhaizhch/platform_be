@@ -128,7 +128,7 @@ message UserStorageQuotaMap{
 
 // 如果项目ID不为空，则删除该项目下的用户，否则如果组织ID不为空，则删除组织下的用户，如果都为空，则删除平台下的用户。
 message DeleteUserStorageInfo{// AI资产存储的用户信息，包括用户ID和项目ID等信息
-  int64 user_id = 1 [(validate.rules).int64 = {gt : 1}]; // 用户ID
+  int64 user_id = 1 [(validate.rules).int64 = {gte : 1}]; // 用户ID
   string project_id = 2 [(validate.rules).string = {uuid: true, ignore_empty: true}]; // 项目ID
   string organization_id = 3[(validate.rules).string = {uuid: true, ignore_empty: true}]; // 组织ID
 }
