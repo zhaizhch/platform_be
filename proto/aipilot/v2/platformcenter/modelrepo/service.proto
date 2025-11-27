@@ -101,6 +101,12 @@ service ModelService {
     };
   }
   
+  // 完成手动上传
+  rpc CompleteUpload(CompleteUploadRequest) returns (CompleteUploadResponse);
+  
+  // 重新手动上传
+  rpc RemanualUpload(RemanualUploadRequest) returns (RemanualUploadResponse);
+  
   // 获取指定模型版本详情
   rpc GetModelRevision(GetModelRevisionRequest) returns (GetModelRevisionResponse) {
     option (google.api.http) = {

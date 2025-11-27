@@ -2,6 +2,8 @@ package clients
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -128,9 +130,26 @@ func (f *fakeWorkerClient) CompleteUpload(
 	_ *common.Header,
 	modelID, revisionID *types.UUID,
 	readmeFilename string,
-) error {
+) ([]byte, error) {
 	logger := trace.GetLogger(ctx)
 	logger.Debugf("[FAKE] CompleteUpload called: modelID=%s, revisionID=%s, readmeFilename=%s",
 		modelID.String(), revisionID.String(), readmeFilename)
-	return nil
+
+	// 返回模拟的响应数据
+	mockResponse := map[string]interface{}{
+		"message":      "Manual upload completed successfully",
+		"model_id":     modelID.String(),
+		"revision_id":  revisionID.String(),
+		"source_id":    "00000000-0000-0000-0000-000000000000",
+		"file_count":   2,
+		"total_size":   1024000, // 1MB
+		"storage_path": "hostpath:///opt/platform-assets/model_storage/fake/version",
+	}
+
+	responseBody, err := json.Marshal(mockResponse)
+	if err != nil {
+		return nil, fmt.Errorf("failed to marshal mock response: %w", err)
+	}
+
+	return responseBody, nil
 }

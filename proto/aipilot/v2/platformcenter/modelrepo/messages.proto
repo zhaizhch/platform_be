@@ -164,6 +164,37 @@ message RedownloadRevisionRequest {
   string revision_id = 12 [(validate.rules).string = {uuid: true}]; // 版本ID
 }
 
+// 完成手动上传请求
+message CompleteUploadRequest {
+  aipilot.v2.common.Header header = 1 [(validate.rules).message.required = true];
+  string model_id = 11 [(validate.rules).string = {uuid: true}]; // 模型ID
+  string revision_id = 12 [(validate.rules).string = {uuid: true}]; // 版本ID
+  optional string readme_filename = 13 [(validate.rules).string = {max_len: 255}]; // README文件名（可选，默认为"README.md"）
+}
+
+// 完成手动上传响应
+message CompleteUploadResponse {
+  string message = 1; // 成功消息
+  string model_id = 2; // 模型ID（UUID）
+  string revision_id = 3; // 版本ID（UUID）
+  string source_id = 4; // 源ID（UUID）
+  int32 file_count = 5; // 文件数量
+  int64 total_size = 6; // 总文件大小（字节）
+  string storage_path = 7; // 存储路径（hostpath 格式）
+}
+
+// 重新手动上传请求
+message RemanualUploadRequest {
+  aipilot.v2.common.Header header = 1 [(validate.rules).message.required = true];
+  string model_id = 11 [(validate.rules).string = {uuid: true}]; // 模型ID
+  string revision_id = 12 [(validate.rules).string = {uuid: true}]; // 版本ID
+}
+
+// 重新手动上传响应
+message RemanualUploadResponse {
+  string ticket_id = 1; // 创建的工单ID
+}
+
 // 获取模型版本详情请求
 message GetModelRevisionRequest {
   aipilot.v2.common.Header header = 1 [(validate.rules).message.required = true];

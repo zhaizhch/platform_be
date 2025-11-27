@@ -282,7 +282,7 @@ func (c *workerClient) GetLocalModelSize(
 	// TODO: 实现实际的HTTP调用
 	// 目前先返回模拟数据，等待worker服务的具体实现
 
-	logger.Info("Worker service get local model size call completed (mock)")
+	logger.Infof("Worker service get local model size call completed (mock)")
 	return 1024 * 1024 * 200, nil // 返回200MB作为示例
 }
 
@@ -387,7 +387,7 @@ func (c *workerClient) CompleteUpload(
 	header *common.Header,
 	modelID, revisionID *types.UUID,
 	readmeFilename string,
-) error {
+) ([]byte, error) {
 	// 如果 readmeFilename 为空，使用默认值
 	if readmeFilename == "" {
 		readmeFilename = "README.md"
@@ -400,7 +400,7 @@ func (c *workerClient) CompleteUpload(
 
 	jsonData, err := json.Marshal(requestBody)
 	if err != nil {
-		return fmt.Errorf("failed to marshal request data: %w", err)
+		return nil, fmt.Errorf("failed to marshal request data: %w", err)
 	}
 
 	// 构建请求URL
@@ -410,7 +410,7 @@ func (c *workerClient) CompleteUpload(
 	// 使用通用函数执行POST请求
 	successLogMsg := fmt.Sprintf("Complete upload completed successfully: modelID=%s, revisionID=%s",
 		modelID.String(), revisionID.String())
-	_, err = c.doRequest(
+	responseBody, err := c.doRequest(
 		ctx,
 		http.MethodPost,
 		requestURL,
@@ -419,5 +419,5 @@ func (c *workerClient) CompleteUpload(
 		"application/json",
 		successLogMsg,
 	)
-	return err
+	return responseBody, err
 }

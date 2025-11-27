@@ -412,21 +412,24 @@ func (s *ModelRepoService) GetModelRevision(
 	filesStruct, _ := structpb.NewStruct(rev.Files)
 	extraInfoStruct, _ := structpb.NewStruct(rev.ExtraInfo)
 	pbRev := &pb.ModelRevision{
-		Id:                rev.ID,
-		Name:              rev.Name,
-		ModelId:           rev.ModelID,
-		Description:       rev.Description,
-		CreatedAt:         timestamppb.New(rev.CreatedAt),
-		AvailableAt:       availableAt,
-		UpdatedAt:         timestamppb.New(rev.UpdatedAt),
-		State:             convertAPIRevisionStateToPB(rev.State),
-		ImportMethod:      convertAPIImportMethodToPB(rev.ImportMethod),
-		SourceId:          rev.SourceID,
-		FileMountPath:     rev.FileMountPath,
-		SaveasStoragePath: rev.SaveAsStoragePath,
-		Readme:            rev.Readme,
-		Files:             filesStruct,
-		ExtraInfo:         extraInfoStruct,
+		Id:                  rev.ID,
+		Name:                rev.Name,
+		ModelId:             rev.ModelID,
+		Description:         rev.Description,
+		CreatedAt:           timestamppb.New(rev.CreatedAt),
+		AvailableAt:         availableAt,
+		UpdatedAt:           timestamppb.New(rev.UpdatedAt),
+		State:               convertAPIRevisionStateToPB(rev.State),
+		ImportMethod:        convertAPIImportMethodToPB(rev.ImportMethod),
+		SourceId:            rev.SourceID,
+		FileMountPath:       rev.FileMountPath,
+		SaveasStoragePath:   rev.SaveAsStoragePath,
+		Readme:              rev.Readme,
+		Files:               filesStruct,
+		ExtraInfo:           extraInfoStruct,
+		TotalSize:           rev.TotalSize,
+		UploadEstimatedSize: rev.UploadEstimatedSize,
+		UploadModelId:       rev.UploadModelID,
 	}
 	return &pb.GetModelRevisionResponse{Revision: pbRev}, nil
 }
@@ -1083,4 +1086,170 @@ func (s *ModelRepoService) checkBatchPreCheckRevisionInfoPermissions(
 	orgUUID, projectUUID types.UUID,
 ) error {
 	return s.checkUserMembership(userID, orgUUID, projectUUID, false, false)
+}
+
+// CompleteUpload 完成手动上传
+// 转发请求到 worker 的 complete 接口，完成手动上传流程
+//
+// TODO: 此接口未来需要使用 service token 鉴权，不需要检查用户权限和 org/project
+//
+// 业务流程:
+// 1. 参数验证 - 验证请求参数的完整性和有效性
+// 2. 协议转换 - 将 gRPC protobuf 请求转换为业务层请求
+// 3. 业务处理 - 调用业务逻辑层完成上传
+// 4. 响应转换 - 将业务层响应转换为 gRPC protobuf 响应
+//
+// 参数:
+//   - ctx: 请求上下文，包含 service token 认证信息
+//   - req: gRPC 完成上传请求，包含模型ID、版本ID和README文件名
+//
+// 返回:
+//   - *pb.CompleteUploadResponse: 完成上传响应，包含文件统计信息
+//   - error: 操作失败时的错误信息
+func (s *ModelRepoService) CompleteUpload(
+	ctx context.Context,
+	req *pb.CompleteUploadRequest,
+) (*pb.CompleteUploadResponse, error) {
+	// 第一步：参数验证
+	if req == nil {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "request cannot be empty")
+	}
+
+	// 将请求头写入上下文
+	if req.Header != nil {
+		ctx = types.WithHeader(ctx, req.Header)
+	} else {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "header is required")
+	}
+
+	// 获取 header（用于业务层）
+	header, ok := types.HeaderFromContext(ctx)
+	if !ok {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
+	}
+
+	// 设置 trace（如果有）
+	if header.User != nil {
+		_, _, _, traceID := types.GetHeaderInfo(header)
+		ctx = trace.SetTraceInfo(ctx, traceID, header.User.Id)
+	}
+
+	logger := trace.GetLogger(ctx)
+	logger.Infof("CompleteUpload: modelID=%s, revisionID=%s",
+		req.ModelId, req.RevisionId)
+
+	// 第二步：协议转换
+	// 将 gRPC protobuf 请求转换为业务层请求结构
+	apiReq := &api.CompleteUploadRequest{
+		ModelRevisionIdentifier: api.ModelRevisionIdentifier{
+			ModelID:    req.ModelId,
+			RevisionID: req.RevisionId,
+		},
+	}
+	if req.ReadmeFilename != nil {
+		readmeFilename := *req.ReadmeFilename
+		apiReq.ReadmeFilename = &readmeFilename
+	}
+
+	// 第三步：业务处理
+	// 调用业务逻辑层完成上传
+	apiResp, err := s.revisionBusiness.CompleteUpload(ctx, apiReq)
+	if err != nil {
+		// 检查是否已经是RPC Error
+		if errors.IsRPCError(err) {
+			return nil, err
+		}
+		// 如果不是RPC Error，包装成RPC Error
+		return nil, errors.NewRPCErrorf(codes.ModelRepoRevisionUploadFailed, "failed to complete upload: %v", err)
+	}
+
+	// 第四步：响应转换
+	// 将业务层响应转换为 gRPC protobuf 响应
+	return &pb.CompleteUploadResponse{
+		Message:     apiResp.Message,
+		ModelId:     apiResp.ModelID,
+		RevisionId:  apiResp.RevisionID,
+		SourceId:    apiResp.SourceID,
+		FileCount:   apiResp.FileCount,
+		TotalSize:   apiResp.TotalSize,
+		StoragePath: apiResp.StoragePath,
+	}, nil
+}
+
+// RemanualUpload 重新手动上传
+// 将 revision 的状态改为 IMPORTING，用于重新触发手动上传流程，同时创建工单
+//
+// TODO: 此接口未来需要使用 service token 鉴权，不需要检查用户权限和 org/project
+//
+// 业务流程:
+// 1. 参数验证 - 验证请求参数的完整性和有效性
+// 2. 协议转换 - 将 gRPC protobuf 请求转换为业务层请求
+// 3. 业务处理 - 调用业务逻辑层重新手动上传
+// 4. 响应转换 - 将业务层响应转换为 gRPC protobuf 响应
+//
+// 参数:
+//   - ctx: 请求上下文，包含 service token 认证信息
+//   - req: gRPC 重新手动上传请求，包含模型ID和版本ID
+//
+// 返回:
+//   - *pb.RemanualUploadResponse: 重新上传响应，包含创建的工单ID
+//   - error: 操作失败时的错误信息
+func (s *ModelRepoService) RemanualUpload(
+	ctx context.Context,
+	req *pb.RemanualUploadRequest,
+) (*pb.RemanualUploadResponse, error) {
+	// 第一步：参数验证
+	if req == nil {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "request cannot be empty")
+	}
+
+	// 将请求头写入上下文
+	if req.Header != nil {
+		ctx = types.WithHeader(ctx, req.Header)
+	} else {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "header is required")
+	}
+
+	// 获取 header（用于业务层）
+	header, ok := types.HeaderFromContext(ctx)
+	if !ok {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
+	}
+
+	// 设置 trace（如果有）
+	if header.User != nil {
+		_, _, _, traceID := types.GetHeaderInfo(header)
+		ctx = trace.SetTraceInfo(ctx, traceID, header.User.Id)
+	}
+
+	logger := trace.GetLogger(ctx)
+	logger.Infof("RemanualUpload: modelID=%s, revisionID=%s",
+		req.ModelId, req.RevisionId)
+
+	// 第二步：协议转换
+	// 将 gRPC protobuf 请求转换为业务层请求结构
+	apiReq := &api.RemanualUploadRequest{
+		ModelRevisionIdentifier: api.ModelRevisionIdentifier{
+			ModelID:    req.ModelId,
+			RevisionID: req.RevisionId,
+		},
+	}
+
+	// 第三步：业务处理
+	// 调用业务逻辑层重新手动上传
+	apiResp, err := s.revisionBusiness.RemanualUpload(ctx, apiReq)
+	if err != nil {
+		// 检查是否已经是RPC Error
+		if errors.IsRPCError(err) {
+			return nil, err
+		}
+		// 如果不是RPC Error，包装成RPC Error
+		return nil, errors.NewRPCErrorf(codes.ModelRepoRevisionUploadFailed, "failed to remanual upload: %v", err)
+	}
+
+	// 第四步：响应转换
+	// 将业务层响应转换为 gRPC protobuf 响应
+	return &pb.RemanualUploadResponse{
+		TicketId: apiResp.TicketID,
+	}, nil
 }

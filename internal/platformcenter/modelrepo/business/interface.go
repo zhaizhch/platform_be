@@ -113,6 +113,14 @@ type ModelRevisionBusiness interface {
 	// RedownloadRevision 重新下载版本
 	RedownloadRevision(ctx context.Context, req *api.RedownloadRevisionRequest) error
 
+	// RemanualUpload 重新手动上传
+	// 将 revision 的状态改为 IMPORTING，用于重新触发手动上传流程
+	RemanualUpload(ctx context.Context, req *api.RemanualUploadRequest) (*api.RemanualUploadResponse, error)
+
+	// CompleteUpload 完成手动上传
+	// 转发请求到 worker 的 complete 接口，完成手动上传流程
+	CompleteUpload(ctx context.Context, req *api.CompleteUploadRequest) (*api.CompleteUploadResponse, error)
+
 	// GetFileStoragePathByModelAndRevision 根据模型ID和版本ID获取文件存储路径
 	GetFileStoragePathByModelAndRevision(ctx context.Context, modelID, revisionID string) (string, error)
 

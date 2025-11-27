@@ -232,13 +232,35 @@ func TestBatchGetModelRevisionQuotaUsages_BasicFunctionality(t *testing.T) {
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	assert.NoError(t, err)
 
+	// 创建必要的表结构（即使SQLite不支持PostgreSQL语法，至少表应该存在）
+	err = db.Exec(`
+		CREATE TABLE models (
+			id TEXT PRIMARY KEY,
+			organization_id TEXT,
+			project_id TEXT,
+			owner_id TEXT,
+			owner_type TEXT
+		)
+	`).Error
+	assert.NoError(t, err)
+
+	err = db.Exec(`
+		CREATE TABLE model_revisions (
+			id TEXT PRIMARY KEY,
+			model_id TEXT,
+			state TEXT,
+			total_size INTEGER
+		)
+	`).Error
+	assert.NoError(t, err)
+
 	// 调用函数
 	response, err := BatchGetModelRevisionQuotaUsages(ctx, db)
 	// 验证函数能正常调用（即使返回错误也是预期的）
 	// 这里主要验证函数不会panic
-	// 由于SQLite不支持PostgreSQL语法，这里主要测试函数不会panic
+	// 由于SQLite不支持PostgreSQL的::bigint语法，这里主要测试函数不会panic
 	if err != nil {
-		t.Logf("Function executed without panic, SQL error is expected: %v", err)
+		t.Logf("Function executed without panic, SQL error is expected (SQLite doesn't support PostgreSQL syntax): %v", err)
 		// 当有SQL错误时，response可能为nil，这是正常的
 		return
 	}

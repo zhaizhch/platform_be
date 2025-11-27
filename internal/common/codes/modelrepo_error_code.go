@@ -112,6 +112,11 @@ var (
 	ModelRepoRevisionManualUploadFailed = Factory.RegisterCode(
 		"130126", "ModelRepoRevisionManualUploadFailed", codes.Internal, http.StatusInternalServerError)
 
+	// ModelRepoRevisionUploadFailed revision upload failed error (for complete upload and remanual upload)
+	// 当版本上传完成或重新上传操作失败时返回
+	ModelRepoRevisionUploadFailed = Factory.RegisterCode(
+		"130133", "ModelRepoRevisionUploadFailed", codes.Internal, http.StatusInternalServerError)
+
 	// ModelRepoRevisionCreateFailed revision create failed error
 	// 当版本创建失败时返回
 	ModelRepoRevisionCreateFailed = Factory.RegisterCode(

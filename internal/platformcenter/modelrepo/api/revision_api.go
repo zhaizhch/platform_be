@@ -89,6 +89,33 @@ type RedownloadRevisionRequest struct {
 	ModelRevisionIdentifier
 }
 
+// RemanualUploadRequest 重新手动上传请求
+type RemanualUploadRequest struct {
+	ModelRevisionIdentifier
+}
+
+// RemanualUploadResponse 重新手动上传响应
+type RemanualUploadResponse struct {
+	TicketID string `json:"ticket_id"` // 创建的工单ID
+}
+
+// CompleteUploadRequest 完成手动上传请求
+type CompleteUploadRequest struct {
+	ModelRevisionIdentifier
+	ReadmeFilename *string `json:"readme_filename,omitempty"` // README文件名（可选，默认为"README.md"）
+}
+
+// CompleteUploadResponse 完成手动上传响应
+type CompleteUploadResponse struct {
+	Message     string `json:"message"`      // 成功消息
+	ModelID     string `json:"model_id"`     // 模型ID（UUID）
+	RevisionID  string `json:"revision_id"`  // 版本ID（UUID）
+	SourceID    string `json:"source_id"`    // 源ID（UUID）
+	FileCount   int32  `json:"file_count"`   // 文件数量
+	TotalSize   int64  `json:"total_size"`   // 总文件大小（字节）
+	StoragePath string `json:"storage_path"` // 存储路径（hostpath 格式）
+}
+
 // 使用 domain 层的统一定义，避免重复定义
 // ModelRevisionQuotaUsage 现在在 domain 层定义
 
