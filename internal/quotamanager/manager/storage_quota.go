@@ -209,7 +209,7 @@ func (m *InternalQuotaManager) updateStorageQuota(
 	currentNode *node.TreeNode[*node.StorageQuota, string],
 	entityID string,
 ) error {
-	if err := m.updateStorageQuotaInDB(request.EntityType, entityID, request.GetStorageQuota()); err != nil {
+	if err := m.updateStorageQuotaInDB(request.EntityType, entityID, request.GetStorageQuota(), types.UUID{}); err != nil {
 		return err
 	}
 	// update cache
@@ -231,6 +231,7 @@ func (m *InternalQuotaManager) updateStorageQuota(
 func (m *InternalQuotaManager) updateStorageQuotaInDB(entityType string,
 	entityID string,
 	storageQuotaInfo *pbcommon.StorageQuota,
+	projectID types.UUID,
 ) error {
 	err := m.db.Transaction(func(tx *gorm.DB) error {
 		// update db
@@ -239,6 +240,7 @@ func (m *InternalQuotaManager) updateStorageQuotaInDB(entityType string,
 			BaseQueryParams: dbmodel.BaseQueryParams{
 				EntityType:  entityType,
 				EntityIDStr: entityID,
+				ProjectID:   projectID,
 			},
 		})
 		if err != nil {
@@ -394,7 +396,7 @@ func (m *InternalQuotaManager) SaveUserStorageQuota(request *pbcenter.UserStorag
 				AssetQuota: &pbcommon.StorageQuotaMeta{
 					TotalQuota: request.AssetStorageQuotaGib,
 				},
-			}); err != nil {
+			}, types.MustParseUUID(request.ProjectId)); err != nil {
 			return errors.NewRPCError(codes.StorageQuotaDBUpdateErr, "update user directory quota failed")
 		}
 		// update user's storage quota in cache

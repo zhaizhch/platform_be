@@ -459,6 +459,42 @@ class TestQuotaGrpcManager:
         assert response.storage_quota_map[project_id].user_storage_quota_map[5].development_storage_quota_gib== 50
         assert response.storage_quota_map[project_id].user_storage_quota_map[5].asset_storage_quota_gib== 100
 
+
+        # modify the user 6 storage quota in project1
+        update_request = {
+            "user_storage_quota":{
+                "user_id": 6,
+                "project_id": project_id,
+                "development_storage_quota_gib": 50,
+                "asset_storage_quota_gib": 100,
+            }
+        }
+
+        basic_auth_header = header.get_basic_auth_header("admin","admin")
+        basic_auth_header["In-Management-Mode"] = True
+        status, _, res_body =client.post("/api/v2/storage_quota", update_request, headers=basic_auth_header)
+        assert status == 200, str(res_body)
+
+        # 验证是否修改成功
+        list_request = quota_manager_pb2.ListStorageQuotaRequest(
+            user_storage_info_list=[
+                quota_meta_pb2.UserStorageInfo(
+                    user_id=6,
+                    project_id=project_id,
+                ),
+                quota_meta_pb2.UserStorageInfo(
+                    user_id=6,
+                    project_id=project_id2,
+                ),
+            ]
+        )
+        response = grpc_client.ListUserStorageQuota(list_request)
+        assert len(response.storage_quota_map[project_id].user_storage_quota_map) == 1
+        assert response.storage_quota_map[project_id].user_storage_quota_map[6].development_storage_quota_gib== 50
+        assert response.storage_quota_map[project_id].user_storage_quota_map[6].asset_storage_quota_gib== 100
+        assert response.storage_quota_map[project_id2].user_storage_quota_map[6].development_storage_quota_gib== 100
+        assert response.storage_quota_map[project_id2].user_storage_quota_map[6].asset_storage_quota_gib== 200
+
         # put storage quota usage
         put_request = quota_manager_pb2.StorageQuotaUsageRequest(
             storage_quota_usage_list =[
