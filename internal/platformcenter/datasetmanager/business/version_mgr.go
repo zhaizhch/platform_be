@@ -1630,7 +1630,7 @@ func (vm *versionManager) ShareVersion(
 
 	// Handle quota deduction
 	if err := vm.handleShareVersionQuotaDeduction(
-		ctx, newDataset, newVersion, originalVersion, header, createDirResp,
+		ctx, newDataset, newVersion, originalVersion, header, createDirResp, false, false,
 	); err != nil {
 		return nil, err
 	}
@@ -1730,11 +1730,13 @@ func (vm *versionManager) handleShareVersionQuotaDeduction(
 	originalVersion *api.DatasetVersion,
 	header *pbcommon.Header,
 	createDirResp *workerclient.CreateDirectoryResult,
+	enforce bool,
+	precheck bool,
 ) error {
 	log := trace.GetLogger(ctx)
 	// Call quotamanager to deduct quota for the shared version
 	if err := qmclient.DeductStorageQuota(
-		ctx, newDataset, newVersion, originalVersion.InputSizeBytes, vm.quotaClient,
+		ctx, newDataset, newVersion, *originalVersion.TotalSizeBytes, vm.quotaClient, enforce, precheck,
 	); err != nil {
 		log.Errorf("Failed to deduct storage quota for shared version: %v", err)
 		vm.cleanupDBAndDirectories(
@@ -1941,6 +1943,7 @@ func (vm *versionManager) createSharedVersion(
 		Name:           options.VersionName,
 		Description:    originalVersion.Description,
 		InputSizeBytes: originalVersion.InputSizeBytes,
+		TotalSizeBytes: originalVersion.TotalSizeBytes,
 		Status:         types.DatasetVersionStateQuotaPending,
 		ImportMethod:   originalVersion.ImportMethod,
 		StoragePath:    originalVersion.StoragePath,
@@ -2031,7 +2034,7 @@ func (vm *versionManager) FileSizeCallback(
 	}
 
 	// Call quotamanager to deduct quota
-	if err := qmclient.DeductStorageQuota(ctx, dataset, version, request.TotalSize, vm.quotaClient); err != nil {
+	if err := qmclient.DeductStorageQuota(ctx, dataset, version, request.TotalSize, vm.quotaClient, true, false); err != nil {
 		logger.Errorf("Failed to deduct storage quota: %v", err)
 		return NewErrInternal(fmt.Errorf("failed to deduct storage quota: %w", err))
 	}

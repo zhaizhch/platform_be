@@ -1873,7 +1873,7 @@ func (dm *datasetManager) DeleteDatasetCallback(ctx context.Context, datasetID t
 		return fmt.Errorf("failed to get dataset: %w", err)
 	}
 	// TODO: wy 调用qm释放存储quota，失败重试，直到成功
-	if err := qmclient.DeductStorageQuota(ctx, dataset, version, 0, dm.quotaClient); err != nil {
+	if err := qmclient.DeductStorageQuota(ctx, dataset, version, 0, dm.quotaClient, true, false); err != nil {
 		logger.Errorf("Failed to release storage quota for version %s: %v", versionID, err)
 		return NewErrInternal(fmt.Errorf("failed to release storage quota: %w", err))
 	}
