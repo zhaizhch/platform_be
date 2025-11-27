@@ -930,7 +930,19 @@ func (s *servingTaskMgr) ScaleServingTask(ctx context.Context, task *api.Serving
 		return api.NewErrInternalWithMessage("header not found in context or invalid")
 	}
 	logger := trace.GetLogger(ctx).With(zap.String("task_id", task.ID.String()))
-	logger.Infof("starting to scale serving task")
+	if task.Resources.Resource != nil {
+		logger.Infow("starting to scale serving task",
+			"desired_replicas", task.DesiredReplicas, "last_replicas", task.LastReplicas.Replicas)
+	} else if task.Resources.Roleset != nil {
+		logger.Infow("starting to scale serving task", "desired_replicas", task.DesiredReplicas,
+			"p_replicas", task.LastReplicas.PReplicas, "d_replicas", task.LastReplicas.DReplicas)
+	}
+
+	// 更新任务状态 (FIXME: 先入库再发JM消息)
+	if err := s.updateTaskStateToScaling(ctx, task, false); err != nil {
+		logger.Errorf("failed to update task state when scaling: %v", err)
+		return err
+	}
 
 	if err := s.scaleServingTask(ctx, header, task); err != nil {
 		logger.Errorf("failed to scale serving task: %v", err)
@@ -938,13 +950,6 @@ func (s *servingTaskMgr) ScaleServingTask(ctx context.Context, task *api.Serving
 	}
 
 	logger.Infof("serving task scaling is accepted by job manager")
-
-	// 更新任务状态
-	// 无需考虑JM成功，但数据库失败的情况， 因为JM成功后， 会通过MQ通知更新任务状态（可以获取job信息，从CR中解析出实际的replicas）
-	if err := s.updateTaskStateToScaling(ctx, task, false); err != nil {
-		logger.Errorf("failed to update task state when scaling: %v", err)
-		return err
-	}
 
 	logger.Infof("successfully scaled serving task")
 	return nil
@@ -964,19 +969,18 @@ func (s *servingTaskMgr) CancelScaleServingTask(
 	logger := trace.GetLogger(ctx).With(zap.String("task_id", task.ID.String()))
 	logger.Infof("starting to cancel serving task scaling")
 
+	// 更新任务状态 (FIXME: 先入库再发JM消息)
+	if err := s.updateTaskStateToScaling(ctx, task, true); err != nil {
+		logger.Errorf("failed to update task state when scaling: %v", err)
+		return err
+	}
+
 	if err := s.scaleServingTask(ctx, header, task); err != nil {
 		logger.Errorf("failed to scale serving task: %v", err)
 		return api.NewErrJMRejected(err)
 	}
 
 	logger.Infof("serving task scaling is accepted by job manager")
-
-	// 更新任务状态
-	// 无需考虑JM成功，但数据库失败的情况， 因为JM成功后， 会通过MQ通知更新任务状态（可以获取job信息，从CR中解析出实际的replicas）
-	if err := s.updateTaskStateToScaling(ctx, task, true); err != nil {
-		logger.Errorf("failed to update task state when scaling: %v", err)
-		return err
-	}
 
 	logger.Infof("successfully canceled serving task scaling")
 	return nil
@@ -1039,10 +1043,12 @@ func (s *servingTaskMgr) StartServingTask(ctx context.Context, task *api.Serving
 			logger.Errorf("failed to submit job for serving task %v: %v", task.ID, err)
 			// 如果JM拒绝，在事务中设置未部署 （TODO - 后续需根据JM的返回码进行处理，忽略或者回滚）
 			rollbackErr := executeInTx(ctx, s.db, func(tx *gorm.DB) error {
+				updatedTask.JobID = types.UUID{}
+				updatedTask.StartedAt = time.Time{}
 				return s.updateTaskStateInTx(
 					ctx,
 					tx,
-					task,
+					updatedTask,
 					api.ServingTaskStateNotDeployed,
 					api.ServingOngoingStatusUnknown,
 					false,
@@ -1198,6 +1204,8 @@ func (s *servingTaskMgr) updateTaskStateToDeploying(
 		existingTask.JobID = newJobID
 		existingTask.Epoch++
 		existingTask.UpdatedAt = time.Now()
+		existingTask.StartedAt = time.Now()
+		existingTask.StoppedAt = time.Time{}
 
 		// 保存更新
 		if err := s.taskRepo.Update(ctx, tx, existingTask); err != nil {
@@ -1227,7 +1235,41 @@ func (s *servingTaskMgr) updateTaskStateToScaling(
 ) error {
 	return executeInTx(ctx, s.db, func(tx *gorm.DB) error {
 		_ = cancel // TODO - 后续优化update性能时需要区分是否cancel
-		return s.updateTaskStateInTx(ctx, tx, task, api.ServingTaskStateScaling, api.ServingOngoingStatusPending, true)
+		// 对于扩缩容场景，需要更新Resources字段（包含P/D副本数）
+		// 使用UpdateStatus只更新指定字段，优化性能
+		logger := trace.GetLogger(ctx)
+
+		// 获取并锁定任务记录
+		existingTask, err := s.taskRepo.GetForUpdate(ctx, tx, task.ID)
+		if err != nil {
+			return api.NewErrInternal(err)
+		}
+
+		// 检查Epoch，如果变化说明有并发操作，不更新，等待MQ通知
+		if existingTask.Epoch != task.Epoch && existingTask.State != task.State {
+			logger.Warnw("ignoring task state update due to concurrent operation",
+				"task_id", task.ID,
+				"current_epoch", existingTask.Epoch,
+				"current_state", existingTask.State,
+				"request_epoch", task.Epoch,
+				"target_state", api.ServingTaskStateScaling)
+			return nil
+		}
+
+		// 使用UpdateStatus只更新需要的字段，优化性能
+		updates := map[string]interface{}{
+			"desired_replicas": task.DesiredReplicas,
+			"last_replicas":    task.LastReplicas,
+			"resources":        task.Resources, // 更新Resources字段，确保P/D副本数变更被保存
+			"state":            int32(api.ServingTaskStateScaling),
+			"ongoing_status":   int32(api.ServingOngoingStatusSending),
+		}
+
+		if err := s.taskRepo.UpdateStatus(ctx, tx, task.ID, updates); err != nil {
+			return api.NewErrInternal(err)
+		}
+
+		return nil
 	})
 }
 
@@ -1870,6 +1912,14 @@ func (s *servingTaskMgr) PostProcessTaskStateChange(
 	// 3. 如果任务状态变为NotDeployed，清理job_id
 	if newState == api.ServingTaskStateNotDeployed {
 		taskUpdates["job_id"] = nil
+		taskUpdates["last_replicas"] = nil
+		taskUpdates["stopped_at"] = time.Now()
+		taskUpdates["started_at"] = nil
+	}
+
+	if newState != api.ServingTaskStateScaling {
+		// 确保清理掉
+		taskUpdates["last_replicas"] = nil
 	}
 
 	// 4. 使用事务同时更新多个表
@@ -1986,6 +2036,9 @@ func (s *servingTaskMgr) ClearJobForTasks(ctx context.Context, tasks map[string]
 				"job_id":         types.UUID{},
 				"state":          api.ServingTaskStateNotDeployed,
 				"ongoing_status": api.ServingOngoingStatusUnknown,
+				"started_at":     nil,
+				"stopped_at":     nil,
+				"last_replicas":  nil,
 			}
 			if err := s.taskRepo.UpdateStatus(ctx, tx, taskID, updates); err != nil {
 				logger.Errorw("[recover] Failed to update task status", "taskID", taskID, "error", err)

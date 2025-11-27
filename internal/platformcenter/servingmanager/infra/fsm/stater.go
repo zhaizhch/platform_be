@@ -200,6 +200,7 @@ func (s *ServingTaskStater) addRunningRule(
 		Originals: []string{
 			"deploying:3", // deploying + in_progress
 			"deployed",    // deployed (no ongoing status)
+			"scaling:1",   // scaling + sending
 			"scaling:2",   // scaling + pending
 			"scaling:3",   // scaling + in_progress
 		},
@@ -223,6 +224,7 @@ func (s *ServingTaskStater) addStoppingRule(
 			"deploying:2", // deploying + pending
 			"deploying:3", // deploying + in_progress
 			"deployed",    // deployed (no ongoing status)
+			"scaling:1",   // scaling + sending
 			"scaling:2",   // scaling + pending
 			"scaling:3",   // scaling + in_progress
 		},
@@ -244,6 +246,7 @@ func (s *ServingTaskStater) addStoppedRule(
 			"deploying:2", // deploying + pending
 			"deploying:3", // deploying + in_progress
 			"deployed",    // deployed (no ongoing status)
+			"scaling:1",   // scaling + sending
 			"scaling:2",   // scaling + pending
 			"scaling:3",   // scaling + in_progress
 			"stopping:3",  // stopping + in_progress
@@ -302,6 +305,7 @@ func (s *ServingTaskStater) addDeletedRule(
 			"deploying:2", // deploying + pending
 			"deploying:3", // deploying + in_progress
 			"deployed",    // deployed (no ongoing status)
+			"scaling:1",   // scaling + sending
 			"scaling:2",   // scaling + pending
 			"scaling:3",   // scaling + in_progress
 			"stopping:3",  // stopping + in_progress

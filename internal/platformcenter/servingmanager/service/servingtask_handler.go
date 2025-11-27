@@ -406,7 +406,7 @@ func (s *Service) ScaleServingTask(
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 
 	logger := trace.GetLogger(ctx)
-	logger.Infof("request to scale serving task: %v", req.GetId())
+	logger.Infof("request to scale serving task: %v, demand: %+v", req.GetId(), req.Demand)
 
 	_id := types.MustParseUUID(req.Id) // 拦截器已经PGV，这里不会有错误
 	// 2. 因为需要对队列鉴权, 先获得任务对象 (该函数会校验属主)
@@ -436,7 +436,7 @@ func (s *Service) ScaleServingTask(
 	}
 
 	// 4. 构建扩缩容参数
-	err = buildServingTaskScaleParams(req, _task)
+	err = buildServingTaskScaleParams(req, _task, false)
 	if err != nil {
 		return nil, errors.NewRPCError(
 			codes.ScaleFailedByValidation,
@@ -444,7 +444,6 @@ func (s *Service) ScaleServingTask(
 		)
 	}
 
-	logger.Infof("starting to scale serving task: %v", _id)
 	// 5. 调用业务逻辑层扩缩容指定的在线推理任务
 	if err := s.taskMgr.ScaleServingTask(ctx, _task); err != nil {
 		return nil, handleOperateTaskError(err)
@@ -522,7 +521,7 @@ func (s *Service) CancelScaleServingTask(
 		Replicas:  _task.LastReplicas.Replicas,
 		PReplicas: _task.LastReplicas.PReplicas,
 		DReplicas: _task.LastReplicas.DReplicas,
-	}}, _task)
+	}}, _task, true)
 	if err != nil {
 		return nil, errors.NewRPCError(
 			codes.ScaleFailedByValidation,
@@ -963,47 +962,20 @@ func buildServingTaskUpdateParams(req *pb.UpdateServingTaskRequest, old *api.Ser
 }
 
 // buildServingTaskScaleParams builds the scale parameters for serving task.
-func buildServingTaskScaleParams(req *pb.ScaleServingTaskRequest, task *api.ServingTaskPO) error {
-	if task == nil {
+func buildServingTaskScaleParams(req *pb.ScaleServingTaskRequest, task *api.ServingTaskPO, cancelScale bool) error {
+	if task == nil || req == nil {
 		return errors.NewRPCError(codes.InvalidArguments, "invalid request for scaling serving task")
 	}
-
-	cancelScale := false
-	if req == nil {
-		if task.LastReplicas == nil {
-			return errors.NewRPCError(codes.InvalidArguments, "last replicas is not set")
-		}
-
-		req = &pb.ScaleServingTaskRequest{Demand: &pb.ServingScaleInfo{
-			Replicas:  task.LastReplicas.Replicas,
-			PReplicas: task.LastReplicas.PReplicas,
-			DReplicas: task.LastReplicas.DReplicas,
-		}}
-		cancelScale = true
-	} else if req.Demand == nil {
+	if req.Demand == nil {
 		return errors.NewRPCError(codes.InvalidArguments, "demand is not set")
 	}
 
-	if cancelScale {
-		task.LastReplicas = nil
-	} else {
-		// 2. 检查是否真正改变了scale info
-		if err := updateScaleInfo(req.Demand, task); err != nil {
-			return err
-		}
+	// 检查是否真正改变了scale info
+	if err := updateScaleInfo(req.Demand, task, cancelScale); err != nil {
+		return err
 	}
 
 	// 4. 校验部署模式与资源配置的匹配性
-	if task.DesiredReplicas <= 0 {
-		_, err := usecase.ValidateResourceDemand(api.ServingDeployMode(task.DeployMode), task.Resources)
-		if err != nil {
-			return errors.NewRPCErrorf(
-				codes.ScaleFailedByValidation,
-				"invalid resource demand for deploy mode: %d",
-				task.DeployMode,
-			)
-		}
-	}
 	_, err := usecase.ValidateResourceDemand(api.ServingDeployMode(task.DeployMode), task.Resources)
 	if err != nil {
 		return errors.NewRPCErrorf(
@@ -1017,8 +989,13 @@ func buildServingTaskScaleParams(req *pb.ScaleServingTaskRequest, task *api.Serv
 }
 
 // updateScaleInfo 检查scale info是否真正发生了改变,并更新task
-func updateScaleInfo(scaleInfo *pb.ServingScaleInfo, task *api.ServingTaskPO) error {
-	current := usecase.BuildCurrentScaleInfo(task)
+func updateScaleInfo(scaleInfo *pb.ServingScaleInfo, task *api.ServingTaskPO, cancelScale bool) error {
+	var current *api.ServingScaleInfo
+	if cancelScale {
+		current = nil
+	} else {
+		current = usecase.BuildCurrentScaleInfo(task)
+	}
 
 	// 更新基础副本数
 	if scaleInfo.Replicas > 0 {
@@ -1044,7 +1021,7 @@ func updateScaleInfo(scaleInfo *pb.ServingScaleInfo, task *api.ServingTaskPO) er
 
 	update := usecase.BuildCurrentScaleInfo(task)
 
-	if current.Equal(update) {
+	if update.Equal(current) {
 		return errors.NewRPCError(codes.ScaleFailedByValidation,
 			"scale parameters are unchanged, no scaling operation needed")
 	}

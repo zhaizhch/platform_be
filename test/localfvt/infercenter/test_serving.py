@@ -734,6 +734,9 @@ class TestServingManager:
         assert status == 200, f"查询在线推理任务失败: {result}"
         assert result.task.state == 3 or result.task.state == 2, f"启动在线推理任务失败: {result}"
         assert result.task.job_id, f"启动在线推理任务失败: {result}"
+        # 验证启动时间戳是否设置
+        assert hasattr(result.task, 'started_at'), f"启动后任务应该包含started_at字段"
+        assert result.task.started_at, f"启动后started_at时间戳应该被设置，实际: {result.task.started_at}"
         print(f"启动在线推理任务成功")
         job_id = result.task.job_id
 
@@ -787,6 +790,28 @@ class TestServingManager:
             assert svc_result.service.state == 1, f"任务部署后推理服务状态应该为启用(1)，实际: {svc_result.service.state}"
             print(f"验证任务部署后推理服务状态同步为启用成功")
 
+        # 创建并启动XpYd池模式在线推理任务
+        status, _, res_body = client.post("/api/v2/onlineinference", headers=headers,
+                                          body=serving_test_task_template_xpyd("serving_task_xpyd", queue_id=queue_id))
+        assert status == 200, f"创建XpYd池模式在线推理任务失败, 响应: {res_body}"
+        xpyd_task_id = res_body.id
+
+        # 启动前检查desired_replicas
+        status, _, result = client.get(f"/api/v2/onlineinference/{xpyd_task_id}", headers=headers)
+        assert status == 200, f"查询XpYd池模式在线推理任务失败: {result}"
+        initial_desired_replicas = result.task.desired_replicas
+        assert initial_desired_replicas == 1, f"XpYd池模式任务初始desired_replicas应该为1, 实际: {initial_desired_replicas}"
+
+        # 启动XpYd池模式在线推理任务
+        status, _, result = client.post(f"/api/v2/onlineinference/{xpyd_task_id}/start", headers=headers)
+        assert status == 200, f"启动XpYd池模式在线推理任务失败: {result}"
+
+        # 启动后检查desired_replicas没有变化
+        status, _, result = client.get(f"/api/v2/onlineinference/{xpyd_task_id}", headers=headers)
+        assert status == 200, f"查询XpYd池模式在线推理任务失败: {result}"
+        assert result.task.desired_replicas == 1, f"启动后XpYd池模式任务desired_replicas应该保持为1, 实际: {result.task.desired_replicas}"
+        assert result.task.desired_replicas == initial_desired_replicas, f"启动后desired_replicas应该没有变化, 初始: {initial_desired_replicas}, 当前: {result.task.desired_replicas}"
+        print(f"启动XpYd池模式在线推理任务成功, desired_replicas保持为1")
 
         # 停止在线推理任务
         status, _, result = client.post(f"/api/v2/onlineinference/{task_id}/stop", headers=headers)
@@ -831,8 +856,14 @@ class TestServingManager:
         status, _, result = client.get(f"/api/v2/onlineinference/{existing_task_id}", headers=headers)
         assert status == 200, f"查询在线推理任务失败: {result}"
         assert result.task.state == 5, f"扩容在线推理任务失败: {result}"
-        assert result.task.ongoing_status == 2, f"扩容在线推理任务失败: {result}"
+        assert result.task.ongoing_status == 1, f"扩容在线推理任务失败: {result}"
         assert result.task.desired_replicas == 2, f"扩容在线推理任务失败: {result}"
+
+        # 手动修改数据库，将任务状态设置为已部署（4）并添加运行时实例
+        db = ctx.pgsql_database("PlatformPgsqlDB")
+
+        # 创建运行时实例记录
+        db.execute(f"UPDATE infer_serving SET ongoing_status = 2 WHERE id = '{existing_task_id}'", False)
 
         # 取消扩容在线推理任务
         status, _, result = client.post(f"/api/v2/onlineinference/{existing_task_id}/cancel_scale", headers=headers)
