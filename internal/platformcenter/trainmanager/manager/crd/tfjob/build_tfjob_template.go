@@ -252,7 +252,8 @@ func BuildTrainTFJobTemplate(req *pb.CreateTrainingsTaskRequest,
 	}
 
 	// RunPolicy
-	if err := crd.BuildRunPolicy(&job.Spec.RunPolicy, req.GetRuntimeConfig().GetQueueId()); err != nil {
+	if err := crd.BuildRunPolicy(&job.Spec.RunPolicy,
+		req.GetRuntimeConfig().GetQueueId(), req.GetRuntimeConfig().GetPriority()); err != nil {
 		zap.S().Errorf("[Kubeflow Template] Failed to set RunPolicy: %v", err)
 		return nil, fmt.Errorf("failed to set RunPolicy: %w", err)
 	}
