@@ -44,9 +44,6 @@ func (iamdb *iamDB) GetRoleList(db *gorm.DB, queryParam *api.RoleQuery) ([]*api.
 
 	var roles []*api.Role
 	tx = tx.Scan(&roles)
-	if tx.RowsAffected == 0 {
-		return nil, 0, gorm.ErrRecordNotFound
-	}
 	if err := tx.Error; err != nil {
 		return nil, 0, err
 	}
