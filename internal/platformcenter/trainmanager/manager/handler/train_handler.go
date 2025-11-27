@@ -3,10 +3,12 @@ package handler
 
 import (
 	"context"
+	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/check"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
+	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/grpcdial"
 	"gitlab.bjuci.io/platform-be/internal/common/interceptor/timeout"
@@ -285,18 +287,34 @@ func (h *TrainHandler) BatchDeleteTask(
 		return nil, errors.NewRPCErrorf(codes.TrainTaskUnDeletable, "all tasks failed to delete")
 	}
 
-	// 4. 调用 manager 删除任务，传递任务实体
-	// 批量删除任务（通过更新状态实现软删除）
-	failedTasks, err := h.taskMgr.BatchDelete(ctx, allowJobIDs)
+	// 4. 调用jobManager 进行取消JOB
+	resp, err := internalapi.DeleteJobs(ctx, req.GetHeader(), allowJobIDs, h.jmClient)
 	if err != nil {
-		return nil, errorutil.HandleDBError(err, string(jobType))
+		return nil, errors.NewRPCErrorf(codes.UnknownInternalError, "failed to delete job: %v", err)
 	}
-
-	// 将删除失败的任务ID添加到失败列表中
-	for _, failedTask := range failedTasks {
-		failedJobIDs = append(failedJobIDs, failedTask.String())
+	if resp.GetError() != nil {
+		return nil, errors.NewRPCErrorf(codes.TrainTaskUnDeleted, "failed to delete job: %v", err)
 	}
+	logger.Infof("[train-service] tasks %s with IDs %v batcjDeleted successfully", jobType, trainIDs)
 
+	// 5. 调用 manager 删除任务，传递任务实体
+	// 批量删除任务（通过更新状态实现软删除）
+	go func() {
+		ctx := context.Background()
+		configMQ := config.GetConfig().RabbitMQ
+		// 持续重试直到成功
+		for {
+			_, err := h.taskMgr.BatchDelete(ctx, allowJobIDs)
+			if err != nil {
+				logger.Warnf("Failed to delete job, will retry: %v", err)
+				time.Sleep(time.Duration(configMQ.RetryTimes) * time.Second) // 短暂延迟避免忙等待
+				continue
+			}
+			break
+		}
+	}()
+
+	// 将删除失败的任务ID添加到失败列表
 	logger.Infof("[train-service] tasks %s with IDs %v batchDeleted successfully", jobType, trainIDs)
 	return &pb.BatchCancelDeleteResponse{
 		Success:      len(failedJobIDs) == 0,
@@ -414,14 +432,39 @@ func (h *TrainHandler) DeleteTask(
 		return nil, errors.NewRPCErrorf(codes.TrainTaskUnDeletable, "task is not in final state")
 	}
 
-	// 4. 调用 manager 删除任务，传递任务实体
-	// 删除任务（通过更新状态实现软删除）
-	err = h.taskMgr.DeleteTrainTask(ctx, trainEntity)
+	// 4. 调用 jm 取消任务，传递任务实体
+	resp, err := internalapi.DeleteJobs(
+		ctx,
+		req.GetHeader(),
+		[]types.UUID{types.MustParseUUID(req.GetTrainId())},
+		h.jmClient,
+	)
 	if err != nil {
-		return nil, errorutil.HandleDBError(err, string(jobType))
+		return nil, err
+	}
+	if resp.GetError() != nil {
+		return nil, errors.NewRPCErrorf(codes.TrainTaskUnCancellable, "failed to use jmClient to delete job: %v", err)
 	}
 
-	logger.Infof("tasks %s with IDs %v deleted successfully", jobType, req.GetTrainId())
+	// 5. 启动一个 goroutine 在后台持续尝试删除任务直到成功，不阻塞前端响应
+	go func() {
+		// 创建一个独立的上下文，避免使用请求上下文，因为请求上下文在函数返回后会被取消
+		backgroundCtx := context.Background()
+		configMQ := config.GetConfig().RabbitMQ
+		// 持续重试直到成功
+		for {
+			err := h.taskMgr.DeleteTrainTask(backgroundCtx, trainEntity)
+			if err != nil {
+				logger.Warnf("Failed to delete train task, will retry: %v", err)
+				time.Sleep(time.Duration(configMQ.RetryTimes) * time.Second) // 短暂延迟避免忙等待
+				continue
+			}
+			break
+		}
+	}()
+
+	// 立即返回成功响应，不在前端暴露任何错误
+	logger.Infof("tasks %s with IDs %v deletion request accepted, processing in background", jobType, req.GetTrainId())
 	return &commonpb.SuccessResponse{}, nil
 }
 

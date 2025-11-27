@@ -5,10 +5,12 @@ import (
 	"context"
 	stderrors "errors"
 	"fmt"
+	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/check"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
+	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/grpcdial"
 	"gitlab.bjuci.io/platform-be/internal/common/interceptor/timeout"
@@ -264,12 +266,36 @@ func (h *BatchHandler) DeleteBatchJob(
 		return nil, errors.NewRPCErrorf(codes.BatchJobStatusConflict, "batch job is not in final state")
 	}
 
-	// 4. 调用 manager 删除任务
-	err = h.batchManager.DeleteBatchJob(ctx, batchJob)
+	// 4. 调用 manager 取消任务，传递任务实体
+	resp, err := internalapi.DeleteJobs(
+		ctx,
+		req.GetHeader(),
+		[]types.UUID{types.MustParseUUID(batchJob.JobID.String())},
+		h.jmClient,
+	)
 	if err != nil {
-		zap.S().Errorf("delete batch job failed: %v", err)
-		return nil, dealManagerError(err)
+		return nil, err
 	}
+	if resp.GetError() != nil {
+		return nil, errors.NewRPCErrorf(codes.BatchJobExternalServiceError,
+			"failed to use jmClient to delete job: %v", err)
+	}
+
+	// 5. 调用 manager 删除任务
+	go func() {
+		ctx := context.Background()
+		configMQ := config.GetConfig().RabbitMQ
+		// 持续重试直到成功
+		for {
+			err = h.batchManager.DeleteBatchJob(ctx, batchJob)
+			if err != nil {
+				zap.S().Errorf("delete batch job failed: %v", err)
+				time.Sleep(time.Duration(configMQ.RetryTimes) * time.Second) // 短暂延迟避免忙等待
+				continue
+			}
+			break
+		}
+	}()
 
 	return &commonpb.SuccessResponse{}, nil
 }
@@ -383,29 +409,53 @@ func (h *BatchHandler) BatchDeleteBatchJob(
 
 	// 4. 检查用户ID是否匹配及权限，并收集验证失败的任务ID
 	failedJobIDs, validTasks := h.validateBatchJobsForDeletion(tasks, projectIDList)
+	// 获取validTasks的jobID组成数组
+	validJobIDs := make([]types.UUID, len(validTasks))
+	for i, task := range validTasks {
+		validJobIDs[i] = task.JobID
+	}
 
-	// 5. 调用 manager 批量删除任务
-	var deleteFailedJobIDs []string
+	// 5.1 调用 manager 取消任务，传递任务实体
+	resp, err := internalapi.DeleteJobs(
+		ctx,
+		req.GetHeader(),
+		validJobIDs,
+		h.jmClient,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if resp.GetError() != nil {
+		return nil, errors.NewRPCErrorf(codes.BatchJobExternalServiceError,
+			"failed to use jmClient to delete job: %v", err)
+	}
+
 	if len(validTasks) > 0 {
-		var err error
-		deleteFailedJobIDs, err = h.batchManager.BatchDeleteBatchJobs(ctx, validTasks)
-		if err != nil {
-			zap.S().Errorf("batch delete jobs failed: %v", err)
-			return nil, dealManagerError(err)
-		}
+		// 5.2. 调用 manager 批量删除任务
+		go func() {
+			ctx := context.Background()
+			configMQ := config.GetConfig().RabbitMQ
+			// 持续重试直到成功
+			for {
+				_, err := h.batchManager.BatchDeleteBatchJobs(ctx, validTasks)
+				if err != nil {
+					logger.Warnf("Failed to delete job, will retry: %v", err)
+					time.Sleep(time.Duration(configMQ.RetryTimes) * time.Second) // 短暂延迟避免忙等待
+					continue
+				}
+				break
+			}
+		}()
 	}
 
 	// 6. 构建响应，即使部分失败也算成功
-	allFailedJobIDs := make([]string, 0, len(failedJobIDs)+len(deleteFailedJobIDs))
-	allFailedJobIDs = append(allFailedJobIDs, failedJobIDs...)
-	allFailedJobIDs = append(allFailedJobIDs, deleteFailedJobIDs...)
-	if len(allFailedJobIDs) > 0 {
-		zap.S().Warnf("some jobs failed to delete: %v", allFailedJobIDs)
+	if len(failedJobIDs) > 0 {
+		zap.S().Warnf("some jobs failed to delete: %v", failedJobIDs)
 	}
 
 	return &pb.BatchDealBatchJobResponse{
 		Success:      true,
-		FailedJobIds: allFailedJobIDs,
+		FailedJobIds: failedJobIDs,
 	}, nil
 }
 

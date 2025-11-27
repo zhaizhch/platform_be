@@ -592,6 +592,32 @@ func StopJobs(ctx context.Context,
 	return resp, nil
 }
 
+// DeleteJobs JobManager 删除任务
+func DeleteJobs(ctx context.Context,
+	header *pbcommon.Header,
+	idList types.UUIDList,
+	jobManagerClient pbjob.JobManagerServiceClient,
+) (*pbcommon.BatchResponse, error) {
+	resp, err := jobManagerClient.DeleteJobs(
+		ctx,
+		&pbjob.DeleteJobsRequest{
+			Header:      header,
+			WorkloadIds: idList.StringList(),
+			Forced:      true,
+		},
+	)
+	if err != nil {
+		zap.S().Error("DeleteJobs",
+			zap.Error(err),
+			zap.Any("job_id", idList),
+		)
+		return nil, errors.NewRPCErrorf(codes.TrainExternalServiceError, "job-manager : failed to delete job: %v", err)
+	}
+	zap.S().Infof("DeleteJobs job_id: %v", idList)
+
+	return resp, nil
+}
+
 // CheckAllowOperate 确认是否允许操作
 func CheckAllowOperate(params *api.CheckAuthParams) bool {
 	// 以header为准 不过多扩散权限
