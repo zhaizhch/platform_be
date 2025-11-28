@@ -64,7 +64,11 @@ func (dbm *pmDBModel) queryUserLocatedEntities(
 	if len(queryParam.Parents) > 0 {
 		baseTx = baseTx.Where(fmt.Sprintf("%s IN (?)", config.parentField), queryParam.Parents)
 	}
+
 	countTx := baseTx
+	if !returnRoles {
+		countTx = countTx.Distinct(config.tableName + ".id")
+	}
 
 	err = countTx.Count(&total).Error
 	if err != nil {
@@ -93,7 +97,10 @@ func scanAndConvertEntities[Raw any, Target any](
 			Group(tableName + ".id").
 			Scan(&rawResults).Error
 	} else {
-		err = tx.Scan(&rawResults).Error
+		// when not return roles, only need return one record for one located org-unit
+		err = tx.Select(tableName + ".*").
+			Group(tableName + ".id").
+			Scan(&rawResults).Error
 	}
 
 	if err != nil {
