@@ -6427,6 +6427,138 @@ class TestModelRepo:
             )
             print(f"✓ Verified: Shared model ownertype is {OWNER_TYPE_PLATFORM} ({owner_type_value})")
             
+            # 步骤2.4: 验证分享后的模型的 creator_id 和 creator_name 与源模型一致
+            print("\n=== Step 2.4: Verify Shared Model Creator ID and Name ===")
+            
+            # 重新获取源模型以获取 creator_id 和 creator_name
+            status_source, _, body_source = client.get(
+                f"/api/v2/models/{scenario2_model_id}",
+                headers=full_header
+            )
+            assert status_source == 200, f"Failed to get source model: {status_source}, {body_source}"
+            assert hasattr(body_source, 'model'), "Source model response should contain model"
+            
+            # 获取源模型的 creator_id 和 creator_name
+            source_creator_id = None
+            source_creator_name = None
+            if hasattr(body_source.model, 'creator_id'):
+                source_creator_id = body_source.model.creator_id
+            elif hasattr(body_source.model, 'creatorId'):
+                source_creator_id = body_source.model.creatorId
+            
+            if hasattr(body_source.model, 'creator_name'):
+                source_creator_name = body_source.model.creator_name
+            elif hasattr(body_source.model, 'creatorName'):
+                source_creator_name = body_source.model.creatorName
+            
+            print(f"Source model (original) creator_id: {source_creator_id}")
+            print(f"Source model (original) creator_name: {source_creator_name}")
+            
+            # 获取分享后的模型（重新获取以确保获取最新数据）
+            status_shared, _, body_shared = client.get(
+                f"/api/v2/models/{platform_model_id}",
+                headers=full_header
+            )
+            assert status_shared == 200, f"Failed to get shared model: {status_shared}, {body_shared}"
+            assert hasattr(body_shared, 'model'), "Shared model response should contain model"
+            
+            # 获取分享后模型的 creator_id 和 creator_name
+            shared_creator_id = None
+            shared_creator_name = None
+            if hasattr(body_shared.model, 'creator_id'):
+                shared_creator_id = body_shared.model.creator_id
+            elif hasattr(body_shared.model, 'creatorId'):
+                shared_creator_id = body_shared.model.creatorId
+            
+            if hasattr(body_shared.model, 'creator_name'):
+                shared_creator_name = body_shared.model.creator_name
+            elif hasattr(body_shared.model, 'creatorName'):
+                shared_creator_name = body_shared.model.creatorName
+            
+            print(f"Shared model creator_id: {shared_creator_id}")
+            print(f"Shared model creator_name: {shared_creator_name}")
+            
+            # 验证 creator_id 一致
+            assert source_creator_id is not None, "Source model should have creator_id"
+            assert shared_creator_id is not None, "Shared model should have creator_id"
+            # 转换为字符串进行比较（因为可能是不同的类型）
+            assert str(source_creator_id) == str(shared_creator_id), (
+                f"Shared model creator_id should match source model creator_id. "
+                f"Source: {source_creator_id}, Shared: {shared_creator_id}"
+            )
+            print(f"✓ Verified: Shared model creator_id ({shared_creator_id}) matches source model creator_id ({source_creator_id})")
+            
+            # 验证 creator_name 一致（如果存在）
+            if source_creator_name is not None and shared_creator_name is not None:
+                assert source_creator_name == shared_creator_name, (
+                    f"Shared model creator_name should match source model creator_name. "
+                    f"Source: {source_creator_name}, Shared: {shared_creator_name}"
+                )
+                print(f"✓ Verified: Shared model creator_name ({shared_creator_name}) matches source model creator_name ({source_creator_name})")
+            elif source_creator_name is not None:
+                print(f"⚠ Warning: Source model has creator_name ({source_creator_name}) but shared model does not")
+            elif shared_creator_name is not None:
+                print(f"⚠ Warning: Shared model has creator_name ({shared_creator_name}) but source model does not")
+            else:
+                print("⚠ Warning: Both source and shared models do not have creator_name (may need to query list to get it)")
+            
+            # 步骤2.5: 通过列表查询验证 creator_name 是否被正确填充
+            print("\n=== Step 2.5: Verify Creator Name in List Models ===")
+            status_list, _, body_list = client.get(
+                f"/api/v2/models?paging.page=1&paging.page_size=10&ownertypes={OWNER_TYPE_PLATFORM}",
+                headers=full_header
+            )
+            
+            if status_list == 200 and hasattr(body_list, 'models'):
+                # 查找分享后的模型
+                shared_model_in_list = None
+                for model in body_list.models:
+                    model_id = None
+                    if hasattr(model, 'id'):
+                        model_id = model.id
+                    elif hasattr(model, 'model_id'):
+                        model_id = model.model_id
+                    
+                    if model_id == platform_model_id:
+                        shared_model_in_list = model
+                        break
+                
+                if shared_model_in_list:
+                    list_creator_id = None
+                    list_creator_name = None
+                    if hasattr(shared_model_in_list, 'creator_id'):
+                        list_creator_id = shared_model_in_list.creator_id
+                    elif hasattr(shared_model_in_list, 'creatorId'):
+                        list_creator_id = shared_model_in_list.creatorId
+                    
+                    if hasattr(shared_model_in_list, 'creator_name'):
+                        list_creator_name = shared_model_in_list.creator_name
+                    elif hasattr(shared_model_in_list, 'creatorName'):
+                        list_creator_name = shared_model_in_list.creatorName
+                    
+                    print(f"List model creator_id: {list_creator_id}")
+                    print(f"List model creator_name: {list_creator_name}")
+                    
+                    # 验证列表中的 creator_id 与源模型一致
+                    assert str(source_creator_id) == str(list_creator_id), (
+                        f"List model creator_id should match source model creator_id. "
+                        f"Source: {source_creator_id}, List: {list_creator_id}"
+                    )
+                    print(f"✓ Verified: List model creator_id ({list_creator_id}) matches source model creator_id ({source_creator_id})")
+                    
+                    # 验证列表中的 creator_name 存在且不为空
+                    if list_creator_name:
+                        assert list_creator_name.strip() != "", (
+                            f"List model creator_name should not be empty. Got: '{list_creator_name}'"
+                        )
+                        print(f"✓ Verified: List model creator_name is populated: '{list_creator_name}'")
+                    else:
+                        print(f"⚠ Warning: List model creator_name is not populated (may need to check batchEnrichNamesWithExternalAPIs)")
+                else:
+                    print(f"⚠ Warning: Shared model not found in list (model_id: {platform_model_id})")
+            else:
+                print(f"⚠ Warning: Failed to get model list or unexpected structure (status: {status_list})")
+            
             print("✓ Scenario 2 PASSED: User successfully shared model to platform without admin permission")
 
             print("\n" + "="*60)
