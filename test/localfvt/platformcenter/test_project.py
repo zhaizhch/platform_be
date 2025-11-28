@@ -557,6 +557,16 @@ class TestProjectManager:
         queueID="9c0d1e2f-3a4b-4567-c8d9-e0f1a2b3c4d5"
         validate_member_deleted_in_queue(ctx,header_admin,projectID_B,queueID,"testuser-9")
 
+        print("✅验证当用户在组织中有多个角色时，查询用户所在组织列表")
+        organizationID="a1b2c3d4-e5f6-4890-abcd-ef1234567890"
+        status, res_body = add_member_in_orgunit(ctx,header_admin,"organization",organizationID,10,[3,4],0,0)
+        assert status == 200
+        header_user8=platform_auth_headers["testuser-8"]
+        status, _, res_body = client.get(f"/api/v2/projects/me", headers=header_user8)
+        assert status == 200
+        assert res_body.page.total=='2'
+
+
     @pytest.mark.smoke
     def test_pm_failover(self, ctx, platform_auth_headers):
         client,header_admin,header_guest = start_and_init(ctx,platform_auth_headers)
