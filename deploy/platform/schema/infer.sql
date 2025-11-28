@@ -101,35 +101,35 @@ CREATE TABLE IF NOT EXISTS infer_serving_services (
 );
 
 -- 根据scope_type的不同，构建不同的唯一约束
--- 1. Global scope (scope_type = 1): 全局唯一，只需要检查name
+-- 1. Global scope (scope_type = 4): 全局唯一，只需要检查name
 CREATE UNIQUE INDEX IF NOT EXISTS udx_infer_serving_services_unique_global_name
 ON infer_serving_services (name)
-WHERE deleted_at IS NULL AND scope_type = 1;
+WHERE deleted_at IS NULL AND scope_type = 4;
 
--- 2. Organization scope (scope_type = 2): 组织内唯一，检查organization_id + name
+-- 2. Organization scope (scope_type = 3): 组织内唯一，检查organization_id + name
 CREATE UNIQUE INDEX IF NOT EXISTS udx_infer_serving_services_unique_org_name
 ON infer_serving_services (organization_id, name)
-WHERE deleted_at IS NULL AND scope_type = 2;
+WHERE deleted_at IS NULL AND scope_type = 3;
 
--- 3. Project scope (scope_type = 3): 项目内唯一，检查project_id + name
+-- 3. Project scope (scope_type = 2): 项目内唯一，检查project_id + name
 CREATE UNIQUE INDEX IF NOT EXISTS udx_infer_serving_services_unique_project_name
 ON infer_serving_services (project_id, name)
-WHERE deleted_at IS NULL AND scope_type = 3;
+WHERE deleted_at IS NULL AND scope_type = 2;
 
 -- 4. Global scope (scope_type = 1): 全局唯一，只需要检查任务ID
 CREATE UNIQUE INDEX IF NOT EXISTS udx_infer_serving_services_unique_global_serving
 ON infer_serving_services (infer_serving_id)
-WHERE deleted_at IS NULL AND scope_type = 1;
+WHERE deleted_at IS NULL AND scope_type = 4;
 
 -- 5. Organization scope (scope_type = 2): 组织内唯一，检查组合和任务ID
 CREATE UNIQUE INDEX IF NOT EXISTS udx_infer_serving_services_unique_org_serving
 ON infer_serving_services (organization_id, infer_serving_id)
-WHERE deleted_at IS NULL AND scope_type = 2;
+WHERE deleted_at IS NULL AND scope_type = 3;
 
 -- 6. Project scope (scope_type = 3): 项目内唯一，检查项目和任务ID
 CREATE UNIQUE INDEX IF NOT EXISTS udx_infer_serving_services_unique_project_serving
 ON infer_serving_services (project_id, infer_serving_id)
-WHERE deleted_at IS NULL AND scope_type = 3;
+WHERE deleted_at IS NULL AND scope_type = 2;
 
 -- 查询优化索引 (满足不同的典型查询需求)
 -- 1. 核心按scope查询索引
