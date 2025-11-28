@@ -56,13 +56,6 @@ var (
 		"CreateTrainTaskFailed",
 		codes.Unknown,
 		http.StatusInternalServerError)
-	// GetTrainListFailed means unexpected error when getting train list
-	GetTrainListFailed = Factory.RegisterCode(
-		"890008",
-		"GetTrainListFailed",
-		codes.NotFound,
-		http.StatusBadRequest,
-	)
 	TrainExternalServiceError = Factory.RegisterCode(
 		"890009",
 		"ExternalServiceError",
@@ -81,4 +74,10 @@ var (
 		codes.InvalidArgument,
 		http.StatusUnprocessableEntity,
 	)
+	// TrainTaskUnDeleted means the train task is not in a cancellable state
+	TrainTaskUnDeleted = Factory.RegisterCode(
+		"890003",
+		"TrainTaskUnDeleted",
+		codes.FailedPrecondition,
+		http.StatusConflict)
 )
