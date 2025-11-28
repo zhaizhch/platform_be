@@ -6,5 +6,5 @@ import "github.com/nicksnyder/go-i18n/v2/i18n"
 // ListQuotaPermission error message for user list quota
 var ListQuotaPermission = i18n.Message{
 	ID:    "quota.list.permission",
-	Other: "user don't has permission to list quota",
+	Other: "user does not have permission to list quota",
 }
