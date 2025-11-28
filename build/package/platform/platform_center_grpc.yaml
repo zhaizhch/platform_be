@@ -65,3 +65,4 @@ localfvt:
       values:
         log-level: 0
         fake-model-worker-client: true
+        fake-data-worker-client: true

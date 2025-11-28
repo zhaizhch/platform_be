@@ -39,4 +39,5 @@ enum DatasetVersionStatus {
   VERSION_CALCULATING = 13;                 // 统计中
   VERSION_CALCULATED = 14;                  // 统计完成
   VERSION_CALCULATE_FAILED = 15;            // 统计失败
+  VERSION_QUOTA_CORRECTION_FAILED = 16;     // 配额校正失败
 }

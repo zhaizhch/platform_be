@@ -445,7 +445,7 @@ func (s *DatasetManagerService) VersionComplete(
 	// Call business layer to handle the version completion
 	if err := s.versionManager.VersionComplete(ctx, request.Header, datasetUUID, versionUUID); err != nil {
 		logger.Errorf("Failed to complete version: %v", err)
-		return nil, err
+		return nil, s.handleBusinessError(ctx, err)
 	}
 
 	return &pbcommon.SuccessResponse{Id: request.VersionId}, nil
