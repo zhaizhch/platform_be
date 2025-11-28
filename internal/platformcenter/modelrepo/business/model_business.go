@@ -695,7 +695,7 @@ func (b *modelBusiness) BatchDeleteModels(
 // deleteModelInTransaction 在给定事务中删除单个模型
 // 这是 DeleteModel 方法的内部版本，用于批量删除操作
 //
-//nolint:gocyclo // 业务逻辑清晰，不需要优化
+//nolint:gocyclo,funlen,nestif // 业务逻辑清晰，不需要优化
 func (b *modelBusiness) deleteModelInTransaction(ctx context.Context, tx *gorm.DB, id string) error {
 	if id == "" {
 		return commonerrors.NewRPCErrorf(codes.InvalidArguments, "model id is empty")
@@ -749,17 +749,92 @@ func (b *modelBusiness) deleteModelInTransaction(ctx context.Context, tx *gorm.D
 		return err
 	}
 
-	// 验证模型没有revision，如果有revision则不允许删除
-	latestRevision, getRevisionErr := b.revisionRepo.GetLatestModelRevision(ctx, tx, &uuid)
-	if getRevisionErr != nil && !errors.Is(getRevisionErr, domain.ErrEntityNotFound) {
+	// 如果模型有revision，先删除所有revision
+	revisionEntities, listRevisionsErr := b.revisionRepo.ListModelRevisions(ctx, tx, &uuid, nil)
+	if listRevisionsErr != nil {
 		return commonerrors.NewRPCErrorf(
 			codes.ModelRepoFailOnDBOperations,
-			"failed to check model revisions: %v",
-			getRevisionErr,
+			"failed to list model revisions: %v",
+			listRevisionsErr,
 		)
 	}
-	if latestRevision != nil {
-		return commonerrors.NewRPCErrorf(codes.ModelRepoModelInUse, "model has revisions, deletion not allowed")
+
+	// 如果有revision，先删除所有revision（事务外，因为BatchDeleteModelRevisions包含外部服务调用）
+	if len(revisionEntities) > 0 {
+		logger := trace.GetLogger(ctx)
+		logger.Infow("deleteModelInTransaction: Model has revisions, deleting all revisions first",
+			"model_id", id,
+			"revision_count", len(revisionEntities))
+
+		// 收集所有revision ID
+		revisionIDs := make([]string, 0, len(revisionEntities))
+		for _, revisionEntity := range revisionEntities {
+			revisionIDs = append(revisionIDs, revisionEntity.ID.String())
+		}
+
+		// 在事务外批量删除所有revision
+		// 注意：BatchDeleteModelRevisions包含外部服务调用（worker、quota），需要在事务外执行
+		// 最后一个revision删除时会自动删除模型，所以我们需要检查模型是否还存在
+		batchDeleteReq := &api.BatchDeleteModelRevisionsRequest{
+			ModelID:     id,
+			RevisionIDs: revisionIDs,
+		}
+		batchDeleteResp, deleteRevisionErr := b.revisionBusiness.BatchDeleteModelRevisions(ctx, batchDeleteReq)
+		if deleteRevisionErr != nil {
+			logger.Errorw("deleteModelInTransaction: Failed to delete revisions",
+				"model_id", id,
+				"revision_count", len(revisionIDs),
+				"error", deleteRevisionErr)
+			return commonerrors.NewRPCErrorf(
+				codes.ModelRepoRevisionDeleteFailed,
+				"failed to delete revisions: %v",
+				deleteRevisionErr,
+			)
+		}
+
+		// 检查是否有删除失败的revision
+		if !batchDeleteResp.AllSuccess && len(batchDeleteResp.Failures) > 0 {
+			failureMessages := make([]string, 0, len(batchDeleteResp.Failures))
+			for _, failure := range batchDeleteResp.Failures {
+				failureMessages = append(failureMessages, fmt.Sprintf("%s: %s", failure.ID, failure.ErrorMessage))
+			}
+			logger.Errorw("deleteModelInTransaction: Some revisions failed to delete",
+				"model_id", id,
+				"failure_count", len(batchDeleteResp.Failures),
+				"failures", failureMessages)
+			return commonerrors.NewRPCErrorf(
+				codes.ModelRepoRevisionDeleteFailed,
+				"failed to delete some revisions: %v",
+				failureMessages,
+			)
+		}
+
+		logger.Infow("deleteModelInTransaction: Successfully deleted all revisions",
+			"model_id", id,
+			"revision_count", len(revisionIDs))
+
+		// 检查模型是否还存在（最后一个revision删除时会自动删除模型）
+		// 如果模型已被删除，则不需要再次删除
+		checkEntity, checkErr := b.modelRepo.GetModelByID(ctx, tx, &uuid)
+		if checkErr != nil {
+			if errors.Is(checkErr, domain.ErrEntityNotFound) {
+				// 模型已被删除（最后一个revision删除时自动删除），直接返回成功
+				logger.Infow("deleteModelInTransaction: Model already deleted by last revision deletion",
+					"model_id", id)
+				return nil
+			}
+			return commonerrors.NewRPCErrorf(
+				codes.ModelRepoFailOnDBOperations,
+				"failed to check if model still exists: %v",
+				checkErr,
+			)
+		}
+		if checkEntity == nil {
+			// 模型已被删除，直接返回成功
+			logger.Infow("deleteModelInTransaction: Model already deleted by last revision deletion",
+				"model_id", id)
+			return nil
+		}
 	}
 
 	// 调用Repository层删除模型
