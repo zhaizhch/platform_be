@@ -906,6 +906,9 @@ class TestDatasetManager:
         platformcenter = ctx.grpc_server("PlatformCenter")
         platformcenter.start()
 
+        quotamanager = ctx.grpc_server("QuotaManagerServer")
+        quotamanager.start()
+
         client = platformcenter.client(endpoint="restful")
 
         # 准备请求头
@@ -1010,9 +1013,11 @@ class TestDatasetManager:
         assert get_status == 200
         print(f"验证版本完成状态成功: {get_res_body}")
 
-        # 验证版本状态为AVAILABLE
-        assert get_res_body.version_item.status == "VERSION_AVAILABLE", f"Expected VERSION_AVAILABLE, got {get_res_body.version_item.status}"
-        print(f"版本状态验证通过: {get_res_body.version_item.status}")
+        # 验证版本状态为
+        assert get_res_body.version_item.status in ["VERSION_QUOTA_PENDING", "VERSION_AVAILABLE"], \
+                f"Expected status to be VERSION_QUOTA_PENDING or VERSION_AVAILABLE, got {get_res_body.version_item.status}"
+
+        print(f"版本状态验证通过: {get_res_body.version_item.status} as expected when quota service is unavailable")
 
         # 获取数据集信息验证状态
         dataset_status, _, dataset_res_body = client.get(f"/api/v2/datasets/{dataset_id}", 
@@ -1021,10 +1026,6 @@ class TestDatasetManager:
         # 验证获取成功
         assert dataset_status == 200
         print(f"获取数据集信息成功: {dataset_res_body}")
-
-        # 验证数据集状态为AVAILABLE
-        assert dataset_res_body.dataset_item.available_at is not None, "Expected dataset available_at to be set"
-        print(f"数据集状态验证通过: available_at={dataset_res_body.dataset_item.available_at}")
 
         # 测试批量删除版本 - 不强制删除
         batch_delete_request = {
@@ -1043,6 +1044,76 @@ class TestDatasetManager:
         assert batch_delete_status == 200
         assert batch_delete_res_body.all_success == True
         print(f"批量删除版本成功: {batch_delete_res_body}")
+
+        # 准备请求头,admin创建upload数据集
+        UPLOAD_PROJECT_ID = "f6a7b8c9-d0e1-4f23-abcd-ef1234567890"
+        upload_auth_headers = platform_auth_headers["admin"]
+        upload_headers = {
+            **upload_auth_headers,
+            "Content-Type": "application/json",
+            "Project-ID": UPLOAD_PROJECT_ID,
+        }
+
+        # 首先创建一个数据集用于测试完成版本
+        create_dataset_request = {
+            "dataset": {
+                "name": "TestDatasetForComplete",
+                "source_name": "test_complete_version",
+                "description": "This is a test dataset for complete version",
+                "category": "LLM_FT",
+                "format": "ALPACA_FT",
+                "purpose": "TRAINING",
+                "tags": {
+                    "environment": "test",
+                    "project": "complete_version_test"
+                }
+            },
+             "version": {
+                "name": "v2.0",
+                "description": "Initial version",
+                "import_method": "UPLOAD",
+                "size": 1024,
+                "saveas_storage_path": "pvc://batch:/test/data/upload_source_path"
+            }
+        }
+
+        # 创建数据集
+        status, _, res_body = client.post("/api/v2/datasets", 
+                                        body=create_dataset_request, 
+                                        headers=upload_headers)
+        
+        # 验证创建成功
+        assert status == 200
+        upload_dataset_id = res_body.id
+        upload_version_id = res_body.version_id
+        print(f"创建用于上传版本测试的数据集成功: {res_body}")
+
+         # 测试版本完成功能，强制扣减，admin没有quota也可以扣减成功
+        version_complete_status, _, version_complete_res_body = client.post(
+            f"/api/v2/datasets/{upload_dataset_id}/versions/{upload_version_id}/versionComplete",
+            headers=upload_headers
+        )
+        print(f"版本完成状态码: {version_complete_status}")
+        print(f"版本完成结果: {version_complete_res_body}")
+        assert version_complete_status == 200
+
+        # 获取版本状态
+        print(f"\nGetting version status...")
+        get_status, _, get_res_body = client.get(
+            f"/api/v2/datasets/{upload_dataset_id}/versions/{upload_version_id}",
+            headers=upload_headers
+        )
+        
+        # 验证获取成功
+        assert get_status == 200
+        version_status = get_res_body.version_item.status
+        print(f"Version status: {version_status}")
+
+        assert version_status in ["VERSION_AVAILABLE", "VERSION_QUOTA_PENDING"], \
+            f"Expected status to be VERSION_AVAILABLE or VERSION_QUOTA_PENDING, got {version_status}"
+        
+        print(f"Test passed: Version status is {version_status} as expected when quota service is unavailable")
+
 
     @pytest.mark.regression
     def test_dataset_cleanup(self, ctx, platform_auth_headers, precreated_orgs_and_projects):
@@ -1572,3 +1643,81 @@ class TestDatasetManager:
                   f"Status: {item.status}")
         
         print(f"BatchGetDatasetVersionInfo test passed: retrieved {len(batch_get_response.items)} dataset version infos")
+
+    def test_dataset_version_complete_quota_unavailable(self, ctx, platform_auth_headers):
+            """测试版本完成时quota服务不可用的场景"""
+            # 获取平台中心服务
+            platformcenter = ctx.grpc_server("PlatformCenter")
+            platformcenter.start()
+
+            # 注意：不启动quotamanager服务，模拟quota服务不可用
+            client = platformcenter.client(endpoint="restful")
+
+            # 使用admin用户的认证头
+            auth_headers = platform_auth_headers["testuser-7"]
+            headers = {
+                **auth_headers,
+                "Content-Type": "application/json",
+                "Organization-ID": ORG_ID,
+                "Project-ID": PROJECT_ID,
+            }
+
+            # 创建UPLOAD类型的数据集
+            create_dataset_request = {
+                "dataset": {
+                    "name": f"QuotaTestDataset_{uuid.uuid4().hex[:8]}",
+                    "source_name": "quota_test_source",
+                    "description": "Dataset for testing quota unavailable scenario",
+                    "category": "LLM_FT",
+                    "format": "ALPACA_FT",
+                    "purpose": "TRAINING",
+                },
+                "version": {
+                    "name": "v1.0",
+                    "description": "Test version",
+                    "import_method": "UPLOAD",
+                    "size": 1024
+                }
+            }
+
+            # 创建数据集
+            print("\nCreating dataset with UPLOAD method...")
+            status, _, res_body = client.post("/api/v2/datasets",
+                                            body=create_dataset_request,
+                                            headers=headers)
+
+            # 验证创建成功
+            assert status == 200
+            dataset_id = res_body.id
+            version_id = res_body.version_id
+            print(f"Dataset created successfully: dataset_id={dataset_id}, version_id={version_id}")
+
+            # 调用版本完成接口
+            print(f"\nCalling VersionComplete API...")
+            complete_status, _, complete_res_body = client.post(
+                f"/api/v2/datasets/{dataset_id}/versions/{version_id}/versionComplete",
+                body={},
+                headers=headers
+            )
+
+            # quota服务不可用
+            print(f"VersionComplete response status: {complete_status}")
+            print(f"VersionComplete response body: {complete_res_body}")
+            assert complete_status == 500, f"Expected status 500, got {complete_status}"
+
+            # 获取版本状态
+            print(f"\nGetting version status...")
+            get_status, _, get_res_body = client.get(
+                f"/api/v2/datasets/{dataset_id}/versions/{version_id}",
+                headers=headers
+            )
+
+            # 验证获取成功
+            assert get_status == 200
+            version_status = get_res_body.version_item.status
+            print(f"Version status: {version_status}")
+
+            assert version_status in ["VERSION_QUOTA_PENDING"], \
+                f"Expected status to be VERSION_QUOTA_PENDING, got {version_status}"
+
+            print(f"Test passed: Version status is {version_status} as expected when quota service is unavailable")

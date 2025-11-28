@@ -78,7 +78,7 @@ func Flags() *Arguments {
 		)
 		flag.BoolVar(
 			&arguments.FakeDataWorkerClient, "fake-data-worker-client",
-			true, "Use fake worker client instead of real worker client.",
+			false, "Use fake worker client instead of real worker client.",
 		)
 		flag.StringVar(
 			&arguments.DataWorkerEndpoint, "data-worker-endpoint",

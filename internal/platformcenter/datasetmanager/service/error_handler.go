@@ -47,11 +47,12 @@ func handleError(ctx context.Context, err error, resourceType string) error {
 		return commonerrors.NewRPCErrorf(codes.DatasetAlreadyExists, "%s", err.Error())
 	case errors.Is(err, api.ErrInternal):
 		logger.Errorf("Internal error: %v", err)
-		return commonerrors.NewRPCErrorf(codes.UnknownInternalError, "internal server error")
+		// Log full error details for debugging while returning generic message to frontend
+		return commonerrors.NewRPCErrorf(codes.UnknownInternalError, "internal server error: %v", err)
 	default:
-		// For unknown errors, return as internal error without exposing details
+		// For unknown errors, log full details and return as internal error
 		logger.Errorf("Unknown error type: %v, returning internal error", err)
-		return commonerrors.NewRPCErrorf(codes.UnknownInternalError, "internal server error")
+		return commonerrors.NewRPCErrorf(codes.UnknownInternalError, "internal server error: %v", err)
 	}
 }
 

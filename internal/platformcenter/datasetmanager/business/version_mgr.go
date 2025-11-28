@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"gitlab.bjuci.io/platform-be/internal/common/retryhandler"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
@@ -1123,25 +1124,115 @@ func (vm *versionManager) completeVersionWithWorker(
 		return err
 	}
 
-	// Handle quota deduction
-	if err := vm.handleQuotaDeduction(ctx, header, versionID, result); err != nil {
+	// Try to execute quota deduction and status update first
+	logger := trace.GetLogger(ctx)
+	logger.Infof("Attempting quota deduction and status update for version %s", version.ID.String())
+	syncErr := vm.handleQuotaDeduction(ctx, dataset, version, result.TotalSize, true, false)
+
+	if syncErr == nil {
+		logger.Infof("Quota deduction and status update completed successfully for version %s", version.ID.String())
+		return nil
+	}
+
+	logger.Warnf(
+		"Quota deduction failed for version %s, falling back to retry handler: %v",
+		version.ID.String(),
+		syncErr,
+	)
+
+	// Create a new context with trace info for the async task to avoid context cancellation issues
+	traceInfo, _ := trace.GetTraceInfo(ctx)
+	asyncCtx := trace.SetTraceInfo(context.Background(), traceInfo.ID, traceInfo.User)
+
+	retryhandler.AddReq(retryhandler.Apply(
+		func() error {
+			return vm.handleAsyncQuotaDeduction(asyncCtx, dataset, version, result.TotalSize, true, false)
+		},
+		retryhandler.Key(fmt.Sprintf("complete-version-quota-%s", version.ID.String())),
+		retryhandler.Type(retryhandler.StorageRetryType),
+		retryhandler.Attempts(0),
+	))
+
+	// Return error indicating that quota processing is in progress
+	return NewErrInternalWithMessage(
+		"service unavailable temporarily, background retry in progress, please check back later",
+	)
+}
+
+// handleQuotaDeduction handles quota deduction and status update
+func (vm *versionManager) handleQuotaDeduction(
+	ctx context.Context,
+	dataset *api.Dataset,
+	version *api.DatasetVersion,
+	totalSize int64,
+	enforce bool,
+	precheck bool,
+) error {
+	// Deduct storage quota
+	if err := qmclient.DeductStorageQuota(ctx, dataset, version, totalSize, vm.quotaClient, enforce, precheck); err != nil {
+		return fmt.Errorf("failed to deduct storage quota: %w", err)
+	}
+
+	// Update version status based on result size
+	if totalSize > 0 {
+		if err := vm.updateVersionAndDatasetToAvailable(ctx, version); err != nil {
+			return fmt.Errorf("failed to update version to available: %w", err)
+		}
+	} else {
+		version.Status = types.DatasetVersionStateCompleteFailed
+		if err := vm.versionRepo.Update(ctx, vm.db, version); err != nil {
+			return fmt.Errorf("failed to update version to complete failed: %w", err)
+		}
+	}
+	return nil
+}
+
+// handleAsyncQuotaDeduction handles the asynchronous quota deduction and status update
+func (vm *versionManager) handleAsyncQuotaDeduction(
+	ctx context.Context,
+	dataset *api.Dataset,
+	version *api.DatasetVersion,
+	totalSize int64,
+	enforce bool,
+	precheck bool,
+) error {
+	logger := trace.GetLogger(ctx)
+	logger.Infof("Attempting quota deduction and status update for version %s", version.ID.String())
+
+	// Deduct storage quota
+	if err := qmclient.DeductStorageQuota(ctx, dataset, version, totalSize, vm.quotaClient, enforce, precheck); err != nil {
+		logger.Errorf("Quota deduction failed for version %s: %v", version.ID.String(), err)
 		return err
 	}
 
 	// Update version status based on result size
-	// If version becomes available and dataset is not available, update both in a transaction
-	if result.TotalSize > 0 {
+	//nolint:nestif // Complexity is acceptable here
+	if totalSize > 0 {
 		// Update both version and dataset to available status using a common function
 		if err := vm.updateVersionAndDatasetToAvailable(ctx, version); err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				logger.Warnf(
+					"Version %s or dataset not found when updating to available, stopping retry",
+					version.ID.String(),
+				)
+				return nil
+			}
+			logger.Errorf("Failed to update version %s to available: %v", version.ID.String(), err)
 			return err
 		}
 	} else {
 		version.Status = types.DatasetVersionStateCompleteFailed
 		if err := vm.versionRepo.Update(ctx, vm.db, version); err != nil {
-			return NewErrInternal(err)
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				logger.Warnf("Version %s not found when updating to failed, stopping retry", version.ID.String())
+				return nil
+			}
+			logger.Errorf("Failed to update version %s to complete failed: %v", version.ID.String(), err)
+			return err
 		}
 	}
 
+	logger.Infof("Quota deduction and status update completed successfully for version %s", version.ID.String())
 	return nil
 }
 
@@ -1376,6 +1467,7 @@ func (vm *versionManager) updateVersionInfoInTransaction(
 	if err := vm.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// Update version information
 		version.TotalSizeBytes = &result.TotalSize
+		version.Status = types.DatasetVersionStateQuotaPending
 		if err := vm.versionRepo.Update(ctx, tx, version); err != nil {
 			return err
 		}
@@ -1396,24 +1488,6 @@ func (vm *versionManager) updateVersionInfoInTransaction(
 		return NewErrInternal(err)
 	}
 
-	return nil
-}
-
-// handleQuotaDeduction handles quota deduction
-func (vm *versionManager) handleQuotaDeduction(
-	ctx context.Context,
-	header *pbcommon.Header,
-	versionID types.UUID,
-	result *workerclient.CompleteUploadResponse,
-) error {
-	logger := trace.GetLogger(ctx)
-	// TODO: wy 调用quotamanager进行配额校正，retryhandler中一直retry直到成功，并更新数据库为available
-
-	_ = header
-	_ = versionID
-	_ = result
-
-	logger.Infof("Quota deduction completed successfully")
 	return nil
 }
 
@@ -1960,8 +2034,6 @@ func (vm *versionManager) createSharedVersion(
 
 // FileSizeCallback handles the file size statistics callback from worker
 // Updates version status to QuotaPending, then calls quotamanager to deduct quota
-//
-//nolint:funlen // complex status transitions and quota deduction workflows, not suitable for further decomposition
 func (vm *versionManager) FileSizeCallback(
 	ctx context.Context,
 	request *FileSizeCallbackRequest,
@@ -1970,8 +2042,6 @@ func (vm *versionManager) FileSizeCallback(
 
 	datasetID := request.DatasetID
 	versionID := request.VersionID
-
-	// The Type is already DatasetImportMethod
 	importMethod := request.Type
 
 	logger.Infof("Handling file size callback for dataset %s, version %s, type %s, total size %d",
@@ -1979,43 +2049,61 @@ func (vm *versionManager) FileSizeCallback(
 
 	// Check if the request status indicates an error
 	if request.Status == workerclient.StatusError {
-		logger.Errorf("File size callback received error status for dataset %s, version %s: %s",
-			datasetID.String(), versionID.String(), request.Error)
-
-		// Get version to update status
-		version, err := vm.versionRepo.GetByID(ctx, vm.db, versionID)
-		if err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return NewErrNotFound("version", versionID.String())
-			}
-			return NewErrInternal(fmt.Errorf("failed to get version: %w", err))
-		}
-
-		// Update version status to CalculateFailed
-		version.Status = types.DatasetVersionStateCalculateFailed
-		if err := vm.versionRepo.Update(ctx, vm.db, version); err != nil {
-			return NewErrInternal(err)
-		}
-
-		logger.Infof(
-			"Updated version %s status to CalculateFailed due to error in file size callback",
-			versionID.String(),
-		)
-		return nil
+		return vm.handleFileSizeCallbackError(ctx, request)
 	}
 
-	// For success status, continue with quota deduction workflow
+	return vm.handleFileSizeCallbackSuccess(ctx, request)
+}
+
+// handleFileSizeCallbackError handles the error case for file size callback
+func (vm *versionManager) handleFileSizeCallbackError(
+	ctx context.Context,
+	request *FileSizeCallbackRequest,
+) error {
+	logger := trace.GetLogger(ctx)
+	logger.Errorf("File size callback received error status for dataset %s, version %s: %s",
+		request.DatasetID.String(), request.VersionID.String(), request.Error)
+
 	// Get version to update status
-	version, err := vm.versionRepo.GetByID(ctx, vm.db, versionID)
+	version, err := vm.versionRepo.GetByID(ctx, vm.db, request.VersionID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return NewErrNotFound("version", versionID.String())
+			return NewErrNotFound("version", request.VersionID.String())
+		}
+		return NewErrInternal(fmt.Errorf("failed to get version: %w", err))
+	}
+
+	// Update version status to CalculateFailed
+	version.Status = types.DatasetVersionStateCalculateFailed
+	if err := vm.versionRepo.Update(ctx, vm.db, version); err != nil {
+		return NewErrInternal(err)
+	}
+
+	logger.Infof(
+		"Updated version %s status to CalculateFailed due to error in file size callback",
+		request.VersionID.String(),
+	)
+	return nil
+}
+
+// handleFileSizeCallbackSuccess handles the success case for file size callback
+func (vm *versionManager) handleFileSizeCallbackSuccess(
+	ctx context.Context,
+	request *FileSizeCallbackRequest,
+) error {
+	logger := trace.GetLogger(ctx)
+
+	// Get version to update status
+	version, err := vm.versionRepo.GetByID(ctx, vm.db, request.VersionID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return NewErrNotFound("version", request.VersionID.String())
 		}
 		return NewErrInternal(fmt.Errorf("failed to get version: %w", err))
 	}
 
 	// Verify that the version belongs to the dataset
-	if version.DatasetID != datasetID {
+	if version.DatasetID != request.DatasetID {
 		return NewErrValidation("version", "version does not belong to the specified dataset")
 	}
 
@@ -2028,56 +2116,124 @@ func (vm *versionManager) FileSizeCallback(
 	}
 
 	// Get the dataset to determine ownership type for quota deduction
-	dataset, err := vm.datasetRepo.GetByID(ctx, vm.db, datasetID)
+	dataset, err := vm.datasetRepo.GetByID(ctx, vm.db, request.DatasetID)
 	if err != nil {
 		return NewErrInternal(fmt.Errorf("failed to get dataset: %w", err))
 	}
 
-	// Call quotamanager to deduct quota
-	if err := qmclient.DeductStorageQuota(ctx, dataset, version, request.TotalSize, vm.quotaClient, true, false); err != nil {
-		logger.Errorf("Failed to deduct storage quota: %v", err)
-		return NewErrInternal(fmt.Errorf("failed to deduct storage quota: %w", err))
+	// Try to execute quota deduction and status update synchronously first
+	logger.Infof("Attempting quota deduction and status update for version %s", version.ID.String())
+	syncErr := vm.handleQuotaDeductionForCallback(ctx, dataset, version, request.TotalSize, request.Type, true, false)
+
+	if syncErr == nil {
+		logger.Infof(
+			"Quota deduction and status update completed successfully for version %s",
+			version.ID.String(),
+		)
+		return nil
 	}
 
-	// Determine final status based on type and size
-	logger.Debugf(
-		"Determining final status based on import method: %s, total_size: %d",
-		importMethod,
-		request.TotalSize,
+	logger.Warnf(
+		"Quota deduction failed for version %s, falling back to retry handler: %v",
+		version.ID.String(),
+		syncErr,
 	)
-	var finalStatus types.DatasetVersionState
+
+	// Create a new context with trace info for the async task to avoid context cancellation issues
+	traceInfo, _ := trace.GetTraceInfo(ctx)
+	asyncCtx := trace.SetTraceInfo(context.Background(), traceInfo.ID, traceInfo.User)
+
+	// Register retry handler for quota deduction
+	vm.registerQuotaDeductionRetry(asyncCtx, dataset, version, request.TotalSize, request.Type, true, false)
+
+	logger.Infof("File size callback processed (quota deduction scheduled) for dataset %s, version %s",
+		request.DatasetID.String(), request.VersionID.String())
+
+	return nil
+}
+
+// handleQuotaDeductionForCallback handles quota deduction and status update for callback
+func (vm *versionManager) handleQuotaDeductionForCallback(
+	ctx context.Context,
+	dataset *api.Dataset,
+	version *api.DatasetVersion,
+	totalSize int64,
+	importMethod types.DatasetImportMethod,
+	enforce bool,
+	precheck bool,
+) error {
+	// Deduct storage quota
+	if err := qmclient.DeductStorageQuota(ctx, dataset, version, totalSize, vm.quotaClient, enforce, precheck); err != nil {
+		return fmt.Errorf("failed to deduct storage quota: %w", err)
+	}
+
+	finalStatus := determineFinalStatus(importMethod, totalSize)
+	version.Status = finalStatus
+	if err := vm.versionRepo.Update(ctx, vm.db, version); err != nil {
+		return fmt.Errorf("failed to update version status to %s: %w", finalStatus, err)
+	}
+	return nil
+}
+
+func (vm *versionManager) registerQuotaDeductionRetry(
+	ctx context.Context,
+	dataset *api.Dataset,
+	version *api.DatasetVersion,
+	totalSize int64,
+	importMethod types.DatasetImportMethod,
+	enforce bool,
+	precheck bool,
+) {
+	logger := trace.GetLogger(ctx)
+	logger.Infof("Registering retry handler for quota deduction for version %s", version.ID.String())
+
+	retryhandler.AddReq(retryhandler.Apply(
+		func() error {
+			logger.Infof("Attempting quota deduction retry for version %s", version.ID.String())
+			if err := qmclient.DeductStorageQuota(ctx, dataset, version, totalSize, vm.quotaClient, enforce, precheck); err != nil {
+				logger.Errorf("Quota deduction retry failed for version %s: %v", version.ID.String(), err)
+				return err
+			}
+
+			finalStatus := determineFinalStatus(importMethod, totalSize)
+			version.Status = finalStatus
+			if err := vm.versionRepo.Update(ctx, vm.db, version); err != nil {
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					logger.Warnf(
+						"Version %s not found when updating status to %s, stopping retry: %v",
+						version.ID.String(), finalStatus, err,
+					)
+					return nil
+				}
+				logger.Errorf("Failed to update version status to %s after quota deduction: %v", finalStatus, err)
+				return err
+			}
+			logger.Infof(
+				"Quota deduction retry succeeded for version %s. Final status: %s",
+				version.ID.String(), finalStatus,
+			)
+			return nil
+		},
+		retryhandler.Key(fmt.Sprintf("filesize-callback-quota-%s", version.ID.String())),
+		retryhandler.Type(retryhandler.StorageRetryType),
+		retryhandler.Attempts(0),
+	))
+}
+
+func determineFinalStatus(importMethod types.DatasetImportMethod, totalSize int64) types.DatasetVersionState {
 	switch importMethod {
 	case types.DatasetImportMethodManualUpload:
 		// For manual_copy type: if size > 0, update status to Available
-		if request.TotalSize > 0 {
-			logger.Debugf(
-				"Manual upload with positive size: total_size=%d, setting status to CALCULATED",
-				request.TotalSize,
-			)
-			finalStatus = types.DatasetVersionStateCalculated
-		} else {
-			logger.Debugf("Manual upload with zero/negative size: total_size=%d, setting status to COMPLETE_FAILED", request.TotalSize)
-			finalStatus = types.DatasetVersionStateCompleteFailed
+		if totalSize > 0 {
+			return types.DatasetVersionStateCalculated
 		}
+		return types.DatasetVersionStateCompleteFailed
 	case types.DatasetImportMethodPreprocess:
 		//  For preprocess type: always update status to CompleteFailed, since only failed job version go this way
-		logger.Debugf("Preprocess import method detected, setting status to COMPLETE_FAILED")
-		finalStatus = types.DatasetVersionStateCompleteFailed
+		return types.DatasetVersionStateCompleteFailed
 	default:
-		logger.Debugf("Unknown import method: %s, setting default status to COMPLETE_FAILED", importMethod)
-		finalStatus = types.DatasetVersionStateCompleteFailed
+		return types.DatasetVersionStateCompleteFailed
 	}
-
-	// Update version status to final state
-	version.Status = finalStatus
-	if err := vm.versionRepo.Update(ctx, vm.db, version); err != nil {
-		return NewErrInternal(err)
-	}
-
-	logger.Infof("File size callback processed successfully for dataset %s, version %s. Final status: %s",
-		datasetID.String(), versionID.String(), finalStatus)
-
-	return nil
 }
 
 // handleImportMethod handles different import methods and returns the created version ID
