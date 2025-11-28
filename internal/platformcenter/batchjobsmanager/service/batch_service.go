@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/components"
+	"gitlab.bjuci.io/platform-be/internal/common/config"
 	mqutil "gitlab.bjuci.io/platform-be/internal/common/mq"
 	"gitlab.bjuci.io/platform-be/internal/common/offlinejob/mq"
 	"gitlab.bjuci.io/platform-be/internal/common/redis"
@@ -61,17 +62,26 @@ func NewBatchService(comp components.PlatformComponents,
 
 	// 启动MQ消费者（如果MQ组件可用）
 	if comp.GetMQ() != nil {
+		mqConf := config.GetConfig().RabbitMQ
 		// 启动一个goroutine来异步启动MQ消费者
 		go func() {
-			// 这里使用一个示例队列名，实际应该根据你的需求定义
-			consumer, err := mq.RegisterTrainTaskConsumer(types.BatchJobQueueName,
-				comp.GetMQ(), service, mqutil.RoutingKeyJobManagerOfflineInfer)
-			if err != nil {
-				zap.S().Errorf("Failed to start MQ consumer for batch jobs: %v", err)
-			} else {
-				service.mqConsumer = consumer
-				zap.S().Infof("Successfully started MQ consumer for batch jobs on queue: %s", types.BatchJobQueueName)
+			// 持续重试直到连接成功
+			var consumer *mq.Consumer
+			var err error
+			retryInterval := time.Duration(mqConf.RetryTimes) * time.Second
+
+			for {
+				consumer, err = mq.RegisterTrainTaskConsumer(types.BatchJobQueueName,
+					comp.GetMQ(), service, mqutil.RoutingKeyJobManagerOfflineInfer)
+				if err == nil {
+					break
+				}
+				zap.S().Errorf("Failed to start MQ consumer for batch jobs: %v. Retrying in %v...", err, retryInterval)
+				time.Sleep(retryInterval)
 			}
+
+			service.mqConsumer = consumer
+			zap.S().Infof("Successfully started MQ consumer for batch jobs on queue: %s", types.BatchJobQueueName)
 		}()
 	}
 
