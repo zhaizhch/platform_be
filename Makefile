@@ -16,6 +16,8 @@ ALL_BUILD_TAGS += ${BUILD_TAGS} test
 WORKROOT := $(shell pwd)
 OUTDIR   := $(WORKROOT)/output
 
+I18NDIR := $(WORKROOT)/internal/i18n/locales
+
 CACHE_ROOT ?= $(WORKROOT)/.cache
 PYTHON_VENV_DIR ?= $(WORKROOT)/venv
 
@@ -183,6 +185,7 @@ deps: pbgen ## Update dependencies and generate protobuf files
 	$(GO) mod tidy
 	@echo -e "${INFO}running the go install...${EINFO}"
 	$(GO) install github.com/grpc-ecosystem/grpc-health-probe@latest
+	$(GO) install github.com/nicksnyder/go-i18n/v2/goi18n@latest
 
 fvt-deps: ## Update dependencies for local FVT
 	@echo -e "${INFO}running pip installing...${EINFO}"
@@ -216,13 +219,15 @@ cmd: pbgen deps ut ## Build platform binaries
 
 pack_bins: cmd ## Packing all platform binaries
 	@echo -e "${INFO}packaging $@ file...${EINFO}"
-	@mkdir -p ${PLATFORM_DIST_DIR}/configs ${PLATFORM_DIST_DIR}/template ${PLATFORM_DIST_DIR}/database/platform/ ${PLATFORM_DIST_DIR}/meta ${PLATFORM_DIST_DIR}/secrets
+	@mkdir -p ${PLATFORM_DIST_DIR}/configs ${PLATFORM_DIST_DIR}/template ${PLATFORM_DIST_DIR}/database/platform/ \
+	${PLATFORM_DIST_DIR}/meta ${PLATFORM_DIST_DIR}/secrets ${PLATFORM_DIST_DIR}/locales
 
 	@cp -r ./configs/platform/* ${OUTDIR}/platform/configs
 	@cp -r ./template/* ${OUTDIR}/platform/template
 	@cp -r ./deploy/platform/* ${OUTDIR}/platform/database/platform/
 	@cp -r ./build/package/platform/* ./build/package/platform_pgsqld.yaml ${OUTDIR}/platform/meta/
 	@cp ./configs/platform/auth/key.sample ${OUTDIR}/platform/secrets/encryption.key
+	@cp ./internal/i18n/locales/active.*.json ${OUTDIR}/platform/locales
 
 	tar -cf ${OUTDIR}/bins.tar -C ${OUTDIR}/platform .
 
@@ -357,5 +362,16 @@ clean-localfvt: ## Remove only localfvt generated files
 
 help: ## Display this help message
 	@awk 'BEGIN {FS = ":.*##"; printf "\nUsage:\n  make \033[36m<target>\033[0m\n"} /^[a-zA-Z_-]+:.*?##/ { printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2 } /^##@/ { printf "\n\033[1m%s\033[0m\n", substr($$0, 5) } ' $(MAKEFILE_LIST)
+
+##@ i18n
+i18n-extract: ## Extract active en msg into translation zh msg file
+	@echo -e "${INFO}i18n extract en msg${EINFO}"
+	@goi18n extract -outdir=${I18NDIR} -format=json
+	@echo -e "${INFO}i18n generate msg for translating${EINFO}"
+	@goi18n merge -outdir=${I18NDIR} -format=json ${I18NDIR}/active.*.json
+
+i18n-merge: ## Merge zh msg file into active zh file
+	@echo -e "${INFO}i18n merge zh translated msg into active zh file${EINFO}"
+	@goi18n merge -outdir=${I18NDIR} -format=json ${I18NDIR}/active.*.json ${I18NDIR}/translate.*.json
 
 .PHONY: help local quick build citest deps pbgen cmd ut ut-nodeps lint pack_bins localfvt localfvt-smoke localfvt-all manual clean clean-build clean-dist clean-localfvt docker-build docker-build-amd64 docker-build-arm64 docker-build-all docker-push docker-push-amd64 docker-push-arm64 docker-push-all docker-build-push-amd64 docker-build-push-arm64 docker-build-push-all
