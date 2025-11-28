@@ -1,3 +1,4 @@
+// Package i18n for localization
 package i18n
 
 import (
@@ -13,10 +14,13 @@ import (
 )
 
 const (
+	// DefaultLocal language: en
 	DefaultLocal = "en"
-	Root         = "locales"
+	// Root path for language files
+	Root = "locales"
 )
 
+// SupportedLocals supported local language
 var SupportedLocals = []string{
 	"en",
 	"zh",
@@ -97,7 +101,6 @@ func T(messageID string) string {
 	msg, err := localizer.Localize(&goi18n.LocalizeConfig{
 		MessageID: messageID,
 	})
-
 	if err != nil {
 		zap.S().Warnf("Error localizing message %s: %s", messageID, err.Error())
 		return messageID
@@ -107,12 +110,11 @@ func T(messageID string) string {
 }
 
 // TWithData translate sentences with parameter
-func TWithData(lang, messageID string, templateData map[string]interface{}) string {
+func TWithData(messageID string, templateData map[string]interface{}) string {
 	msg, err := localizer.Localize(&goi18n.LocalizeConfig{
 		MessageID:    messageID,
 		TemplateData: templateData,
 	})
-
 	if err != nil {
 		zap.S().Warnf("Error localizing message %s: %s", messageID, err.Error())
 		return messageID
@@ -122,7 +124,7 @@ func TWithData(lang, messageID string, templateData map[string]interface{}) stri
 }
 
 // TPlural translate sentences with plural
-func TPlural(lang, messageID string, count interface{}, templateData map[string]interface{}) string {
+func TPlural(messageID string, count interface{}, templateData map[string]interface{}) string {
 	if templateData == nil {
 		templateData = make(map[string]interface{})
 	}
@@ -135,7 +137,6 @@ func TPlural(lang, messageID string, count interface{}, templateData map[string]
 		PluralCount:  count,
 		TemplateData: templateData,
 	})
-
 	if err != nil {
 		zap.S().Warnf("Error localizing message %s: %s", messageID, err.Error())
 		return messageID
