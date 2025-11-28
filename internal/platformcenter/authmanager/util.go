@@ -33,7 +33,7 @@ func getOrgUnit(context *common.Context, roleType string) (apipm.OrgUnit, error)
 		return apipm.OrgUnit{Type: "platform", ID: apicommon.GetPlatformID()}, nil
 	case types.OrganizationLevel:
 		return apipm.OrgUnit{Type: "organization", ID: types.MustParseUUIDContainEmptyStr(context.OrganizationId)}, nil
-	case types.ProjectLevel:
+	case types.ProjectLevel, types.QueueLevel:
 		return apipm.OrgUnit{Type: "project", ID: types.MustParseUUIDContainEmptyStr(context.ProjectId)}, nil
 	default:
 		return apipm.OrgUnit{}, errors.NewRPCErrorf(codes.InvalidParams, "invalid role type: %s", roleType)
