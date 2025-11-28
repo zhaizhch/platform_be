@@ -7,6 +7,7 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/statemachine"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/infra/fsm"
 	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
 	"go.uber.org/zap"
@@ -85,7 +86,19 @@ func (s *Service) handleJobStateChanged(ctx context.Context, event *commonpb.Job
 		"targetJobState", event.GetJobState().String(),
 	)
 
-	if err := stater.GetStateMachine().Transition(taskStateChange); err != nil {
+	// 检查状态机是否存在（终止态的任务没有状态机）
+	stateMachine := stater.GetStateMachine()
+	if stateMachine == nil {
+		zap.S().Debugw("[MQ] State machine is nil (terminal state), ignoring state transition",
+			"job", event.JobId,
+			"servingTask", event.WorkloadId,
+			"currentState", currentState,
+			"targetJobState", event.GetJobState().String(),
+		)
+		return nil
+	}
+
+	if err := stateMachine.Transition(taskStateChange); err != nil {
 		// 检查是否为状态变迁不允许的错误
 		if statemachine.IsTransitionError(err) {
 			zap.S().Warnw("[MQ] State transition not allowed, ignore the message",
@@ -108,13 +121,27 @@ func (s *Service) handleJobStateChanged(ctx context.Context, event *commonpb.Job
 		return fmt.Errorf("failed to transition serving task state: %w", err)
 	}
 
+	newState := stater.CurrentState()
 	zap.S().Debugw("[MQ] State transition completed successfully",
 		"job", event.JobId,
 		"servingTask", event.WorkloadId,
-		"newState", stater.CurrentState(),
+		"newState", newState,
 	)
 
-	// 如果是DELETE事件，需要删除状态机
+	// 检查新状态是否为终止态，如果是则从内存中删除
+	state, _, err := fsm.DecodeFromStateString(newState)
+	if err == nil && fsm.IsTerminalState(state) {
+		zap.S().Infow("[MQ] Task reached terminal state, removing from memory",
+			"job", event.JobId,
+			"servingTask", event.WorkloadId,
+			"terminalState", newState,
+		)
+		s.deleteStateMachine(jobID)
+		return nil
+	}
+
+	// 如果是DELETE事件，需要删除状态机（DELETED事件会转换到undeployed，上面已经处理）
+	// 这里保留作为兜底逻辑
 	if event.GetJobState() == commonpb.JobState_DELETED {
 		s.deleteStateMachine(jobID)
 	}
