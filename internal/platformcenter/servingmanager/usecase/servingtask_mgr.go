@@ -844,6 +844,19 @@ func (s *servingTaskMgr) UpdateServingTask(ctx context.Context, id types.UUID, u
 		return err
 	}
 
+	header, _ := types.HeaderFromContext(ctx)
+	if header == nil {
+		return api.NewErrInternalWithMessage("header not found in context or invalid")
+	}
+	if update.State == int32(api.ServingTaskStateDeployFailed) && !update.JobID.IsEmpty() {
+		// 需要删除对应的job
+		err = s.client.StopJob(ctx, header, &update.JobID, &id)
+		if err != nil {
+			logger.Errorf("failed to delete failed job for serving task: %v", err)
+			return err
+		}
+	}
+
 	return executeInTx(ctx, s.db, func(tx *gorm.DB) error {
 		// 1. 获取并锁定任务
 		task, err := s.taskRepo.GetForUpdate(ctx, tx, id)
@@ -871,10 +884,21 @@ func (s *servingTaskMgr) UpdateServingTask(ctx context.Context, id types.UUID, u
 
 		// 4. 执行数据库更新
 		update.ID = id
+		update.JobID = types.UUID{}
 		update.UpdatedAt = time.Now()
 		update.State = int32(api.ServingTaskStateNotDeployed)
+		update.OngoingStatus = int32(api.ServingOngoingStatusUnknown)
+		update.StartedAt = time.Time{}
+		update.StoppedAt = time.Time{}
+		update.LastReplicas = nil
+
 		if err := s.taskRepo.Update(ctx, tx, update); err != nil {
 			// TODO - 检查唯一性约束错误
+			return api.NewErrInternal(err)
+		}
+
+		// 5. 删除对应的instance记录
+		if err := s.instanceRepo.DeleteByServingID(ctx, tx, id); err != nil {
 			return api.NewErrInternal(err)
 		}
 
@@ -1066,7 +1090,7 @@ func (s *servingTaskMgr) StartServingTask(ctx context.Context, task *api.Serving
 		}
 		logger.Infof("successfully sent serving task %v deploying to job manager", task.ID)
 	} else {
-		logger.Infof("serving task %v is already deployed, skipping job submission", task.ID)
+		logger.Warnf("serving task %v is already deployed, skipping job submission", task.ID)
 	}
 
 	return nil
@@ -1859,7 +1883,7 @@ func (s *servingTaskMgr) handleInstanceForStateChange(
 		instanceUpdates := map[string]interface{}{
 			"actual_replicas": params.JobStatus.ReadyReplicas,
 			"instance_state":  params.JobStatus.State.String(),
-			"state_reason":    params.JobStatus.StateReason,
+			"state_reason":    params.JobStatus.StateMessage,
 			"updated_at":      time.Now(),
 		}
 

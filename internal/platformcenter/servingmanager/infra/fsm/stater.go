@@ -93,6 +93,18 @@ func (s *ServingTaskStater) setStateUnsafe(stateStr string) {
 
 	s.currentState = newState
 	s.currentOngoingStatus = newOngoingStatus
+
+	// 如果进入终止态，清理状态机对象
+	if isTerminalState(newState) {
+		if s.stateMachine != nil {
+			s.stateMachine = nil
+			zap.S().Debugw("[FSM] State machine cleared for terminal state",
+				"jobID", s.jobID,
+				"workloadID", s.workloadID,
+				"terminalState", stateStr,
+			)
+		}
+	}
 }
 
 // Acquire 获取锁
@@ -115,7 +127,18 @@ func (s *ServingTaskStater) InitializeStateMachine() {
 }
 
 // GetStateMachine 获取状态机实例
+// 如果当前处于终止态或状态机已被清理，返回nil
 func (s *ServingTaskStater) GetStateMachine() *statemachine.Machine[commonpb.JobState, string] {
+	// 如果状态机已被清理，直接返回nil
+	if s.stateMachine == nil {
+		return nil
+	}
+
+	// 如果当前处于终止态，返回nil
+	if isTerminalState(s.currentState) {
+		return nil
+	}
+
 	return s.stateMachine
 }
 
@@ -316,4 +339,16 @@ func (s *ServingTaskStater) addDeletedRule(
 		},
 	}
 	rules.AddRule(rule)
+}
+
+// IsTerminalState 判断是否为终止态
+// 终止态包括：未部署(undeployed)和部署失败(deploy_failed)
+// 处于终止态的任务不再需要状态机，因为不会有进一步的状态转换
+func IsTerminalState(state api.ServingTaskState) bool {
+	return state == api.ServingTaskStateNotDeployed || state == api.ServingTaskStateDeployFailed
+}
+
+// isTerminalState 判断是否为终止态（内部使用）
+func isTerminalState(state api.ServingTaskState) bool {
+	return IsTerminalState(state)
 }

@@ -278,6 +278,40 @@ func TestServingTaskStater_GetStateMachine(t *testing.T) {
 	assert.Equal(t, stater.stateMachine, stateMachine)
 }
 
+func TestServingTaskStater_GetStateMachine_TerminalState(t *testing.T) {
+	tests := []struct {
+		name     string
+		stateStr string
+	}{
+		{
+			name:     "undeployed terminal state",
+			stateStr: "undeployed",
+		},
+		{
+			name:     "deploy_failed terminal state",
+			stateStr: "deploy_failed",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			jobID := types.NewUUID()
+			workloadID := types.NewUUID()
+			stater := NewServingTaskStater(jobID, workloadID)
+
+			// Initially, state machine should exist
+			assert.NotNil(t, stater.GetStateMachine())
+
+			// Set to terminal state
+			stater.SetState(tt.stateStr)
+
+			// State machine should be nil for terminal states
+			stateMachine := stater.GetStateMachine()
+			assert.Nil(t, stateMachine, "State machine should be nil for terminal state: %s", tt.stateStr)
+		})
+	}
+}
+
 func TestServingTaskStater_CreateStateRules(t *testing.T) {
 	jobID := types.NewUUID()
 	workloadID := types.NewUUID()
