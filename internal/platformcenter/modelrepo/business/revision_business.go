@@ -163,7 +163,11 @@ func (b *modelRevisionBusiness) validateModelForRevisionCreation(
 
 	// 检查模型是否属于当前组织或项目
 	if err := CheckModelBelongsTo(modelEntity, userID, currentOrgUUID, currentProjectUUID, inManagementMode); err != nil {
-		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "model does not belong to your organization or project")
+		// 保留原始错误消息，因为不同的错误原因有不同的消息：
+		// - "model does not belong to you" (个人模型，用户不是所有者)
+		// - "model does not belong to your project" (项目不匹配)
+		// - "model does not belong to your organization" (组织不匹配)
+		return nil, err
 	}
 
 	// 检查创建版本的用户是否是模型所有者
@@ -896,7 +900,11 @@ func (b *modelRevisionBusiness) GetModelRevision(
 
 	// 检查模型是否属于当前组织或项目
 	if err := CheckModelBelongsTo(modelEntity, userID, currentOrgUUID, currentProjectUUID, inManagementMode); err != nil {
-		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "model does not belong to your organization or project")
+		// 保留原始错误消息，因为不同的错误原因有不同的消息：
+		// - "model does not belong to you" (个人模型，用户不是所有者)
+		// - "model does not belong to your project" (项目不匹配)
+		// - "model does not belong to your organization" (组织不匹配)
+		return nil, err
 	}
 
 	// 检查权限
@@ -969,7 +977,11 @@ func (b *modelRevisionBusiness) ListModelRevisions(
 
 	// 检查模型是否属于当前组织或项目
 	if err := CheckModelBelongsTo(modelEntity, userID, currentOrgUUID, currentProjectUUID, inManagementMode); err != nil {
-		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "model does not belong to your organization or project")
+		// 保留原始错误消息，因为不同的错误原因有不同的消息：
+		// - "model does not belong to you" (个人模型，用户不是所有者)
+		// - "model does not belong to your project" (项目不匹配)
+		// - "model does not belong to your organization" (组织不匹配)
+		return nil, err
 	}
 
 	// 检查权限
@@ -1558,7 +1570,11 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 
 	// 验证模型版本权限属于当前组织或项目
 	if err := CheckModelBelongsTo(sourceModel, userID, currentOrgUUID, currentProjectUUID, inManagementMode); err != nil {
-		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "model does not belong to your organization or project")
+		// 保留原始错误消息，因为不同的错误原因有不同的消息：
+		// - "model does not belong to you" (个人模型，用户不是所有者)
+		// - "model does not belong to your project" (项目不匹配)
+		// - "model does not belong to your organization" (组织不匹配)
+		return nil, err
 	}
 	// 检查源区域模型权限
 	if err := checkModelAccessPermission(ctx, sourceModel, userID, currentOrgUUID, currentProjectUUID, inManagementMode, b.externalClient); err != nil {

@@ -623,6 +623,7 @@ type UserContext struct {
 //   - projectUUID: 项目UUID（可选，为空时不检查项目权限）
 //   - requireOrg: 是否要求组织ID不为空
 //   - requireProject: 是否要求项目ID不为空
+//   - inManagementMode: 是否处于管理模式，管理模式时跳过快速关系检查，由业务层的权限检查来控制
 //
 // 返回:
 //   - error: 如果检查失败，返回相应的错误；否则返回nil
@@ -630,10 +631,17 @@ func (s *ModelRepoService) checkUserMembership(
 	userID int64,
 	orgUUID, projectUUID types.UUID,
 	requireOrg, requireProject bool,
+	inManagementMode bool,
 ) error {
 	// 检查 userID 不可为空
 	if userID <= 0 {
 		return errors.NewRPCErrorf(codes.InvalidArguments, "userID cannot be empty")
+	}
+
+	// 管理模式时跳过快速关系检查，因为管理模式 org/project id 会缺失
+	// 实际的权限控制由业务层的权限检查函数（如 checkModelAccessPermission）来控制
+	if inManagementMode {
+		return nil
 	}
 
 	// 检查组织权限
