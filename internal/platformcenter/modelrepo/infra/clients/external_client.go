@@ -302,6 +302,40 @@ func (c *realExternalClient) GetUserAccessibleOrganizations(ctx context.Context,
 	return c.GetUserOrganizationsWithPermission(ctx, userID, domain.PermissionViewOrganizationMeta)
 }
 
+// checkUserHasAdminRole 检查用户是否在指定组织单元中拥有管理员角色
+// 这是一个通用的辅助函数，用于检查用户是否拥有指定的管理员角色
+//
+// 参数:
+//   - userID: 用户ID
+//   - orgUnit: 组织单元（平台/组织/项目）
+//   - adminRoleID: 管理员角色ID
+//   - orgUnitType: 组织单元类型名称，用于错误消息
+//
+// 返回:
+//   - bool: 是否拥有管理员角色
+//   - error: 查询失败时的错误信息
+func (c *realExternalClient) checkUserHasAdminRole(
+	userID int64,
+	orgUnit apipm.OrgUnit,
+	adminRoleID int64,
+	orgUnitType string,
+) (bool, error) {
+	// 获取用户在指定组织单元中的角色
+	roles, err := apiauth.GetUserRolesInOrgUnit(c.db, userID, orgUnit)
+	if err != nil {
+		return false, fmt.Errorf("failed to get user roles in %s: %w", orgUnitType, err)
+	}
+
+	// 检查是否包含管理员角色
+	for _, roleID := range roles {
+		if roleID == adminRoleID {
+			return true, nil
+		}
+	}
+
+	return false, nil
+}
+
 // IsPlatformAdmin 检查用户是否为平台管理员
 // 通过调用 GetUserRolesInOrgUnit 获取用户的全局角色，检查是否包含 admin 角色
 func (c *realExternalClient) IsPlatformAdmin(ctx context.Context, userID int64) (bool, error) {
@@ -312,22 +346,39 @@ func (c *realExternalClient) IsPlatformAdmin(ctx context.Context, userID int64) 
 		ID:   types.UUID{}, // 平台级别不需要具体的ID
 	}
 
-	// 获取用户在平台级别的角色
-	roles, err := apiauth.GetUserRolesInOrgUnit(c.db, userID, platformOrgUnit)
-	if err != nil {
-		return false, fmt.Errorf("failed to get user roles in platform: %w", err)
-	}
-
-	// 检查是否包含 admin 角色
-	// 使用 RoleIDMap 获取 PlatformRoleAdmin 的角色ID
+	// 使用通用函数检查管理员角色
 	adminRoleID := api.RoleIDMap[api.PlatformRoleAdmin]
-	for _, roleID := range roles {
-		if roleID == adminRoleID {
-			return true, nil
-		}
+	return c.checkUserHasAdminRole(userID, platformOrgUnit, adminRoleID, "platform")
+}
+
+// IsProjectAdmin 检查用户是否为项目管理员
+// 通过调用 GetUserRolesInOrgUnit 获取用户在项目中的角色，检查是否包含项目管理员角色
+func (c *realExternalClient) IsProjectAdmin(ctx context.Context, userID int64, projectID types.UUID) (bool, error) {
+	_ = ctx
+	// 构造项目级别的组织单元
+	projectOrgUnit := apipm.OrgUnit{
+		Type: types.ProjectLevel,
+		ID:   projectID,
 	}
 
-	return false, nil
+	// 使用通用函数检查管理员角色
+	adminRoleID := api.RoleIDMap[api.ProjectRoleAdmin]
+	return c.checkUserHasAdminRole(userID, projectOrgUnit, adminRoleID, "project")
+}
+
+// IsOrganizationAdmin 检查用户是否为组织管理员
+// 通过调用 GetUserRolesInOrgUnit 获取用户在组织中的角色，检查是否包含组织管理员角色
+func (c *realExternalClient) IsOrganizationAdmin(ctx context.Context, userID int64, orgID types.UUID) (bool, error) {
+	_ = ctx
+	// 构造组织级别的组织单元
+	orgUnit := apipm.OrgUnit{
+		Type: types.OrganizationLevel,
+		ID:   orgID,
+	}
+
+	// 使用通用函数检查管理员角色
+	adminRoleID := api.RoleIDMap[api.OrganizationRoleAdmin]
+	return c.checkUserHasAdminRole(userID, orgUnit, adminRoleID, "organization")
 }
 
 // getPermissionID 根据权限类型获取权限ID

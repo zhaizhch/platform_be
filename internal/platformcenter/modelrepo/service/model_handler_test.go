@@ -35,6 +35,22 @@ func (m *mockAuthClient) IsPlatformAdmin(ctx context.Context, userID int64) (boo
 	return m.isPlatformAdminResult, nil
 }
 
+// IsProjectAdmin 实现 AuthClient 接口
+func (m *mockAuthClient) IsProjectAdmin(ctx context.Context, userID int64, projectID types.UUID) (bool, error) {
+	_ = ctx
+	_ = userID
+	_ = projectID
+	return false, nil
+}
+
+// IsOrganizationAdmin 实现 AuthClient 接口
+func (m *mockAuthClient) IsOrganizationAdmin(ctx context.Context, userID int64, orgID types.UUID) (bool, error) {
+	_ = ctx
+	_ = userID
+	_ = orgID
+	return false, nil
+}
+
 // 其他方法可以留空或返回默认值，因为我们只测试 IsPlatformAdmin
 func (m *mockAuthClient) CheckOrganizationPermissions(
 	ctx context.Context,

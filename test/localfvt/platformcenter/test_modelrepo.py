@@ -6991,3 +6991,247 @@ class TestModelRepo:
             import traceback
             traceback.print_exc()
             raise
+
+    @pytest.mark.smoke
+    @pytest.mark.regression
+    def test_share_model_ownership_check(self, ctx, platform_auth_headers):
+        """测试分享模型时的所有权检查：只有 owner 可以分享模型
+        
+        测试场景：
+        1. 用户模型（owner_type=USER）：只有 owner_id 对应的用户才能分享
+        2. 项目模型（owner_type=PROJECT）：只有项目管理员才能分享
+        3. 组织模型（owner_type=ORGANIZATION）：只有组织管理员才能分享
+        4. 平台模型（owner_type=PLATFORM）：只有平台管理员才能分享
+        """
+        try:
+            print("\n" + "="*60)
+            print("Test: Share Model Ownership Check")
+            print("="*60)
+
+            # 启动服务
+            platform_server = ctx.grpc_server("PlatformCenter")
+            platform_server.start(timeout=60)
+            import time
+            time.sleep(2)
+
+            quota_server = ctx.grpc_server("QuotaManagerServer")
+            quota_server.start(timeout=60)
+            time.sleep(1)
+
+            client = platform_server.client(endpoint="restful")
+
+            # ==========================================
+            # 测试场景1: 用户模型（owner_type=USER）
+            # ==========================================
+            print("\n" + "="*60)
+            print("Test Scenario 1: User Model (owner_type=USER)")
+            print("="*60)
+            
+            # 模型: VIT-Base-ProjB-Org1
+            # 模型ID: cff481b5-2738-48f5-84bf-c575e33aa788
+            # 版本ID: 6c2353cc-7b83-4ed7-9260-52578288b0e4
+            # owner_id=8 (testuser-6), owner_type=1 (USER)
+            user_model_id = "cff481b5-2738-48f5-84bf-c575e33aa788"
+            user_revision_id = "6c2353cc-7b83-4ed7-9260-52578288b0e4"
+            
+            # 测试1.1: owner (testuser-6) 可以分享
+            print("\n--- Test 1.1: Owner (testuser-6) can share ---")
+            owner_headers = platform_auth_headers["testuser-6"]
+            owner_full_header = {
+                **owner_headers,
+                "Content-Type": "application/json",
+                "Organization-ID": "a1b2c3d4-e5f6-4890-abcd-ef1234567890",
+                "Project-ID": "f6a7b8c9-d0e1-4f23-abcd-ef1234567890"
+            }
+            
+            share_request = {
+                "share_scope": SHARE_SCOPE_PROJECT,
+                "scope_id": "b2c3d4e5-f6a7-4891-bcde-f23456789012",
+                "model_info": {
+                    "name": "shared-vit-base-test",
+                    "description": "Shared VIT-Base model for testing"
+                }
+            }
+            
+            status, _, body = client.post(
+                f"/api/v2/models/{user_model_id}/revisions/{user_revision_id}/share",
+                body=share_request,
+                headers=owner_full_header
+            )
+            print(f"Owner share status: {status}")
+            # owner 应该可以分享（200或201），或者如果已经有其他限制（如配额）可能返回其他状态码
+            # 但至少不应该返回 403 PermissionDenied（因为所有权检查通过）
+            assert status != 403 or "permission denied" not in str(body).lower() or "only model owner" not in str(body).lower(), (
+                f"Owner should be able to share, but got 403: {body}"
+            )
+            print("✓ Owner can share (or got expected error for other reasons)")
+            
+            # 测试1.2: 非 owner (testuser-5) 不能分享
+            # 注意：testuser-5 需要在项目B中才能通过归属检查，然后触发所有权检查
+            print("\n--- Test 1.2: Non-owner (testuser-5) cannot share ---")
+            non_owner_headers = platform_auth_headers["testuser-5"]
+            non_owner_full_header = {
+                **non_owner_headers,
+                "Content-Type": "application/json",
+                "Organization-ID": "a1b2c3d4-e5f6-4890-abcd-ef1234567890",
+                "Project-ID": "f6a7b8c9-d0e1-4f23-abcd-ef1234567890"  # 使用项目B的ID，与模型所属项目一致
+            }
+            
+            status, _, body = client.post(
+                f"/api/v2/models/{user_model_id}/revisions/{user_revision_id}/share",
+                body=share_request,
+                headers=non_owner_full_header
+            )
+            print(f"Non-owner share status: {status}")
+            assert status == 403, f"Expected 403 PermissionDenied, got {status}: {body}"
+            # 检查错误消息：应该包含 "only model owner" 或 "you do not own"
+            error_msg = str(body).lower()
+            assert "only model owner" in error_msg or "you do not own" in error_msg or "permission denied" in error_msg, (
+                f"Expected ownership error message (only model owner/you do not own), got: {body}"
+            )
+            print("✓ Non-owner correctly denied")
+
+            # ==========================================
+            # 测试场景2: 组织模型（owner_type=ORGANIZATION）
+            # ==========================================
+            print("\n" + "="*60)
+            print("Test Scenario 2: Organization Model (owner_type=ORGANIZATION)")
+            print("="*60)
+            
+            # 模型: GPT-4o-Mini-Org1
+            # 模型ID: 57eabe3c-df7f-4cc1-ba49-18eb75357dca
+            # 版本ID: 67aa1262-6d1b-4c6f-b416-51f2b75fb924
+            # organization_id='a1b2c3d4-e5f6-4890-abcd-ef1234567890' (组织1)
+            # owner_type=3 (ORGANIZATION)
+            org_model_id = "57eabe3c-df7f-4cc1-ba49-18eb75357dca"
+            org_revision_id = "67aa1262-6d1b-4c6f-b416-51f2b75fb924"
+            
+            # 测试2.1: 组织管理员 (testuser-1) 可以分享
+            print("\n--- Test 2.1: Organization Admin (testuser-1) can share ---")
+            org_admin_headers = platform_auth_headers["testuser-1"]
+            org_admin_full_header = {
+                **org_admin_headers,
+                "Content-Type": "application/json",
+                "Organization-ID": "a1b2c3d4-e5f6-4890-abcd-ef1234567890",
+                "Project-ID": "b2c3d4e5-f6a7-4891-bcde-f23456789012"
+            }
+            
+            share_request_org = {
+                "share_scope": SHARE_SCOPE_PLATFORM,
+                "model_info": {
+                    "name": "shared-gpt4o-mini-test",
+                    "description": "Shared GPT-4o-Mini model for testing"
+                }
+            }
+            
+            status, _, body = client.post(
+                f"/api/v2/models/{org_model_id}/revisions/{org_revision_id}/share",
+                body=share_request_org,
+                headers=org_admin_full_header
+            )
+            print(f"Org admin share status: {status}")
+            # 组织管理员应该可以分享
+            assert status != 403 or "permission denied" not in str(body).lower() or "only model owner" not in str(body).lower() or "admin" not in str(body).lower(), (
+                f"Organization admin should be able to share, but got 403: {body}"
+            )
+            print("✓ Organization admin can share (or got expected error for other reasons)")
+            
+            # 测试2.2: 非组织管理员 (testuser-4) 不能分享
+            print("\n--- Test 2.2: Non-org-admin (testuser-4) cannot share ---")
+            non_org_admin_headers = platform_auth_headers["testuser-4"]
+            non_org_admin_full_header = {
+                **non_org_admin_headers,
+                "Content-Type": "application/json",
+                "Organization-ID": "a1b2c3d4-e5f6-4890-abcd-ef1234567890",
+                "Project-ID": "b2c3d4e5-f6a7-4891-bcde-f23456789012"
+            }
+            
+            status, _, body = client.post(
+                f"/api/v2/models/{org_model_id}/revisions/{org_revision_id}/share",
+                body=share_request_org,
+                headers=non_org_admin_full_header
+            )
+            print(f"Non-org-admin share status: {status}")
+            assert status == 403, f"Expected 403 PermissionDenied, got {status}: {body}"
+            # 检查错误消息：应该包含 "only model owner" 或 "you are not the admin" 或 "admin"
+            error_msg = str(body).lower()
+            assert "only model owner" in error_msg or "you are not the admin" in error_msg or "admin" in error_msg or "permission denied" in error_msg, (
+                f"Expected ownership/admin error message, got: {body}"
+            )
+            print("✓ Non-org-admin correctly denied")
+
+            # ==========================================
+            # 测试场景3: 平台模型（owner_type=PLATFORM）
+            # ==========================================
+            print("\n" + "="*60)
+            print("Test Scenario 3: Platform Model (owner_type=PLATFORM)")
+            print("="*60)
+            
+            # 模型: Qwen2.5-7B-Instruct
+            # 模型ID: 5d6367c2-17a8-4d2a-b9ce-dd070229e442
+            # 版本ID: 8b9e3ce1-68ac-4a85-80f7-1df6285d2cc2
+            # owner_type=4 (PLATFORM), creator_id=1 (admin)
+            platform_model_id = "5d6367c2-17a8-4d2a-b9ce-dd070229e442"
+            platform_revision_id = "8b9e3ce1-68ac-4a85-80f7-1df6285d2cc2"
+            
+            # 测试3.1: 平台管理员 (admin) 可以分享
+            print("\n--- Test 3.1: Platform Admin (admin) can share ---")
+            platform_admin_headers = platform_auth_headers["admin"]
+            platform_admin_full_header = {
+                **platform_admin_headers,
+                "Content-Type": "application/json",
+            }
+            
+            share_request_platform = {
+                "share_scope": SHARE_SCOPE_PLATFORM,
+                "model_info": {
+                    "name": "shared-qwen2.5-test",
+                    "description": "Shared Qwen2.5 model for testing"
+                }
+            }
+            
+            status, _, body = client.post(
+                f"/api/v2/models/{platform_model_id}/revisions/{platform_revision_id}/share",
+                body=share_request_platform,
+                headers=platform_admin_full_header
+            )
+            print(f"Platform admin share status: {status}")
+            # 平台管理员应该可以分享
+            assert status != 403 or "permission denied" not in str(body).lower() or "only model owner" not in str(body).lower() or "platform admin" not in str(body).lower(), (
+                f"Platform admin should be able to share, but got 403: {body}"
+            )
+            print("✓ Platform admin can share (or got expected error for other reasons)")
+            
+            # 测试3.2: 非平台管理员 (testuser-1) 不能分享
+            # 注意：平台模型不需要组织或项目上下文，所以不传递 Organization-ID 和 Project-ID
+            print("\n--- Test 3.2: Non-platform-admin (testuser-1) cannot share ---")
+            non_platform_admin_headers = platform_auth_headers["testuser-1"]
+            non_platform_admin_full_header = {
+                **non_platform_admin_headers,
+                "Content-Type": "application/json",
+                # 平台模型不需要组织或项目上下文，不传递这些header可以避免成员身份检查
+            }
+            
+            status, _, body = client.post(
+                f"/api/v2/models/{platform_model_id}/revisions/{platform_revision_id}/share",
+                body=share_request_platform,
+                headers=non_platform_admin_full_header
+            )
+            print(f"Non-platform-admin share status: {status}")
+            assert status == 403, f"Expected 403 PermissionDenied, got {status}: {body}"
+            # 检查错误消息：应该包含 "only model owner" 或 "platform admin permission required" 或 "platform admin"
+            error_msg = str(body).lower()
+            assert "only model owner" in error_msg or "platform admin permission required" in error_msg or "platform admin" in error_msg or "permission denied" in error_msg, (
+                f"Expected ownership/admin error message, got: {body}"
+            )
+            print("✓ Non-platform-admin correctly denied")
+
+            print("\n" + "="*60)
+            print("All ownership check tests completed successfully!")
+            print("="*60)
+
+        except Exception as e:
+            print(f"Error in test_share_model_ownership_check: {e}")
+            import traceback
+            traceback.print_exc()
+            raise

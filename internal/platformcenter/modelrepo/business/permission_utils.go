@@ -1536,6 +1536,144 @@ func checkModelDeletePermission(
 	}
 }
 
+// checkModelOwnership 校验用户是否拥有模型所有权
+// 仅在分享模型时调用，确保只有模型的所有者才能分享模型
+//
+// 参数:
+//   - ctx: 请求上下文
+//   - modelEntity: 模型实体
+//   - userID: 调用者用户 ID
+//   - authClient: 权限检查客户端
+//
+// 返回值:
+//   - error: 权限不足或校验失败时返回错误，成功时为 nil
+//
+// 处理流程:
+// 1. 判断模型归属类型
+// 2. 用户模型要求调用者与拥有者一致
+// 3. 项目或组织模型要求调用者为对应管理员
+// 4. 平台模型要求调用者为平台管理员
+// 5. 返回校验结果
+func checkModelOwnership(
+	ctx context.Context,
+	modelEntity *domain.ModelEntity,
+	userID int64,
+	authClient clients.AuthClient,
+) error {
+	ownerType := types.OwnerType(modelEntity.OwnerType)
+
+	switch ownerType {
+	case types.OwnerTypeUser:
+		// 用户模型：检查 OwnerID 是否等于 userID
+		if modelEntity.OwnerID == nil {
+			return commonerrors.NewRPCErrorf(
+				codes.PermissionDenied,
+				"user model must have owner ID",
+			)
+		}
+		if *modelEntity.OwnerID != userID {
+			return commonerrors.NewRPCErrorf(
+				codes.PermissionDenied,
+				"you do not own this model",
+			)
+		}
+		return nil
+
+	case types.OwnerTypeProject:
+		// 项目模型：检查用户是否是项目管理员
+		if modelEntity.ProjectID == nil {
+			return commonerrors.NewRPCErrorf(
+				codes.PermissionDenied,
+				"project model must have project ID",
+			)
+		}
+		if authClient == nil {
+			return commonerrors.NewRPCErrorf(
+				codes.UnknownInternalError,
+				"auth client is not configured",
+			)
+		}
+		isAdmin, err := authClient.IsProjectAdmin(ctx, userID, *modelEntity.ProjectID)
+		if err != nil {
+			return commonerrors.NewRPCErrorf(
+				codes.UnknownInternalError,
+				"failed to check project admin permission: %v",
+				err,
+			)
+		}
+		if !isAdmin {
+			return commonerrors.NewRPCErrorf(
+				codes.PermissionDenied,
+				"you are not the admin of project %s",
+				modelEntity.ProjectID.String(),
+			)
+		}
+		return nil
+
+	case types.OwnerTypeOrganization:
+		// 组织模型：检查用户是否是组织管理员
+		if modelEntity.OrganizationID == nil {
+			return commonerrors.NewRPCErrorf(
+				codes.PermissionDenied,
+				"organization model must have organization ID",
+			)
+		}
+		if authClient == nil {
+			return commonerrors.NewRPCErrorf(
+				codes.UnknownInternalError,
+				"auth client is not configured",
+			)
+		}
+		isAdmin, err := authClient.IsOrganizationAdmin(ctx, userID, *modelEntity.OrganizationID)
+		if err != nil {
+			return commonerrors.NewRPCErrorf(
+				codes.UnknownInternalError,
+				"failed to check organization admin permission: %v",
+				err,
+			)
+		}
+		if !isAdmin {
+			return commonerrors.NewRPCErrorf(
+				codes.PermissionDenied,
+				"you are not the admin of organization %s",
+				modelEntity.OrganizationID.String(),
+			)
+		}
+		return nil
+
+	case types.OwnerTypePlatform:
+		// 平台模型：检查用户是否是平台管理员
+		if authClient == nil {
+			return commonerrors.NewRPCErrorf(
+				codes.UnknownInternalError,
+				"auth client is not configured",
+			)
+		}
+		isAdmin, err := authClient.IsPlatformAdmin(ctx, userID)
+		if err != nil {
+			return commonerrors.NewRPCErrorf(
+				codes.UnknownInternalError,
+				"failed to check platform admin permission: %v",
+				err,
+			)
+		}
+		if !isAdmin {
+			return commonerrors.NewRPCErrorf(
+				codes.PermissionDenied,
+				"platform admin permission required to share platform models",
+			)
+		}
+		return nil
+
+	default:
+		return commonerrors.NewRPCErrorf(
+			codes.InvalidArguments,
+			"unsupported owner type: %s",
+			ownerType.String(),
+		)
+	}
+}
+
 // checkModelShareToRegionPermission 检查模型分享权限
 // 根据目标分享范围和源模型类型进行权限检查
 // 参数:

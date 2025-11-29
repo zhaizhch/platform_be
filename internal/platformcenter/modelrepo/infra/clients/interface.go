@@ -317,6 +317,28 @@ type AuthClient interface {
 	//   - error: 错误信息，如果成功则为nil
 	IsPlatformAdmin(ctx context.Context, userID int64) (bool, error)
 
+	// IsProjectAdmin 检查用户是否为项目管理员
+	// 通过调用 GetUserRolesInOrgUnit 获取用户在项目中的角色，检查是否包含项目管理员角色
+	// 参数:
+	//   - ctx: 上下文
+	//   - userID: 用户ID
+	//   - projectID: 项目ID
+	// 返回:
+	//   - bool: 是否为项目管理员
+	//   - error: 错误信息，如果成功则为nil
+	IsProjectAdmin(ctx context.Context, userID int64, projectID types.UUID) (bool, error)
+
+	// IsOrganizationAdmin 检查用户是否为组织管理员
+	// 通过调用 GetUserRolesInOrgUnit 获取用户在组织中的角色，检查是否包含组织管理员角色
+	// 参数:
+	//   - ctx: 上下文
+	//   - userID: 用户ID
+	//   - orgID: 组织ID
+	// 返回:
+	//   - bool: 是否为组织管理员
+	//   - error: 错误信息，如果成功则为nil
+	IsOrganizationAdmin(ctx context.Context, userID int64, orgID types.UUID) (bool, error)
+
 	// CheckProjectPermissions 检查项目级别的权限
 	// 参数:
 	//   - ctx: 上下文

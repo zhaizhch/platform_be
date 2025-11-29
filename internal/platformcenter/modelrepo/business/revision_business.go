@@ -1564,6 +1564,12 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 	if err := checkModelAccessPermission(ctx, sourceModel, userID, currentOrgUUID, currentProjectUUID, inManagementMode, b.externalClient); err != nil {
 		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "model does not have permission to access")
 	}
+	// 检查用户是否是模型的所有者（只有所有者才能分享模型）
+	authClient := b.externalClient
+	if err := checkModelOwnership(ctx, sourceModel, userID, authClient); err != nil {
+		tx.Rollback()
+		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "only model owner can share model: %v", err)
+	}
 	// 检查目标区域模型权限
 	if err := checkModelShareToRegionPermission(ctx, req.ShareScope, req.ScopeID, userID, b.externalClient); err != nil {
 		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "model does not have permission to share to region")
