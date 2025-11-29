@@ -699,6 +699,7 @@ func (s *ModelRepoService) checkUserMembership(
 //   - pmClient: 项目管理器客户端
 //   - orgUUID: 组织UUID，如果为空则只检查项目
 //   - projectUUID: 项目UUID，如果为空则只检查组织
+//   - inManagementMode: 是否为管理模式，管理模式时跳过检查
 //
 // 返回:
 //   - error: 如果组织单元不活跃或检查失败，返回相应错误
@@ -706,7 +707,20 @@ func checkOrgUnitActive(
 	ctx context.Context,
 	pmClient clients.ProjectManagerClient,
 	orgUUID, projectUUID types.UUID,
+	inManagementMode bool,
 ) error {
+	// 管理模式时跳过检查，因为管理模式 org/project id 可能会缺失
+	// 实际的权限控制由业务层的权限检查函数来控制
+	if inManagementMode {
+		return nil
+	}
+
+	// 如果组织ID和项目ID都为空，跳过检查（平台模型场景）
+	// 平台模型不需要组织或项目上下文，权限检查在业务层完成
+	if orgUUID.IsEmpty() && projectUUID.IsEmpty() {
+		return nil
+	}
+
 	// 如果项目ID存在，优先检查项目状态（项目状态会递归检查其父组织）
 	if !projectUUID.IsEmpty() {
 		pass, err := pmClient.CheckProjectActive(ctx, projectUUID)
@@ -731,6 +745,6 @@ func checkOrgUnitActive(
 		return nil
 	}
 
-	// 如果组织ID和项目ID都为空，返回错误
-	return errors.NewRPCErrorf(codes.InvalidArguments, "both organization ID and project ID are empty")
+	// 理论上不会到达这里，因为前面已经处理了所有情况
+	return nil
 }

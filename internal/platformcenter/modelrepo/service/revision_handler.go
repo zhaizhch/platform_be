@@ -197,8 +197,9 @@ func (s *ModelRepoService) CreateModelRevision(
 	orgID := orgUUID.String()
 	projectID := projectUUID.String()
 
-	trace.GetLogger(ctx).Infof("CreateModelRevision: userID=%d, orgID=%s, projectID=%s, modelID=%s, revisionName=%s, inManagementMode=%v",
-		userID, orgID, projectID, req.ModelId, req.RevisionInfo.Name, inManagementMode)
+	trace.GetLogger(ctx).
+		Infof("CreateModelRevision: userID=%d, orgID=%s, projectID=%s, modelID=%s, revisionName=%s, inManagementMode=%v",
+			userID, orgID, projectID, req.ModelId, req.RevisionInfo.Name, inManagementMode)
 
 	// 第三步：基本权限检查
 	// CreateModelRevision 需要 orgUUID 和 projectUUID 都不为空
@@ -313,8 +314,9 @@ func (s *ModelRepoService) RedownloadRevision(
 	orgID := orgUUID.String()
 	projectID := projectUUID.String()
 
-	trace.GetLogger(ctx).Infof("RedownloadRevision: userID=%d, orgID=%s, projectID=%s, modelID=%s, revisionID=%s, inManagementMode=%v",
-		userID, orgID, projectID, req.ModelId, req.RevisionId, inManagementMode)
+	trace.GetLogger(ctx).
+		Infof("RedownloadRevision: userID=%d, orgID=%s, projectID=%s, modelID=%s, revisionID=%s, inManagementMode=%v",
+			userID, orgID, projectID, req.ModelId, req.RevisionId, inManagementMode)
 
 	// 第三步：基本权限检查
 	// RedownloadRevision 需要 orgUUID 和 projectUUID 都不为空
@@ -399,8 +401,9 @@ func (s *ModelRepoService) GetModelRevision(
 	orgID := orgUUID.String()
 	projectID := projectUUID.String()
 
-	trace.GetLogger(ctx).Infof("GetModelRevision: userID=%d, orgID=%s, projectID=%s, modelID=%s, revisionID=%s, inManagementMode=%v",
-		userID, orgID, projectID, req.ModelId, req.RevisionId, inManagementMode)
+	trace.GetLogger(ctx).
+		Infof("GetModelRevision: userID=%d, orgID=%s, projectID=%s, modelID=%s, revisionID=%s, inManagementMode=%v",
+			userID, orgID, projectID, req.ModelId, req.RevisionId, inManagementMode)
 
 	// 第三步：基本权限检查
 	// 非管理模式时允许 orgUUID 和 projectUUID 为空（可能是平台或组织级别）
@@ -617,12 +620,8 @@ func (s *ModelRepoService) ShareModelRevision(
 			userID, orgID, projectID, req.ModelId, req.RevisionId, req.ShareScope, inManagementMode)
 
 	// 检查源组织和项目状态必须是active
-	// 对于平台模型（orgUUID 和 projectUUID 都为空），跳过此检查
-	// 因为平台模型不需要组织或项目上下文
-	if !orgUUID.IsEmpty() || !projectUUID.IsEmpty() {
-		if err := checkOrgUnitActive(ctx, s.projectManagerClient, orgUUID, projectUUID); err != nil {
-			return nil, err
-		}
+	if err := checkOrgUnitActive(ctx, s.projectManagerClient, orgUUID, projectUUID, inManagementMode); err != nil {
+		return nil, err
 	}
 
 	// 分享源区域的权限检查：ShareModelRevision 允许 projectUUID 为空
@@ -670,7 +669,7 @@ func (s *ModelRepoService) ShareModelRevision(
 			return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid organization id: %v", err)
 		}
 		// 检查目标组织状态必须是active
-		if err := checkOrgUnitActive(ctx, s.projectManagerClient, targetOrgUUID, types.UUID{}); err != nil {
+		if err := checkOrgUnitActive(ctx, s.projectManagerClient, targetOrgUUID, types.UUID{}, inManagementMode); err != nil {
 			return nil, err
 		}
 		// 检查在目标组织内是否有创建模型的权限
@@ -687,7 +686,7 @@ func (s *ModelRepoService) ShareModelRevision(
 			return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid project id: %v", err)
 		}
 		// 检查目标项目状态必须是active
-		if err := checkOrgUnitActive(ctx, s.projectManagerClient, types.UUID{}, targetProjectUUID); err != nil {
+		if err := checkOrgUnitActive(ctx, s.projectManagerClient, types.UUID{}, targetProjectUUID, inManagementMode); err != nil {
 			return nil, err
 		}
 		// 检查在目标项目内是否有创建模型的权限
@@ -796,7 +795,7 @@ func (s *ModelRepoService) UpdateModelRevisionReadme(
 			userID, orgID, projectID, req.ModelId, req.RevisionId, inManagementMode)
 
 	// 检查组织和项目状态必须是active
-	if err := checkOrgUnitActive(ctx, s.projectManagerClient, orgUUID, projectUUID); err != nil {
+	if err := checkOrgUnitActive(ctx, s.projectManagerClient, orgUUID, projectUUID, inManagementMode); err != nil {
 		return nil, err
 	}
 
@@ -998,8 +997,9 @@ func (s *ModelRepoService) BatchPreCheckRevisionInfo(
 	orgID := orgUUID.String()
 	projectID := projectUUID.String()
 
-	trace.GetLogger(ctx).Infof("BatchPreCheckRevisionInfo: userID=%d, orgID=%s, projectID=%s, revisionCount=%d, inManagementMode=%v",
-		userID, orgID, projectID, len(req.RevisionIds), inManagementMode)
+	trace.GetLogger(ctx).
+		Infof("BatchPreCheckRevisionInfo: userID=%d, orgID=%s, projectID=%s, revisionCount=%d, inManagementMode=%v",
+			userID, orgID, projectID, len(req.RevisionIds), inManagementMode)
 
 	// 第三步：基本权限检查
 	// BatchPreCheckRevisionInfo 允许 orgUUID 和 projectUUID 为空
@@ -1072,7 +1072,11 @@ func (s *ModelRepoService) BatchPreCheckRevisionInfo(
 // checkListModelRevisionsPermissions 检查 ListModelRevisions 权限
 // 非管理模式时允许 orgUUID 和 projectUUID 为空（可能是平台或组织级别）
 // 管理模式时跳过成员关系检查
-func (s *ModelRepoService) checkListModelRevisionsPermissions(userID int64, orgUUID, projectUUID types.UUID, inManagementMode bool) error {
+func (s *ModelRepoService) checkListModelRevisionsPermissions(
+	userID int64,
+	orgUUID, projectUUID types.UUID,
+	inManagementMode bool,
+) error {
 	// 非管理模式时允许 orgUUID 和 projectUUID 为空
 	requireOrg := !inManagementMode && !orgUUID.IsEmpty()
 	requireProject := !inManagementMode && !projectUUID.IsEmpty()
@@ -1082,21 +1086,33 @@ func (s *ModelRepoService) checkListModelRevisionsPermissions(userID int64, orgU
 // checkCreateModelRevisionPermissions 检查 CreateModelRevision 权限
 // CreateModelRevision 需要 orgUUID 和 projectUUID 都不为空
 // 管理模式时跳过成员关系检查
-func (s *ModelRepoService) checkCreateModelRevisionPermissions(userID int64, orgUUID, projectUUID types.UUID, inManagementMode bool) error {
+func (s *ModelRepoService) checkCreateModelRevisionPermissions(
+	userID int64,
+	orgUUID, projectUUID types.UUID,
+	inManagementMode bool,
+) error {
 	return s.checkUserMembership(userID, orgUUID, projectUUID, true, true, inManagementMode)
 }
 
 // checkRedownloadRevisionPermissions 检查 RedownloadRevision 权限
 // RedownloadRevision 需要 orgUUID 和 projectUUID 都不为空
 // 管理模式时跳过成员关系检查
-func (s *ModelRepoService) checkRedownloadRevisionPermissions(userID int64, orgUUID, projectUUID types.UUID, inManagementMode bool) error {
+func (s *ModelRepoService) checkRedownloadRevisionPermissions(
+	userID int64,
+	orgUUID, projectUUID types.UUID,
+	inManagementMode bool,
+) error {
 	return s.checkUserMembership(userID, orgUUID, projectUUID, true, true, inManagementMode)
 }
 
 // checkGetModelRevisionPermissions 检查 GetModelRevision 权限
 // 非管理模式时允许 orgUUID 和 projectUUID 为空（可能是平台或组织级别）
 // 管理模式时跳过成员关系检查
-func (s *ModelRepoService) checkGetModelRevisionPermissions(userID int64, orgUUID, projectUUID types.UUID, inManagementMode bool) error {
+func (s *ModelRepoService) checkGetModelRevisionPermissions(
+	userID int64,
+	orgUUID, projectUUID types.UUID,
+	inManagementMode bool,
+) error {
 	// 非管理模式时允许 orgUUID 和 projectUUID 为空
 	requireOrg := !inManagementMode && !orgUUID.IsEmpty()
 	requireProject := !inManagementMode && !projectUUID.IsEmpty()
