@@ -1420,9 +1420,12 @@ class TestModelRepo:
             else:
                 print("Share response: None")
 
-            # 验证分享失败（期望行为：模型不属于当前用户组织）
+            # 验证分享失败（期望行为：模型是个人模型，admin用户不是所有者）
+            # 模型ID: cff481b5-2738-48f5-84bf-c575e33aa788 (VIT-Base-ProjB-Org1)
+            # owner_type=1 (USER), owner_id=8 (testuser-6)
+            # 由于是个人模型且admin不是所有者，CheckModelBelongsTo会返回 "model does not belong to you"
             assert status == 403, f"Expected 403 PermissionDenied, got {status}. Response: {body}"
-            assert "model does not belong to your organization or project" in str(body), f"Expected permission denied message, got: {body}"
+            assert "model does not belong to you" in str(body).lower(), f"Expected 'model does not belong to you' message, got: {body}"
 
             # 权限检查失败，跳过后续的成功验证逻辑
             print("✓ Permission check working correctly - model access denied as expected")
@@ -1450,9 +1453,12 @@ class TestModelRepo:
             else:
                 print("Share response: None")
 
-            # 验证分享失败（期望行为：模型不属于当前用户组织）
+            # 验证分享失败（期望行为：模型是个人模型，admin用户不是所有者）
+            # 模型ID: cff481b5-2738-48f5-84bf-c575e33aa788 (VIT-Base-ProjB-Org1)
+            # owner_type=1 (USER), owner_id=8 (testuser-6)
+            # 由于是个人模型且admin不是所有者，CheckModelBelongsTo会返回 "model does not belong to you"
             assert status == 403, f"Expected 403 PermissionDenied, got {status}. Response: {body}"
-            assert "model does not belong to your organization or project" in str(body), f"Expected permission denied message, got: {body}"
+            assert "model does not belong to you" in str(body).lower(), f"Expected 'model does not belong to you' message, got: {body}"
 
             # 由于权限检查失败，跳过后续的成功验证逻辑
             print("✓ Permission check working correctly - model access denied as expected")
@@ -1479,9 +1485,12 @@ class TestModelRepo:
             else:
                 print("Share response: None")
 
-            # 验证分享失败（期望行为：模型不属于当前用户组织）
+            # 验证分享失败（期望行为：模型是个人模型，admin用户不是所有者）
+            # 模型ID: cff481b5-2738-48f5-84bf-c575e33aa788 (VIT-Base-ProjB-Org1)
+            # owner_type=1 (USER), owner_id=8 (testuser-6)
+            # 由于是个人模型且admin不是所有者，CheckModelBelongsTo会返回 "model does not belong to you"
             assert status == 403, f"Expected 403 PermissionDenied, got {status}. Response: {body}"
-            assert "model does not belong to your organization or project" in str(body), f"Expected permission denied message, got: {body}"
+            assert "model does not belong to you" in str(body).lower(), f"Expected 'model does not belong to you' message, got: {body}"
 
             # 由于权限检查失败，跳过后续的成功验证逻辑
             print("✓ Permission check working correctly - model access denied as expected")
@@ -7083,23 +7092,11 @@ class TestModelRepo:
             )
             print(f"Non-owner share status: {status}")
             assert status == 403, f"Expected 403 PermissionDenied, got {status}: {body}"
-            # 检查错误消息：应该包含权限拒绝相关的消息
-            # 可能的消息包括：
-            # - "only model owner" (所有权检查失败)
-            # - "you do not own" (所有权检查失败)
-            # - "model does not belong to you" (归属检查失败 - 个人模型)
-            # - "model does not belong to your organization or project" (归属检查失败)
-            # - "permission denied" 或 "permissiondenied" (通用权限拒绝)
+            # 检查错误消息：个人模型，testuser-5不是所有者（owner是testuser-6）
+            # CheckModelBelongsTo会先检查所有者归属，返回 "model does not belong to you"
             error_msg = str(body).lower()
-            assert (
-                "only model owner" in error_msg 
-                or "you do not own" in error_msg 
-                or "permission denied" in error_msg 
-                or "permissiondenied" in error_msg
-                or "model does not belong to you" in error_msg
-                or "model does not belong to your organization or project" in error_msg
-            ), (
-                f"Expected permission denied error message, got: {body}"
+            assert "model does not belong to you" in error_msg, (
+                f"Expected 'model does not belong to you' message for non-owner user model, got: {body}"
             )
             print("✓ Non-owner correctly denied")
 
@@ -7165,18 +7162,15 @@ class TestModelRepo:
             )
             print(f"Non-org-admin share status: {status}")
             assert status == 403, f"Expected 403 PermissionDenied, got {status}: {body}"
-            # 检查错误消息：应该包含权限拒绝相关的消息
+            # 检查错误消息：组织模型，testuser-4不是组织管理员
+            # CheckModelBelongsTo会通过（组织匹配），但checkModelOwnership会失败
+            # 返回 "only model owner can share model: you are not the admin of organization ..."
             error_msg = str(body).lower()
             assert (
-                "only model owner" in error_msg 
-                or "you do not own" in error_msg 
-                or "permission denied" in error_msg 
-                or "permissiondenied" in error_msg
-                or "model does not belong to you" in error_msg
-                or "model does not belong to your organization or project" in error_msg
-                or "admin" in error_msg
+                "only model owner can share model" in error_msg
+                or "you are not the admin of organization" in error_msg
             ), (
-                f"Expected permission denied error message, got: {body}"
+                f"Expected 'only model owner can share model' or 'you are not the admin of organization' message for non-org-admin, got: {body}"
             )
             print("✓ Non-org-admin correctly denied")
 
@@ -7239,18 +7233,15 @@ class TestModelRepo:
             )
             print(f"Non-platform-admin share status: {status}")
             assert status == 403, f"Expected 403 PermissionDenied, got {status}: {body}"
-            # 检查错误消息：应该包含权限拒绝相关的消息
+            # 检查错误消息：平台模型，testuser-1不是平台管理员
+            # CheckModelBelongsTo会通过（平台模型不需要检查归属），但checkModelOwnership会失败
+            # 返回 "only model owner can share model: you are not the admin of platform"
             error_msg = str(body).lower()
             assert (
-                "only model owner" in error_msg 
-                or "you do not own" in error_msg 
-                or "permission denied" in error_msg 
-                or "permissiondenied" in error_msg
-                or "model does not belong to you" in error_msg
-                or "model does not belong to your organization or project" in error_msg
-                or "platform admin" in error_msg
+                "only model owner can share model" in error_msg
+                or "you are not the admin of platform" in error_msg
             ), (
-                f"Expected permission denied error message, got: {body}"
+                f"Expected 'only model owner can share model' or 'you are not the admin of platform' message for non-platform-admin, got: {body}"
             )
             print("✓ Non-platform-admin correctly denied")
 

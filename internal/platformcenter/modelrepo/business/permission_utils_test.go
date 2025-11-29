@@ -245,6 +245,30 @@ func TestCheckModelBelongsTo(t *testing.T) {
 			expectedErrorCode:  codes.PermissionDenied,
 			expectedErrorMsg:   "model does not belong to your organization",
 		},
+		{
+			name: "OwnerTypeOrganization_管理模式应该跳过归属检查",
+			modelEntity: &domain.ModelEntity{
+				OwnerType:      int32(types.OwnerTypeOrganization),
+				OrganizationID: &orgUUID,
+			},
+			currentUserID:      userID,
+			currentOrgUUID:     types.UUID{}, // 管理模式 org UUID 为空
+			currentProjectUUID: types.UUID{},
+			inManagementMode:   true,
+			expectedError:      false,
+		},
+		{
+			name: "OwnerTypeOrganization_管理模式组织不匹配也应该允许访问",
+			modelEntity: &domain.ModelEntity{
+				OwnerType:      int32(types.OwnerTypeOrganization),
+				OrganizationID: &orgUUID,
+			},
+			currentUserID:      userID,
+			currentOrgUUID:     types.NewUUID(), // 不同的组织UUID
+			currentProjectUUID: types.UUID{},
+			inManagementMode:   true,
+			expectedError:      false,
+		},
 
 		// ==================== OwnerTypeProject 测试用例 ====================
 		{
@@ -319,6 +343,32 @@ func TestCheckModelBelongsTo(t *testing.T) {
 			expectedError:      true,
 			expectedErrorCode:  codes.PermissionDenied,
 			expectedErrorMsg:   "model does not belong to your organization",
+		},
+		{
+			name: "OwnerTypeProject_管理模式应该跳过归属检查",
+			modelEntity: &domain.ModelEntity{
+				OwnerType:      int32(types.OwnerTypeProject),
+				ProjectID:      &projectUUID,
+				OrganizationID: &orgUUID,
+			},
+			currentUserID:      userID,
+			currentOrgUUID:     types.UUID{}, // 管理模式 org UUID 为空
+			currentProjectUUID: types.UUID{}, // 管理模式 project UUID 为空
+			inManagementMode:   true,
+			expectedError:      false,
+		},
+		{
+			name: "OwnerTypeProject_管理模式项目不匹配也应该允许访问",
+			modelEntity: &domain.ModelEntity{
+				OwnerType:      int32(types.OwnerTypeProject),
+				ProjectID:      &projectUUID,
+				OrganizationID: &orgUUID,
+			},
+			currentUserID:      userID,
+			currentOrgUUID:     types.NewUUID(), // 不同的组织UUID
+			currentProjectUUID: types.NewUUID(), // 不同的项目UUID
+			inManagementMode:   true,
+			expectedError:      false,
 		},
 
 		// ==================== OwnerTypeUser 测试用例 ====================
@@ -429,6 +479,34 @@ func TestCheckModelBelongsTo(t *testing.T) {
 			expectedError:      true,
 			expectedErrorCode:  codes.PermissionDenied,
 			expectedErrorMsg:   "model does not belong to your organization",
+		},
+		{
+			name: "OwnerTypeUser_管理模式应该跳过归属检查即使org/project为空",
+			modelEntity: &domain.ModelEntity{
+				OwnerType:      int32(types.OwnerTypeUser),
+				OwnerID:        &ownerID,
+				ProjectID:      &projectUUID,
+				OrganizationID: &orgUUID,
+			},
+			currentUserID:      userID,       // 不匹配所有者
+			currentOrgUUID:     types.UUID{}, // 管理模式 org UUID 为空
+			currentProjectUUID: types.UUID{}, // 管理模式 project UUID 为空
+			inManagementMode:   true,
+			expectedError:      false,
+		},
+		{
+			name: "OwnerTypeUser_管理模式应该跳过归属检查即使org/project不匹配",
+			modelEntity: &domain.ModelEntity{
+				OwnerType:      int32(types.OwnerTypeUser),
+				OwnerID:        &ownerID,
+				ProjectID:      &projectUUID,
+				OrganizationID: &orgUUID,
+			},
+			currentUserID:      userID,          // 不匹配所有者
+			currentOrgUUID:     types.NewUUID(), // 不同的组织UUID
+			currentProjectUUID: types.NewUUID(), // 不同的项目UUID
+			inManagementMode:   true,
+			expectedError:      false,
 		},
 
 		// ==================== 错误情况测试用例 ====================

@@ -757,12 +757,22 @@ func CheckModelAccessPermission(
 //
 // 返回:
 //   - error: 归属检查失败时的错误信息
+//
+// 注意:
+//   - 在管理模式下，会跳过所有归属检查，因为管理模式下 org/project UUID 可能为空
+//   - 管理模式的权限检查应该通过其他权限检查函数来完成
 func CheckModelBelongsTo(
 	modelEntity *domain.ModelEntity,
 	currentUserID int64,
 	currentOrgUUID, currentProjectUUID types.UUID,
 	inManagementMode bool,
 ) error {
+	// 管理模式时跳过归属检查，因为管理模式 org/project id 会缺失
+	// 管理模式的权限检查应该通过其他权限检查函数来完成
+	if inManagementMode {
+		return nil
+	}
+
 	ownerType := types.OwnerType(modelEntity.OwnerType)
 
 	switch ownerType {
@@ -789,7 +799,7 @@ func CheckModelBelongsTo(
 
 	case types.OwnerTypeUser:
 		// 个人模型：先检查所有者归属，再检查项目归属，最后检查组织归属
-		if err := checkOwnerBelonging(modelEntity, currentUserID, inManagementMode); err != nil {
+		if err := checkOwnerBelonging(modelEntity, currentUserID); err != nil {
 			return err
 		}
 		if err := checkProjectBelonging(modelEntity, currentProjectUUID); err != nil {
@@ -863,7 +873,9 @@ func checkProjectBelonging(modelEntity *domain.ModelEntity, currentProjectUUID t
 }
 
 // checkOwnerBelonging 检查所有者归属
-func checkOwnerBelonging(modelEntity *domain.ModelEntity, currentUserID int64, inManagementMode bool) error {
+// 注意：此函数只会在非管理模式下被调用（CheckModelBelongsTo 在管理模式下会提前返回）
+// 因此只需要检查所有者是否匹配，不匹配则拒绝访问
+func checkOwnerBelonging(modelEntity *domain.ModelEntity, currentUserID int64) error {
 	if modelEntity.OwnerID == nil {
 		return commonerrors.NewRPCErrorf(
 			codes.PermissionDenied,
@@ -878,21 +890,14 @@ func checkOwnerBelonging(modelEntity *domain.ModelEntity, currentUserID int64, i
 		)
 	}
 
-	// 如果所有者ID与当前用户ID一致，直接通过
-	if *modelEntity.OwnerID == currentUserID {
-		return nil
-	}
-
-	// 所有者不匹配时的处理
-	if !inManagementMode {
-		// 非管理模式：必须匹配所有者
+	// 所有者ID必须与当前用户ID一致
+	if *modelEntity.OwnerID != currentUserID {
 		return commonerrors.NewRPCErrorf(
 			codes.PermissionDenied,
 			"model does not belong to you",
 		)
 	}
 
-	// 管理模式：允许访问其他用户的模型
 	return nil
 }
 
@@ -1554,6 +1559,8 @@ func checkModelDeletePermission(
 // 3. 项目或组织模型要求调用者为对应管理员
 // 4. 平台模型要求调用者为平台管理员
 // 5. 返回校验结果
+//
+//nolint:gocyclo,funlen // 函数包含复杂的权限检查逻辑，需要处理多种模型类型和权限场景
 func checkModelOwnership(
 	ctx context.Context,
 	modelEntity *domain.ModelEntity,
