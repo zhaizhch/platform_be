@@ -79,6 +79,10 @@ func checkListModelPermissionBasedOnLocation(
 	switch location {
 	case types.ProjectLevel:
 		// 项目级别：检查用户在当前项目的权限
+		// 检查authClient是否为nil，避免空指针错误
+		if authClient == nil {
+			return fmt.Errorf("auth client is not configured")
+		}
 		if inManagementMode {
 			// 管理模式：需要查看项目下的两个权限
 			// 检查ViewSharedModel权限
@@ -107,6 +111,10 @@ func checkListModelPermissionBasedOnLocation(
 
 	case types.OrganizationLevel:
 		// 组织级别：检查用户在当前组织的权限
+		// 检查authClient是否为nil，避免空指针错误
+		if authClient == nil {
+			return fmt.Errorf("auth client is not configured")
+		}
 		if inManagementMode {
 			// 管理模式：需要查看组织下的两个权限
 			// 检查ViewSharedModel权限
@@ -135,6 +143,10 @@ func checkListModelPermissionBasedOnLocation(
 		// 平台级别：检查用户的平台权限
 		if inManagementMode {
 			// 管理模式：需要查看IsPlatformAdmin
+			// 检查authClient是否为nil，避免空指针错误
+			if authClient == nil {
+				return fmt.Errorf("auth client is not configured")
+			}
 			isAdminUser, err := authClient.IsPlatformAdmin(ctx, userID)
 			if err != nil {
 				return fmt.Errorf("failed to check platform admin permission: %w", err)
@@ -1422,6 +1434,16 @@ func checkModelDeletePermission(
 	switch ownerType {
 	case types.OwnerTypePlatform:
 		// 平台级公开模型：需要验证用户是否为平台管理员
+		// 检查authClient是否为nil，避免空指针错误
+		if authClient == nil {
+			trace.GetLogger(ctx).Errorf(
+				"checkModelDeletePermission: authClient is nil for platform model - modelID=%s",
+				modelEntity.ID.String())
+			return commonerrors.NewRPCErrorf(
+				codes.UnknownInternalError,
+				"auth client is not configured",
+			)
+		}
 		isAdminUser, err := authClient.IsPlatformAdmin(ctx, userID)
 		if err != nil {
 			return commonerrors.NewRPCErrorf(
@@ -1446,6 +1468,16 @@ func checkModelDeletePermission(
 				"you must belong to an organization to delete organization models",
 			)
 		}
+		// 检查authClient是否为nil，避免空指针错误
+		if authClient == nil {
+			trace.GetLogger(ctx).Errorf(
+				"checkModelDeletePermission: authClient is nil for organization model - modelID=%s",
+				modelEntity.ID.String())
+			return commonerrors.NewRPCErrorf(
+				codes.UnknownInternalError,
+				"auth client is not configured",
+			)
+		}
 		return authClient.CheckOrganizationPermissions(
 			ctx,
 			inManagementMode,
@@ -1460,6 +1492,16 @@ func checkModelDeletePermission(
 			return commonerrors.NewRPCErrorf(
 				codes.PermissionDenied,
 				"you must belong to a project to delete project models",
+			)
+		}
+		// 检查authClient是否为nil，避免空指针错误
+		if authClient == nil {
+			trace.GetLogger(ctx).Errorf(
+				"checkModelDeletePermission: authClient is nil for project model - modelID=%s",
+				modelEntity.ID.String())
+			return commonerrors.NewRPCErrorf(
+				codes.UnknownInternalError,
+				"auth client is not configured",
 			)
 		}
 		return authClient.CheckProjectPermissions(
@@ -1495,6 +1537,16 @@ func checkModelDeletePermission(
 		}
 
 		// 管理模式：检查是否有delete user model permission
+		// 检查authClient是否为nil，避免空指针错误
+		if authClient == nil {
+			trace.GetLogger(ctx).Errorf(
+				"checkModelDeletePermission: authClient is nil for user model in management mode - modelID=%s",
+				modelEntity.ID.String())
+			return commonerrors.NewRPCErrorf(
+				codes.UnknownInternalError,
+				"auth client is not configured",
+			)
+		}
 		if !currentProjectUUID.IsEmpty() {
 			// 优先检查项目权限
 			return authClient.CheckProjectPermissions(
