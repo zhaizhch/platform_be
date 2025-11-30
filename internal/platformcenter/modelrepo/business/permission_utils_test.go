@@ -1056,3 +1056,771 @@ func BenchmarkCheckModelBelongsTo(b *testing.B) {
 		)
 	}
 }
+
+// mockAdminScope 用于测试的 AdminScope mock 实现
+type mockAdminScope struct {
+	projectIDs        map[types.UUID]struct{}
+	organizationIDs   map[types.UUID]struct{}
+	projectsByOrg     map[types.UUID][]types.UUID
+	projectNames      map[types.UUID]string
+	organizationNames map[types.UUID]string
+}
+
+func newMockAdminScope() *mockAdminScope {
+	return &mockAdminScope{
+		projectIDs:        make(map[types.UUID]struct{}),
+		organizationIDs:   make(map[types.UUID]struct{}),
+		projectsByOrg:     make(map[types.UUID][]types.UUID),
+		projectNames:      make(map[types.UUID]string),
+		organizationNames: make(map[types.UUID]string),
+	}
+}
+
+func (m *mockAdminScope) HasProject(id types.UUID) bool {
+	if m == nil {
+		return false
+	}
+	_, ok := m.projectIDs[id]
+	return ok
+}
+
+func (m *mockAdminScope) HasOrganization(id types.UUID) bool {
+	if m == nil {
+		return false
+	}
+	_, ok := m.organizationIDs[id]
+	return ok
+}
+
+func (m *mockAdminScope) ProjectsForOrg(id types.UUID) []types.UUID {
+	if m == nil {
+		return nil
+	}
+	projects := m.projectsByOrg[id]
+	if len(projects) == 0 {
+		return nil
+	}
+	out := make([]types.UUID, len(projects))
+	copy(out, projects)
+	return out
+}
+
+func (m *mockAdminScope) ProjectIDs() []types.UUID {
+	if m == nil || len(m.projectIDs) == 0 {
+		return nil
+	}
+	out := make([]types.UUID, 0, len(m.projectIDs))
+	for id := range m.projectIDs {
+		out = append(out, id)
+	}
+	return out
+}
+
+func (m *mockAdminScope) OrganizationIDs() []types.UUID {
+	if m == nil || len(m.organizationIDs) == 0 {
+		return nil
+	}
+	out := make([]types.UUID, 0, len(m.organizationIDs))
+	for id := range m.organizationIDs {
+		out = append(out, id)
+	}
+	return out
+}
+
+func (m *mockAdminScope) OrganizationNames() map[types.UUID]string {
+	if m == nil || len(m.organizationNames) == 0 {
+		return nil
+	}
+	out := make(map[types.UUID]string, len(m.organizationNames))
+	for id, name := range m.organizationNames {
+		out[id] = name
+	}
+	return out
+}
+
+func (m *mockAdminScope) ProjectNames() map[types.UUID]string {
+	if m == nil || len(m.projectNames) == 0 {
+		return nil
+	}
+	out := make(map[types.UUID]string, len(m.projectNames))
+	for id, name := range m.projectNames {
+		out[id] = name
+	}
+	return out
+}
+
+// mockAuthClientForManagement 用于管理模式测试的 AuthClient mock 实现
+type mockAuthClientForManagement struct {
+	adminScope           apipm.AdminScope
+	resolveAdminScopeErr error
+	isPlatformAdmin      bool
+	isPlatformAdminErr   error
+	checkProjectPermErr  error
+	checkOrgPermErr      error
+}
+
+var _ clients.AuthClient = (*mockAuthClientForManagement)(nil)
+
+func (m *mockAuthClientForManagement) ResolveAdminScope(userID int64) (apipm.AdminScope, error) {
+	_ = userID // 参数必须匹配接口签名，但在 mock 中未使用
+	if m.resolveAdminScopeErr != nil {
+		return nil, m.resolveAdminScopeErr
+	}
+	return m.adminScope, nil
+}
+
+func (m *mockAuthClientForManagement) IsPlatformAdmin(ctx context.Context, userID int64) (bool, error) {
+	_ = ctx
+	_ = userID // 参数必须匹配接口签名，但在 mock 中未使用
+	if m.isPlatformAdminErr != nil {
+		return false, m.isPlatformAdminErr
+	}
+	return m.isPlatformAdmin, nil
+}
+
+func (m *mockAuthClientForManagement) IsProjectAdmin(
+	ctx context.Context,
+	userID int64,
+	projectID types.UUID,
+) (bool, error) {
+	_ = ctx
+	_ = userID
+	_ = projectID // 参数必须匹配接口签名，但在 mock 中未使用
+	return false, nil
+}
+
+func (m *mockAuthClientForManagement) IsOrganizationAdmin(
+	ctx context.Context,
+	userID int64,
+	orgID types.UUID,
+) (bool, error) {
+	_ = ctx
+	_ = userID
+	_ = orgID // 参数必须匹配接口签名，但在 mock 中未使用
+	return false, nil
+}
+
+func (m *mockAuthClientForManagement) CheckProjectPermissions(
+	ctx context.Context,
+	inManagementMode bool,
+	userID int64,
+	orgID *types.UUID,
+	projectID types.UUID,
+	permission domain.ModelPermission,
+) error {
+	_ = ctx
+	_ = inManagementMode
+	_ = userID
+	_ = orgID
+	_ = projectID
+	_ = permission // 参数必须匹配接口签名，但在 mock 中未使用
+	return m.checkProjectPermErr
+}
+
+func (m *mockAuthClientForManagement) CheckOrganizationPermissions(
+	ctx context.Context,
+	inManagementMode bool,
+	userID int64,
+	orgID types.UUID,
+	permission domain.ModelPermission,
+) error {
+	_ = ctx
+	_ = inManagementMode
+	_ = userID
+	_ = orgID
+	_ = permission // 参数必须匹配接口签名，但在 mock 中未使用
+	return m.checkOrgPermErr
+}
+
+func (m *mockAuthClientForManagement) IsOrganizationMember(
+	userID int64,
+	organizationID types.UUID,
+	failOnNonActive bool,
+) (bool, error) {
+	_ = userID
+	_ = organizationID
+	_ = failOnNonActive // 参数必须匹配接口签名，但在 mock 中未使用
+	return false, nil
+}
+
+func (m *mockAuthClientForManagement) IsProjectMember(
+	userID int64,
+	projectID types.UUID,
+	failOnNonActive bool,
+) (bool, error) {
+	_ = userID
+	_ = projectID
+	_ = failOnNonActive // 参数必须匹配接口签名，但在 mock 中未使用
+	return false, nil
+}
+
+func (m *mockAuthClientForManagement) GetUserOrganizationsWithPermission(
+	ctx context.Context,
+	userID int64,
+	permission domain.ModelPermission,
+) ([]types.UUID, error) {
+	_ = ctx
+	_ = userID
+	_ = permission // 参数必须匹配接口签名，但在 mock 中未使用
+	return nil, nil
+}
+
+func (m *mockAuthClientForManagement) GetUserProjectsWithPermission(
+	ctx context.Context,
+	userID int64,
+	permission domain.ModelPermission,
+) ([]types.UUID, error) {
+	_ = ctx
+	_ = userID
+	_ = permission // 参数必须匹配接口签名，但在 mock 中未使用
+	return nil, nil
+}
+
+func (m *mockAuthClientForManagement) GetUserAccessibleProjects(
+	ctx context.Context,
+	userID int64,
+) ([]types.UUID, error) {
+	_ = ctx
+	_ = userID // 参数必须匹配接口签名，但在 mock 中未使用
+	return nil, nil
+}
+
+func (m *mockAuthClientForManagement) GetUserAccessibleOrganizations(
+	ctx context.Context,
+	userID int64,
+) ([]types.UUID, error) {
+	_ = ctx
+	_ = userID // 参数必须匹配接口签名，但在 mock 中未使用
+	return nil, nil
+}
+
+func (m *mockAuthClientForManagement) GetOrgUnitsUserHasPermission(
+	ctx context.Context,
+	userID int64,
+	permissionID int64,
+	inManagementMode bool,
+) ([]*apipm.OrgUnit, error) {
+	_ = ctx
+	_ = userID
+	_ = permissionID
+	_ = inManagementMode // 参数必须匹配接口签名，但在 mock 中未使用
+	return nil, nil
+}
+
+// TestCheckListModelPermissionBasedOnLocation_ManagementMode 测试管理模式下的权限检查
+func TestCheckListModelPermissionBasedOnLocation_ManagementMode(t *testing.T) {
+	ctx := context.Background()
+	userID := int64(12345)
+	orgID := types.NewUUID()
+	projectID := types.NewUUID()
+	otherProjectID := types.NewUUID()
+	otherOrgID := types.NewUUID()
+
+	tests := []struct {
+		name               string
+		location           types.Location
+		orgID              types.UUID
+		projectID          types.UUID
+		adminScope         *mockAdminScope
+		resolveAdminErr    error
+		isPlatformAdmin    bool
+		isPlatformAdminErr error
+		expectedError      bool
+		expectedErrorMsg   string
+	}{
+		{
+			name:      "项目级别_有项目管理员权限_应该通过",
+			location:  types.ProjectLevel,
+			orgID:     orgID,
+			projectID: projectID,
+			adminScope: func() *mockAdminScope {
+				scope := newMockAdminScope()
+				scope.projectIDs[projectID] = struct{}{}
+				return scope
+			}(),
+			expectedError: false,
+		},
+		{
+			name:      "项目级别_没有项目管理员权限_应该拒绝",
+			location:  types.ProjectLevel,
+			orgID:     orgID,
+			projectID: projectID,
+			adminScope: func() *mockAdminScope {
+				scope := newMockAdminScope()
+				scope.projectIDs[otherProjectID] = struct{}{} // 只有其他项目的权限
+				return scope
+			}(),
+			expectedError:    true,
+			expectedErrorMsg: "lacks admin permission for project",
+		},
+		{
+			name:          "项目级别_空项目ID_应该通过",
+			location:      types.ProjectLevel,
+			orgID:         orgID,
+			projectID:     types.UUID{},
+			adminScope:    newMockAdminScope(),
+			expectedError: false,
+		},
+		{
+			name:      "组织级别_有组织管理员权限_应该通过",
+			location:  types.OrganizationLevel,
+			orgID:     orgID,
+			projectID: types.UUID{},
+			adminScope: func() *mockAdminScope {
+				scope := newMockAdminScope()
+				scope.organizationIDs[orgID] = struct{}{}
+				return scope
+			}(),
+			expectedError: false,
+		},
+		{
+			name:      "组织级别_没有组织管理员权限_应该拒绝",
+			location:  types.OrganizationLevel,
+			orgID:     orgID,
+			projectID: types.UUID{},
+			adminScope: func() *mockAdminScope {
+				scope := newMockAdminScope()
+				scope.organizationIDs[otherOrgID] = struct{}{} // 只有其他组织的权限
+				return scope
+			}(),
+			expectedError:    true,
+			expectedErrorMsg: "lacks admin permission for organization",
+		},
+		{
+			name:          "组织级别_空组织ID_应该通过",
+			location:      types.OrganizationLevel,
+			orgID:         types.UUID{},
+			projectID:     types.UUID{},
+			adminScope:    newMockAdminScope(),
+			expectedError: false,
+		},
+		{
+			name:            "平台级别_是平台管理员_应该通过",
+			location:        types.PlatformLevel,
+			orgID:           types.UUID{},
+			projectID:       types.UUID{},
+			adminScope:      newMockAdminScope(),
+			isPlatformAdmin: true,
+			expectedError:   false,
+		},
+		{
+			name:             "平台级别_不是平台管理员_应该拒绝",
+			location:         types.PlatformLevel,
+			orgID:            types.UUID{},
+			projectID:        types.UUID{},
+			adminScope:       newMockAdminScope(),
+			isPlatformAdmin:  false,
+			expectedError:    true,
+			expectedErrorMsg: "platform admin permission required",
+		},
+		{
+			name:               "平台级别_检查平台管理员权限失败_应该返回错误",
+			location:           types.PlatformLevel,
+			orgID:              types.UUID{},
+			projectID:          types.UUID{},
+			adminScope:         newMockAdminScope(),
+			isPlatformAdminErr: errors.NewRPCErrorf(codes.FailOnDBOperations, "database error"),
+			expectedError:      true,
+			expectedErrorMsg:   "failed to check platform admin permission",
+		},
+		{
+			name:             "ResolveAdminScope失败_应该返回错误",
+			location:         types.ProjectLevel,
+			orgID:            orgID,
+			projectID:        projectID,
+			adminScope:       nil,
+			resolveAdminErr:  errors.NewRPCErrorf(codes.FailOnDBOperations, "database error"),
+			expectedError:    true,
+			expectedErrorMsg: "failed to resolve admin scope",
+		},
+		{
+			name:             "未知的Location_应该返回错误",
+			location:         types.Location("unknown"),
+			orgID:            orgID,
+			projectID:        projectID,
+			adminScope:       newMockAdminScope(),
+			expectedError:    true,
+			expectedErrorMsg: "unknown location",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			authClient := &mockAuthClientForManagement{
+				adminScope:           tt.adminScope,
+				resolveAdminScopeErr: tt.resolveAdminErr,
+				isPlatformAdmin:      tt.isPlatformAdmin,
+				isPlatformAdminErr:   tt.isPlatformAdminErr,
+			}
+
+			err := checkListModelPermissionBasedOnLocation(
+				ctx,
+				tt.location,
+				true, // inManagementMode
+				userID,
+				tt.orgID,
+				tt.projectID,
+				authClient,
+			)
+
+			if tt.expectedError {
+				require.Error(t, err, "期望返回错误但没有返回")
+				if tt.expectedErrorMsg != "" {
+					assert.Contains(t, err.Error(), tt.expectedErrorMsg, "错误消息不匹配")
+				}
+			} else {
+				assert.NoError(t, err, "期望不返回错误但返回了: %v", err)
+			}
+		})
+	}
+}
+
+// TestBuildManagementModeScopeConditions 测试管理模式下构建 scope conditions
+func TestBuildManagementModeScopeConditions(t *testing.T) {
+	ctx := context.Background()
+	userID := int64(12345)
+	orgID := types.NewUUID()
+	projectID := types.NewUUID()
+	projectID2 := types.NewUUID()
+	orgID2 := types.NewUUID()
+
+	tests := []struct {
+		name               string
+		location           types.Location
+		orgID              types.UUID
+		projectID          types.UUID
+		adminScope         *mockAdminScope
+		resolveAdminErr    error
+		isPlatformAdmin    bool
+		isPlatformAdminErr error
+		expectedScope      *types.ScopeConditions
+		expectedError      bool
+		expectedErrorMsg   string
+	}{
+		{
+			name:      "项目级别_有项目管理员权限_应该包含项目和平台级",
+			location:  types.ProjectLevel,
+			orgID:     orgID,
+			projectID: projectID,
+			adminScope: func() *mockAdminScope {
+				scope := newMockAdminScope()
+				scope.projectIDs[projectID] = struct{}{}
+				return scope
+			}(),
+			expectedScope: &types.ScopeConditions{
+				IncludePlatform:   true,
+				VisibleOrgIDs:     []string{orgID.String()},
+				VisibleProjectIDs: []string{projectID.String()},
+				OwnerID:           nil,
+			},
+			expectedError: false,
+		},
+		{
+			name:       "项目级别_没有项目管理员权限_应该返回空范围",
+			location:   types.ProjectLevel,
+			orgID:      orgID,
+			projectID:  projectID,
+			adminScope: newMockAdminScope(), // 没有项目权限
+			expectedScope: &types.ScopeConditions{
+				IncludePlatform:   false,
+				VisibleOrgIDs:     []string{},
+				VisibleProjectIDs: []string{},
+				OwnerID:           nil,
+			},
+			expectedError: false,
+		},
+		{
+			name:      "组织级别_有组织管理员权限_应该包含组织和其下项目",
+			location:  types.OrganizationLevel,
+			orgID:     orgID,
+			projectID: types.UUID{},
+			adminScope: func() *mockAdminScope {
+				scope := newMockAdminScope()
+				scope.organizationIDs[orgID] = struct{}{}
+				scope.projectsByOrg[orgID] = []types.UUID{projectID, projectID2}
+				scope.projectIDs[projectID] = struct{}{}
+				scope.projectIDs[projectID2] = struct{}{}
+				return scope
+			}(),
+			expectedScope: &types.ScopeConditions{
+				IncludePlatform:   true,
+				VisibleOrgIDs:     []string{orgID.String()},
+				VisibleProjectIDs: []string{projectID.String(), projectID2.String()},
+				OwnerID:           nil,
+			},
+			expectedError: false,
+		},
+		{
+			name:       "组织级别_没有组织管理员权限_应该返回空范围",
+			location:   types.OrganizationLevel,
+			orgID:      orgID,
+			projectID:  types.UUID{},
+			adminScope: newMockAdminScope(), // 没有组织权限
+			expectedScope: &types.ScopeConditions{
+				IncludePlatform:   false,
+				VisibleOrgIDs:     []string{},
+				VisibleProjectIDs: []string{},
+				OwnerID:           nil,
+			},
+			expectedError: false,
+		},
+		{
+			name:      "平台级别_是平台管理员_应该包含平台级和所有管理范围",
+			location:  types.PlatformLevel,
+			orgID:     types.UUID{},
+			projectID: types.UUID{},
+			adminScope: func() *mockAdminScope {
+				scope := newMockAdminScope()
+				scope.organizationIDs[orgID] = struct{}{}
+				scope.organizationIDs[orgID2] = struct{}{}
+				scope.projectIDs[projectID] = struct{}{}
+				scope.projectIDs[projectID2] = struct{}{}
+				return scope
+			}(),
+			isPlatformAdmin: true,
+			expectedScope: &types.ScopeConditions{
+				IncludePlatform:   true,
+				VisibleOrgIDs:     []string{orgID.String(), orgID2.String()},
+				VisibleProjectIDs: []string{projectID.String(), projectID2.String()},
+				OwnerID:           nil,
+			},
+			expectedError: false,
+		},
+		{
+			name:      "平台级别_不是平台管理员_应该只包含管理范围",
+			location:  types.PlatformLevel,
+			orgID:     types.UUID{},
+			projectID: types.UUID{},
+			adminScope: func() *mockAdminScope {
+				scope := newMockAdminScope()
+				scope.organizationIDs[orgID] = struct{}{}
+				scope.projectIDs[projectID] = struct{}{}
+				return scope
+			}(),
+			isPlatformAdmin: false,
+			expectedScope: &types.ScopeConditions{
+				IncludePlatform:   true, // 平台级别默认包含平台级
+				VisibleOrgIDs:     []string{orgID.String()},
+				VisibleProjectIDs: []string{projectID.String()},
+				OwnerID:           nil,
+			},
+			expectedError: false,
+		},
+		{
+			name:               "平台级别_检查平台管理员权限失败_应该返回错误",
+			location:           types.PlatformLevel,
+			orgID:              types.UUID{},
+			projectID:          types.UUID{},
+			adminScope:         newMockAdminScope(),
+			isPlatformAdminErr: errors.NewRPCErrorf(codes.FailOnDBOperations, "database error"),
+			expectedError:      true,
+			expectedErrorMsg:   "failed to check platform admin",
+		},
+		{
+			name:             "ResolveAdminScope失败_应该返回错误",
+			location:         types.ProjectLevel,
+			orgID:            orgID,
+			projectID:        projectID,
+			adminScope:       nil,
+			resolveAdminErr:  errors.NewRPCErrorf(codes.FailOnDBOperations, "database error"),
+			expectedError:    true,
+			expectedErrorMsg: "failed to resolve admin scope",
+		},
+		{
+			name:             "authClient为nil_应该返回错误",
+			location:         types.ProjectLevel,
+			orgID:            orgID,
+			projectID:        projectID,
+			adminScope:       nil,
+			expectedError:    true,
+			expectedErrorMsg: "auth client is not configured",
+		},
+		{
+			name:             "未知的Location_应该返回错误",
+			location:         types.Location("unknown"),
+			orgID:            orgID,
+			projectID:        projectID,
+			adminScope:       newMockAdminScope(),
+			expectedError:    true,
+			expectedErrorMsg: "unknown location",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var authClient clients.AuthClient
+			if tt.adminScope != nil || tt.resolveAdminErr != nil {
+				authClient = &mockAuthClientForManagement{
+					adminScope:           tt.adminScope,
+					resolveAdminScopeErr: tt.resolveAdminErr,
+					isPlatformAdmin:      tt.isPlatformAdmin,
+					isPlatformAdminErr:   tt.isPlatformAdminErr,
+				}
+			}
+
+			result, err := buildManagementModeScopeConditions(
+				ctx,
+				tt.location,
+				userID,
+				tt.orgID,
+				tt.projectID,
+				authClient,
+			)
+
+			if tt.expectedError {
+				require.Error(t, err, "期望返回错误但没有返回")
+				if tt.expectedErrorMsg != "" {
+					assert.Contains(t, err.Error(), tt.expectedErrorMsg, "错误消息不匹配")
+				}
+				assert.Nil(t, result, "错误时应该返回 nil")
+			} else {
+				require.NoError(t, err, "期望不返回错误但返回了: %v", err)
+				require.NotNil(t, result, "成功时应该返回结果")
+				assert.Equal(t, tt.expectedScope.IncludePlatform, result.IncludePlatform, "IncludePlatform 不匹配")
+				// VisibleOrgIDs 的顺序可能不同（因为来自 map 遍历），所以使用集合比较
+				assert.ElementsMatch(t, tt.expectedScope.VisibleOrgIDs, result.VisibleOrgIDs, "VisibleOrgIDs 不匹配")
+				// VisibleProjectIDs 的顺序可能不同，所以使用集合比较
+				assert.ElementsMatch(t, tt.expectedScope.VisibleProjectIDs, result.VisibleProjectIDs, "VisibleProjectIDs 不匹配")
+				assert.Equal(t, tt.expectedScope.OwnerID, result.OwnerID, "OwnerID 不匹配")
+			}
+		})
+	}
+}
+
+// TestBuildManagementModeStatisticsScopeConditions 测试管理模式下构建统计 scope conditions
+func TestBuildManagementModeStatisticsScopeConditions(t *testing.T) {
+	ctx := context.Background()
+	userID := int64(12345)
+	orgID := types.NewUUID()
+	projectID := types.NewUUID()
+	projectID2 := types.NewUUID()
+
+	tests := []struct {
+		name             string
+		location         types.Location
+		orgID            types.UUID
+		projectID        types.UUID
+		adminScope       *mockAdminScope
+		resolveAdminErr  error
+		expectedScope    *types.ScopeConditions
+		expectedError    bool
+		expectedErrorMsg string
+	}{
+		{
+			name:      "项目级别统计_有项目管理员权限_应该只包含项目",
+			location:  types.ProjectLevel,
+			orgID:     orgID,
+			projectID: projectID,
+			adminScope: func() *mockAdminScope {
+				scope := newMockAdminScope()
+				scope.projectIDs[projectID] = struct{}{}
+				return scope
+			}(),
+			expectedScope: &types.ScopeConditions{
+				IncludePlatform:   false, // 统计不包含平台级
+				VisibleOrgIDs:     []string{},
+				VisibleProjectIDs: []string{projectID.String()},
+				OwnerID:           nil,
+			},
+			expectedError: false,
+		},
+		{
+			name:      "组织级别统计_有组织管理员权限_应该包含组织和其下项目",
+			location:  types.OrganizationLevel,
+			orgID:     orgID,
+			projectID: types.UUID{},
+			adminScope: func() *mockAdminScope {
+				scope := newMockAdminScope()
+				scope.organizationIDs[orgID] = struct{}{}
+				scope.projectsByOrg[orgID] = []types.UUID{projectID, projectID2}
+				scope.projectIDs[projectID] = struct{}{}
+				scope.projectIDs[projectID2] = struct{}{}
+				return scope
+			}(),
+			expectedScope: &types.ScopeConditions{
+				IncludePlatform:   false, // 统计不包含平台级
+				VisibleOrgIDs:     []string{orgID.String()},
+				VisibleProjectIDs: []string{projectID.String(), projectID2.String()},
+				OwnerID:           nil,
+			},
+			expectedError: false,
+		},
+		{
+			name:      "平台级别统计_应该包含所有管理范围但不包含平台级",
+			location:  types.PlatformLevel,
+			orgID:     types.UUID{},
+			projectID: types.UUID{},
+			adminScope: func() *mockAdminScope {
+				scope := newMockAdminScope()
+				scope.organizationIDs[orgID] = struct{}{}
+				scope.projectIDs[projectID] = struct{}{}
+				scope.projectIDs[projectID2] = struct{}{}
+				return scope
+			}(),
+			expectedScope: &types.ScopeConditions{
+				IncludePlatform:   false, // 统计不包含平台级
+				VisibleOrgIDs:     []string{orgID.String()},
+				VisibleProjectIDs: []string{projectID.String(), projectID2.String()},
+				OwnerID:           nil,
+			},
+			expectedError: false,
+		},
+		{
+			name:             "ResolveAdminScope失败_应该返回错误",
+			location:         types.ProjectLevel,
+			orgID:            orgID,
+			projectID:        projectID,
+			adminScope:       nil,
+			resolveAdminErr:  errors.NewRPCErrorf(codes.FailOnDBOperations, "database error"),
+			expectedError:    true,
+			expectedErrorMsg: "failed to resolve admin scope",
+		},
+		{
+			name:             "authClient为nil_应该返回错误",
+			location:         types.ProjectLevel,
+			orgID:            orgID,
+			projectID:        projectID,
+			adminScope:       nil,
+			expectedError:    true,
+			expectedErrorMsg: "auth client is not configured",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var authClient clients.AuthClient
+			if tt.adminScope != nil || tt.resolveAdminErr != nil {
+				authClient = &mockAuthClientForManagement{
+					adminScope:           tt.adminScope,
+					resolveAdminScopeErr: tt.resolveAdminErr,
+				}
+			}
+
+			result, err := buildManagementModeStatisticsScopeConditions(
+				ctx,
+				tt.location,
+				userID,
+				tt.orgID,
+				tt.projectID,
+				authClient,
+			)
+
+			if tt.expectedError {
+				require.Error(t, err, "期望返回错误但没有返回")
+				if tt.expectedErrorMsg != "" {
+					assert.Contains(t, err.Error(), tt.expectedErrorMsg, "错误消息不匹配")
+				}
+				assert.Nil(t, result, "错误时应该返回 nil")
+			} else {
+				require.NoError(t, err, "期望不返回错误但返回了: %v", err)
+				require.NotNil(t, result, "成功时应该返回结果")
+				assert.Equal(t, tt.expectedScope.IncludePlatform, result.IncludePlatform, "IncludePlatform 不匹配")
+				// VisibleOrgIDs 的顺序可能不同（因为来自 map 遍历），所以使用集合比较
+				assert.ElementsMatch(t, tt.expectedScope.VisibleOrgIDs, result.VisibleOrgIDs, "VisibleOrgIDs 不匹配")
+				// VisibleProjectIDs 的顺序可能不同，所以使用集合比较
+				assert.ElementsMatch(t, tt.expectedScope.VisibleProjectIDs, result.VisibleProjectIDs, "VisibleProjectIDs 不匹配")
+				assert.Equal(t, tt.expectedScope.OwnerID, result.OwnerID, "OwnerID 不匹配")
+			}
+		})
+	}
+}

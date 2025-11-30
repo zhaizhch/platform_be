@@ -489,3 +489,11 @@ func (c *realExternalClient) CheckOrganizationPermissions(
 
 	return nil
 }
+
+// ResolveAdminScope 汇总管理员模式可访问的组织与项目范围
+func (c *realExternalClient) ResolveAdminScope(userID int64) (apipm.AdminScope, error) {
+	if c == nil || c.db == nil || userID <= 0 {
+		return apipm.NewAdminScopeInfo(nil, 0)
+	}
+	return apipm.NewAdminScopeInfo(c.db, userID)
+}

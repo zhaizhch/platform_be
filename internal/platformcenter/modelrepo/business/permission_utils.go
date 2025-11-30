@@ -46,11 +46,11 @@ func determineLocation(ctx context.Context, orgID, projectID types.UUID) types.L
 //
 // 函数检查原则：
 // 1. 项目级别 (ProjectLevel)：
-//   - 管理模式：需要同时具备 ViewSharedModel 和 ViewUserModel 权限
+//   - 管理模式：使用 ResolveAdminScope 检查用户是否有项目管理员权限
 //   - 非管理模式：只需要 ViewSharedModel 权限
 //
 // 2. 组织级别 (OrganizationLevel)：
-//   - 管理模式：需要同时具备 ViewSharedModel 和 ViewUserModel 权限
+//   - 管理模式：使用 ResolveAdminScope 检查用户是否有组织管理员权限
 //   - 非管理模式：只需要 ViewSharedModel 权限
 //
 // 3. 平台级别 (PlatformLevel)：
@@ -68,6 +68,8 @@ func determineLocation(ctx context.Context, orgID, projectID types.UUID) types.L
 //
 // 返回:
 //   - error: 权限检查失败时的错误信息
+//
+//nolint:gocyclo,nestif // 函数包含管理模式和非管理模式的分支逻辑，需要处理多种 location 类型和权限场景
 func checkListModelPermissionBasedOnLocation(
 	ctx context.Context,
 	location types.Location,
@@ -76,29 +78,55 @@ func checkListModelPermissionBasedOnLocation(
 	orgID, projectID types.UUID,
 	authClient clients.AuthClient,
 ) error {
+	if authClient == nil {
+		return fmt.Errorf("auth client is not configured")
+	}
+
+	// 管理模式：通过 ResolveAdminScope 检查管理员权限
+	if inManagementMode {
+		adminScope, err := authClient.ResolveAdminScope(userID)
+		if err != nil {
+			return fmt.Errorf("failed to resolve admin scope: %w", err)
+		}
+
+		switch location {
+		case types.ProjectLevel:
+			// 项目级别：检查用户是否有项目管理员权限
+			if !projectID.IsEmpty() {
+				if adminScope == nil || !adminScope.HasProject(projectID) {
+					return fmt.Errorf("user %d lacks admin permission for project %s", userID, projectID.String())
+				}
+			}
+			return nil
+
+		case types.OrganizationLevel:
+			// 组织级别：检查用户是否有组织管理员权限
+			if !orgID.IsEmpty() {
+				if adminScope == nil || !adminScope.HasOrganization(orgID) {
+					return fmt.Errorf("user %d lacks admin permission for organization %s", userID, orgID.String())
+				}
+			}
+			return nil
+
+		case types.PlatformLevel:
+			// 平台级别：检查用户是否为平台管理员
+			isAdminUser, err := authClient.IsPlatformAdmin(ctx, userID)
+			if err != nil {
+				return fmt.Errorf("failed to check platform admin permission: %w", err)
+			}
+			if !isAdminUser {
+				return fmt.Errorf("platform admin permission required for management mode")
+			}
+			return nil
+
+		default:
+			return fmt.Errorf("unknown location: %s", location)
+		}
+	}
+
+	// 非管理模式：使用原有的权限检查逻辑
 	switch location {
 	case types.ProjectLevel:
-		// 项目级别：检查用户在当前项目的权限
-		// 检查authClient是否为nil，避免空指针错误
-		if authClient == nil {
-			return fmt.Errorf("auth client is not configured")
-		}
-		if inManagementMode {
-			// 管理模式：需要查看项目下的两个权限
-			// 检查ViewSharedModel权限
-			if err := authClient.CheckProjectPermissions(ctx, inManagementMode, userID, &orgID, projectID, domain.PermissionViewSharedModel); err != nil {
-				return err
-			}
-			// 检查ViewUserModel权限
-			return authClient.CheckProjectPermissions(
-				ctx,
-				inManagementMode,
-				userID,
-				&orgID,
-				projectID,
-				domain.PermissionViewUserModel,
-			)
-		}
 		// 非管理模式：只查看ViewSharedModel权限
 		return authClient.CheckProjectPermissions(
 			ctx,
@@ -110,26 +138,6 @@ func checkListModelPermissionBasedOnLocation(
 		)
 
 	case types.OrganizationLevel:
-		// 组织级别：检查用户在当前组织的权限
-		// 检查authClient是否为nil，避免空指针错误
-		if authClient == nil {
-			return fmt.Errorf("auth client is not configured")
-		}
-		if inManagementMode {
-			// 管理模式：需要查看组织下的两个权限
-			// 检查ViewSharedModel权限
-			if err := authClient.CheckOrganizationPermissions(ctx, inManagementMode, userID, orgID, domain.PermissionViewSharedModel); err != nil {
-				return err
-			}
-			// 检查ViewUserModel权限
-			return authClient.CheckOrganizationPermissions(
-				ctx,
-				inManagementMode,
-				userID,
-				orgID,
-				domain.PermissionViewUserModel,
-			)
-		}
 		// 非管理模式：只查看ViewSharedModel权限
 		return authClient.CheckOrganizationPermissions(
 			ctx,
@@ -140,21 +148,6 @@ func checkListModelPermissionBasedOnLocation(
 		)
 
 	case types.PlatformLevel:
-		// 平台级别：检查用户的平台权限
-		if inManagementMode {
-			// 管理模式：需要查看IsPlatformAdmin
-			// 检查authClient是否为nil，避免空指针错误
-			if authClient == nil {
-				return fmt.Errorf("auth client is not configured")
-			}
-			isAdminUser, err := authClient.IsPlatformAdmin(ctx, userID)
-			if err != nil {
-				return fmt.Errorf("failed to check platform admin permission: %w", err)
-			}
-			if !isAdminUser {
-				return fmt.Errorf("platform admin permission required for management mode")
-			}
-		}
 		// 非管理模式：不需查看任何权限
 		return nil
 
@@ -173,6 +166,12 @@ func buildScopeConditions(
 	db *gorm.DB,
 	authClient clients.AuthClient,
 ) (*types.ScopeConditions, error) {
+	// 管理模式：通过 ResolveAdminScope 构建
+	if inManagementMode {
+		return buildManagementModeScopeConditions(ctx, location, userID, orgID, projectID, authClient)
+	}
+
+	// 非管理模式：使用原有逻辑
 	switch location {
 	case types.ProjectLevel:
 		// 项目级别：构建项目级别的scope conditions
@@ -189,6 +188,100 @@ func buildScopeConditions(
 	default:
 		return nil, fmt.Errorf("unknown location: %s", location)
 	}
+}
+
+// buildManagementModeScopeConditions 在管理模式下构建 scope conditions
+// 使用 ResolveAdminScope 获取管理员范围
+//
+//nolint:gocyclo // 函数包含复杂的权限检查逻辑，需要处理多种 location 类型和权限场景
+func buildManagementModeScopeConditions(
+	ctx context.Context,
+	location types.Location,
+	userID int64,
+	orgID, projectID types.UUID,
+	authClient clients.AuthClient,
+) (*types.ScopeConditions, error) {
+	if authClient == nil {
+		return nil, fmt.Errorf("auth client is not configured")
+	}
+
+	// 获取管理员范围
+	adminScope, err := authClient.ResolveAdminScope(userID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to resolve admin scope: %w", err)
+	}
+
+	result := &types.ScopeConditions{
+		IncludePlatform:   false, // 默认不包含平台级，根据情况调整
+		VisibleOrgIDs:     []string{},
+		VisibleProjectIDs: []string{},
+		OwnerID:           nil, // 管理模式不限制 owner
+	}
+
+	switch location {
+	case types.ProjectLevel:
+		// 项目级别：只包含当前项目
+		if !projectID.IsEmpty() {
+			if adminScope == nil || !adminScope.HasProject(projectID) {
+				// 用户没有该项目的管理权限，返回空范围
+				return result, nil
+			}
+			result.VisibleProjectIDs = append(result.VisibleProjectIDs, projectID.String())
+		}
+		// 添加当前组织ID（用于组织共享模型）
+		if !orgID.IsEmpty() {
+			result.VisibleOrgIDs = append(result.VisibleOrgIDs, orgID.String())
+		}
+		result.IncludePlatform = true // 项目级别包含平台级模型
+
+	case types.OrganizationLevel:
+		// 组织级别：包含组织及其下用户有管理权限的项目
+		if !orgID.IsEmpty() {
+			if adminScope == nil || !adminScope.HasOrganization(orgID) {
+				// 用户没有该组织的管理权限，返回空范围
+				return result, nil
+			}
+			result.VisibleOrgIDs = append(result.VisibleOrgIDs, orgID.String())
+			// 获取组织下用户有管理权限的项目
+			if projects := adminScope.ProjectsForOrg(orgID); len(projects) > 0 {
+				for _, pid := range projects {
+					result.VisibleProjectIDs = append(result.VisibleProjectIDs, pid.String())
+				}
+			}
+		}
+		result.IncludePlatform = true // 组织级别包含平台级模型
+
+	case types.PlatformLevel:
+		// 平台级别：包含所有用户有管理权限的组织和项目
+		isGlobalAdmin, err := authClient.IsPlatformAdmin(ctx, userID)
+		if err != nil {
+			return nil, fmt.Errorf("failed to check platform admin: %w", err)
+		}
+		if isGlobalAdmin {
+			result.IncludePlatform = true // 平台管理员可以查看平台级模型
+		}
+		if adminScope != nil {
+			// 添加所有用户有管理权限的组织
+			if orgIDs := adminScope.OrganizationIDs(); len(orgIDs) > 0 {
+				for _, oid := range orgIDs {
+					result.VisibleOrgIDs = append(result.VisibleOrgIDs, oid.String())
+				}
+			}
+			// 添加所有用户有管理权限的项目
+			if projectIDs := adminScope.ProjectIDs(); len(projectIDs) > 0 {
+				for _, pid := range projectIDs {
+					result.VisibleProjectIDs = append(result.VisibleProjectIDs, pid.String())
+				}
+			}
+		}
+		result.IncludePlatform = true // 平台级别包含平台级模型
+
+	default:
+		return nil, fmt.Errorf("unknown location: %s", location)
+	}
+
+	trace.GetLogger(ctx).Infof("Management mode scope result: %+v, location=%s", result, location)
+	return result, nil
 }
 
 // buildProjectScopeConditions 构建项目级别的scope conditions
@@ -426,6 +519,7 @@ func buildPlatformScopeConditions(
 // 与ListModels的buildScopeConditions主要区别：
 // - 统计不包含上级共享模型（平台级、组织级），只统计当前组织或项目下的模型
 // - 私人模型的处理逻辑与ListModels一致
+// 在管理模式下使用 ResolveAdminScope 构建 scope
 func buildStatisticsScopeConditions(
 	ctx context.Context,
 	location types.Location,
@@ -433,7 +527,14 @@ func buildStatisticsScopeConditions(
 	userID int64,
 	orgID, projectID types.UUID,
 	db *gorm.DB,
+	authClient clients.AuthClient,
 ) (*types.ScopeConditions, error) {
+	// 管理模式：通过 ResolveAdminScope 构建 scope
+	if inManagementMode {
+		return buildManagementModeStatisticsScopeConditions(ctx, location, userID, orgID, projectID, authClient)
+	}
+
+	// 非管理模式：使用原有逻辑
 	switch location {
 	case types.ProjectLevel:
 		// 项目级别：构建项目级别的统计scope conditions
@@ -450,6 +551,87 @@ func buildStatisticsScopeConditions(
 	default:
 		return nil, fmt.Errorf("unknown location: %s", location)
 	}
+}
+
+// buildManagementModeStatisticsScopeConditions 在管理模式下构建统计专用的 scope conditions
+// 使用 ResolveAdminScope 获取管理员范围
+// 统计模式不包含上级共享模型（平台级、组织级）
+//
+//nolint:gocyclo // 函数包含复杂的权限检查逻辑，需要处理多种 location 类型和权限场景
+func buildManagementModeStatisticsScopeConditions(
+	ctx context.Context,
+	location types.Location,
+	userID int64,
+	orgID, projectID types.UUID,
+	authClient clients.AuthClient,
+) (*types.ScopeConditions, error) {
+	if authClient == nil {
+		return nil, fmt.Errorf("auth client is not configured")
+	}
+
+	// 获取管理员范围
+	adminScope, err := authClient.ResolveAdminScope(userID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to resolve admin scope: %w", err)
+	}
+
+	result := &types.ScopeConditions{
+		IncludePlatform:   false, // 统计不包含平台级模型
+		VisibleOrgIDs:     []string{},
+		VisibleProjectIDs: []string{},
+		OwnerID:           nil, // 管理模式不限制 owner
+	}
+
+	switch location {
+	case types.ProjectLevel:
+		// 项目级别统计：只包含当前项目
+		if !projectID.IsEmpty() {
+			if adminScope == nil || !adminScope.HasProject(projectID) {
+				// 用户没有该项目的管理权限，返回空范围
+				return result, nil
+			}
+			result.VisibleProjectIDs = append(result.VisibleProjectIDs, projectID.String())
+		}
+
+	case types.OrganizationLevel:
+		// 组织级别统计：包含组织及其下用户有管理权限的项目
+		if !orgID.IsEmpty() {
+			if adminScope == nil || !adminScope.HasOrganization(orgID) {
+				// 用户没有该组织的管理权限，返回空范围
+				return result, nil
+			}
+			result.VisibleOrgIDs = append(result.VisibleOrgIDs, orgID.String())
+			// 获取组织下用户有管理权限的项目
+			if projects := adminScope.ProjectsForOrg(orgID); len(projects) > 0 {
+				for _, pid := range projects {
+					result.VisibleProjectIDs = append(result.VisibleProjectIDs, pid.String())
+				}
+			}
+		}
+
+	case types.PlatformLevel:
+		// 平台级别统计：包含所有用户有管理权限的组织和项目（不包含平台级）
+		if adminScope != nil {
+			// 添加所有用户有管理权限的组织
+			if orgIDs := adminScope.OrganizationIDs(); len(orgIDs) > 0 {
+				for _, oid := range orgIDs {
+					result.VisibleOrgIDs = append(result.VisibleOrgIDs, oid.String())
+				}
+			}
+			// 添加所有用户有管理权限的项目
+			if projectIDs := adminScope.ProjectIDs(); len(projectIDs) > 0 {
+				for _, pid := range projectIDs {
+					result.VisibleProjectIDs = append(result.VisibleProjectIDs, pid.String())
+				}
+			}
+		}
+
+	default:
+		return nil, fmt.Errorf("unknown location: %s", location)
+	}
+
+	trace.GetLogger(ctx).Infof("Management mode statistics scope result: %+v, location=%s", result, location)
+	return result, nil
 }
 
 // buildProjectStatisticsScopeConditions 构建项目级别的统计scope conditions

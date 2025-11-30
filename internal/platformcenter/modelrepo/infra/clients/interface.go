@@ -375,6 +375,14 @@ type AuthClient interface {
 		permission domain.ModelPermission,
 	) error
 
+	// ResolveAdminScope 汇总管理员模式可访问的组织与项目范围
+	// 参数:
+	//   - userID: 管理员用户 ID
+	// 返回:
+	//   - apipm.AdminScope: 管理员范围信息，若 userID 无效则返回空范围
+	//   - error: 查询范围失败时返回的错误
+	ResolveAdminScope(userID int64) (apipm.AdminScope, error)
+
 	// // CheckPlatformPermissions 检查平台级别的权限
 	// // 参数:
 	// //   - ctx: 上下文

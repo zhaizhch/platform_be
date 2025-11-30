@@ -161,6 +161,12 @@ func (m *mockAuthClient) GetOrgUnitsUserHasPermission(
 	return nil, nil
 }
 
+func (m *mockAuthClient) ResolveAdminScope(userID int64) (apipm.AdminScope, error) {
+	_ = userID
+	// 返回空的 AdminScope，测试中可以根据需要扩展
+	return apipm.NewAdminScopeInfo(nil, 0)
+}
+
 // TestModelRepoService_checkSetModelRecommendPermissions 测试 checkSetModelRecommendPermissions 函数
 func TestModelRepoService_checkSetModelRecommendPermissions(t *testing.T) {
 	ctx := context.Background()

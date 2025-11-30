@@ -2170,6 +2170,7 @@ func (b *modelBusiness) GetModelStatistics(
 		orgUUID,
 		projectUUID,
 		b.db,
+		b.authClient,
 	)
 	if err != nil {
 		return nil, commonerrors.NewRPCErrorf(
@@ -2279,6 +2280,7 @@ func (b *modelBusiness) ListModelsInStatistics(
 		orgUUID,
 		projectUUID,
 		b.db,
+		b.authClient,
 	)
 	if err != nil {
 		return nil, commonerrors.NewRPCErrorf(
