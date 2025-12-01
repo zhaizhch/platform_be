@@ -185,24 +185,6 @@ type ProjectManagerClient interface {
 	//   - error: 错误信息，如果成功则为nil
 	GetProjectsWithIDs(ctx context.Context, projectIDs []types.UUID) ([]*api.SimplifiedOrgUnitInfo, error)
 
-	// CheckProjectActive 检查项目是否处于活跃状态
-	// 参数:
-	//   - ctx: 上下文
-	//   - projectUUID: 项目UUID
-	// 返回:
-	//   - bool: 是否活跃
-	//   - error: 错误信息，如果成功则为nil
-	CheckProjectActive(ctx context.Context, projectUUID types.UUID) (bool, error)
-
-	// CheckOrganizationActive 检查组织是否处于活跃状态
-	// 参数:
-	//   - ctx: 上下文
-	//   - organizationUUID: 组织UUID
-	// 返回:
-	//   - bool: 是否活跃
-	//   - error: 错误信息，如果成功则为nil
-	CheckOrganizationActive(ctx context.Context, organizationUUID types.UUID) (bool, error)
-
 	// BatchGetOrgUnitNames 批量获取组织和项目名称
 	// 通过ProjectManager的GetOrgUnitsWithIDs接口批量获取组织和项目名称
 	// 参数:

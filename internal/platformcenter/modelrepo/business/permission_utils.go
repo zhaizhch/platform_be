@@ -896,6 +896,7 @@ func CheckModelAccessPermission(
 //   - currentProjectUUID: 当前用户所属的项目UUID（可能为空）
 //   - inManagementMode: 是否在管理模式，会传递到底层的权限检查接口
 //   - authClient: 权限客户端，用于检查用户是否属于模型的组织/项目
+//   - failOnNonActive: 如果组织/项目不活跃时是否返回错误
 //
 // 返回:
 //   - error: 归属检查失败时的错误信息
@@ -909,6 +910,7 @@ func CheckModelBelongsTo(
 	currentOrgUUID, currentProjectUUID types.UUID,
 	inManagementMode bool,
 	authClient clients.AuthClient,
+	failOnNonActive bool,
 ) error {
 	ownerType := types.OwnerType(modelEntity.OwnerType)
 
@@ -919,30 +921,30 @@ func CheckModelBelongsTo(
 
 	case types.OwnerTypeOrganization:
 		// 组织级共享模型：只检查组织归属
-		if err := checkOrganizationBelonging(modelEntity, currentUserID, currentOrgUUID, authClient, inManagementMode); err != nil {
+		if err := checkOrganizationBelonging(modelEntity, currentUserID, currentOrgUUID, authClient, inManagementMode, failOnNonActive); err != nil {
 			return err
 		}
 		return nil
 
 	case types.OwnerTypeProject:
 		// 项目级共享模型：先检查项目归属，再检查组织归属
-		if err := checkProjectBelonging(modelEntity, currentUserID, currentProjectUUID, authClient, inManagementMode); err != nil {
+		if err := checkProjectBelonging(modelEntity, currentUserID, currentProjectUUID, authClient, inManagementMode, failOnNonActive); err != nil {
 			return err
 		}
-		if err := checkOrganizationBelonging(modelEntity, currentUserID, currentOrgUUID, authClient, inManagementMode); err != nil {
+		if err := checkOrganizationBelonging(modelEntity, currentUserID, currentOrgUUID, authClient, inManagementMode, failOnNonActive); err != nil {
 			return err
 		}
 		return nil
 
 	case types.OwnerTypeUser:
 		// 个人模型：先检查所有者归属，再检查项目归属，最后检查组织归属
-		if err := checkOwnerBelonging(modelEntity, currentUserID); err != nil {
+		if err := checkOwnerBelonging(modelEntity, currentUserID, inManagementMode); err != nil {
 			return err
 		}
-		if err := checkProjectBelonging(modelEntity, currentUserID, currentProjectUUID, authClient, inManagementMode); err != nil {
+		if err := checkProjectBelonging(modelEntity, currentUserID, currentProjectUUID, authClient, inManagementMode, failOnNonActive); err != nil {
 			return err
 		}
-		if err := checkOrganizationBelonging(modelEntity, currentUserID, currentOrgUUID, authClient, inManagementMode); err != nil {
+		if err := checkOrganizationBelonging(modelEntity, currentUserID, currentOrgUUID, authClient, inManagementMode, failOnNonActive); err != nil {
 			return err
 		}
 		return nil
@@ -967,6 +969,7 @@ func checkOrganizationBelonging(
 	currentOrgUUID types.UUID,
 	authClient clients.AuthClient,
 	inManagementMode bool,
+	failOnNonActive bool,
 ) error {
 	// 如果模型的组织ID为空，返回错误
 	if modelEntity.OrganizationID == nil {
@@ -986,7 +989,12 @@ func checkOrganizationBelonging(
 				"auth client is not configured",
 			)
 		}
-		isOrgMember, err := authClient.IsOrganizationMember(currentUserID, modelOrgUUID, true, inManagementMode)
+		isOrgMember, err := authClient.IsOrganizationMember(
+			currentUserID,
+			modelOrgUUID,
+			failOnNonActive,
+			inManagementMode,
+		)
 		if err != nil {
 			return commonerrors.NewRPCErrorf(
 				codes.PermissionDenied,
@@ -1026,6 +1034,7 @@ func checkProjectBelonging(
 	currentProjectUUID types.UUID,
 	authClient clients.AuthClient,
 	inManagementMode bool,
+	failOnNonActive bool,
 ) error {
 	// 如果模型的项目ID为空，返回错误
 	if modelEntity.ProjectID == nil {
@@ -1045,7 +1054,12 @@ func checkProjectBelonging(
 				"auth client is not configured",
 			)
 		}
-		isProjectMember, err := authClient.IsProjectMember(currentUserID, modelProjectUUID, true, inManagementMode)
+		isProjectMember, err := authClient.IsProjectMember(
+			currentUserID,
+			modelProjectUUID,
+			failOnNonActive,
+			inManagementMode,
+		)
 		if err != nil {
 			return commonerrors.NewRPCErrorf(
 				codes.PermissionDenied,
@@ -1077,7 +1091,13 @@ func checkProjectBelonging(
 
 // checkOwnerBelonging 检查所有者归属
 // 检查模型的所有者是否与当前用户匹配
-func checkOwnerBelonging(modelEntity *domain.ModelEntity, currentUserID int64) error {
+// 如果 inManagementMode 为 true，跳过所有者检查, 因为管理模式不需严格一致
+func checkOwnerBelonging(modelEntity *domain.ModelEntity, currentUserID int64, inManagementMode bool) error {
+	// 管理模式时跳过所有者检查
+	if inManagementMode {
+		return nil
+	}
+
 	if modelEntity.OwnerID == nil {
 		return commonerrors.NewRPCErrorf(
 			codes.PermissionDenied,

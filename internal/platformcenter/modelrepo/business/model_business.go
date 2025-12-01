@@ -355,7 +355,8 @@ func (b *modelBusiness) GetModel(ctx context.Context, req *api.GetModelRequest) 
 		logger.Infof("Successfully retrieved model entity: ID=%s, Name=%s", entity.ID.String(), entity.Name)
 
 		// 验证模型属于当前组织或项目或个人
-		if err := CheckModelBelongsTo(entity, userID, currentOrgUUID, currentProjectUUID, inManagementMode, b.authClient); err != nil {
+		// GetModel 是读操作，failOnNonActive 设置为 false
+		if err := CheckModelBelongsTo(entity, userID, currentOrgUUID, currentProjectUUID, inManagementMode, b.authClient, false); err != nil {
 			return err
 		}
 		// 根据模型的ownerType，检查用户是否有权限访问模型
@@ -670,7 +671,8 @@ func (b *modelBusiness) UpdateModel(ctx context.Context, req *api.UpdateModelReq
 			currentOrgUUID.String(), currentProjectUUID.String(), inManagementMode, b.authClient != nil)
 
 		// 验证模型属于当前组织或项目或个人
-		if err := CheckModelBelongsTo(existingEntity, userID, currentOrgUUID, currentProjectUUID, inManagementMode, b.authClient); err != nil {
+		// UpdateModel failOnNonActive 设置为 true
+		if err := CheckModelBelongsTo(existingEntity, userID, currentOrgUUID, currentProjectUUID, inManagementMode, b.authClient, true); err != nil {
 			trace.GetLogger(ctx).Errorf(
 				"UpdateModel: CheckModelBelongsTo failed - modelID=%s, error=%v",
 				existingEntity.ID.String(), err)
@@ -853,7 +855,8 @@ func (b *modelBusiness) deleteModelInTransaction(ctx context.Context, tx *gorm.D
 		inManagementMode = header.Context.GetInManagementMode()
 	}
 
-	if err := CheckModelBelongsTo(existingEntity, userID, currentOrgUUID, currentProjectUUID, inManagementMode, b.authClient); err != nil {
+	// DeleteModel failOnNonActive 设置为 false
+	if err := CheckModelBelongsTo(existingEntity, userID, currentOrgUUID, currentProjectUUID, inManagementMode, b.authClient, false); err != nil {
 		return err
 	}
 
@@ -2059,7 +2062,8 @@ func (b *modelBusiness) SetModelRecommend(ctx context.Context, req *api.SetModel
 		}
 
 		// 验证模型属于当前组织或项目或个人
-		if err := CheckModelBelongsTo(existingEntity, userID, currentOrgUUID, currentProjectUUID, inManagementMode, b.authClient); err != nil {
+		// SetModelRecommend failOnNonActive 设置为 true
+		if err := CheckModelBelongsTo(existingEntity, userID, currentOrgUUID, currentProjectUUID, inManagementMode, b.authClient, true); err != nil {
 			return err
 		}
 

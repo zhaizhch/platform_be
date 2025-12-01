@@ -82,30 +82,6 @@ func (c *realExternalClient) GetProjectsWithIDs(
 	return result, nil
 }
 
-// CheckProjectActive 检查项目是否处于活跃状态
-func (c *realExternalClient) CheckProjectActive(ctx context.Context, projectUUID types.UUID) (bool, error) {
-	_ = ctx
-	// 构造项目组织单元
-	orgUnit := apipm.OrgUnit{
-		Type: types.ProjectLevel,
-		ID:   projectUUID,
-	}
-	// 调用 IsOrgUnitActive 检查项目状态
-	return apipm.IsOrgUnitActive(c.db, orgUnit)
-}
-
-// CheckOrganizationActive 检查组织是否处于活跃状态
-func (c *realExternalClient) CheckOrganizationActive(ctx context.Context, organizationUUID types.UUID) (bool, error) {
-	_ = ctx
-	// 构造组织单元
-	orgUnit := apipm.OrgUnit{
-		Type: types.OrganizationLevel,
-		ID:   organizationUUID,
-	}
-	// 调用 IsOrgUnitActive 检查组织状态
-	return apipm.IsOrgUnitActive(c.db, orgUnit)
-}
-
 // BatchGetOrgUnitNames 批量获取组织和项目名称
 func (c *realExternalClient) BatchGetOrgUnitNames(
 	ctx context.Context,

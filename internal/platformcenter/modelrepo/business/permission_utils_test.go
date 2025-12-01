@@ -77,7 +77,10 @@ func (m *mockAuthClientForCheckModelAccessPermission) IsOrganizationMember(
 	_ = userID
 	_ = organizationID
 	_ = failOnNonActive
-	_ = inManagementMode
+	// 管理模式时返回 true，允许访问
+	if inManagementMode {
+		return true, nil
+	}
 	return false, nil
 }
 
@@ -90,7 +93,10 @@ func (m *mockAuthClientForCheckModelAccessPermission) IsProjectMember(
 	_ = userID
 	_ = projectID
 	_ = failOnNonActive
-	_ = inManagementMode
+	// 管理模式时返回 true，允许访问
+	if inManagementMode {
+		return true, nil
+	}
 	return false, nil
 }
 
@@ -260,7 +266,7 @@ func TestCheckModelBelongsTo(t *testing.T) {
 			inManagementMode:   false,
 			expectedError:      true,
 			expectedErrorCode:  codes.PermissionDenied,
-			expectedErrorMsg:   "current user organization id is empty",
+			expectedErrorMsg:   "is not a member of organization",
 		},
 		{
 			name: "OwnerTypeOrganization_组织不匹配应该拒绝访问",
@@ -289,7 +295,7 @@ func TestCheckModelBelongsTo(t *testing.T) {
 			expectedError:      false,
 		},
 		{
-			name: "OwnerTypeOrganization_管理模式组织不匹配也应该允许访问",
+			name: "OwnerTypeOrganization_管理模式组织不匹配应该拒绝访问",
 			modelEntity: &domain.ModelEntity{
 				OwnerType:      int32(types.OwnerTypeOrganization),
 				OrganizationID: &orgUUID,
@@ -298,7 +304,9 @@ func TestCheckModelBelongsTo(t *testing.T) {
 			currentOrgUUID:     types.NewUUID(), // 不同的组织UUID
 			currentProjectUUID: types.UUID{},
 			inManagementMode:   true,
-			expectedError:      false,
+			expectedError:      true,
+			expectedErrorCode:  codes.PermissionDenied,
+			expectedErrorMsg:   "model does not belong to your organization",
 		},
 
 		// ==================== OwnerTypeProject 测试用例 ====================
@@ -343,7 +351,7 @@ func TestCheckModelBelongsTo(t *testing.T) {
 			inManagementMode:   false,
 			expectedError:      true,
 			expectedErrorCode:  codes.PermissionDenied,
-			expectedErrorMsg:   "current user project id is empty",
+			expectedErrorMsg:   "is not a member of project",
 		},
 		{
 			name: "OwnerTypeProject_项目不匹配应该拒绝访问",
@@ -389,7 +397,7 @@ func TestCheckModelBelongsTo(t *testing.T) {
 			expectedError:      false,
 		},
 		{
-			name: "OwnerTypeProject_管理模式项目不匹配也应该允许访问",
+			name: "OwnerTypeProject_管理模式项目不匹配应该拒绝访问",
 			modelEntity: &domain.ModelEntity{
 				OwnerType:      int32(types.OwnerTypeProject),
 				ProjectID:      &projectUUID,
@@ -399,7 +407,9 @@ func TestCheckModelBelongsTo(t *testing.T) {
 			currentOrgUUID:     types.NewUUID(), // 不同的组织UUID
 			currentProjectUUID: types.NewUUID(), // 不同的项目UUID
 			inManagementMode:   true,
-			expectedError:      false,
+			expectedError:      true,
+			expectedErrorCode:  codes.PermissionDenied,
+			expectedErrorMsg:   "model does not belong to your project",
 		},
 
 		// ==================== OwnerTypeUser 测试用例 ====================
@@ -526,18 +536,20 @@ func TestCheckModelBelongsTo(t *testing.T) {
 			expectedError:      false,
 		},
 		{
-			name: "OwnerTypeUser_管理模式应该跳过归属检查即使org/project不匹配",
+			name: "OwnerTypeUser_管理模式组织不匹配应该拒绝访问",
 			modelEntity: &domain.ModelEntity{
 				OwnerType:      int32(types.OwnerTypeUser),
 				OwnerID:        &ownerID,
 				ProjectID:      &projectUUID,
 				OrganizationID: &orgUUID,
 			},
-			currentUserID:      userID,          // 不匹配所有者
+			currentUserID:      userID,          // 不匹配所有者（管理模式跳过）
 			currentOrgUUID:     types.NewUUID(), // 不同的组织UUID
 			currentProjectUUID: types.NewUUID(), // 不同的项目UUID
 			inManagementMode:   true,
-			expectedError:      false,
+			expectedError:      true,
+			expectedErrorCode:  codes.PermissionDenied,
+			expectedErrorMsg:   "model does not belong to your project",
 		},
 
 		// ==================== 错误情况测试用例 ====================
@@ -567,6 +579,7 @@ func TestCheckModelBelongsTo(t *testing.T) {
 				tt.currentProjectUUID,
 				tt.inManagementMode,
 				mockAuthClient,
+				false, // 测试中默认 failOnNonActive 为 false
 			)
 
 			if tt.expectedError {
@@ -603,6 +616,7 @@ func TestCheckModelBelongsTo_EdgeCases(t *testing.T) {
 			types.NewUUID(),
 			false,
 			mockAuthClient,
+			false,
 		)
 	})
 
@@ -624,10 +638,11 @@ func TestCheckModelBelongsTo_EdgeCases(t *testing.T) {
 			validUUID,
 			false,
 			mockAuthClient,
+			false,
 		)
 
 		assert.Error(t, err, "空UUID应该返回错误")
-		assert.Contains(t, err.Error(), "current user organization id is empty")
+		assert.Contains(t, err.Error(), "is not a member of organization")
 	})
 }
 
@@ -657,6 +672,7 @@ func TestCheckModelBelongsTo_Integration(t *testing.T) {
 			projectUUID, // 匹配项目
 			false,
 			mockAuthClient,
+			false,
 		)
 		assert.NoError(t, err, "所有权限都匹配应该允许访问")
 
@@ -668,6 +684,7 @@ func TestCheckModelBelongsTo_Integration(t *testing.T) {
 			projectUUID, // 匹配项目
 			true,        // 管理模式
 			mockAuthClient,
+			false,
 		)
 		assert.NoError(t, err, "管理模式应该允许访问其他用户的模型")
 
@@ -679,6 +696,7 @@ func TestCheckModelBelongsTo_Integration(t *testing.T) {
 			projectUUID, // 匹配项目
 			false,       // 非管理模式
 			mockAuthClient,
+			false,
 		)
 		assert.Error(t, err, "非管理模式且所有者不匹配应该拒绝访问")
 		assert.Contains(t, err.Error(), "model does not belong to you")
@@ -701,6 +719,7 @@ func TestCheckModelBelongsTo_Integration(t *testing.T) {
 			types.NewUUID(), // 项目不匹配
 			false,
 			mockAuthClient,
+			false,
 		)
 		assert.Error(t, err, "项目不匹配应该拒绝访问")
 		assert.Contains(t, err.Error(), "model does not belong to your project")
@@ -719,6 +738,7 @@ func TestCheckModelBelongsTo_Integration(t *testing.T) {
 			types.NewUUID(), // 项目不匹配（但组织级模型不检查项目）
 			false,
 			mockAuthClient,
+			false,
 		)
 		assert.NoError(t, err, "组织级模型只检查组织权限")
 	})
@@ -1093,13 +1113,14 @@ func BenchmarkCheckModelBelongsTo(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		mockAuthClient := &mockAuthClientForCheckModelAccessPermission{}
-		CheckModelBelongsTo(
+		_ = CheckModelBelongsTo(
 			modelEntity,
 			userID,
 			orgUUID,
 			projectUUID,
 			false,
 			mockAuthClient,
+			false,
 		)
 	}
 }

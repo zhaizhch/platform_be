@@ -459,6 +459,7 @@ func TestModelRepoService_checkUserMembership(t *testing.T) {
 				tt.orgUUID,
 				tt.projectUUID,
 				tt.inManagementMode,
+				false, // failOnNonActive 在测试中默认为 false
 			)
 
 			// 验证结果

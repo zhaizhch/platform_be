@@ -619,11 +619,6 @@ func (s *ModelRepoService) ShareModelRevision(
 		Infof("ShareModelRevision: userID=%d, orgID=%s, projectID=%s, modelID=%s, revisionID=%s, shareScope=%v, inManagementMode=%v",
 			userID, orgID, projectID, req.ModelId, req.RevisionId, req.ShareScope, inManagementMode)
 
-	// 检查源组织和项目状态必须是active
-	if err := checkOrgUnitActive(ctx, s.projectManagerClient, orgUUID, projectUUID, inManagementMode); err != nil {
-		return nil, err
-	}
-
 	// 分享源区域的权限检查：ShareModelRevision 允许 projectUUID 为空
 	// 对于平台模型（orgUUID 和 projectUUID 都为空），跳过此检查
 	// 因为平台模型不需要组织或项目上下文，权限检查在业务层完成
@@ -668,10 +663,6 @@ func (s *ModelRepoService) ShareModelRevision(
 		if err != nil {
 			return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid organization id: %v", err)
 		}
-		// 检查目标组织状态必须是active
-		if err := checkOrgUnitActive(ctx, s.projectManagerClient, targetOrgUUID, types.UUID{}, inManagementMode); err != nil {
-			return nil, err
-		}
 		// 检查在目标组织内是否有创建模型的权限
 		if err := s.checkShareModelRevisionTargetPermissions(userID, targetOrgUUID, types.UUID{}, inManagementMode); err != nil {
 			return nil, err
@@ -684,10 +675,6 @@ func (s *ModelRepoService) ShareModelRevision(
 		targetProjectUUID, err := types.ParseUUID(*scopeIDPtr)
 		if err != nil {
 			return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid project id: %v", err)
-		}
-		// 检查目标项目状态必须是active
-		if err := checkOrgUnitActive(ctx, s.projectManagerClient, types.UUID{}, targetProjectUUID, inManagementMode); err != nil {
-			return nil, err
 		}
 		// 检查在目标项目内是否有创建模型的权限
 		if err := s.checkShareModelRevisionTargetPermissions(userID, types.UUID{}, targetProjectUUID, inManagementMode); err != nil {
@@ -793,11 +780,6 @@ func (s *ModelRepoService) UpdateModelRevisionReadme(
 	trace.GetLogger(ctx).
 		Infof("UpdateModelRevisionReadme: userID=%d, orgID=%s, projectID=%s, modelID=%s, revisionID=%s, inManagementMode=%v",
 			userID, orgID, projectID, req.ModelId, req.RevisionId, inManagementMode)
-
-	// 检查组织和项目状态必须是active
-	if err := checkOrgUnitActive(ctx, s.projectManagerClient, orgUUID, projectUUID, inManagementMode); err != nil {
-		return nil, err
-	}
 
 	// 权限检查：UpdateModelRevisionReadme 需要 orgUUID 和 projectUUID 都不为空
 	// 管理模式时跳过成员关系检查
@@ -1077,29 +1059,29 @@ func (s *ModelRepoService) checkListModelRevisionsPermissions(
 	orgUUID, projectUUID types.UUID,
 	inManagementMode bool,
 ) error {
-	return s.checkUserMembership(userID, orgUUID, projectUUID, inManagementMode)
+	return s.checkUserMembership(userID, orgUUID, projectUUID, inManagementMode, false)
 }
 
 // checkCreateModelRevisionPermissions 检查 CreateModelRevision 权限
 // CreateModelRevision 需要 orgUUID 和 projectUUID 都不为空
-// 管理模式时跳过成员关系检查
+// 该接口需要组织/项目活跃，因此 failOnNonActive 设置为 true
 func (s *ModelRepoService) checkCreateModelRevisionPermissions(
 	userID int64,
 	orgUUID, projectUUID types.UUID,
 	inManagementMode bool,
 ) error {
-	return s.checkUserMembership(userID, orgUUID, projectUUID, inManagementMode)
+	return s.checkUserMembership(userID, orgUUID, projectUUID, inManagementMode, true)
 }
 
 // checkRedownloadRevisionPermissions 检查 RedownloadRevision 权限
 // RedownloadRevision 需要 orgUUID 和 projectUUID 都不为空
-// 管理模式时跳过成员关系检查
+// 该接口需要组织/项目活跃，因此 failOnNonActive 设置为 true
 func (s *ModelRepoService) checkRedownloadRevisionPermissions(
 	userID int64,
 	orgUUID, projectUUID types.UUID,
 	inManagementMode bool,
 ) error {
-	return s.checkUserMembership(userID, orgUUID, projectUUID, inManagementMode)
+	return s.checkUserMembership(userID, orgUUID, projectUUID, inManagementMode, true)
 }
 
 // checkGetModelRevisionPermissions 检查 GetModelRevision 权限
@@ -1110,7 +1092,7 @@ func (s *ModelRepoService) checkGetModelRevisionPermissions(
 	orgUUID, projectUUID types.UUID,
 	inManagementMode bool,
 ) error {
-	return s.checkUserMembership(userID, orgUUID, projectUUID, inManagementMode)
+	return s.checkUserMembership(userID, orgUUID, projectUUID, inManagementMode, false)
 }
 
 // checkBatchDeleteModelRevisionsPermissions 检查 BatchDeleteModelRevisions 权限
@@ -1121,40 +1103,40 @@ func (s *ModelRepoService) checkBatchDeleteModelRevisionsPermissions(
 	orgUUID, projectUUID types.UUID,
 	inManagementMode bool,
 ) error {
-	return s.checkUserMembership(userID, orgUUID, projectUUID, inManagementMode)
+	return s.checkUserMembership(userID, orgUUID, projectUUID, inManagementMode, false)
 }
 
 // checkShareModelRevisionSourcePermissions 检查 ShareModelRevision 源区域权限
 // ShareModelRevision 允许 projectUUID 为空
-// 管理模式时跳过成员关系检查
+// 该接口需要组织/项目活跃，因此 failOnNonActive 设置为 true
 func (s *ModelRepoService) checkShareModelRevisionSourcePermissions(
 	userID int64,
 	orgUUID, projectUUID types.UUID,
 	inManagementMode bool,
 ) error {
-	return s.checkUserMembership(userID, orgUUID, projectUUID, inManagementMode)
+	return s.checkUserMembership(userID, orgUUID, projectUUID, inManagementMode, true)
 }
 
 // checkShareModelRevisionTargetPermissions 检查 ShareModelRevision 目标区域权限
 // 根据目标区域类型进行权限检查，支持组织、项目、平台等不同范围
-// 管理模式时跳过成员关系检查
+// 该接口需要组织/项目活跃，因此 failOnNonActive 设置为 true
 func (s *ModelRepoService) checkShareModelRevisionTargetPermissions(
 	userID int64,
 	orgUUID, projectUUID types.UUID,
 	inManagementMode bool,
 ) error {
-	return s.checkUserMembership(userID, orgUUID, projectUUID, inManagementMode)
+	return s.checkUserMembership(userID, orgUUID, projectUUID, inManagementMode, true)
 }
 
 // checkUpdateModelRevisionReadmePermissions 检查 UpdateModelRevisionReadme 权限
 // UpdateModelRevisionReadme 需要 orgUUID 和 projectUUID 都不为空
-// 管理模式时跳过成员关系检查
+// 该接口需要组织/项目活跃，因此 failOnNonActive 设置为 true
 func (s *ModelRepoService) checkUpdateModelRevisionReadmePermissions(
 	userID int64,
 	orgUUID, projectUUID types.UUID,
 	inManagementMode bool,
 ) error {
-	return s.checkUserMembership(userID, orgUUID, projectUUID, inManagementMode)
+	return s.checkUserMembership(userID, orgUUID, projectUUID, inManagementMode, true)
 }
 
 // checkBatchGetModelRevisionQuotaUsagesPermissions 检查 BatchGetModelRevisionQuotaUsages 权限
@@ -1171,13 +1153,13 @@ func (s *ModelRepoService) checkBatchGetModelRevisionQuotaUsagesPermissions(ctx 
 
 // checkBatchPreCheckRevisionInfoPermissions 检查 BatchPreCheckRevisionInfo 权限
 // BatchPreCheckRevisionInfo 允许 orgUUID 和 projectUUID 为空
-// 管理模式时跳过成员关系检查
+// 该接口需要组织/项目活跃，因此 failOnNonActive 设置为 true
 func (s *ModelRepoService) checkBatchPreCheckRevisionInfoPermissions(
 	userID int64,
 	orgUUID, projectUUID types.UUID,
 	inManagementMode bool,
 ) error {
-	return s.checkUserMembership(userID, orgUUID, projectUUID, inManagementMode)
+	return s.checkUserMembership(userID, orgUUID, projectUUID, inManagementMode, true)
 }
 
 // CompleteUpload 完成手动上传
