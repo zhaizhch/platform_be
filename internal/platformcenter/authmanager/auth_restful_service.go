@@ -521,10 +521,10 @@ func (s *PlatformAuthService) UpdateUserGlobalRole(
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
 
-	// check if user exists
-	_, err := s.iamService.GetUserDetail(in.UserId)
-	if err != nil && errors.IsError(err, codes.UserNotExist) {
-		logger.Errorf("user %v does not exist: %v", in.UserId, err)
+	// check built-in admin user
+	err := s.CheckBuildInAdmin(in.UserId)
+	if err != nil {
+		logger.Errorf("cannot update built-in admin user global role: %v", err)
 		return nil, err
 	}
 
@@ -569,8 +569,15 @@ func (s *PlatformAuthService) DeleteUser(
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
 
+	// check built-in admin user
+	err := s.CheckBuildInAdmin(in.UserId)
+	if err != nil {
+		logger.Errorf("build-in admin cannot be deleted.")
+		return nil, errors.NewRPCError(codes.PermissionDenied, "build-in admin cannot be deleted.")
+	}
+
 	// permission check: DeleteUser
-	err := s.authUser(in.GetHeader(), userID, pbapi.PermissionDeleteUser, "delete user")
+	err = s.authUser(in.GetHeader(), userID, pbapi.PermissionDeleteUser, "delete user")
 	if err != nil {
 		return nil, err
 	}
@@ -607,8 +614,15 @@ func (s *PlatformAuthService) BlockUser(
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
 
+	// check built-in admin user
+	err := s.CheckBuildInAdmin(in.UserId)
+	if err != nil {
+		logger.Errorf("cannot block built-in admin user: %v", err)
+		return nil, err
+	}
+
 	// permission check: PermissionModifyUser
-	err := s.authUser(in.GetHeader(), userID, pbapi.PermissionModifyUser, "block user")
+	err = s.authUser(in.GetHeader(), userID, pbapi.PermissionModifyUser, "block user")
 	if err != nil {
 		return nil, err
 	}
@@ -630,8 +644,14 @@ func (s *PlatformAuthService) UnBlockUser(
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
 
+	// check built-in admin user
+	err := s.CheckBuildInAdmin(in.UserId)
+	if err != nil {
+		logger.Errorf("cannot unblock built-in admin user: %v", err)
+		return nil, err
+	}
 	// permission check: PermissionModifyUser
-	err := s.authUser(in.GetHeader(), userID, pbapi.PermissionModifyUser, "block user")
+	err = s.authUser(in.GetHeader(), userID, pbapi.PermissionModifyUser, "block user")
 	if err != nil {
 		return nil, err
 	}
