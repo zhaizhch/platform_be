@@ -10,6 +10,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
+	crdinternal "gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/manager/crd"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/trainutils"
 	pbquota "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/trainmanager"
@@ -22,7 +23,7 @@ import (
 // buildMasterReplicaSpec 构建Master副本规范
 func buildMasterReplicaSpec(job *kubeflowv1.PyTorchJob, req *pb.CreateFinetunesTaskRequest,
 	trainDetail *entity.TrainDetailEntity, trainConfig *config.TrainConfig,
-	machineModel *pbquota.PhysicalMachineModel,
+	machineModel *pbquota.PhysicalMachineModel, totalReplicas int32,
 ) error {
 	job.Spec.PyTorchReplicaSpecs[kubeflowv1.PyTorchJobReplicaTypeMaster].Template.ObjectMeta.Labels = job.ObjectMeta.Labels
 
@@ -40,7 +41,7 @@ func buildMasterReplicaSpec(job *kubeflowv1.PyTorchJob, req *pb.CreateFinetunesT
 	}
 
 	if err := buildEnv(&job.Spec.PyTorchReplicaSpecs[kubeflowv1.PyTorchJobReplicaTypeMaster].Template.Spec.Containers[0],
-		req, "driver", trainConfig, trainDetail); err != nil {
+		req, "driver", trainConfig, trainDetail, totalReplicas); err != nil {
 		zap.S().Errorf("[Kubeflow Template] Failed to set Master environment variables: %v", err)
 		return fmt.Errorf("failed to set Master environment variables: %w", err)
 	}
@@ -74,7 +75,7 @@ func buildMasterReplicaSpec(job *kubeflowv1.PyTorchJob, req *pb.CreateFinetunesT
 // buildWorkerReplicaSpec 构建Worker副本规范
 func buildWorkerReplicaSpec(job *kubeflowv1.PyTorchJob, req *pb.CreateFinetunesTaskRequest,
 	trainDetail *entity.TrainDetailEntity, trainConfig *config.TrainConfig,
-	machineModel *pbquota.PhysicalMachineModel,
+	machineModel *pbquota.PhysicalMachineModel, totalReplicas int32,
 ) error {
 	job.Spec.PyTorchReplicaSpecs[kubeflowv1.PyTorchJobReplicaTypeWorker].Template.ObjectMeta.Labels = job.ObjectMeta.Labels
 
@@ -85,14 +86,16 @@ func buildWorkerReplicaSpec(job *kubeflowv1.PyTorchJob, req *pb.CreateFinetunesT
 		return fmt.Errorf("failed to set Worker model mounts: %w", err)
 	}
 
-	if err := buildContainers(&job.Spec.PyTorchReplicaSpecs[kubeflowv1.PyTorchJobReplicaTypeWorker].Template.Spec.Containers[0], trainDetail); err != nil {
+	if err := buildContainers(&job.Spec.PyTorchReplicaSpecs[kubeflowv1.PyTorchJobReplicaTypeWorker].Template.Spec.Containers[0],
+		trainDetail); err != nil {
 		zap.S().Errorf("[Kubeflow Template] Failed to set Worker container: %v", err)
 		return fmt.Errorf("failed to set Worker container: %w", err)
 	}
 
 	*job.Spec.PyTorchReplicaSpecs[kubeflowv1.PyTorchJobReplicaTypeWorker].Replicas = req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.PyTorchJobReplicaTypeWorker)].GetReplica()
 
-	if err := buildEnv(&job.Spec.PyTorchReplicaSpecs[kubeflowv1.PyTorchJobReplicaTypeWorker].Template.Spec.Containers[0], req, string(kubeflowv1.PyTorchJobReplicaTypeWorker), trainConfig, trainDetail); err != nil {
+	if err := buildEnv(&job.Spec.PyTorchReplicaSpecs[kubeflowv1.PyTorchJobReplicaTypeWorker].Template.Spec.Containers[0],
+		req, string(kubeflowv1.PyTorchJobReplicaTypeWorker), trainConfig, trainDetail, totalReplicas); err != nil {
 		zap.S().Errorf("[Kubeflow Template] Failed to set Worker environment variables: %v", err)
 		return fmt.Errorf("failed to set Worker environment variables: %w", err)
 	}
@@ -164,8 +167,11 @@ func BuildPyTorchJobTemplate(req *pb.CreateFinetunesTaskRequest,
 	)
 	job.ObjectMeta = *jobObjectMeta
 
+	// 4-0 calculate total replicas
+	totalReplicas := crdinternal.CalculateNodeTotal(req.GetRuntimeConfig())
+
 	// 4-1 Fill spec.pytorchReplicaSpecs.Worker
-	if err := buildWorkerReplicaSpec(&job, req, trainDetail, trainConfig, machineModel); err != nil {
+	if err := buildWorkerReplicaSpec(&job, req, trainDetail, trainConfig, machineModel, totalReplicas); err != nil {
 		return nil, err
 	}
 
@@ -174,7 +180,7 @@ func BuildPyTorchJobTemplate(req *pb.CreateFinetunesTaskRequest,
 		job.Spec.PyTorchReplicaSpecs[kubeflowv1.PyTorchJobReplicaTypeMaster] = nil
 	} else {
 		// 4 Fill spec.pytorchReplicaSpecs.Master
-		if err := buildMasterReplicaSpec(&job, req, trainDetail, trainConfig, machineModel); err != nil {
+		if err := buildMasterReplicaSpec(&job, req, trainDetail, trainConfig, machineModel, totalReplicas); err != nil {
 			return nil, err
 		}
 	}
