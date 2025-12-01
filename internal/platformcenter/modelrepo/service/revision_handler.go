@@ -1077,10 +1077,7 @@ func (s *ModelRepoService) checkListModelRevisionsPermissions(
 	orgUUID, projectUUID types.UUID,
 	inManagementMode bool,
 ) error {
-	// 非管理模式时允许 orgUUID 和 projectUUID 为空
-	requireOrg := !inManagementMode && !orgUUID.IsEmpty()
-	requireProject := !inManagementMode && !projectUUID.IsEmpty()
-	return s.checkUserMembership(userID, orgUUID, projectUUID, requireOrg, requireProject, inManagementMode)
+	return s.checkUserMembership(userID, orgUUID, projectUUID, inManagementMode)
 }
 
 // checkCreateModelRevisionPermissions 检查 CreateModelRevision 权限
@@ -1091,7 +1088,7 @@ func (s *ModelRepoService) checkCreateModelRevisionPermissions(
 	orgUUID, projectUUID types.UUID,
 	inManagementMode bool,
 ) error {
-	return s.checkUserMembership(userID, orgUUID, projectUUID, true, true, inManagementMode)
+	return s.checkUserMembership(userID, orgUUID, projectUUID, inManagementMode)
 }
 
 // checkRedownloadRevisionPermissions 检查 RedownloadRevision 权限
@@ -1102,7 +1099,7 @@ func (s *ModelRepoService) checkRedownloadRevisionPermissions(
 	orgUUID, projectUUID types.UUID,
 	inManagementMode bool,
 ) error {
-	return s.checkUserMembership(userID, orgUUID, projectUUID, true, true, inManagementMode)
+	return s.checkUserMembership(userID, orgUUID, projectUUID, inManagementMode)
 }
 
 // checkGetModelRevisionPermissions 检查 GetModelRevision 权限
@@ -1113,10 +1110,7 @@ func (s *ModelRepoService) checkGetModelRevisionPermissions(
 	orgUUID, projectUUID types.UUID,
 	inManagementMode bool,
 ) error {
-	// 非管理模式时允许 orgUUID 和 projectUUID 为空
-	requireOrg := !inManagementMode && !orgUUID.IsEmpty()
-	requireProject := !inManagementMode && !projectUUID.IsEmpty()
-	return s.checkUserMembership(userID, orgUUID, projectUUID, requireOrg, requireProject, inManagementMode)
+	return s.checkUserMembership(userID, orgUUID, projectUUID, inManagementMode)
 }
 
 // checkBatchDeleteModelRevisionsPermissions 检查 BatchDeleteModelRevisions 权限
@@ -1127,7 +1121,7 @@ func (s *ModelRepoService) checkBatchDeleteModelRevisionsPermissions(
 	orgUUID, projectUUID types.UUID,
 	inManagementMode bool,
 ) error {
-	return s.checkUserMembership(userID, orgUUID, projectUUID, true, true, inManagementMode)
+	return s.checkUserMembership(userID, orgUUID, projectUUID, inManagementMode)
 }
 
 // checkShareModelRevisionSourcePermissions 检查 ShareModelRevision 源区域权限
@@ -1138,7 +1132,7 @@ func (s *ModelRepoService) checkShareModelRevisionSourcePermissions(
 	orgUUID, projectUUID types.UUID,
 	inManagementMode bool,
 ) error {
-	return s.checkUserMembership(userID, orgUUID, projectUUID, true, false, inManagementMode)
+	return s.checkUserMembership(userID, orgUUID, projectUUID, inManagementMode)
 }
 
 // checkShareModelRevisionTargetPermissions 检查 ShareModelRevision 目标区域权限
@@ -1149,9 +1143,7 @@ func (s *ModelRepoService) checkShareModelRevisionTargetPermissions(
 	orgUUID, projectUUID types.UUID,
 	inManagementMode bool,
 ) error {
-	// 如果orgUUID为空，不要求组织权限
-	requireOrg := !orgUUID.IsEmpty()
-	return s.checkUserMembership(userID, orgUUID, projectUUID, requireOrg, false, inManagementMode)
+	return s.checkUserMembership(userID, orgUUID, projectUUID, inManagementMode)
 }
 
 // checkUpdateModelRevisionReadmePermissions 检查 UpdateModelRevisionReadme 权限
@@ -1162,7 +1154,7 @@ func (s *ModelRepoService) checkUpdateModelRevisionReadmePermissions(
 	orgUUID, projectUUID types.UUID,
 	inManagementMode bool,
 ) error {
-	return s.checkUserMembership(userID, orgUUID, projectUUID, true, true, inManagementMode)
+	return s.checkUserMembership(userID, orgUUID, projectUUID, inManagementMode)
 }
 
 // checkBatchGetModelRevisionQuotaUsagesPermissions 检查 BatchGetModelRevisionQuotaUsages 权限
@@ -1185,7 +1177,7 @@ func (s *ModelRepoService) checkBatchPreCheckRevisionInfoPermissions(
 	orgUUID, projectUUID types.UUID,
 	inManagementMode bool,
 ) error {
-	return s.checkUserMembership(userID, orgUUID, projectUUID, false, false, inManagementMode)
+	return s.checkUserMembership(userID, orgUUID, projectUUID, inManagementMode)
 }
 
 // CompleteUpload 完成手动上传

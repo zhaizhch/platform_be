@@ -88,8 +88,10 @@ func (m *mockAuthClient) IsOrganizationMember(
 	userID int64,
 	organizationID types.UUID,
 	failOnNonActive bool,
+	inManagementMode bool,
 ) (bool, error) {
 	_ = failOnNonActive
+	_ = inManagementMode
 	// 模拟：userID 100 是 orgID 的成员
 	if userID == 100 && organizationID.String() == "00000000-0000-0000-0000-000000000001" {
 		return true, nil
@@ -101,8 +103,9 @@ func (m *mockAuthClient) IsOrganizationMember(
 	return false, nil
 }
 
-func (m *mockAuthClient) IsProjectMember(userID int64, projectID types.UUID, failOnNonActive bool) (bool, error) {
+func (m *mockAuthClient) IsProjectMember(userID int64, projectID types.UUID, failOnNonActive bool, inManagementMode bool) (bool, error) {
 	_ = failOnNonActive
+	_ = inManagementMode
 	// 模拟：userID 100 是 projectID 的成员
 	if userID == 100 && projectID.String() == "00000000-0000-0000-0000-000000000002" {
 		return true, nil
@@ -285,31 +288,25 @@ func TestModelRepoService_checkUserMembership(t *testing.T) {
 		userID           int64
 		orgUUID          types.UUID
 		projectUUID      types.UUID
-		requireOrg       bool
-		requireProject   bool
 		inManagementMode bool
 		expectedError    codes.ErrorCode
 		expectedMsg      string
 		shouldSucceed    bool
 	}{
-		// 管理模式测试
+		// 管理模式测试（已废弃，不再跳过检查）
 		{
-			name:             "管理模式：跳过所有检查，即使参数不完整",
+			name:             "管理模式：仍然检查成员关系（如果ID不为空）",
 			userID:           100,
 			orgUUID:          types.UUID{},
 			projectUUID:      types.UUID{},
-			requireOrg:       true,
-			requireProject:   true,
 			inManagementMode: true,
 			shouldSucceed:    true,
 		},
 		{
-			name:             "管理模式：跳过所有检查，即使不是成员",
-			userID:           999,
+			name:             "管理模式：仍然检查成员关系（如果ID不为空）",
+			userID:           100,
 			orgUUID:          types.MustParseUUID("00000000-0000-0000-0000-000000000001"),
 			projectUUID:      types.MustParseUUID("00000000-0000-0000-0000-000000000002"),
-			requireOrg:       true,
-			requireProject:   true,
 			inManagementMode: true,
 			shouldSucceed:    true,
 		},
@@ -319,8 +316,6 @@ func TestModelRepoService_checkUserMembership(t *testing.T) {
 			userID:           0,
 			orgUUID:          types.UUID{},
 			projectUUID:      types.UUID{},
-			requireOrg:       false,
-			requireProject:   false,
 			inManagementMode: false,
 			expectedError:    codes.InvalidArguments,
 			expectedMsg:      "userID cannot be empty",
@@ -331,56 +326,25 @@ func TestModelRepoService_checkUserMembership(t *testing.T) {
 			userID:           -1,
 			orgUUID:          types.UUID{},
 			projectUUID:      types.UUID{},
-			requireOrg:       false,
-			requireProject:   false,
 			inManagementMode: false,
 			expectedError:    codes.InvalidArguments,
 			expectedMsg:      "userID cannot be empty",
 			shouldSucceed:    false,
 		},
-		// requireOrg 测试
+		// ID为空时跳过检查测试
 		{
-			name:             "失败：requireOrg=true但orgUUID为空",
+			name:             "成功：orgUUID为空，跳过组织检查",
 			userID:           100,
 			orgUUID:          types.UUID{},
 			projectUUID:      types.UUID{},
-			requireOrg:       true,
-			requireProject:   false,
-			inManagementMode: false,
-			expectedError:    codes.InvalidArguments,
-			expectedMsg:      "organizationID cannot be empty",
-			shouldSucceed:    false,
-		},
-		{
-			name:             "成功：requireOrg=false，orgUUID为空",
-			userID:           100,
-			orgUUID:          types.UUID{},
-			projectUUID:      types.UUID{},
-			requireOrg:       false,
-			requireProject:   false,
 			inManagementMode: false,
 			shouldSucceed:    true,
 		},
-		// requireProject 测试
 		{
-			name:             "失败：requireProject=true但projectUUID为空",
+			name:             "成功：projectUUID为空，跳过项目检查",
 			userID:           100,
 			orgUUID:          types.UUID{},
 			projectUUID:      types.UUID{},
-			requireOrg:       false,
-			requireProject:   true,
-			inManagementMode: false,
-			expectedError:    codes.InvalidArguments,
-			expectedMsg:      "projectUUID cannot be empty",
-			shouldSucceed:    false,
-		},
-		{
-			name:             "成功：requireProject=false，projectUUID为空",
-			userID:           100,
-			orgUUID:          types.UUID{},
-			projectUUID:      types.UUID{},
-			requireOrg:       false,
-			requireProject:   false,
 			inManagementMode: false,
 			shouldSucceed:    true,
 		},
@@ -390,8 +354,6 @@ func TestModelRepoService_checkUserMembership(t *testing.T) {
 			userID:           100,
 			orgUUID:          types.MustParseUUID("00000000-0000-0000-0000-000000000001"),
 			projectUUID:      types.UUID{},
-			requireOrg:       false,
-			requireProject:   false,
 			inManagementMode: false,
 			shouldSucceed:    true,
 		},
@@ -400,8 +362,6 @@ func TestModelRepoService_checkUserMembership(t *testing.T) {
 			userID:           999,
 			orgUUID:          types.MustParseUUID("00000000-0000-0000-0000-000000000001"),
 			projectUUID:      types.UUID{},
-			requireOrg:       false,
-			requireProject:   false,
 			inManagementMode: false,
 			expectedError:    codes.PermissionDenied,
 			expectedMsg:      "is not a member of organization",
@@ -412,8 +372,6 @@ func TestModelRepoService_checkUserMembership(t *testing.T) {
 			userID:           200,
 			orgUUID:          types.MustParseUUID("00000000-0000-0000-0000-000000000001"),
 			projectUUID:      types.UUID{},
-			requireOrg:       false,
-			requireProject:   false,
 			inManagementMode: false,
 			expectedError:    codes.PermissionDenied,
 			expectedMsg:      "failed to check organization membership",
@@ -425,8 +383,6 @@ func TestModelRepoService_checkUserMembership(t *testing.T) {
 			userID:           100,
 			orgUUID:          types.UUID{},
 			projectUUID:      types.MustParseUUID("00000000-0000-0000-0000-000000000002"),
-			requireOrg:       false,
-			requireProject:   false,
 			inManagementMode: false,
 			shouldSucceed:    true,
 		},
@@ -435,8 +391,6 @@ func TestModelRepoService_checkUserMembership(t *testing.T) {
 			userID:           999,
 			orgUUID:          types.UUID{},
 			projectUUID:      types.MustParseUUID("00000000-0000-0000-0000-000000000002"),
-			requireOrg:       false,
-			requireProject:   false,
 			inManagementMode: false,
 			expectedError:    codes.PermissionDenied,
 			expectedMsg:      "is not a member of project",
@@ -447,8 +401,6 @@ func TestModelRepoService_checkUserMembership(t *testing.T) {
 			userID:           200,
 			orgUUID:          types.UUID{},
 			projectUUID:      types.MustParseUUID("00000000-0000-0000-0000-000000000002"),
-			requireOrg:       false,
-			requireProject:   false,
 			inManagementMode: false,
 			expectedError:    codes.PermissionDenied,
 			expectedMsg:      "failed to check project membership",
@@ -456,44 +408,36 @@ func TestModelRepoService_checkUserMembership(t *testing.T) {
 		},
 		// 组合场景测试
 		{
-			name:             "成功：requireOrg=true, requireProject=true，用户都是成员",
+			name:             "成功：orgUUID和projectUUID都有值，用户都是成员",
 			userID:           100,
 			orgUUID:          types.MustParseUUID("00000000-0000-0000-0000-000000000001"),
 			projectUUID:      types.MustParseUUID("00000000-0000-0000-0000-000000000002"),
-			requireOrg:       true,
-			requireProject:   true,
 			inManagementMode: false,
 			shouldSucceed:    true,
 		},
 		{
-			name:             "失败：requireOrg=true, requireProject=true，用户不是组织成员",
+			name:             "失败：orgUUID和projectUUID都有值，用户不是组织成员",
 			userID:           999,
 			orgUUID:          types.MustParseUUID("00000000-0000-0000-0000-000000000001"),
 			projectUUID:      types.MustParseUUID("00000000-0000-0000-0000-000000000002"),
-			requireOrg:       true,
-			requireProject:   true,
 			inManagementMode: false,
 			expectedError:    codes.PermissionDenied,
 			expectedMsg:      "is not a member of organization",
 			shouldSucceed:    false,
 		},
 		{
-			name:             "成功：宽松模式，orgUUID和projectUUID都为空",
+			name:             "成功：orgUUID和projectUUID都为空，跳过所有检查",
 			userID:           100,
 			orgUUID:          types.UUID{},
 			projectUUID:      types.UUID{},
-			requireOrg:       false,
-			requireProject:   false,
 			inManagementMode: false,
 			shouldSucceed:    true,
 		},
 		{
-			name:             "成功：宽松模式，orgUUID和projectUUID都有值且用户都是成员",
+			name:             "成功：orgUUID和projectUUID都有值且用户都是成员",
 			userID:           100,
 			orgUUID:          types.MustParseUUID("00000000-0000-0000-0000-000000000001"),
 			projectUUID:      types.MustParseUUID("00000000-0000-0000-0000-000000000002"),
-			requireOrg:       false,
-			requireProject:   false,
 			inManagementMode: false,
 			shouldSucceed:    true,
 		},
@@ -514,8 +458,6 @@ func TestModelRepoService_checkUserMembership(t *testing.T) {
 				tt.userID,
 				tt.orgUUID,
 				tt.projectUUID,
-				tt.requireOrg,
-				tt.requireProject,
 				tt.inManagementMode,
 			)
 

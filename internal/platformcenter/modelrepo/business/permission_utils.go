@@ -892,28 +892,24 @@ func CheckModelAccessPermission(
 // 参数:
 //   - modelEntity: 模型实体
 //   - currentUserID: 当前用户ID
-//   - currentOrgUUID: 当前用户所属的组织UUID
-//   - currentProjectUUID: 当前用户所属的项目UUID
-//   - inManagementMode: 是否在管理模式
+//   - currentOrgUUID: 当前用户所属的组织UUID（可能为空）
+//   - currentProjectUUID: 当前用户所属的项目UUID（可能为空）
+//   - inManagementMode: 是否在管理模式，会传递到底层的权限检查接口
+//   - authClient: 权限客户端，用于检查用户是否属于模型的组织/项目
 //
 // 返回:
 //   - error: 归属检查失败时的错误信息
 //
 // 注意:
-//   - 在管理模式下，会跳过所有归属检查，因为管理模式下 org/project UUID 可能为空
-//   - 管理模式的权限检查应该通过其他权限检查函数来完成
+//   - 如果currentOrgUUID或currentProjectUUID为空，会检查用户是否属于模型的组织/项目
+//   - inManagementMode 参数会传递到底层的 IAM 权限检查接口
 func CheckModelBelongsTo(
 	modelEntity *domain.ModelEntity,
 	currentUserID int64,
 	currentOrgUUID, currentProjectUUID types.UUID,
 	inManagementMode bool,
+	authClient clients.AuthClient,
 ) error {
-	// 管理模式时跳过归属检查，因为管理模式 org/project id 会缺失
-	// 管理模式的权限检查应该通过其他权限检查函数来完成
-	if inManagementMode {
-		return nil
-	}
-
 	ownerType := types.OwnerType(modelEntity.OwnerType)
 
 	switch ownerType {
@@ -923,17 +919,17 @@ func CheckModelBelongsTo(
 
 	case types.OwnerTypeOrganization:
 		// 组织级共享模型：只检查组织归属
-		if err := checkOrganizationBelonging(modelEntity, currentOrgUUID); err != nil {
+		if err := checkOrganizationBelonging(modelEntity, currentUserID, currentOrgUUID, authClient, inManagementMode); err != nil {
 			return err
 		}
 		return nil
 
 	case types.OwnerTypeProject:
 		// 项目级共享模型：先检查项目归属，再检查组织归属
-		if err := checkProjectBelonging(modelEntity, currentProjectUUID); err != nil {
+		if err := checkProjectBelonging(modelEntity, currentUserID, currentProjectUUID, authClient, inManagementMode); err != nil {
 			return err
 		}
-		if err := checkOrganizationBelonging(modelEntity, currentOrgUUID); err != nil {
+		if err := checkOrganizationBelonging(modelEntity, currentUserID, currentOrgUUID, authClient, inManagementMode); err != nil {
 			return err
 		}
 		return nil
@@ -943,10 +939,10 @@ func CheckModelBelongsTo(
 		if err := checkOwnerBelonging(modelEntity, currentUserID); err != nil {
 			return err
 		}
-		if err := checkProjectBelonging(modelEntity, currentProjectUUID); err != nil {
+		if err := checkProjectBelonging(modelEntity, currentUserID, currentProjectUUID, authClient, inManagementMode); err != nil {
 			return err
 		}
-		if err := checkOrganizationBelonging(modelEntity, currentOrgUUID); err != nil {
+		if err := checkOrganizationBelonging(modelEntity, currentUserID, currentOrgUUID, authClient, inManagementMode); err != nil {
 			return err
 		}
 		return nil
@@ -962,7 +958,17 @@ func CheckModelBelongsTo(
 }
 
 // checkOrganizationBelonging 检查组织归属
-func checkOrganizationBelonging(modelEntity *domain.ModelEntity, currentOrgUUID types.UUID) error {
+// 如果模型的组织ID为空，返回错误
+// 如果当前用户的组织ID为空，检查用户是否属于模型的组织
+// 如果两者都不为空，检查是否匹配
+func checkOrganizationBelonging(
+	modelEntity *domain.ModelEntity,
+	currentUserID int64,
+	currentOrgUUID types.UUID,
+	authClient clients.AuthClient,
+	inManagementMode bool,
+) error {
+	// 如果模型的组织ID为空，返回错误
 	if modelEntity.OrganizationID == nil {
 		return commonerrors.NewRPCErrorf(
 			codes.PermissionDenied,
@@ -970,14 +976,37 @@ func checkOrganizationBelonging(modelEntity *domain.ModelEntity, currentOrgUUID 
 		)
 	}
 
+	modelOrgUUID := *modelEntity.OrganizationID
+
+	// 如果当前用户的组织ID为空，检查用户是否属于模型的组织
 	if currentOrgUUID.IsEmpty() {
-		return commonerrors.NewRPCErrorf(
-			codes.PermissionDenied,
-			"current user organization id is empty",
-		)
+		if authClient == nil {
+			return commonerrors.NewRPCErrorf(
+				codes.UnknownInternalError,
+				"auth client is not configured",
+			)
+		}
+		isOrgMember, err := authClient.IsOrganizationMember(currentUserID, modelOrgUUID, true, inManagementMode)
+		if err != nil {
+			return commonerrors.NewRPCErrorf(
+				codes.PermissionDenied,
+				"failed to check organization membership: %v",
+				err,
+			)
+		}
+		if !isOrgMember {
+			return commonerrors.NewRPCErrorf(
+				codes.PermissionDenied,
+				"user %d is not a member of organization %s",
+				currentUserID,
+				modelOrgUUID.String(),
+			)
+		}
+		return nil
 	}
 
-	if *modelEntity.OrganizationID != currentOrgUUID {
+	// 如果组织ID不匹配，返回错误
+	if modelOrgUUID != currentOrgUUID {
 		return commonerrors.NewRPCErrorf(
 			codes.PermissionDenied,
 			"model does not belong to your organization",
@@ -988,7 +1017,17 @@ func checkOrganizationBelonging(modelEntity *domain.ModelEntity, currentOrgUUID 
 }
 
 // checkProjectBelonging 检查项目归属
-func checkProjectBelonging(modelEntity *domain.ModelEntity, currentProjectUUID types.UUID) error {
+// 如果模型的项目ID为空，返回错误
+// 如果当前用户的项目ID为空，检查用户是否属于模型的项目
+// 如果两者都不为空，检查是否匹配
+func checkProjectBelonging(
+	modelEntity *domain.ModelEntity,
+	currentUserID int64,
+	currentProjectUUID types.UUID,
+	authClient clients.AuthClient,
+	inManagementMode bool,
+) error {
+	// 如果模型的项目ID为空，返回错误
 	if modelEntity.ProjectID == nil {
 		return commonerrors.NewRPCErrorf(
 			codes.PermissionDenied,
@@ -996,14 +1035,37 @@ func checkProjectBelonging(modelEntity *domain.ModelEntity, currentProjectUUID t
 		)
 	}
 
+	modelProjectUUID := *modelEntity.ProjectID
+
+	// 如果当前用户的项目ID为空，检查用户是否属于模型的项目
 	if currentProjectUUID.IsEmpty() {
-		return commonerrors.NewRPCErrorf(
-			codes.PermissionDenied,
-			"current user project id is empty",
-		)
+		if authClient == nil {
+			return commonerrors.NewRPCErrorf(
+				codes.UnknownInternalError,
+				"auth client is not configured",
+			)
+		}
+		isProjectMember, err := authClient.IsProjectMember(currentUserID, modelProjectUUID, true, inManagementMode)
+		if err != nil {
+			return commonerrors.NewRPCErrorf(
+				codes.PermissionDenied,
+				"failed to check project membership: %v",
+				err,
+			)
+		}
+		if !isProjectMember {
+			return commonerrors.NewRPCErrorf(
+				codes.PermissionDenied,
+				"user %d is not a member of project %s",
+				currentUserID,
+				modelProjectUUID.String(),
+			)
+		}
+		return nil
 	}
 
-	if *modelEntity.ProjectID != currentProjectUUID {
+	// 如果项目ID不匹配，返回错误
+	if modelProjectUUID != currentProjectUUID {
 		return commonerrors.NewRPCErrorf(
 			codes.PermissionDenied,
 			"model does not belong to your project",
@@ -1014,8 +1076,7 @@ func checkProjectBelonging(modelEntity *domain.ModelEntity, currentProjectUUID t
 }
 
 // checkOwnerBelonging 检查所有者归属
-// 注意：此函数只会在非管理模式下被调用（CheckModelBelongsTo 在管理模式下会提前返回）
-// 因此只需要检查所有者是否匹配，不匹配则拒绝访问
+// 检查模型的所有者是否与当前用户匹配
 func checkOwnerBelonging(modelEntity *domain.ModelEntity, currentUserID int64) error {
 	if modelEntity.OwnerID == nil {
 		return commonerrors.NewRPCErrorf(

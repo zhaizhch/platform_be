@@ -244,20 +244,27 @@ type AuthClient interface {
 	//   - userID: 用户ID
 	//   - projectID: 项目ID
 	//   - failOnNonActive: 是否在非活跃项目时失败
+	//   - inManagementMode: 是否在管理模式
 	// 返回:
 	//   - bool: 是否是项目成员
 	//   - error: 错误信息，如果成功则为nil
-	IsProjectMember(userID int64, projectID types.UUID, failOnNonActive bool) (bool, error)
+	IsProjectMember(userID int64, projectID types.UUID, failOnNonActive bool, inManagementMode bool) (bool, error)
 
 	// IsOrganizationMember 检查用户是否是组织成员
 	// 参数:
 	//   - userID: 用户ID
 	//   - organizationID: 组织ID
 	//   - failOnNonActive: 是否在非活跃组织时失败
+	//   - inManagementMode: 是否在管理模式
 	// 返回:
 	//   - bool: 是否是组织成员
 	//   - error: 错误信息，如果成功则为nil
-	IsOrganizationMember(userID int64, organizationID types.UUID, failOnNonActive bool) (bool, error)
+	IsOrganizationMember(
+		userID int64,
+		organizationID types.UUID,
+		failOnNonActive bool,
+		inManagementMode bool,
+	) (bool, error)
 
 	// GetUserOrganizationsWithPermission 获取用户有指定权限的组织列表
 	// 参数:

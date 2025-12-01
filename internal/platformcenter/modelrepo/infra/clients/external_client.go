@@ -195,9 +195,13 @@ func (c *realExternalClient) GetOrgUnitsUserHasPermission(
 }
 
 // IsProjectMember 检查用户是否是项目成员
-func (c *realExternalClient) IsProjectMember(userID int64, projectID types.UUID, failOnNonActive bool) (bool, error) {
+func (c *realExternalClient) IsProjectMember(
+	userID int64,
+	projectID types.UUID,
+	failOnNonActive bool,
+	inManagementMode bool,
+) (bool, error) {
 	// 构造请求参数
-	inManagementMode := false
 	permissions := []apiauth.VerifyPermissionItem{
 		{
 			OrgUnit: apipm.OrgUnit{
@@ -218,9 +222,9 @@ func (c *realExternalClient) IsOrganizationMember(
 	userID int64,
 	organizationID types.UUID,
 	failOnNonActive bool,
+	inManagementMode bool,
 ) (bool, error) {
 	// 构造请求参数
-	inManagementMode := false
 	permissions := []apiauth.VerifyPermissionItem{
 		{
 			OrgUnit: apipm.OrgUnit{

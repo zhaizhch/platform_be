@@ -72,10 +72,12 @@ func (m *mockAuthClientForCheckModelAccessPermission) IsOrganizationMember(
 	userID int64,
 	organizationID types.UUID,
 	failOnNonActive bool,
+	inManagementMode bool,
 ) (bool, error) {
 	_ = userID
 	_ = organizationID
 	_ = failOnNonActive
+	_ = inManagementMode
 	return false, nil
 }
 
@@ -83,10 +85,12 @@ func (m *mockAuthClientForCheckModelAccessPermission) IsProjectMember(
 	userID int64,
 	projectID types.UUID,
 	failOnNonActive bool,
+	inManagementMode bool,
 ) (bool, error) {
 	_ = userID
 	_ = projectID
 	_ = failOnNonActive
+	_ = inManagementMode
 	return false, nil
 }
 
@@ -554,12 +558,15 @@ func TestCheckModelBelongsTo(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			// 创建一个简单的 mock authClient，默认返回 false（不是成员）
+			mockAuthClient := &mockAuthClientForCheckModelAccessPermission{}
 			err := CheckModelBelongsTo(
 				tt.modelEntity,
 				tt.currentUserID,
 				tt.currentOrgUUID,
 				tt.currentProjectUUID,
 				tt.inManagementMode,
+				mockAuthClient,
 			)
 
 			if tt.expectedError {
@@ -588,12 +595,14 @@ func TestCheckModelBelongsTo_EdgeCases(t *testing.T) {
 			}
 		}()
 
+		mockAuthClient := &mockAuthClientForCheckModelAccessPermission{}
 		CheckModelBelongsTo(
 			nil, // nil modelEntity
 			12345,
 			types.NewUUID(),
 			types.NewUUID(),
 			false,
+			mockAuthClient,
 		)
 	})
 
@@ -607,12 +616,14 @@ func TestCheckModelBelongsTo_EdgeCases(t *testing.T) {
 			OrganizationID: &emptyUUID,
 		}
 
+		mockAuthClient := &mockAuthClientForCheckModelAccessPermission{}
 		err := CheckModelBelongsTo(
 			modelEntity,
 			12345,
 			emptyUUID, // 当前用户组织UUID也为空
 			validUUID,
 			false,
+			mockAuthClient,
 		)
 
 		assert.Error(t, err, "空UUID应该返回错误")
@@ -637,6 +648,7 @@ func TestCheckModelBelongsTo_Integration(t *testing.T) {
 			OrganizationID: &orgUUID,
 		}
 
+		mockAuthClient := &mockAuthClientForCheckModelAccessPermission{}
 		// 场景1：所有权限都匹配
 		err := CheckModelBelongsTo(
 			modelEntity,
@@ -644,6 +656,7 @@ func TestCheckModelBelongsTo_Integration(t *testing.T) {
 			orgUUID,     // 匹配组织
 			projectUUID, // 匹配项目
 			false,
+			mockAuthClient,
 		)
 		assert.NoError(t, err, "所有权限都匹配应该允许访问")
 
@@ -654,6 +667,7 @@ func TestCheckModelBelongsTo_Integration(t *testing.T) {
 			orgUUID,     // 匹配组织
 			projectUUID, // 匹配项目
 			true,        // 管理模式
+			mockAuthClient,
 		)
 		assert.NoError(t, err, "管理模式应该允许访问其他用户的模型")
 
@@ -664,6 +678,7 @@ func TestCheckModelBelongsTo_Integration(t *testing.T) {
 			orgUUID,     // 匹配组织
 			projectUUID, // 匹配项目
 			false,       // 非管理模式
+			mockAuthClient,
 		)
 		assert.Error(t, err, "非管理模式且所有者不匹配应该拒绝访问")
 		assert.Contains(t, err.Error(), "model does not belong to you")
@@ -677,6 +692,7 @@ func TestCheckModelBelongsTo_Integration(t *testing.T) {
 			OrganizationID: &orgUUID,
 		}
 
+		mockAuthClient := &mockAuthClientForCheckModelAccessPermission{}
 		// 项目不匹配，应该直接拒绝（不会检查组织）
 		err := CheckModelBelongsTo(
 			projectModel,
@@ -684,6 +700,7 @@ func TestCheckModelBelongsTo_Integration(t *testing.T) {
 			orgUUID,         // 组织匹配
 			types.NewUUID(), // 项目不匹配
 			false,
+			mockAuthClient,
 		)
 		assert.Error(t, err, "项目不匹配应该拒绝访问")
 		assert.Contains(t, err.Error(), "model does not belong to your project")
@@ -701,6 +718,7 @@ func TestCheckModelBelongsTo_Integration(t *testing.T) {
 			orgUUID,         // 组织匹配
 			types.NewUUID(), // 项目不匹配（但组织级模型不检查项目）
 			false,
+			mockAuthClient,
 		)
 		assert.NoError(t, err, "组织级模型只检查组织权限")
 	})
@@ -1074,12 +1092,14 @@ func BenchmarkCheckModelBelongsTo(b *testing.B) {
 
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
+		mockAuthClient := &mockAuthClientForCheckModelAccessPermission{}
 		CheckModelBelongsTo(
 			modelEntity,
 			userID,
 			orgUUID,
 			projectUUID,
 			false,
+			mockAuthClient,
 		)
 	}
 }
@@ -1263,10 +1283,12 @@ func (m *mockAuthClientForManagement) IsOrganizationMember(
 	userID int64,
 	organizationID types.UUID,
 	failOnNonActive bool,
+	inManagementMode bool,
 ) (bool, error) {
 	_ = userID
 	_ = organizationID
 	_ = failOnNonActive // 参数必须匹配接口签名，但在 mock 中未使用
+	_ = inManagementMode
 	return false, nil
 }
 
@@ -1274,10 +1296,12 @@ func (m *mockAuthClientForManagement) IsProjectMember(
 	userID int64,
 	projectID types.UUID,
 	failOnNonActive bool,
+	inManagementMode bool,
 ) (bool, error) {
 	_ = userID
 	_ = projectID
 	_ = failOnNonActive // 参数必须匹配接口签名，但在 mock 中未使用
+	_ = inManagementMode
 	return false, nil
 }
 

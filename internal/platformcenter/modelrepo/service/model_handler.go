@@ -1035,7 +1035,7 @@ func (s *ModelRepoService) checkListModelsPermissions(
 	orgUUID, projectUUID types.UUID,
 	inManagementMode bool,
 ) error {
-	return s.checkUserMembership(userID, orgUUID, projectUUID, false, false, inManagementMode)
+	return s.checkUserMembership(userID, orgUUID, projectUUID, inManagementMode)
 }
 
 // checkCreateModelPermissions 检查 CreateModel 权限
@@ -1046,7 +1046,7 @@ func (s *ModelRepoService) checkCreateModelPermissions(
 	orgUUID, projectUUID types.UUID,
 	inManagementMode bool,
 ) error {
-	return s.checkUserMembership(userID, orgUUID, projectUUID, true, true, inManagementMode)
+	return s.checkUserMembership(userID, orgUUID, projectUUID, inManagementMode)
 }
 
 // checkBatchDeleteModelsPermissions 检查 BatchDeleteModels 权限
@@ -1057,7 +1057,7 @@ func (s *ModelRepoService) checkBatchDeleteModelsPermissions(
 	orgUUID, projectUUID types.UUID,
 	inManagementMode bool,
 ) error {
-	return s.checkUserMembership(userID, orgUUID, projectUUID, true, true, inManagementMode)
+	return s.checkUserMembership(userID, orgUUID, projectUUID, inManagementMode)
 }
 
 // checkGetModelPermissions 检查 GetModel 权限
@@ -1070,7 +1070,7 @@ func (s *ModelRepoService) checkGetModelPermissions(
 	orgUUID, projectUUID types.UUID,
 	inManagementMode bool,
 ) error {
-	return s.checkUserMembership(userID, orgUUID, projectUUID, false, false, inManagementMode)
+	return s.checkUserMembership(userID, orgUUID, projectUUID, inManagementMode)
 }
 
 // checkUpdateModelPermissions 检查 UpdateModel 权限
@@ -1081,7 +1081,7 @@ func (s *ModelRepoService) checkUpdateModelPermissions(
 	orgUUID, projectUUID types.UUID,
 	inManagementMode bool,
 ) error {
-	return s.checkUserMembership(userID, orgUUID, projectUUID, true, true, inManagementMode)
+	return s.checkUserMembership(userID, orgUUID, projectUUID, inManagementMode)
 }
 
 // checkSetModelRecommendPermissions 检查 SetModelRecommend 权限
@@ -1127,7 +1127,7 @@ func (s *ModelRepoService) checkGetModelStatisticsPermissions(
 	orgUUID, projectUUID types.UUID,
 	inManagementMode bool,
 ) error {
-	return s.checkUserMembership(userID, orgUUID, projectUUID, false, false, inManagementMode)
+	return s.checkUserMembership(userID, orgUUID, projectUUID, inManagementMode)
 }
 
 // checkBatchGetModelUnitWithIDsPermissions 检查 BatchGetModelUnitWithIDs 权限
@@ -1138,7 +1138,7 @@ func (s *ModelRepoService) checkBatchGetModelUnitWithIDsPermissions(
 	orgUUID, projectUUID types.UUID,
 	inManagementMode bool,
 ) error {
-	return s.checkUserMembership(userID, orgUUID, projectUUID, false, false, inManagementMode)
+	return s.checkUserMembership(userID, orgUUID, projectUUID, inManagementMode)
 }
 
 // checkDeleteWithScopePermissions 检查 DeleteWithScope 权限

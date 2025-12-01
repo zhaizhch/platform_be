@@ -621,16 +621,13 @@ type UserContext struct {
 //   - userID: 用户ID
 //   - orgUUID: 组织UUID（可选，为空时不检查组织权限）
 //   - projectUUID: 项目UUID（可选，为空时不检查项目权限）
-//   - requireOrg: 是否要求组织ID不为空
-//   - requireProject: 是否要求项目ID不为空
-//   - inManagementMode: 是否处于管理模式，管理模式时跳过快速关系检查，由业务层的权限检查来控制
+//   - inManagementMode: 是否处于管理模式，会传递到底层的权限检查接口
 //
 // 返回:
 //   - error: 如果检查失败，返回相应的错误；否则返回nil
 func (s *ModelRepoService) checkUserMembership(
 	userID int64,
 	orgUUID, projectUUID types.UUID,
-	requireOrg, requireProject bool,
 	inManagementMode bool,
 ) error {
 	// 检查 userID 不可为空
@@ -638,21 +635,9 @@ func (s *ModelRepoService) checkUserMembership(
 		return errors.NewRPCErrorf(codes.InvalidArguments, "userID cannot be empty")
 	}
 
-	// 管理模式时跳过快速关系检查，因为管理模式 org/project id 会缺失
-	// 实际的权限控制由业务层的权限检查函数（如 checkModelAccessPermission）来控制
-	if inManagementMode {
-		return nil
-	}
-
-	// 检查组织权限
-	if requireOrg {
-		if orgUUID.IsEmpty() {
-			return errors.NewRPCErrorf(codes.InvalidArguments, "organizationID cannot be empty")
-		}
-	}
-
+	// 检查组织权限（如果组织ID不为空）
 	if !orgUUID.IsEmpty() {
-		isOrgMember, err := s.authClient.IsOrganizationMember(userID, orgUUID, true)
+		isOrgMember, err := s.authClient.IsOrganizationMember(userID, orgUUID, true, inManagementMode)
 		if err != nil {
 			return errors.NewRPCErrorf(codes.PermissionDenied, "failed to check organization membership: %v", err)
 		}
@@ -666,15 +651,9 @@ func (s *ModelRepoService) checkUserMembership(
 		}
 	}
 
-	// 检查项目权限
-	if requireProject {
-		if projectUUID.IsEmpty() {
-			return errors.NewRPCErrorf(codes.InvalidArguments, "projectUUID cannot be empty")
-		}
-	}
-
+	// 检查项目权限（如果项目ID不为空）
 	if !projectUUID.IsEmpty() {
-		isProjectMember, err := s.authClient.IsProjectMember(userID, projectUUID, true)
+		isProjectMember, err := s.authClient.IsProjectMember(userID, projectUUID, true, inManagementMode)
 		if err != nil {
 			return errors.NewRPCErrorf(codes.PermissionDenied, "failed to check project membership: %v", err)
 		}
@@ -699,7 +678,7 @@ func (s *ModelRepoService) checkUserMembership(
 //   - pmClient: 项目管理器客户端
 //   - orgUUID: 组织UUID，如果为空则只检查项目
 //   - projectUUID: 项目UUID，如果为空则只检查组织
-//   - inManagementMode: 是否为管理模式，管理模式时跳过检查
+//   - inManagementMode: 是否为管理模式（已废弃，不再跳过检查）
 //
 // 返回:
 //   - error: 如果组织单元不活跃或检查失败，返回相应错误
@@ -709,12 +688,6 @@ func checkOrgUnitActive(
 	orgUUID, projectUUID types.UUID,
 	inManagementMode bool,
 ) error {
-	// 管理模式时跳过检查，因为管理模式 org/project id 可能会缺失
-	// 实际的权限控制由业务层的权限检查函数来控制
-	if inManagementMode {
-		return nil
-	}
-
 	// 如果组织ID和项目ID都为空，跳过检查（平台模型场景）
 	// 平台模型不需要组织或项目上下文，权限检查在业务层完成
 	if orgUUID.IsEmpty() && projectUUID.IsEmpty() {
