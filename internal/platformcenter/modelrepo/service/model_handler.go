@@ -1060,3 +1060,91 @@ func (s *ModelRepoService) checkDeleteWithScopePermissions(ctx context.Context) 
 	trace.GetLogger(ctx).Infof("checkDeleteWithScopePermissions: TODO - implement service key permission check")
 	return nil
 }
+
+// CheckModelAccessPermission 检查用户是否有模型访问权限
+// 只检查模型归属和权限,不检查用户 membership 和组织项目是否 active
+// 这个接口的 header 里没有 org id 或 project id
+func (s *ModelRepoService) CheckModelAccessPermission(
+	ctx context.Context,
+	req *pb.CheckModelAccessPermissionRequest,
+) (*pb.CheckModelAccessPermissionResponse, error) {
+	// 第一步：参数验证
+	// 确保请求参数的完整性，防止空指针异常
+	if req == nil {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "request cannot be empty")
+	}
+
+	// 将请求头写入上下文，供业务层通过 HeaderFromContext 获取
+	if req.Header != nil {
+		ctx = types.WithHeader(ctx, req.Header)
+	} else {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "header is required")
+	}
+
+	// 第二步：获取用户信息
+	header, ok := types.HeaderFromContext(ctx)
+	if !ok {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
+	}
+
+	userID, _, _, traceID := types.GetHeaderInfo(header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+
+	if userID <= 0 {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "user id is required")
+	}
+
+	if req.ModelId == "" {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "model id is required")
+	}
+
+	trace.GetLogger(ctx).Infof("CheckModelAccessPermission: userID=%d, modelID=%s", userID, req.ModelId)
+
+	// 第三步：协议转换
+	// 将 gRPC protobuf 请求转换为内部 API 层请求结构
+	apiReq := &api.CheckModelAccessPermissionRequest{
+		ModelIdentifier: api.ModelIdentifier{
+			ModelID: req.ModelId,
+		},
+	}
+
+	// 第四步：业务处理
+	// 调用业务逻辑层进行模型访问权限检查
+	resp, err := s.modelBusiness.CheckModelAccessPermission(ctx, apiReq)
+	if err != nil {
+		// 检查是否已经是RPC Error
+		if errors.IsRPCError(err) {
+			return nil, err
+		}
+		// 如果不是RPC Error，包装成RPC Error
+		return nil, errors.NewRPCErrorf(
+			codes.ModelRepoFailOnDBOperations,
+			"failed to check model access permission: %v",
+			err,
+		)
+	}
+
+	// 第五步：响应转换
+	// 将业务层响应转换为 gRPC protobuf 响应格式
+	pbResp := &pb.CheckModelAccessPermissionResponse{
+		HasPermission: resp.HasPermission,
+	}
+
+	// 只有在有权限时才返回模型归属信息，避免信息泄露
+	if resp.HasPermission {
+		pbResp.OwnerType = convertAPIOwnerTypeToPB(resp.OwnerType)
+
+		// 直接赋值三个 id，因为存入时就是按 type 存的
+		if resp.OrganizationID != nil {
+			pbResp.OrganizationId = resp.OrganizationID
+		}
+		if resp.ProjectID != nil {
+			pbResp.ProjectId = resp.ProjectID
+		}
+		if resp.UserID != nil {
+			pbResp.UserId = resp.UserID
+		}
+	}
+
+	return pbResp, nil
+}

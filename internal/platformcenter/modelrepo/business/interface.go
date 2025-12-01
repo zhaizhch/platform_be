@@ -19,6 +19,13 @@ type ModelBusiness interface {
 	// GetModel 根据ID获取模型
 	GetModel(ctx context.Context, req *api.GetModelRequest) (*api.GetModelResponse, error)
 
+	// CheckModelAccessPermission 检查模型访问权限
+	// 只检查模型归属和权限,不检查用户 membership 和组织项目是否 active
+	CheckModelAccessPermission(
+		ctx context.Context,
+		req *api.CheckModelAccessPermissionRequest,
+	) (*api.CheckModelAccessPermissionResponse, error)
+
 	// UpdateModel 更新模型
 	UpdateModel(ctx context.Context, req *api.UpdateModelRequest) error
 

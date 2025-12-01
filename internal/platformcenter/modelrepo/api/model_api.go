@@ -347,6 +347,20 @@ type GetModelRequest struct {
 	IncludeRevisions bool `json:"include_revisions"`
 }
 
+// CheckModelAccessPermissionRequest 检查模型访问权限请求
+type CheckModelAccessPermissionRequest struct {
+	ModelIdentifier
+}
+
+// CheckModelAccessPermissionResponse 检查模型访问权限响应
+type CheckModelAccessPermissionResponse struct {
+	HasPermission  bool      `json:"has_permission"`  // 是否有权限
+	OwnerType      OwnerType `json:"owner_type"`      // 模型的 owner type
+	OrganizationID *string   `json:"organization_id"` // 组织ID（如果有）
+	ProjectID      *string   `json:"project_id"`      // 项目ID（如果有）
+	UserID         *int64    `json:"user_id"`         // 用户ID（如果有）
+}
+
 // GetModelResponse 获取模型详情响应
 type GetModelResponse struct {
 	Model *Model `json:"model"`

@@ -156,4 +156,12 @@ service ModelService {
       body: "*"
     };
   }
+  
+  // 检查用户是否有模型访问权限
+  // 只检查模型归属和权限,不检查用户 membership 和组织项目是否 active
+  rpc CheckModelAccessPermission(CheckModelAccessPermissionRequest) returns (CheckModelAccessPermissionResponse) {
+    option (google.api.http) = {
+      get: "/api/v2/models/{model_id}:checkAccessPermission"
+    };
+  }
 }
