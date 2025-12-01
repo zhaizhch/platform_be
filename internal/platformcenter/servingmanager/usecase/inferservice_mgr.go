@@ -517,8 +517,9 @@ func (s *inferServiceMgr) processActiveInferService(
 			detail.RuntimeInfo = map[string]any(*task.RuntimeInstance.RuntimeInfo)
 		}
 
-		// 从运行时实例获取健康状态
-		inferService.HealthStatus = task.RuntimeInstance.HealthStatus
+		// 从运行时实例获取健康状态和端点URL
+		detail.HealthStatus = task.RuntimeInstance.HealthStatus
+		detail.EndpointURL = task.RuntimeInstance.EndpointURL
 	}
 
 	return detail, nil

@@ -64,6 +64,7 @@ message InferenceService {
   string updated_at = 16; // 更新时间
   string description = 17; // 描述
   int32 health_status = 18;     // 推理服务实例的健康状态
+  string endpoint_url = 19;     // 推理服务的实际访问端点URL
 }
 
 // InferenceServiceDetail 推理服务发布对象
@@ -127,6 +128,7 @@ message InUseModel {
   string created_at = 18; // 创建时间
   string updated_at = 19; // 更新时间
   string model_name = 20; // 模型名称
+  string endpoint_url = 21; // 推理服务的实际访问端点URL
 }
 
 // 批量删除推理服务发布请求

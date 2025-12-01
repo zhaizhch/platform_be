@@ -99,6 +99,7 @@ message ServingTaskInfo {
   string priority = 21;      // 任务优先级
   int32 health_status = 22;     // 健康状态
   string job_id = 23;        // 关联的Job ID
+  string endpoint_url = 24;    // 推理服务的实际访问端点URL
 }
 
 // ModelInfo 模型信息定义

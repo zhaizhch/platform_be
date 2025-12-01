@@ -70,7 +70,14 @@ class TestServiceManager:
         assert detail_body.service.project_name != "", f"项目级服务详情中project_name不应该为空: {detail_body.service.project_name}"
         assert hasattr(detail_body.service, "creator_name"), "项目级服务详情应该包含creator_name"
         assert detail_body.service.creator_name != "", f"项目级服务详情中creator_name不应该为空: {detail_body.service.creator_name}"
-        print(f"✅ 项目级服务详情检查通过 - 组织名: {detail_body.service.organization_name}, 项目名: {detail_body.service.project_name}, 创建者: {detail_body.service.creator_name}")
+        # 校验 health_status 和 endpoint_url 字段（通过_help_creating_task_with_instance创建的服务应该有实例）
+        assert hasattr(detail_body.service, "health_status"), "项目级服务详情应该包含health_status"
+        assert isinstance(detail_body.service.health_status, int), "health_status应该是整数类型"
+        assert 0 <= detail_body.service.health_status <= 3, f"health_status应该在0-3范围内，实际值: {detail_body.service.health_status}"
+        assert hasattr(detail_body.service, "endpoint_url"), "项目级服务详情应该包含endpoint_url"
+        assert isinstance(detail_body.service.endpoint_url, str), "endpoint_url应该是字符串类型"
+        assert detail_body.service.endpoint_url != "", f"项目级服务详情中endpoint_url不应该为空: {detail_body.service.endpoint_url}"
+        print(f"✅ 项目级服务详情检查通过 - 组织名: {detail_body.service.organization_name}, 项目名: {detail_body.service.project_name}, 创建者: {detail_body.service.creator_name}, health_status={detail_body.service.health_status}, endpoint_url={detail_body.service.endpoint_url}")
 
         # 测试2: 发布组织级服务
         serving_id_org = _help_creating_task_with_instance(
@@ -103,7 +110,14 @@ class TestServiceManager:
         assert detail_body.service.organization_name != "", f"组织级服务详情中organization_name不应该为空: {detail_body.service.organization_name}"
         assert hasattr(detail_body.service, "creator_name"), "组织级服务详情应该包含creator_name"
         assert detail_body.service.creator_name != "", f"组织级服务详情中creator_name不应该为空: {detail_body.service.creator_name}"
-        print(f"✅ 组织级服务详情检查通过 - 组织名: {detail_body.service.organization_name}, 创建者: {detail_body.service.creator_name}")
+        # 校验 health_status 和 endpoint_url 字段（通过_help_creating_task_with_instance创建的服务应该有实例）
+        assert hasattr(detail_body.service, "health_status"), "组织级服务详情应该包含health_status"
+        assert isinstance(detail_body.service.health_status, int), "health_status应该是整数类型"
+        assert 0 <= detail_body.service.health_status <= 3, f"health_status应该在0-3范围内，实际值: {detail_body.service.health_status}"
+        assert hasattr(detail_body.service, "endpoint_url"), "组织级服务详情应该包含endpoint_url"
+        assert isinstance(detail_body.service.endpoint_url, str), "endpoint_url应该是字符串类型"
+        assert detail_body.service.endpoint_url != "", f"组织级服务详情中endpoint_url不应该为空: {detail_body.service.endpoint_url}"
+        print(f"✅ 组织级服务详情检查通过 - 组织名: {detail_body.service.organization_name}, 创建者: {detail_body.service.creator_name}, health_status={detail_body.service.health_status}, endpoint_url={detail_body.service.endpoint_url}")
 
         # 测试3: 发布平台级服务
         serving_id_platform = _help_creating_task_with_instance(
@@ -133,7 +147,14 @@ class TestServiceManager:
         assert status == 200, f"查询平台级服务详情失败, 响应: {detail_body}"
         assert hasattr(detail_body.service, "creator_name"), "平台级服务详情应该包含creator_name"
         assert detail_body.service.creator_name != "", f"平台级服务详情中creator_name不应该为空: {detail_body.service.creator_name}"
-        print(f"✅ 平台级服务详情检查通过 - 创建者: {detail_body.service.creator_name}")
+        # 校验 health_status 和 endpoint_url 字段（通过_help_creating_task_with_instance创建的服务应该有实例）
+        assert hasattr(detail_body.service, "health_status"), "平台级服务详情应该包含health_status"
+        assert isinstance(detail_body.service.health_status, int), "health_status应该是整数类型"
+        assert 0 <= detail_body.service.health_status <= 3, f"health_status应该在0-3范围内，实际值: {detail_body.service.health_status}"
+        assert hasattr(detail_body.service, "endpoint_url"), "平台级服务详情应该包含endpoint_url"
+        assert isinstance(detail_body.service.endpoint_url, str), "endpoint_url应该是字符串类型"
+        assert detail_body.service.endpoint_url != "", f"平台级服务详情中endpoint_url不应该为空: {detail_body.service.endpoint_url}"
+        print(f"✅ 平台级服务详情检查通过 - 创建者: {detail_body.service.creator_name}, health_status={detail_body.service.health_status}, endpoint_url={detail_body.service.endpoint_url}")
 
         # 测试4: 重复发布相同任务（应该失败）
         status, _, res_body = client.post(
