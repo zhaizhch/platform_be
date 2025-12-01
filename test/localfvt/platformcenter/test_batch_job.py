@@ -758,7 +758,7 @@ class TestBatchJobService:
         assert res_body_check_second.job_id == non_final_job_id
 
     @pytest.mark.smoke
-    def test_create_job(self, ctx, platform_auth_headers):
+    def test_create_job_expert_mode(self, ctx, platform_auth_headers):
         """Test creating a batch job"""
         platformcenter = ctx.grpc_server("PlatformCenter")
         platformcenter.start()
@@ -853,3 +853,76 @@ class TestBatchJobService:
         assert res_body_detail.description == "Test create batch job description"
         assert res_body_detail.job_type == "infer_offline"
         assert len(res_body_detail.datasets_config) == 1
+
+    @pytest.mark.smoke
+    def test_create_job_low_code_mode(self, ctx, platform_auth_headers):
+        """Test creating a batch job"""
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        jobmanager = ctx.grpc_server("JobManagerServer")
+        jobmanager.start()
+
+        quotamanager = ctx.grpc_server("QuotaManagerServer")
+        quotamanager.start()
+
+        traincenter = ctx.grpc_server("TrainCenter")
+        traincenter.start()
+
+        client = traincenter.client(endpoint="restful")
+
+        # Prepare request header
+        basic_auth_header = header.get_basic_auth_header("testuser-8", "testuser-8")
+        headers = header.get_request_header(project=self.project_id, organization=self.organization)
+        headers.update(basic_auth_header)
+
+        # Create request body
+        create_request = {
+            "header": {
+                "user": {"id": self.user_id, "username": "testuser-8"},
+                "context": {"project_id": self.project_id, "organization_id": self.organization}
+            },
+            "job_name": "test_create_batch_job",
+            "description": "Test create batch job description",
+            "job_type": "infer_offline",
+            "datasets_config": [
+                {
+                    "id": "2eab4d84-7cfd-b474-4334-80e3447e7f4f",
+                    "name": "test_dataset",
+                    "rev": "d1e2f3a4-b5c6-7890-1234-567890123450"
+                }
+            ],
+            "model_config": [
+                {
+                    "id": "e95bc8dc-625b-4476-83e0-f405cbd76599",
+                    "name": "test_model",
+                    "rev": "33a1afa6-955e-44f2-bdfd-bd0cacb3be31"
+                },
+            ],
+            "runtime_config": {
+                "envs": {"key": "value"},
+                "queue_id": self.queue_id,
+                "priority": self.priority
+            },
+            "resource_config": {
+                "Worker": {
+                    "replica": 1,
+                    "priority": "high",
+                    "computing_resource_spec": {
+                        "accelerator_count": 1,
+                        "machine_model": "A100-2",
+                        "cpu_cores": 4,
+                        "host_mem_mib": 2048
+                    }
+                }
+            },
+            "is_expert_mode": False,
+            "input_data_type": "video",
+            "system_prompt": "You are a helpful assistant.",
+            "user_prompt": "Describe the content of the video."
+        }
+
+        # Test normal creation
+        status, _, res_body = client.post("/api/v2/batch-jobs", body=create_request, headers=headers)
+        print("Create batch job result: status={}, body={}".format(status, res_body))
+        assert status == 200

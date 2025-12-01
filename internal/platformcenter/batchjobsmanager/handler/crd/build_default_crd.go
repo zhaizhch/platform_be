@@ -18,8 +18,8 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
-// BuildTrainPyTorchJobTemplate builds PyTorchJob template
-func BuildTrainPyTorchJobTemplate(req *pb.CreateBatchJobRequest,
+// BuildOfflineInferPyTorchJobTemplate builds PyTorchJob template
+func BuildOfflineInferPyTorchJobTemplate(req *pb.CreateBatchJobRequest,
 	batchJob *entity.BatchJobsEntity,
 	originJob any,
 	machineModel *pbquota.PhysicalMachineModel,
@@ -55,11 +55,14 @@ func BuildTrainPyTorchJobTemplate(req *pb.CreateBatchJobRequest,
 		batchJob.JobID.String(), string(types.WorkloadTypeBatchInfer), kubeflowv1.PyTorchJobKind, "")
 	job.ObjectMeta = *jobObjectMeat
 
-	// Calculate nodeTotal first
+	// Calculate nodeTotal first, there is only one pod current version
 	// Fill Spec info
 	if err := processReplicaSpec(&job, req, batchJob, trainConfig, machineModel); err != nil {
 		return nil, err
 	}
+
+	// Overall strategy - if workerNum =1, only worker exists
+	job.Spec.PyTorchReplicaSpecs[kubeflowv1.PyTorchJobReplicaTypeMaster] = nil
 
 	// RunPolicy
 	if err := crd.BuildRunPolicy(&job.Spec.RunPolicy,
@@ -125,7 +128,7 @@ func buildReplicaSpec(
 		return fmt.Errorf("failed to set %s model mounts: %w", role, err)
 	}
 
-	if err := buildContainers(&templateSpec.Template.Spec.Containers[0], batchJob); err != nil {
+	if err := buildContainers(&templateSpec.Template.Spec.Containers[0], batchJob, req); err != nil {
 		zap.S().Errorf("[Kubeflow Template] Failed to set %s container: %v", role, err)
 		return fmt.Errorf("failed to set %s container: %w", role, err)
 	}

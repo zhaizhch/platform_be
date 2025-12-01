@@ -6,7 +6,7 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/runtime"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/entity"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/manager/crd"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/handler/crd"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/batchmanager"
 	pbquota "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
@@ -86,7 +86,7 @@ func BuildBatchJobCR(req *pb.CreateBatchJobRequest,
 		"train_framework": api.TrainFrameworkMap[kubeflowv1.PyTorchJobFrameworkName],
 		"job_type":        req.JobType,
 		"parallelism":     int32(4),
-		"runtime_name":    "", // 根据需要填充实际值
+		"runtime_name":    result.RunResult.RuntimeInfo.Name, // 根据需要填充实际值
 	}
 
 	// 构建模版
@@ -97,7 +97,7 @@ func BuildBatchJobCR(req *pb.CreateBatchJobRequest,
 	}
 
 	// 填充数据
-	pytorchJob, err := crd.BuildTrainPyTorchJobTemplate(req, result, job, machineModel)
+	pytorchJob, err := crd.BuildOfflineInferPyTorchJobTemplate(req, result, job, machineModel)
 	if err != nil {
 		zap.S().Errorf("Failed to build pytorch job template: %v", err)
 		return nil, err

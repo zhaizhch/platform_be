@@ -27,7 +27,7 @@ message CreateBatchJobRequest {
   // 任务类型, 当前支持类型: infer_offline (离线推理)
   string job_type = 13 [(validate.rules).string = {min_len: 1, max_len: 100}];
 
-  // 作业输入类型
+  // 作业输入类型 低代码使用
   string input_data_type = 14 [(validate.rules).string = {min_len: 1, max_len: 100, ignore_empty: true}];
 
   // 训练作业所使用的训练和测试数据集配置
@@ -50,6 +50,12 @@ message CreateBatchJobRequest {
 
   // 训练代码配置
   aipilot.v2.common.TrainCodeConfig train_code_config = 21;
+
+  // 系统提示 低代码使用
+  string system_prompt = 22 [(validate.rules).string = {min_len: 1, max_len: 255, ignore_empty: true}];
+
+  // 用户提示 低代码使用
+  string user_prompt = 23 [(validate.rules).string = {min_len: 1, max_len: 255, ignore_empty: true}];
 }
 
 // BatchJobDetailResponse 批处理任务详情响应

@@ -1,10 +1,16 @@
 package crd
 
 import (
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
+	"path/filepath"
 
+	"gitlab.bjuci.io/platform-be/internal/common/config"
+	"gitlab.bjuci.io/platform-be/internal/common/hierarchy"
 	crdCommnon "gitlab.bjuci.io/platform-be/internal/common/offlinejob/crd"
-	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/common/util"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/data"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/entity"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/batchmanager"
 
@@ -37,7 +43,10 @@ func buildModelAndDatasets(jobVolumes *[]corev1.Volume, jobVolumesMounts *[]core
 }
 
 // buildContainers modifies container image for batch jobs
-func buildContainers(jobContainer *corev1.Container, trainDetail *entity.BatchJobsEntity) error {
+func buildContainers(jobContainer *corev1.Container,
+	trainDetail *entity.BatchJobsEntity,
+	req *pb.CreateBatchJobRequest,
+) error {
 	if trainDetail == nil {
 		zap.S().Error("[Batch Job] trainDetail is nil")
 		return fmt.Errorf("trainDetail is nil")
@@ -48,7 +57,12 @@ func buildContainers(jobContainer *corev1.Container, trainDetail *entity.BatchJo
 	}
 
 	jobContainer.Image = trainDetail.RunResult.RuntimeInfo.Image
-	jobContainer.Command = []string{trainDetail.RunResult.RuntimeInfo.Launcher}
+	// 添加launcher命令
+	if req.GetIsExpertMode() {
+		jobContainer.Command = []string{"sh", "-c", trainDetail.RunResult.RuntimeInfo.Launcher}
+	} else {
+		jobContainer.Command = []string{trainDetail.RunResult.RuntimeInfo.Launcher}
+	}
 
 	return nil
 }
@@ -66,14 +80,18 @@ func buildEnv(
 	}
 
 	// 添加任务参数环境变量
-	jobParamsEnvVars := buildJobParamsEnvVars(trainDetail, role)
+	jobParamsEnvVars, err := buildJobParamsEnvVars(req, trainDetail, role)
+	if err != nil {
+		return err
+	}
 	jobContainer.Env = append(jobContainer.Env, jobParamsEnvVars...)
 
-	// 添加配置环境变量å
+	// 添加配置环境变量
 	// DL_WORK_DIR -- the path which contains the user code
 	jobContainer.Env = append(jobContainer.Env, corev1.EnvVar{
-		Name:  "DL_WORK_DIR",
-		Value: types.ModelResultWorkspacePath + trainDetail.RunResult.ModelRevisions[0].SourceName,
+		Name: "DL_WORK_DIR",
+		Value: filepath.Join(crdCommnon.Sep, hierarchy.WORKSPACE, req.GetHeader().GetUser().Username,
+			hierarchy.JobResultPath),
 	})
 
 	return nil
@@ -81,28 +99,77 @@ func buildEnv(
 
 // buildJobParamsEnvVars builds job parameters environment variables for batch jobs
 func buildJobParamsEnvVars(
+	req *pb.CreateBatchJobRequest,
 	trainDetail *entity.BatchJobsEntity,
 	role string,
-) []corev1.EnvVar {
+) ([]corev1.EnvVar, error) {
 	var envVars []corev1.EnvVar
 
 	envVars = append(envVars, []corev1.EnvVar{
 		{
-			Name:  "DL_USER_CMD",
-			Value: trainDetail.RunResult.RuntimeInfo.Launcher,
-		},
-		{
 			Name:  "DL_TRAIN_CODE",
 			Value: "BUILTIN-TRAINING",
 		},
-	}...)
-
-	envVars = append(envVars, []corev1.EnvVar{
 		{
 			Name:  "DL_JOB_ROLE",
 			Value: role,
 		},
 	}...)
 
-	return envVars
+	// 低代码模式
+	if !req.GetIsExpertMode() {
+		base64Str, err := buildDLJobParamsWithBase64(req, trainDetail)
+		if err != nil {
+			zap.S().Error("[Kubeflow Template] Failed to build DL_JOB_PARAMS", zap.Error(err))
+			return nil, fmt.Errorf("failed to build DL_JOB_PARAMS: %w", err)
+		}
+		cmd := fmt.Sprintf(config.GetConfig().Train.Runtime.InferCmd, req.GetInputDataType())
+
+		envVars = append(envVars, []corev1.EnvVar{
+			{
+				Name:  "DL_JOB_PARAMS",
+				Value: base64Str,
+			},
+			{
+				Name:  "DL_USER_CMD",
+				Value: cmd,
+			},
+		}...)
+	}
+
+	return envVars, nil
+}
+
+// buildDLJobParamsWithBase64 构建DL_JOB_PARAMS
+func buildDLJobParamsWithBase64(
+	req *pb.CreateBatchJobRequest,
+	batchJob *entity.BatchJobsEntity,
+) (string, error) {
+	// 构建JSON结构
+	_, _, inputPath, _ := util.ParseStorageURI(batchJob.RunResult.DatasetVersionInfo[0].StoragePath)
+	_, _, outputPath, _ := util.ParseStorageURI(batchJob.RunResult.Location)
+	params := map[string]any{
+		"input_path":  inputPath,
+		"output_path": outputPath,
+	}
+
+	if req.GetSystemPrompt() != "" {
+		params["system_prompt"] = req.GetSystemPrompt()
+	}
+
+	if req.GetInputDataType() != data.InferOfflineTypeList[0] &&
+		req.GetUserPrompt() != "" {
+		params["user_prompt"] = req.GetUserPrompt()
+	}
+
+	// 转换为JSON字符串
+	jsonData, err := json.Marshal(params)
+	if err != nil {
+		return "", fmt.Errorf("failed to marshal JSON: %w", err)
+	}
+
+	// 转换为Base64
+	base64Str := base64.StdEncoding.EncodeToString(jsonData)
+
+	return base64Str, nil
 }

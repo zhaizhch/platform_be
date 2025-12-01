@@ -16,51 +16,55 @@ import (
 )
 
 // CheckBatchJobParameters check train parameters
-func checkBatchJobParameters(batchJob *pb.CreateBatchJobRequest) error {
+func checkBatchJobParameters(request *pb.CreateBatchJobRequest) error {
 	// 1 验证 name
-	if err := offlinejob.CheckJobName(batchJob.GetJobName()); err != nil {
+	if err := offlinejob.CheckJobName(request.GetJobName()); err != nil {
 		return err
 	}
 
 	// 2 验证 job type
-	if err := checkJobType(batchJob.JobType); err != nil {
+	if err := checkJobType(request.JobType); err != nil {
 		return errors.New("invalid job type")
 	}
 
 	// 3 check model
-	if err := offlinejob.CheckResourceList(batchJob.GetModelConfig()); err != nil {
+	if err := offlinejob.CheckResourceList(request.GetModelConfig()); err != nil {
 		return fmt.Errorf("invalid model: %w", err)
 	}
 
+	// 低代码模式专属检查
+	if !request.GetIsExpertMode() && len(request.GetDatasetsConfig()) > 1 {
+		return errors.New("low-code mode only supports 1 dataset")
+	}
+	// 4 check datasets
+	if err := offlinejob.CheckResourceList(request.GetDatasetsConfig()); err != nil {
+		return fmt.Errorf("invalid dataset: %w", err)
+	}
+
 	// 5 专家模式
-	if batchJob.GetIsExpertMode() {
+	if request.GetIsExpertMode() {
 		// 1 check Image
-		if err := offlinejob.CheckResourceList([]*pbcommon.ResourceIdentifier{batchJob.GetImageConfig()}); err != nil {
+		if err := offlinejob.CheckResourceList([]*pbcommon.ResourceIdentifier{request.GetImageConfig()}); err != nil {
 			return fmt.Errorf("invalid image: %w", err)
 		}
 
-		// 2 check datasets
-		if err := offlinejob.CheckResourceList(batchJob.GetDatasetsConfig()); err != nil {
-			return fmt.Errorf("invalid dataset: %w", err)
-		}
-
-		// 3 check code
-		if err := offlinejob.CheckTrainCode(batchJob.GetTrainCodeConfig()); err != nil {
+		// 2 check code
+		if err := offlinejob.CheckTrainCode(request.GetTrainCodeConfig()); err != nil {
 			return fmt.Errorf("invalid code: %w", err)
 		}
 	}
 
 	// 6 资源
-	if batchJob.GetResourceConfig() == nil {
+	if request.GetResourceConfig() == nil {
 		return errors.New("invalid resource config")
 	}
 
-	if batchJob.GetResourceConfig()[string(kubeflowv1.PyTorchJobReplicaTypeWorker)].Replica > 1 {
+	if request.GetResourceConfig()[string(kubeflowv1.PyTorchJobReplicaTypeWorker)].Replica > 1 {
 		return errors.New("only 1 replica allowed")
 	}
 
 	// 7 runtime
-	if err := checkRunTime(batchJob.GetRuntimeConfig()); err != nil {
+	if err := checkRunTime(request.GetRuntimeConfig()); err != nil {
 		return fmt.Errorf("invalid runtime: %w", err)
 	}
 
