@@ -191,7 +191,7 @@ class TestIam:
         assert res_body.global_role_list[0].id == "11"
         assert res_body.global_role_list[0].name == "User"
         assert res_body.global_role_list[0].display_name == "平台用户"
-        print(f"创建用户成功！用户ID为：",res_body.user_id)
+        print(f"创建用户成功！用户ID为：", res_body.user_id)
 
         print(
             f"✅ 更新普通用户 testuser-13的全局角色为Admin和PlatformReportingAnalyst："
@@ -413,6 +413,7 @@ class TestIam:
         assert status == 200
         user_id_14 = res_body.user_id
         print("创建普通用户testuser-14成功，用户ID：", user_id_14)
+        print("res_body:", res_body)
 
         updateUserStatusRequest = {}
 
@@ -424,6 +425,8 @@ class TestIam:
         )
         assert status == 200
         print(f"禁用用户成功！")
+        print("res_body:", res_body)
+
 
         print(f"✅ 查询禁用后的testuser-14的status：")
         user_id_guest = 105
@@ -431,10 +434,11 @@ class TestIam:
             f"/api/v2/iam/users?user_name=testuser-14",
             headers=header_admin,
         )
-        print("res_body:", res_body)
         assert status == 200
         assert res_body.user_info_list[0].status == "disabled"
         print(f"查询成功！")
+        print("res_body:", res_body)
+
 
         print(f"✅ 更改禁用用户 testuser-14的phone：")
         update_user_body = {
@@ -450,6 +454,7 @@ class TestIam:
         )
         assert status == 200
         print(f"更新用户成功!")
+        print("res_body:", res_body)
 
         print(f"✅ 被禁用的用户 testuser-14登录：")
         header_user14 = header.get_basic_auth_header("testuser-14", "Test14!")
@@ -468,6 +473,7 @@ class TestIam:
         )
         assert status == 200
         print(f"解禁用户成功！")
+        print("res_body:", res_body)
 
         print(f"✅ 查询解禁后的testuser-14的status：")
         user_id_guest = 105
@@ -478,6 +484,7 @@ class TestIam:
         assert status == 200
         assert res_body.user_info_list[0].status == "active"
         print(f"查询成功！")
+        print("res_body:", res_body)
 
         print(f"✅ 解禁后的用户 testuser-14登录：")
         header_user14 = header.get_basic_auth_header("testuser-14", "Test14!")
@@ -487,6 +494,43 @@ class TestIam:
         )
         assert status == 200
         print(f"解禁后的用户可以正常使用系统！")
+
+        print(f"✅ 禁用用户admin：")
+        status, _, res_body = client.put(
+            f"/api/v2/iam/users/1/block",
+            body=updateUserStatusRequest,
+            headers=header_admin,
+        )
+        assert status == 403
+        print(f"不能禁用admin用户！")
+
+        print(f"✅ 禁用用户admin：")
+        status, _, res_body = client.put(
+            f"/api/v2/iam/users/1/unblock",
+            body=updateUserStatusRequest,
+            headers=header_admin,
+        )
+        assert status == 403
+        print(f"不能解禁admin用户！")
+
+        print(f"✅ 删除用户admin：")
+        status, _, res_body = client.delete(
+            f"/api/v2/iam/users/1",
+            headers=header_admin,
+        )
+        assert status == 403
+        print(f"不能删除admin用户！")
+
+        print(f"✅ 修改用户admin的全局角色：")
+        update_roles_body = {"role_id_list": [2]}
+        status, _, res_body = client.put(
+            f"/api/v2/iam/users/1/roles",
+            body=update_roles_body,
+            headers=header_admin,
+        )
+        assert status == 403
+        print(f"不能修改admin用户的全局角色！")
+
         print("=================测试用户禁用/解禁功能 End =================")
 
         print(f"=================组织管理员ViewUser权限测试 Start =================")
@@ -533,7 +577,6 @@ class TestIam:
         organizationID = res_body.id
         print(f"组织ID: {organizationID}")
 
-
         print(f"✅ [2] 组织管理员 testuser-1 查询用户列表：")
         request_header_user1 = header.get_request_header(organization=organizationID,in_management_mode=True)
         request_header_user1.update(header_user1)
@@ -543,7 +586,6 @@ class TestIam:
         )
         assert status == 200
         print(f"查询成功!")
-    
 
         # 添加平台普通用户user_id_13到组织内，角色为普通用户和组织报表分析员
         print(f"✅ [3] 组织管理员 testuser-1 添加组织内普通用户 testuser-15：")
@@ -552,7 +594,7 @@ class TestIam:
             "operation": "add",
             "member_roles_list": [{"user_id": user_id_13, "role_id_list": [4, 5]}],
         }
-        
+
         status, _, res_body = client.post(
             f"/api/v2/org-units/organizations/{organizationID}/members",
             body=add_member_data,

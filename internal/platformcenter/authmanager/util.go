@@ -167,3 +167,15 @@ func isSameOrHighLevelType(typeToCheck, typeBeChecked string) bool {
 
 	}
 }
+
+// CheckBuildInAdmin check if the user is built-in admin
+func (s *PlatformAuthService) CheckBuildInAdmin(id int64) error {
+	userDetail, err := s.iamService.GetUserDetail(id)
+	if err != nil {
+		return err
+	}
+	if userDetail != nil && userDetail.UserBasicInfo.Username == apicommon.AdminUsername {
+		return errors.NewRPCError(codes.PermissionDenied, "built-in admin cannot be operated")
+	}
+	return nil
+}
