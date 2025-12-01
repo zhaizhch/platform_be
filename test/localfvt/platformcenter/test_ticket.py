@@ -942,3 +942,140 @@ class TestTicketManagerStats:
 
         print(f"工单统计结果 - 总数: {stats_res.total}, 按类型: {stats_res.by_type}, 按状态: {stats_res.by_status}")
 
+    @pytest.mark.smoke
+    def test_create_model_import_ticket_with_ticket_id(self, ctx, platform_auth_headers):
+        """创建模型导入工单 - 指定参考工单ID和restart标记"""
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        quotamanager = ctx.grpc_server("QuotaManagerServer")
+        quotamanager.start()
+
+        client = platformcenter.client(endpoint="restful")
+
+        basic_auth_header = header.get_basic_auth_header("testuser-7","testuser-7")
+        headers = header.get_request_header(project="1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7",organization="f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6")
+        headers.update(basic_auth_header)
+
+        print("\n=== Step 1: Create Manual Upload Model ===")
+        manual_upload_request_body = {
+            "model_info": {
+                "name": "test-ticket-model-scenario1",
+                "type": "LLM",
+                "usage": "USAGE_CHAT",
+                "language": "CN_EN",
+                "frameworks": ["pytorch"],
+                "description": "测试场景1：创建模型时创建工单",
+                "readme": "# 测试模型",
+                "specs": {
+                    "max_context_length": 4096,
+                    "model_family": "DEEPSEEK"
+                }
+            },
+            "revision_info": {
+                "name": "v1.0",
+                "description": "测试场景1的版本",
+                "import_method": "MANUAL_UPLOAD",
+                "readme": "# 版本说明",
+                "upload_estimated_size": 1073741824,  # 1GB
+                "upload_model_id": "test-org/test-model-1"
+            }
+        }
+
+        status, _, body = client.post(
+            "/api/v2/models",
+            body=manual_upload_request_body,
+            headers=headers
+        )
+
+        print(f"Create Model Status: {status}")
+        print(f"Create Model Response: {body}")
+        
+        # 步骤2: 验证创建模型的返回值
+        print("\n=== Step 2: Verify Create Model Response ===")
+        assert status in [200, 201], f"Expected 200 or 201, got {status}. Response: {body}"
+
+        # 获取模型ID、版本ID和工单ID
+        model_id_1 = getattr(body, "model_id", None)
+        revision_id_1 = getattr(body, "revision_id", None)
+        ticket_id_1 = getattr(body, "ticket_id", None)
+        base_ticket_id = ticket_id_1
+        print(f"创建基础模型工单成功 - ID: {ticket_id_1}")
+
+    
+        project_id = "1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
+        org_id = "f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
+
+        # User headers
+        user_headers = {
+            **platform_auth_headers["testuser-7"],
+            "Content-Type": "application/json",
+            "Organization-ID": org_id,
+            "Project-ID": project_id,
+        }
+
+        # Admin headers
+        admin_headers = {
+            **platform_auth_headers["admin"],
+            "Content-Type": "application/json",
+            "Organization-ID": org_id,
+            "Project-ID": project_id,
+            "In-Management-Mode": "true"
+        }
+
+        # 2. Admin Accept
+        accept_body = {
+            "action": "ACCEPT",
+            "comment": "Admin accepting ticket"
+        }
+        status, _, _ = client.put(f"/api/v2/tickets/{base_ticket_id}", body=accept_body, headers=admin_headers)
+        assert status == 200
+        print("管理员接单成功")
+
+        # 3. Admin Complete
+        complete_body = {
+            "action": "COMPLETE",
+            "comment": "Admin completing ticket"
+        }
+        status, _, _ = client.put(f"/api/v2/tickets/{base_ticket_id}", body=complete_body, headers=admin_headers)
+        assert status == 200
+        print("管理员完成工单成功")
+
+        # 4. Verify status is TO_BE_ACCEPTED
+        status, _, ticket_detail = client.get(f"/api/v2/tickets/{base_ticket_id}", headers=user_headers)
+        assert status == 200
+        assert ticket_detail.status == "TO_BE_ACCEPTED"
+        assert ticket_detail.type == "MODEL_IMPORT"
+        assert ticket_detail.model_import_info is not None
+        assert ticket_detail.model_import_info.model_id is not None
+        print(f"工单状态确认: {ticket_detail.status}")
+
+        # 2. 取消工单使其进入终态
+        cancel_body = {
+            "action": "CANCEL",
+            "comment": "Cancel to allow restart"
+        }
+        status, _, _ = client.put(f"/api/v2/tickets/{base_ticket_id}", body=cancel_body, headers=headers)
+        assert status == 200
+
+        # 3. 重启工单
+        ref_ticket = {
+            "title": "Model Import With Ref Ticket and Restart",
+            "description": "Test model import ticket creation with reference ticket ID and restart flag",
+            "type": "MODEL_IMPORT",
+            "comment": "模型导入工单测试 - 有参考工单和restart标记",
+            "ticket_id": base_ticket_id,
+            "restart": True,
+            "model_import_info": {
+                "model_id": model_id_1,
+                "version_id": revision_id_1,
+                "path": "/test/model/restart",
+                "size": 5120000
+            }
+        }
+
+        status, _, res_body = client.post("/api/v2/tickets", body=ref_ticket, headers=headers)
+        #  无法重启工单
+        assert status == 400
+        
+

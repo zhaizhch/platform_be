@@ -72,6 +72,12 @@ func (b *ticketBusiness) CreateTicket(
 		}
 	}
 
+	// 如果是模型导入类型的重启工单，调用模型服务的RemanualUpload接口
+	ticketType := api.FromStringTicketType(ticket.Type)
+	if ticket.Restart > 0 && refTicketID != nil && ticketType == api.TicketTypeModelImport {
+		return b.handleModelImportRestart(ctx, header, ticket, refTicketID)
+	}
+
 	logger.Infof("Starting database transaction for ticket creation")
 	err := b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// 如果是restart操作，需要加锁检查并更新reference ticket的restart计数
@@ -156,6 +162,46 @@ func (b *ticketBusiness) handleRestartOperation(
 	// Reset new ticket restart count to 0
 	ticket.Restart = 0
 	return nil
+}
+
+// handleModelImportRestart handles the restart logic for model import tickets
+func (b *ticketBusiness) handleModelImportRestart(
+	ctx context.Context,
+	header *pbcommon.Header,
+	ticket *api.Ticket,
+	refTicketID *types.UUID,
+) (*types.UUID, error) {
+	logger := trace.GetLogger(ctx)
+
+	// Extract modelID and revisionID from ExtraInfo
+	var extraInfo pb.ModelImportCreateInfo
+	if err := protojson.Unmarshal(ticket.ExtraInfo, &extraInfo); err != nil {
+		return nil, fmt.Errorf("failed to unmarshal extra_info for model import ticket: %w", err)
+	}
+	modelID := types.MustParseUUID(extraInfo.ModelId)
+	versionID := types.MustParseUUID(extraInfo.VersionId)
+
+	// Call RemanualUpload
+	resp, err := modelclient.RemanualUpload(ctx, header, modelID, versionID, b.modelClient)
+	if err != nil {
+		logger.Errorf("Failed to call RemanualUpload: %v", err)
+		return nil, NewErrInternal(err)
+	}
+
+	// Update restart count for refTicket
+	err = b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		return b.handleRestartOperation(ctx, tx, ticket, refTicketID, logger)
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	newTicketID := types.MustParseUUID(resp.TicketId)
+	logger.Infof(
+		"Successfully restarted model import ticket via RemanualUpload, new ticket ID: %s",
+		newTicketID.String(),
+	)
+	return &newTicketID, nil
 }
 
 // processReferenceTicket handles the logic for creating a ticket based on a reference ticket
@@ -732,12 +778,16 @@ func (b *ticketBusiness) executePreTransactionOperations(
 	}
 
 	// Handle version update status operation for complete action
-	if req.Action == TicketActionComplete && ticketType == api.TicketTypeDataImport {
-		return b.handleCompleteOperation(ctx, header, req, currentTicket, versionID)
+	if req.Action == TicketActionComplete {
+		if ticketType == api.TicketTypeDataImport {
+			return b.handleCompleteOperation(ctx, header, req, currentTicket, versionID)
+		} else if ticketType == api.TicketTypeModelImport {
+			return b.handleCompleteModelOperation(ctx, header, req, currentTicket, versionID)
+		}
 	}
 
 	// Handle cancel or acceptance fail actions with version status checking
-	if (req.Action == TicketActionCancel || req.Action == TicketActionAcceptanceFail) &&
+	if req.Action == TicketActionAcceptanceFail &&
 		(ticketType == api.TicketTypeDataImport || ticketType == api.TicketTypeModelImport) {
 		return b.handleCancelOrFailOperation(ctx, header, req, currentTicket, versionID)
 	}
@@ -829,6 +879,33 @@ func (b *ticketBusiness) handleCompleteOperation(
 	return nil
 }
 
+// handleCompleteModelOperation handles the complete operation for model import tickets
+func (b *ticketBusiness) handleCompleteModelOperation(
+	ctx context.Context,
+	header *pbcommon.Header,
+	req *UpdateTicketRequest,
+	currentTicket *api.Ticket,
+	versionID string,
+) error {
+	logger := trace.GetLogger(ctx)
+	// Parse the version ID
+	versionUUID := types.MustParseUUID(versionID)
+
+	// Extract model ID from ticket extra info
+	var extraInfo pb.ModelImportCreateInfo
+	if err := protojson.Unmarshal(currentTicket.ExtraInfo, &extraInfo); err != nil {
+		return fmt.Errorf("failed to unmarshal extra_info for model import ticket: %w", err)
+	}
+	modelUUID := types.MustParseUUID(extraInfo.ModelId)
+
+	// Call the model manager service to complete upload
+	if _, err := modelclient.CompleteUpload(ctx, header, modelUUID, versionUUID, b.modelClient); err != nil {
+		logger.Errorf("Failed to trigger complete upload for ticket %s: %v", req.TicketID.String(), err)
+		return NewErrInternal(fmt.Errorf("failed to trigger complete upload: %w", err))
+	}
+	return nil
+}
+
 // handleCancelOrFailOperation handles cancel or acceptance fail operations with version status checking
 func (b *ticketBusiness) handleCancelOrFailOperation(
 	ctx context.Context,
@@ -862,11 +939,13 @@ func (b *ticketBusiness) handleCancelOrFailOperation(
 			return NewErrInternal(fmt.Errorf("failed to get version info: %w", err))
 		}
 
-		// Check if version is in calculating or quota pending state
+		// 验收不通过条件判断，Check if version is in calculating or quota pending state
 		if versionInfo.VersionItem != nil {
 			versionStatus := datasetservice.ConvertProtoToDatasetVersionState(versionInfo.VersionItem.Status)
 			if versionStatus == types.DatasetVersionStateCalculating ||
-				versionStatus == types.DatasetVersionStateQuotaPending {
+				versionStatus == types.DatasetVersionStateQuotaPending ||
+				versionStatus == types.DatasetVersionStateAvailable ||
+				versionStatus == types.DatasetVersionStateDeleting {
 				return NewErrValidation("version_status",
 					fmt.Sprintf("version is in %s state, cannot cancel or reject", versionStatus))
 			}
@@ -1399,7 +1478,27 @@ func (b *ticketBusiness) validateModelRevisionState(
 	state pbmodel.RevisionState,
 	checkType versionCheckType,
 ) error {
-	if state == pbmodel.RevisionState_REVISION_ALLOCATED {
+	if checkType == versionCheckTypeTicketCreation {
+		switch state {
+		case pbmodel.RevisionState_REVISION_IMPORTING:
+			return NewErrValidation(
+				"model_revision_state",
+				fmt.Sprintf(
+					"cannot create restart ticket for revision in %s state, please wait for processing to complete",
+					state.String(),
+				),
+			)
+		case pbmodel.RevisionState_REVISION_AVAILABLE:
+			return NewErrValidation(
+				"model_revision_state",
+				"cannot create restart ticket for revision in available state",
+			)
+		case pbmodel.RevisionState_REVISION_DELETING:
+			return NewErrValidation(
+				"model_revision_state",
+				"cannot create restart ticket for revision in deleting state",
+			)
+		}
 		return nil
 	}
 
