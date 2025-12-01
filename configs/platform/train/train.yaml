@@ -29,3 +29,4 @@ train:
     tianshu_gpu: rt25.2-py3.10-tianshu
     only_cpu: rt25.2-py3.12
     infer_offline: rt25.2-py3.12-offline-infer-cuda
+    infer_cmd: cd /opt/uci/ai-platform/launcher && python3 offline_%s.py

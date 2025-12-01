@@ -226,7 +226,7 @@ INSERT INTO runtime_definitions (
           "annotations": {},
           "image": "hub.bjuci.io/ai-platform/aipilot-runtime-vllm-rt25.2-py3.12:2.0.0-amd64",
           "envs": {},
-          "launcher": "sh -c \"set -e\ncd ${DL_TOP_DIR:-/opt/uci/ai-platform}; cd launcher;\npython3 offline_%s.py \n\"",
+          "launcher": "/opt/uci/ai-platform/launcher/dlrun.sh",
           "conda_home": "",
           "conda_envname": "",
           "resources": {

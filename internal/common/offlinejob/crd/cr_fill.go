@@ -38,6 +38,7 @@ func BuildRunPolicy(runPolicy *v1.RunPolicy, queueID, priority string) error {
 		Queue:         queueID,
 		PriorityClass: types.GetPriorityClassName(priority),
 	}
+	runPolicy.CleanPodPolicy = v1.CleanPodPolicyPointer(v1.CleanPodPolicyRunning)
 
 	return nil
 }
@@ -55,7 +56,8 @@ func BuildMetadata(header *pbcommon.Header,
 		zap.S().Error("[Batch Job] req is nil")
 		return nil
 	}
-	metadata.Name = fmt.Sprintf("train-%s", jobID)
+	metadata.Name = fmt.Sprintf("%s-%s", strings.ReplaceAll(strings.ToLower(runtimeType),
+		"_", "-"), jobID)
 	metadata.Namespace = namespace
 	metadata.Labels["aipilot.bjuci.io/id"] = jobID
 	metadata.Labels["aipilot.bjuci.io/project"] = header.GetContext().GetProjectId()

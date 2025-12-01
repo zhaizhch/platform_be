@@ -164,14 +164,12 @@ func BuildPyTorchJobTemplate(req *pb.CreateFinetunesTaskRequest,
 	)
 	job.ObjectMeta = *jobObjectMeta
 
-	// Fill Spec info
-
 	// 4-1 Fill spec.pytorchReplicaSpecs.Worker
 	if err := buildWorkerReplicaSpec(&job, req, trainDetail, trainConfig, machineModel); err != nil {
 		return nil, err
 	}
 
-	// 4-2 Overall strategy - if workerNum =1, only master exists
+	// 4-2 Overall strategy - if workerNum =1, only worker exists
 	if req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.PyTorchJobReplicaTypeMaster)] == nil {
 		job.Spec.PyTorchReplicaSpecs[kubeflowv1.PyTorchJobReplicaTypeMaster] = nil
 	} else {

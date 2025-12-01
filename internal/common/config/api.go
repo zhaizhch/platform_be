@@ -159,6 +159,7 @@ type RuntimeConfig struct {
 	WithoutGPU     string `mapstructure:"without_gpu"   validate:"required"`
 	WithTianShuGPU string `mapstructure:"tianshu_gpu"   validate:"required"`
 	InferOffline   string `mapstructure:"infer_offline" validate:"required"`
+	InferCmd       string `mapstructure:"infer_cmd"     validate:"required"`
 }
 
 // InferCenterConfig 推理中心配置

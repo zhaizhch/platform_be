@@ -4,7 +4,6 @@ package handler
 import (
 	"context"
 	stderrors "errors"
-	"fmt"
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/api"
@@ -591,8 +590,9 @@ func (h *BatchHandler) CreateBatchJob(
 	}
 	// 构建RunResultConfig
 	batchJobEntity.RunResult.Yaml, _ = util.ConvertToJSON(crd)
+	zap.S().Debugf(" yaml : %+v", batchJobEntity.RunResult.Yaml)
 
-	zap.S().Debugf("[batch-service] %s with job %+v created ", req.GetJobType(), batchJobEntity)
+	zap.S().Debugf("[batch-service] %s with job %v created ", req.GetJobType(), batchJobEntity)
 	// 4.2 进行落盘入库
 	if err := h.batchManager.AddBatchJob(ctx, batchJobEntity); err != nil {
 		zap.S().Errorf("create train task failed: %v", err)
@@ -664,23 +664,12 @@ func (h *BatchHandler) checkExternalResourceInLowCodeMode(
 		return nil, errors.NewRPCErrorf(codes.InvalidParams, "invalid GPU type, change another queue")
 	}
 
-	// 从模型中验证 模式是否匹配
-	if !req.GetIsExpertMode() {
-		_, err := internalapi.GetModelDetail(ctx, req.GetHeader(), req.GetModelConfig()[0], h.modelClient)
-		if err != nil {
-			zap.S().Errorf("get model detail failed: %v", err)
-			return nil, errors.NewRPCErrorf(codes.BatchJobExternalServiceError,
-				"failed to get model detail: %v", err)
-		}
-		// todo 字段尚未添加
-	}
-
 	// runtime获取
 	runtimeResp, err := internalapi.GetRuntime(
 		ctx,
 		req.GetHeader(),
 		req.GetResourceConfig()[string(kubeflowv1.PyTorchJobReplicaTypeWorker)],
-		machineModel.GetResourceDetail().GetVendor(), string(types.WorkloadTypeTrainingFT),
+		machineModel.GetResourceDetail().GetVendor(), string(types.WorkloadTypeBatchInfer),
 		h.runtimeClient,
 	)
 	if err != nil {
@@ -691,7 +680,7 @@ func (h *BatchHandler) checkExternalResourceInLowCodeMode(
 		ID:        runtimeResp.GetId(),
 		Name:      runtimeResp.GetName(),
 		Image:     runtimeResp.GetDefinition().GetImage(),
-		Launcher:  fmt.Sprintf(runtimeResp.GetDefinition().GetLauncher(), req.GetInputDataType()),
+		Launcher:  runtimeResp.GetDefinition().GetLauncher(),
 		Envs:      runtimeResp.GetDefinition().Envs,
 		CondaEnv:  runtimeResp.GetDefinition().GetCondaEnvname(),
 		CondaHome: runtimeResp.GetDefinition().GetCondaHome(),

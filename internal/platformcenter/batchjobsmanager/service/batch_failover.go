@@ -8,8 +8,8 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/components"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/entity"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/handler"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/manager"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/manager/handler"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/internalapi"
 	pbjob "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
 )

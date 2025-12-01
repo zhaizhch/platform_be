@@ -76,7 +76,7 @@ func TestBuildMetadata(t *testing.T) {
 
 		result := BuildMetadata(header, metadata, namespace, jobID, runtimeType, framework, modelSourceName)
 		assert.NotNil(t, result)
-		assert.Equal(t, "train-"+jobID, result.Name)
+		assert.Equal(t, "test-runtime-type-"+jobID, result.Name)
 		assert.Equal(t, namespace, result.Namespace)
 		assert.Equal(t, jobID, result.Labels["aipilot.bjuci.io/id"])
 		assert.Equal(t, "test-project", result.Labels["aipilot.bjuci.io/project"])
