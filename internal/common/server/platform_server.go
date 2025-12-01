@@ -128,6 +128,8 @@ var (
 		types.HeaderXFileName:        "x-file-name",
 		types.HeaderXFileSizeBytes:   "x-file-size-bytes",
 		types.HeaderXOriginalURI:     "x-original-uri",
+
+		types.HeaderLanguage: "language",
 	}
 	// DefaultExtractIncomingMetadataFields metadata -> request-fields
 	DefaultExtractIncomingMetadataFields = map[string][]string{
@@ -142,6 +144,7 @@ var (
 		"x-file-name":          {"header", "upload", "x_file_name"},
 		"x-file-size-bytes":    {"header", "upload", "x_file_size_bytes"},
 		"x-original-uri":       {"header", "upload", "x_original_uri"},
+		"language":             {"header", "language"},
 	}
 	// DefaultExportOutgoingMetadataFields metadata -> http-header
 	DefaultExportOutgoingMetadataFields = map[string]string{
