@@ -13,7 +13,9 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
+	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/trainmanager"
 
+	kubeflowv1 "github.com/kubeflow/training-operator/pkg/apis/kubeflow.org/v1"
 	"go.uber.org/zap"
 	corev1 "k8s.io/api/core/v1"
 )
@@ -158,4 +160,18 @@ func AddDLWorkDirEnvVar(container *corev1.Container, userName string) {
 		Value: filepath.Join(crd.Sep, hierarchy.WORKSPACE, userName,
 			hierarchy.JobResultPath),
 	})
+}
+
+// CalculateNodeTotal 计算job节点总数
+func CalculateNodeTotal(req *pb.TrainingRuntimeConfig) int32 {
+	nodeTotal := int32(0)
+	if req.GetResourceGroups()[string(kubeflowv1.PyTorchJobReplicaTypeMaster)] != nil &&
+		req.GetResourceGroups()[string(kubeflowv1.PyTorchJobReplicaTypeMaster)].GetReplica() > 0 {
+		nodeTotal += req.GetResourceGroups()[string(kubeflowv1.PyTorchJobReplicaTypeMaster)].GetReplica()
+	}
+	if req.GetResourceGroups()[string(kubeflowv1.PyTorchJobReplicaTypeWorker)] != nil &&
+		req.GetResourceGroups()[string(kubeflowv1.PyTorchJobReplicaTypeWorker)].GetReplica() > 0 {
+		nodeTotal += req.GetResourceGroups()[string(kubeflowv1.PyTorchJobReplicaTypeWorker)].Replica
+	}
+	return nodeTotal
 }

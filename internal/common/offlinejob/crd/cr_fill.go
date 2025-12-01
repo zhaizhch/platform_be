@@ -101,27 +101,46 @@ func BuildResources(
 
 	// 如果有GPU资源，添加GPU请求和限制
 	if resources.GetAcceleratorCount() > 0 {
-		// 获取加速器类型，这里假设通过machine_model判断
-		vendor := model.GetResourceDetail().GetVendor()
-		if strings.Contains(strings.ToLower(vendor), types.AccelVendorNvidia) {
-			// 假设默认的GPU资源名称
-			gpuResource := corev1.ResourceName(model.GetResourceDetail().GetAcceleratorResourceName())
-			jobContainer.Resources.Requests[gpuResource] = resource.MustParse(
-				fmt.Sprintf("%d", resources.GetAcceleratorCount()),
-			)
-			jobContainer.Resources.Limits[gpuResource] = resource.MustParse(
-				fmt.Sprintf("%d", resources.GetAcceleratorCount()),
-			)
-		} else if strings.Contains(strings.ToLower(vendor), types.AccelVendorIluvatar) {
+		return buildGPUResources(jobContainer, resources, model)
+	}
+
+	return nil
+}
+
+// buildGPUResources 构建GPU资源请求和限制
+func buildGPUResources(
+	jobContainer *corev1.Container,
+	resources *pbcommon.ComputingResourceSpec,
+	model *pbquota.PhysicalMachineModel,
+) error {
+	// 获取加速器类型，这里假设通过machine_model判断
+	vendor := model.GetResourceDetail().GetVendor()
+	if strings.Contains(strings.ToLower(vendor), types.AccelVendorNvidia) {
+		// 假设默认的GPU资源名称
+		gpuResource := corev1.ResourceName(model.GetResourceDetail().GetAcceleratorResourceName())
+		jobContainer.Resources.Requests[gpuResource] = resource.MustParse(
+			fmt.Sprintf("%d", resources.GetAcceleratorCount()),
+		)
+		jobContainer.Resources.Limits[gpuResource] = resource.MustParse(
+			fmt.Sprintf("%d", resources.GetAcceleratorCount()),
+		)
+	} else if strings.Contains(strings.ToLower(vendor), types.AccelVendorIluvatar) {
+		// 添加显存资源（假设默认值）
+		if model.GetResourceDetail().GetDeviceMemUnitMib() > 0 &&
+			model.GetResourceDetail().GetDeviceMemResourceName() != "" {
+			gpuCoreResource := corev1.ResourceName(model.GetResourceDetail().GetAcceleratorResourceName())
+			jobContainer.Resources.Requests[gpuCoreResource] = resource.MustParse(fmt.Sprintf("%d",
+				resources.GetAcceleratorCount()))
+			jobContainer.Resources.Limits[gpuCoreResource] = resource.MustParse(fmt.Sprintf("%d",
+				resources.GetAcceleratorCount()))
+		} else {
 			// iluvatar.ai/BI-V150.vCore: 100
-			// iluvatar.ai/BI-V150.vMem: 128
 			gpuCoreResource := corev1.ResourceName(model.GetResourceDetail().GetAcceleratorResourceName())
 			jobContainer.Resources.Requests[gpuCoreResource] = resource.MustParse(fmt.Sprintf("%d",
 				resources.GetAcceleratorCount()*100))
 			jobContainer.Resources.Limits[gpuCoreResource] = resource.MustParse(fmt.Sprintf("%d",
 				resources.GetAcceleratorCount()*100))
-
-			// 添加显存资源（假设默认值）
+			// iluvatar.ai/BI-V150.vMem: 128
 			gpuMemResource := corev1.ResourceName(model.GetResourceDetail().GetDeviceMemResourceName())
 			jobContainer.Resources.Requests[gpuMemResource] = resource.MustParse(fmt.Sprintf("%d",
 				int64(resources.GetAcceleratorCount())*model.GetResourceDetail().GetDeviceMemUnitMib()))
@@ -129,7 +148,6 @@ func BuildResources(
 				int64(resources.GetAcceleratorCount())*model.GetResourceDetail().GetDeviceMemUnitMib()))
 		}
 	}
-
 	return nil
 }
 

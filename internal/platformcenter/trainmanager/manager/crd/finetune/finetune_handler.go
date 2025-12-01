@@ -146,6 +146,7 @@ func buildEnv(
 	role string,
 	trainConfig *config.TrainConfig,
 	trainDetail *entity.TrainDetailEntity,
+	total int32,
 ) error {
 	if req == nil {
 		zap.S().Error("[Kubeflow Template] req is nil")
@@ -153,7 +154,7 @@ func buildEnv(
 	}
 
 	// 添加基本环境变量
-	jobContainer.Env = append(jobContainer.Env, buildBasicEnvVars(req)...)
+	jobContainer.Env = append(jobContainer.Env, buildBasicEnvVars(req, total)...)
 
 	// 添加任务参数环境变量
 	jobParamsEnvVars, err := buildJobParamsEnvVars(req, trainDetail, role)
@@ -182,12 +183,12 @@ func buildEnv(
 }
 
 // buildBasicEnvVars 构建基本环境变量
-func buildBasicEnvVars(req *pb.CreateFinetunesTaskRequest) []corev1.EnvVar {
+func buildBasicEnvVars(req *pb.CreateFinetunesTaskRequest, total int32) []corev1.EnvVar {
 	var envVars []corev1.EnvVar
 
 	envVars = append(envVars, corev1.EnvVar{
 		Name:  "DL_JOB_FRAMEWORK",
-		Value: v1.PyTorchJobKind,
+		Value: v1.PyTorchJobDefaultContainerName,
 	})
 
 	if req.GetRuntimeConfig().GetResourceGroups()[string(v1.PyTorchJobReplicaTypeWorker)].Replica == 0 {
@@ -209,9 +210,7 @@ func buildBasicEnvVars(req *pb.CreateFinetunesTaskRequest) []corev1.EnvVar {
 		{
 			Name: "DL_JOB_NNODES",
 			Value: fmt.Sprintf(
-				"%d",
-				req.GetRuntimeConfig().GetResourceGroups()[string(v1.PyTorchJobReplicaTypeWorker)].GetReplica(),
-			),
+				"%d", total),
 		},
 		{
 			Name: "DL_JOB_ACCEL",
