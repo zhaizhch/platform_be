@@ -19,6 +19,9 @@ const (
 	HeaderXFileName        = "X-File-Name"
 	HeaderXFileSizeBytes   = "X-File-Size-Bytes"
 	HeaderXOriginalURI     = "X-Original-URI"
+
+	// HeaderLanguage local language
+	HeaderLanguage = "Language"
 )
 
 // HeaderParam struct

@@ -4,8 +4,6 @@ package i18n
 import (
 	"encoding/json"
 	"fmt"
-	"os"
-	"strings"
 	"sync"
 
 	goi18n "github.com/nicksnyder/go-i18n/v2/i18n"
@@ -14,8 +12,6 @@ import (
 )
 
 const (
-	// DefaultLocal language: en
-	DefaultLocal = "en"
 	// Root path for language files
 	Root = "locales"
 )
@@ -27,9 +23,10 @@ var SupportedLocals = []string{
 }
 
 var (
-	bundle    *goi18n.Bundle
-	localizer *goi18n.Localizer
-	once      sync.Once
+	bundle      *goi18n.Bundle
+	zhLocalizer *goi18n.Localizer
+	enLocalizer *goi18n.Localizer
+	once        sync.Once
 )
 
 func init() {
@@ -42,63 +39,31 @@ func init() {
 	})
 }
 
-// loadSystemLanguage get language
-func loadSystemLanguage() string {
-	// Implements the following locale priority order: LC_ALL, LC_MESSAGES, LANG
-	langStr := os.Getenv("LC_ALL")
-	if langStr == "" {
-		langStr = os.Getenv("LC_MESSAGES")
+// getLocalizer get local language
+func getLocalizer(lang string) *goi18n.Localizer {
+	switch lang {
+	case "en":
+		return enLocalizer
+	case "zh":
+		return zhLocalizer
+	default:
+		return enLocalizer
 	}
-	if langStr == "" {
-		langStr = os.Getenv("LANG")
-	}
-
-	if langStr == "" {
-		zap.S().Infof(
-			"Couldn't find the LC_ALL, LC_MESSAGES or LANG environment variables, defaulting to en")
-		return DefaultLocal
-	}
-
-	pieces := strings.Split(langStr, ".")
-	if len(pieces) != 2 {
-		zap.S().Infof("Unexpected system language (%s), defaulting to en", langStr)
-		return DefaultLocal
-	}
-
-	title := strings.Split(pieces[0], "_")
-	if len(title) != 2 {
-		zap.S().Infof("Unexpected system language (%s), defaulting to en", langStr)
-		return DefaultLocal
-	}
-
-	supported := false
-	for _, local := range SupportedLocals {
-		if local == title[0] {
-			supported = true
-			break
-		}
-	}
-	if !supported {
-		zap.S().Infof("Unsupported system language (%s), defaulting to en", langStr)
-		return DefaultLocal
-	}
-
-	return title[0]
 }
 
 // loadLocaleFiles load each local file
 func loadLocaleFiles() {
-	lang := loadSystemLanguage()
 	for _, local := range SupportedLocals {
 		path := fmt.Sprintf("%s/active.%s.json", Root, local)
 		bundle.MustLoadMessageFile(path)
 	}
-	localizer = goi18n.NewLocalizer(bundle, lang)
+	zhLocalizer = goi18n.NewLocalizer(bundle, "zh")
+	enLocalizer = goi18n.NewLocalizer(bundle, "en")
 }
 
 // T translate sentences without parameter
-func T(messageID string) string {
-	msg, err := localizer.Localize(&goi18n.LocalizeConfig{
+func T(lang, messageID string) string {
+	msg, err := getLocalizer(lang).Localize(&goi18n.LocalizeConfig{
 		MessageID: messageID,
 	})
 	if err != nil {
@@ -110,8 +75,8 @@ func T(messageID string) string {
 }
 
 // TWithData translate sentences with parameter
-func TWithData(messageID string, templateData map[string]interface{}) string {
-	msg, err := localizer.Localize(&goi18n.LocalizeConfig{
+func TWithData(lang, messageID string, templateData map[string]interface{}) string {
+	msg, err := getLocalizer(lang).Localize(&goi18n.LocalizeConfig{
 		MessageID:    messageID,
 		TemplateData: templateData,
 	})
@@ -124,7 +89,7 @@ func TWithData(messageID string, templateData map[string]interface{}) string {
 }
 
 // TPlural translate sentences with plural
-func TPlural(messageID string, count interface{}, templateData map[string]interface{}) string {
+func TPlural(lang, messageID string, count interface{}, templateData map[string]interface{}) string {
 	if templateData == nil {
 		templateData = make(map[string]interface{})
 	}
@@ -132,7 +97,7 @@ func TPlural(messageID string, count interface{}, templateData map[string]interf
 	// set count into data
 	templateData["Count"] = count
 
-	msg, err := localizer.Localize(&goi18n.LocalizeConfig{
+	msg, err := getLocalizer(lang).Localize(&goi18n.LocalizeConfig{
 		MessageID:    messageID,
 		PluralCount:  count,
 		TemplateData: templateData,
