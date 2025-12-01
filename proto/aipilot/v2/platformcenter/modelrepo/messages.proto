@@ -314,3 +314,18 @@ message ModelRevisionInfo {
   string model_language = 8; // 模型语言
   ModelSpecs model_specs = 9; // 模型规格信息
 }
+
+// 检查模型访问权限请求
+message CheckModelAccessPermissionRequest {
+  aipilot.v2.common.Header header = 1 [(validate.rules).message.required = true];
+  string model_id = 11 [(validate.rules).string = {uuid: true}]; // 模型ID，必须是UUID格式
+}
+
+// 检查模型访问权限响应
+message CheckModelAccessPermissionResponse {
+  bool has_permission = 1; // 是否有权限
+  aipilot.v2.common.Ownership owner_type = 2; // 模型的 owner type
+  optional string organization_id = 3 [(validate.rules).string = {uuid: true, ignore_empty: true}]; // 组织ID（如果有）
+  optional string project_id = 4 [(validate.rules).string = {uuid: true, ignore_empty: true}]; // 项目ID（如果有）
+  optional int64 user_id = 5 [(validate.rules).int64.gt = 0]; // 用户ID（如果有）
+}

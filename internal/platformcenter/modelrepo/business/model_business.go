@@ -429,6 +429,119 @@ func (b *modelBusiness) GetModel(ctx context.Context, req *api.GetModelRequest) 
 	return response, nil
 }
 
+// CheckModelAccessPermission 检查模型访问权限
+// 只检查模型归属和权限,不检查用户 membership 和组织项目是否 active
+// 用于 header 中没有 org id 或 project id 的场景
+//
+//nolint:gocyclo // 函数包含多种错误处理和权限检查逻辑，复杂度合理
+func (b *modelBusiness) CheckModelAccessPermission(
+	ctx context.Context,
+	req *api.CheckModelAccessPermissionRequest,
+) (*api.CheckModelAccessPermissionResponse, error) {
+	logger := trace.GetLogger(ctx)
+	logger.Infof("CheckModelAccessPermission called with ModelID: %s", req.ModelID)
+
+	// 从header context中获取用户信息
+	header, ok := types.HeaderFromContext(ctx)
+	if !ok {
+		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
+	}
+	userID, _, _, traceID := types.GetHeaderInfo(header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+
+	if req.ModelID == "" {
+		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "model id is empty")
+	}
+
+	// 解析UUID
+	uuid, parseErr := types.ParseUUID(req.ModelID)
+	if parseErr != nil {
+		logger.Errorf("Failed to parse model UUID: %s, error: %v", req.ModelID, parseErr)
+		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "invalid model id: %v", parseErr)
+	}
+
+	var response *api.CheckModelAccessPermissionResponse
+
+	// 在事务中执行所有数据库操作，确保数据一致性
+	txErr := b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		logger.Infof("Starting transaction for CheckModelAccessPermission with UUID: %s", uuid.String())
+
+		// 获取模型
+		entity, getModelErr := b.modelRepo.GetModelByID(ctx, tx, &uuid)
+		if getModelErr != nil {
+			logger.Errorf("Failed to get model by ID %s: %v", uuid.String(), getModelErr)
+			// 检查是否是哨兵错误
+			if errors.Is(getModelErr, domain.ErrEntityNotFound) {
+				return commonerrors.NewRPCErrorf(codes.ModelRepoModelNotFound, "model not found")
+			}
+			if errors.Is(getModelErr, domain.ErrInvalidParameter) {
+				return commonerrors.NewRPCErrorf(codes.InvalidArguments, "validation failed: %v", getModelErr)
+			}
+			if errors.Is(getModelErr, domain.ErrEntityNil) {
+				return commonerrors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "internal error: %v", getModelErr)
+			}
+			return commonerrors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "failed to get model: %v", getModelErr)
+		}
+
+		logger.Infof("Successfully retrieved model entity: ID=%s, Name=%s", entity.ID.String(), entity.Name)
+
+		// 检查权限（检查模型归属和权限）
+		hasPermission, err := CheckModelAccessPermission(ctx, entity, userID, b.authClient)
+		if err != nil {
+			return err
+		}
+
+		// 构建响应
+		// 无论是否有权限，都返回响应，而不是错误
+		// 根据 proto 定义，has_permission = false 是正常的业务逻辑，应该返回响应
+		response = &api.CheckModelAccessPermissionResponse{
+			HasPermission: hasPermission,
+		}
+
+		// 只有在有权限时才返回模型归属信息，避免信息泄露
+		if hasPermission {
+			response.OwnerType = api.OwnerType(entity.OwnerType)
+
+			// 直接赋值三个 id，因为存入时就是按 type 存的
+			if entity.OrganizationID != nil {
+				orgID := entity.OrganizationID.String()
+				response.OrganizationID = &orgID
+			}
+			if entity.ProjectID != nil {
+				projectID := entity.ProjectID.String()
+				response.ProjectID = &projectID
+			}
+			if entity.OwnerID != nil {
+				userIDVal := *entity.OwnerID
+				response.UserID = &userIDVal
+			}
+		}
+
+		return nil
+	})
+
+	if txErr != nil {
+		logger.Errorf("Transaction failed for CheckModelAccessPermission: %v", txErr)
+		// 检查是否是权限错误及其他已知错误，如果是权限错误，直接返回，不要包装成事务失败
+		if commonerrors.IsError(txErr, codes.PermissionDenied) ||
+			commonerrors.IsError(txErr, codes.InvalidArguments) ||
+			commonerrors.IsError(txErr, codes.ModelRepoModelNotFound) ||
+			commonerrors.IsError(txErr, codes.ModelRepoFailOnDBOperations) {
+			return nil, txErr
+		}
+
+		// 其他错误包装成事务失败
+		return nil, commonerrors.NewRPCErrorf(
+			codes.ModelRepoFailOnDBOperations,
+			"transaction failed: %v",
+			txErr,
+		)
+	}
+
+	logger.Infof("CheckModelAccessPermission completed successfully for model %s", req.ModelID)
+	return response, nil
+}
+
 // loadModelRevisions 加载模型版本信息
 // 将复杂的版本查询和转换逻辑提取为独立方法，减少嵌套复杂度
 func (b *modelBusiness) loadModelRevisions(

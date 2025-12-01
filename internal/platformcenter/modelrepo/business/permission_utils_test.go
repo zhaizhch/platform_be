@@ -1,16 +1,151 @@
 package business
 
 import (
+	"context"
+	"fmt"
 	"testing"
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
-	"gitlab.bjuci.io/platform-be/internal/common/errors"
+	commonerrors "gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/infra/clients"
+	apipm "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+// ============================================================================
+// Mock 实现
+// ============================================================================
+
+// mockAuthClientForCheckModelAccessPermission 用于测试 CheckModelAccessPermission 的 mock AuthClient
+type mockAuthClientForCheckModelAccessPermission struct {
+	checkOrgPermissionError     error
+	checkProjectPermissionError error
+}
+
+// 确保实现了 AuthClient 接口
+var _ clients.AuthClient = (*mockAuthClientForCheckModelAccessPermission)(nil)
+
+func (m *mockAuthClientForCheckModelAccessPermission) CheckOrganizationPermissions(
+	ctx context.Context,
+	inManagementMode bool,
+	userID int64,
+	orgID types.UUID,
+	permission domain.ModelPermission,
+) error {
+	_ = ctx
+	_ = inManagementMode
+	_ = userID
+	_ = orgID
+	_ = permission
+	return m.checkOrgPermissionError
+}
+
+func (m *mockAuthClientForCheckModelAccessPermission) CheckProjectPermissions(
+	ctx context.Context,
+	inManagementMode bool,
+	userID int64,
+	orgID *types.UUID,
+	projectID types.UUID,
+	permission domain.ModelPermission,
+) error {
+	_ = ctx
+	_ = inManagementMode
+	_ = userID
+	_ = orgID
+	_ = projectID
+	_ = permission
+	return m.checkProjectPermissionError
+}
+
+// 其他方法留空，因为我们只测试 CheckOrganizationPermissions 和 CheckProjectPermissions
+func (m *mockAuthClientForCheckModelAccessPermission) IsPlatformAdmin(ctx context.Context, userID int64) (bool, error) {
+	_ = ctx
+	_ = userID
+	return false, nil
+}
+
+func (m *mockAuthClientForCheckModelAccessPermission) IsOrganizationMember(
+	userID int64,
+	organizationID types.UUID,
+	failOnNonActive bool,
+) (bool, error) {
+	_ = userID
+	_ = organizationID
+	_ = failOnNonActive
+	return false, nil
+}
+
+func (m *mockAuthClientForCheckModelAccessPermission) IsProjectMember(
+	userID int64,
+	projectID types.UUID,
+	failOnNonActive bool,
+) (bool, error) {
+	_ = userID
+	_ = projectID
+	_ = failOnNonActive
+	return false, nil
+}
+
+func (m *mockAuthClientForCheckModelAccessPermission) GetUserOrganizationsWithPermission(
+	ctx context.Context,
+	userID int64,
+	permission domain.ModelPermission,
+) ([]types.UUID, error) {
+	_ = ctx
+	_ = userID
+	_ = permission
+	return nil, nil
+}
+
+func (m *mockAuthClientForCheckModelAccessPermission) GetUserProjectsWithPermission(
+	ctx context.Context,
+	userID int64,
+	permission domain.ModelPermission,
+) ([]types.UUID, error) {
+	_ = ctx
+	_ = userID
+	_ = permission
+	return nil, nil
+}
+
+func (m *mockAuthClientForCheckModelAccessPermission) GetUserAccessibleProjects(
+	ctx context.Context,
+	userID int64,
+) ([]types.UUID, error) {
+	_ = ctx
+	_ = userID
+	return nil, nil
+}
+
+func (m *mockAuthClientForCheckModelAccessPermission) GetUserAccessibleOrganizations(
+	ctx context.Context,
+	userID int64,
+) ([]types.UUID, error) {
+	_ = ctx
+	_ = userID
+	return nil, nil
+}
+
+func (m *mockAuthClientForCheckModelAccessPermission) GetOrgUnitsUserHasPermission(
+	ctx context.Context,
+	userID int64,
+	permissionID int64,
+	inManagementMode bool,
+) ([]*apipm.OrgUnit, error) {
+	_ = ctx
+	_ = userID
+	_ = permissionID
+	_ = inManagementMode
+	return nil, nil
+}
+
+// ============================================================================
+// CheckModelBelongsTo 相关测试
+// ============================================================================
 
 // TestCheckModelBelongsTo 测试 CheckModelBelongsTo 函数的分层权限检查逻辑
 func TestCheckModelBelongsTo(t *testing.T) {
@@ -326,9 +461,9 @@ func TestCheckModelBelongsTo(t *testing.T) {
 				require.Error(t, err, "期望返回错误但没有返回")
 
 				// 检查错误类型和消息
-				var rpcErr *errors.RPCError
-				require.True(t, errors.AsRPCError(err) != nil, "期望返回RPCError类型")
-				rpcErr = errors.AsRPCError(err)
+				var rpcErr *commonerrors.RPCError
+				require.True(t, commonerrors.AsRPCError(err) != nil, "期望返回RPCError类型")
+				rpcErr = commonerrors.AsRPCError(err)
 
 				assert.Equal(t, tt.expectedErrorCode, rpcErr.ErrorCode, "错误码不匹配")
 				assert.Contains(t, rpcErr.Message, tt.expectedErrorMsg, "错误消息不匹配")
@@ -465,6 +600,358 @@ func TestCheckModelBelongsTo_Integration(t *testing.T) {
 		assert.NoError(t, err, "组织级模型只检查组织权限")
 	})
 }
+
+// ============================================================================
+// CheckModelAccessPermission 相关测试
+// ============================================================================
+
+// TestCheckModelAccessPermission 测试 CheckModelAccessPermission 函数
+func TestCheckModelAccessPermission(t *testing.T) {
+	ctx := context.Background()
+	orgUUID := types.NewUUID()
+	projectUUID := types.NewUUID()
+	userID := int64(12345)
+	ownerID := int64(54321)
+	modelID := types.NewUUID()
+
+	tests := []struct {
+		name                  string
+		modelEntity           *domain.ModelEntity
+		currentUserID         int64
+		authClient            clients.AuthClient
+		expectedHasPermission bool
+		expectedError         bool
+		expectedErrorCode     codes.ErrorCode
+		expectedErrorMsg      string
+		expectRPCError        bool // 是否期望返回 RPCError 类型（系统错误可能不是 RPCError）
+	}{
+		// ==================== OwnerTypePlatform 测试用例 ====================
+		{
+			name: "OwnerTypePlatform_应该允许所有用户访问",
+			modelEntity: &domain.ModelEntity{
+				BaseModel: types.NewBaseModel(modelID),
+				OwnerType: int32(types.OwnerTypePlatform),
+			},
+			currentUserID:         userID,
+			authClient:            nil, // 平台级模型不需要 authClient
+			expectedHasPermission: true,
+			expectedError:         false,
+			expectRPCError:        true, // 默认值
+		},
+		{
+			name: "OwnerTypePlatform_即使没有用户信息也应该允许访问",
+			modelEntity: &domain.ModelEntity{
+				BaseModel: types.NewBaseModel(modelID),
+				OwnerType: int32(types.OwnerTypePlatform),
+			},
+			currentUserID:         0,
+			authClient:            nil,
+			expectedHasPermission: true,
+			expectedError:         false,
+			expectRPCError:        true, // 默认值
+		},
+
+		// ==================== OwnerTypeOrganization 测试用例 ====================
+		{
+			name: "OwnerTypeOrganization_组织ID为nil应该返回错误",
+			modelEntity: &domain.ModelEntity{
+				BaseModel:      types.NewBaseModel(modelID),
+				OwnerType:      int32(types.OwnerTypeOrganization),
+				OrganizationID: nil,
+			},
+			currentUserID:         userID,
+			authClient:            &mockAuthClientForCheckModelAccessPermission{},
+			expectedHasPermission: false,
+			expectedError:         true,
+			expectedErrorCode:     codes.PermissionDenied,
+			expectedErrorMsg:      "organization model missing organization ID",
+			expectRPCError:        true,
+		},
+		{
+			name: "OwnerTypeOrganization_authClient为nil应该返回错误",
+			modelEntity: &domain.ModelEntity{
+				BaseModel:      types.NewBaseModel(modelID),
+				OwnerType:      int32(types.OwnerTypeOrganization),
+				OrganizationID: &orgUUID,
+			},
+			currentUserID:         userID,
+			authClient:            nil,
+			expectedHasPermission: false,
+			expectedError:         true,
+			expectedErrorCode:     codes.UnknownInternalError,
+			expectedErrorMsg:      "auth client is not configured",
+			expectRPCError:        true,
+		},
+		{
+			name: "OwnerTypeOrganization_有权限应该返回true",
+			modelEntity: &domain.ModelEntity{
+				BaseModel:      types.NewBaseModel(modelID),
+				OwnerType:      int32(types.OwnerTypeOrganization),
+				OrganizationID: &orgUUID,
+			},
+			currentUserID: userID,
+			authClient: &mockAuthClientForCheckModelAccessPermission{
+				checkOrgPermissionError: nil, // 没有错误，表示有权限
+			},
+			expectedHasPermission: true,
+			expectedError:         false,
+			expectRPCError:        true,
+		},
+		{
+			name: "OwnerTypeOrganization_权限被拒绝应该返回false",
+			modelEntity: &domain.ModelEntity{
+				BaseModel:      types.NewBaseModel(modelID),
+				OwnerType:      int32(types.OwnerTypeOrganization),
+				OrganizationID: &orgUUID,
+			},
+			currentUserID: userID,
+			authClient: &mockAuthClientForCheckModelAccessPermission{
+				checkOrgPermissionError: commonerrors.NewRPCErrorf(codes.PermissionDenied, "no permission"),
+			},
+			expectedHasPermission: false,
+			expectedError:         false, // PermissionDenied 不返回错误，只返回 false
+			expectRPCError:        true,
+		},
+		{
+			name: "OwnerTypeOrganization_系统错误应该返回错误",
+			modelEntity: &domain.ModelEntity{
+				BaseModel:      types.NewBaseModel(modelID),
+				OwnerType:      int32(types.OwnerTypeOrganization),
+				OrganizationID: &orgUUID,
+			},
+			currentUserID: userID,
+			authClient: &mockAuthClientForCheckModelAccessPermission{
+				checkOrgPermissionError: fmt.Errorf("database connection failed"),
+			},
+			expectedHasPermission: false,
+			expectedError:         true,  // 系统错误需要向上传播
+			expectRPCError:        false, // 系统错误可能是普通 error，不一定是 RPCError
+		},
+
+		// ==================== OwnerTypeProject 测试用例 ====================
+		{
+			name: "OwnerTypeProject_项目ID为nil应该返回错误",
+			modelEntity: &domain.ModelEntity{
+				BaseModel:      types.NewBaseModel(modelID),
+				OwnerType:      int32(types.OwnerTypeProject),
+				ProjectID:      nil,
+				OrganizationID: &orgUUID,
+			},
+			currentUserID:         userID,
+			authClient:            &mockAuthClientForCheckModelAccessPermission{},
+			expectedHasPermission: false,
+			expectedError:         true,
+			expectedErrorCode:     codes.PermissionDenied,
+			expectedErrorMsg:      "project model missing project ID",
+			expectRPCError:        true,
+		},
+		{
+			name: "OwnerTypeProject_组织ID为nil应该返回错误",
+			modelEntity: &domain.ModelEntity{
+				BaseModel:      types.NewBaseModel(modelID),
+				OwnerType:      int32(types.OwnerTypeProject),
+				ProjectID:      &projectUUID,
+				OrganizationID: nil,
+			},
+			currentUserID:         userID,
+			authClient:            &mockAuthClientForCheckModelAccessPermission{},
+			expectedHasPermission: false,
+			expectedError:         true,
+			expectedErrorCode:     codes.PermissionDenied,
+			expectedErrorMsg:      "project model missing organization ID",
+			expectRPCError:        true,
+		},
+		{
+			name: "OwnerTypeProject_authClient为nil应该返回错误",
+			modelEntity: &domain.ModelEntity{
+				BaseModel:      types.NewBaseModel(modelID),
+				OwnerType:      int32(types.OwnerTypeProject),
+				ProjectID:      &projectUUID,
+				OrganizationID: &orgUUID,
+			},
+			currentUserID:         userID,
+			authClient:            nil,
+			expectedHasPermission: false,
+			expectedError:         true,
+			expectedErrorCode:     codes.UnknownInternalError,
+			expectedErrorMsg:      "auth client is not configured",
+			expectRPCError:        true,
+		},
+		{
+			name: "OwnerTypeProject_有权限应该返回true",
+			modelEntity: &domain.ModelEntity{
+				BaseModel:      types.NewBaseModel(modelID),
+				OwnerType:      int32(types.OwnerTypeProject),
+				ProjectID:      &projectUUID,
+				OrganizationID: &orgUUID,
+			},
+			currentUserID: userID,
+			authClient: &mockAuthClientForCheckModelAccessPermission{
+				checkProjectPermissionError: nil, // 没有错误，表示有权限
+			},
+			expectedHasPermission: true,
+			expectedError:         false,
+			expectRPCError:        true,
+		},
+		{
+			name: "OwnerTypeProject_权限被拒绝应该返回false",
+			modelEntity: &domain.ModelEntity{
+				BaseModel:      types.NewBaseModel(modelID),
+				OwnerType:      int32(types.OwnerTypeProject),
+				ProjectID:      &projectUUID,
+				OrganizationID: &orgUUID,
+			},
+			currentUserID: userID,
+			authClient: &mockAuthClientForCheckModelAccessPermission{
+				checkProjectPermissionError: commonerrors.NewRPCErrorf(codes.PermissionDenied, "no permission"),
+			},
+			expectedHasPermission: false,
+			expectedError:         false, // PermissionDenied 不返回错误，只返回 false
+			expectRPCError:        true,
+		},
+		{
+			name: "OwnerTypeProject_系统错误应该返回错误",
+			modelEntity: &domain.ModelEntity{
+				BaseModel:      types.NewBaseModel(modelID),
+				OwnerType:      int32(types.OwnerTypeProject),
+				ProjectID:      &projectUUID,
+				OrganizationID: &orgUUID,
+			},
+			currentUserID: userID,
+			authClient: &mockAuthClientForCheckModelAccessPermission{
+				checkProjectPermissionError: fmt.Errorf("database connection failed"),
+			},
+			expectedHasPermission: false,
+			expectedError:         true,  // 系统错误需要向上传播
+			expectRPCError:        false, // 系统错误可能是普通 error，不一定是 RPCError
+		},
+
+		// ==================== OwnerTypeUser 测试用例 ====================
+		{
+			name: "OwnerTypeUser_ownerID为nil应该返回错误",
+			modelEntity: &domain.ModelEntity{
+				BaseModel: types.NewBaseModel(modelID),
+				OwnerType: int32(types.OwnerTypeUser),
+				OwnerID:   nil,
+			},
+			currentUserID:         userID,
+			authClient:            nil,
+			expectedHasPermission: false,
+			expectedError:         true,
+			expectedErrorCode:     codes.PermissionDenied,
+			expectedErrorMsg:      "user model missing owner ID",
+			expectRPCError:        true,
+		},
+		{
+			name: "OwnerTypeUser_当前用户ID为空应该返回错误",
+			modelEntity: &domain.ModelEntity{
+				BaseModel: types.NewBaseModel(modelID),
+				OwnerType: int32(types.OwnerTypeUser),
+				OwnerID:   &ownerID,
+			},
+			currentUserID:         0,
+			authClient:            nil,
+			expectedHasPermission: false,
+			expectedError:         true,
+			expectedErrorCode:     codes.PermissionDenied,
+			expectedErrorMsg:      "current user id is empty",
+			expectRPCError:        true,
+		},
+		{
+			name: "OwnerTypeUser_ownerID匹配应该返回true",
+			modelEntity: &domain.ModelEntity{
+				BaseModel: types.NewBaseModel(modelID),
+				OwnerType: int32(types.OwnerTypeUser),
+				OwnerID:   &ownerID,
+			},
+			currentUserID:         ownerID, // 匹配 ownerID
+			authClient:            nil,
+			expectedHasPermission: true,
+			expectedError:         false,
+			expectRPCError:        true,
+		},
+		{
+			name: "OwnerTypeUser_ownerID不匹配应该返回false",
+			modelEntity: &domain.ModelEntity{
+				BaseModel: types.NewBaseModel(modelID),
+				OwnerType: int32(types.OwnerTypeUser),
+				OwnerID:   &ownerID,
+			},
+			currentUserID:         userID, // 不匹配 ownerID
+			authClient:            nil,
+			expectedHasPermission: false,
+			expectedError:         false, // 没有权限但不返回错误
+			expectRPCError:        true,
+		},
+
+		// ==================== 错误情况测试用例 ====================
+		{
+			name:                  "modelEntity为nil应该返回错误",
+			modelEntity:           nil,
+			currentUserID:         userID,
+			authClient:            nil,
+			expectedHasPermission: false,
+			expectedError:         true,
+			expectedErrorCode:     codes.InvalidArguments,
+			expectedErrorMsg:      "model entity is nil",
+			expectRPCError:        true,
+		},
+		{
+			name: "未知的OwnerType应该返回错误",
+			modelEntity: &domain.ModelEntity{
+				BaseModel: types.NewBaseModel(modelID),
+				OwnerType: 999, // 无效的OwnerType
+			},
+			currentUserID:         userID,
+			authClient:            nil,
+			expectedHasPermission: false,
+			expectedError:         true,
+			expectedErrorCode:     codes.InvalidArguments,
+			expectedErrorMsg:      "unknown owner type: 999",
+			expectRPCError:        true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			hasPermission, err := CheckModelAccessPermission(
+				ctx,
+				tt.modelEntity,
+				tt.currentUserID,
+				tt.authClient,
+			)
+
+			assert.Equal(t, tt.expectedHasPermission, hasPermission, "权限检查结果不匹配")
+
+			//nolint:nestif // 测试代码需要区分不同的错误类型和期望，嵌套逻辑清晰
+			if tt.expectedError {
+				require.Error(t, err, "期望返回错误但没有返回")
+
+				// 如果期望 RPCError，检查错误类型和消息
+				if tt.expectRPCError {
+					var rpcErr *commonerrors.RPCError
+					require.True(t, commonerrors.AsRPCError(err) != nil, "期望返回RPCError类型")
+					rpcErr = commonerrors.AsRPCError(err)
+
+					assert.Equal(t, tt.expectedErrorCode, rpcErr.ErrorCode, "错误码不匹配")
+					assert.Contains(t, rpcErr.Message, tt.expectedErrorMsg, "错误消息不匹配")
+				} else {
+					// 系统错误可能是普通 error，只检查是否有错误
+					assert.Error(t, err, "期望返回错误")
+					if tt.expectedErrorMsg != "" {
+						assert.Contains(t, err.Error(), tt.expectedErrorMsg, "错误消息不匹配")
+					}
+				}
+			} else {
+				assert.NoError(t, err, "期望不返回错误但返回了: %v", err)
+			}
+		})
+	}
+}
+
+// ============================================================================
+// Benchmark 测试
+// ============================================================================
 
 // BenchmarkCheckModelBelongsTo 性能测试
 func BenchmarkCheckModelBelongsTo(b *testing.B) {

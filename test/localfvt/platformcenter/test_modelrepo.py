@@ -5763,6 +5763,215 @@ class TestModelRepo:
 
     @pytest.mark.smoke
     @pytest.mark.regression
+    def test_check_model_access_permission(self, ctx):
+        """测试 CheckModelAccessPermission 接口
+        
+        验证不同 OwnerType 的权限检查：
+        - PLATFORM: 所有用户都可以访问，返回 has_permission=true
+        - ORGANIZATION: 检查用户是否有该组织的 view shared model 权限
+        - PROJECT: 检查用户是否有该项目的 view shared model 权限
+        - USER: 检查 owner_id 是否等于当前用户ID
+        
+        注意：这个接口的 header 里没有 org id 或 project id，只检查模型归属和权限
+        """
+        try:
+            print("Starting CheckModelAccessPermission test...")
+
+            # 构建认证头（不需要 org_id 和 project_id）
+            basic_auth_header = header.get_basic_auth_header("admin", "admin")
+            
+            # 启动服务并获取HTTP客户端
+            platform_server = ctx.grpc_server("PlatformCenter")
+            platform_server.start(timeout=60)
+            client = platform_server.client(endpoint="restful")
+
+            def pick_one_model_id_by_owner_type(owner_type: str):
+                """根据 owner_type 获取一个模型ID"""
+                # 使用完整的 header（包含 org 和 project）来查询模型列表
+                correct_org_id = "a1b2c3d4-e5f6-4890-abcd-ef1234567890"
+                correct_project_id = "b2c3d4e5-f6a7-4891-bcde-f23456789012"
+                correct_header = header.get_request_header(
+                    organization=correct_org_id,
+                    project=correct_project_id
+                )
+                full_header = {**basic_auth_header, **correct_header}
+                
+                status, _, body = client.get(
+                    f"/api/v2/models?paging.page=1&paging.page_size=10&ownertypes={owner_type}",
+                    headers=full_header,
+                )
+                print(f"List {owner_type} models status: {status}")
+                if status == 200 and body is not None and hasattr(body, "models") and isinstance(body.models, list) and len(body.models) > 0:
+                    first = body.models[0]
+                    return getattr(first, "id", None)
+                return None
+
+            # ==================== 测试不同 OwnerType 的权限检查 ====================
+            print("\n=== Testing CheckModelAccessPermission by OwnerType ===")
+            owner_types = [OWNER_TYPE_PLATFORM, OWNER_TYPE_ORGANIZATION, OWNER_TYPE_PROJECT, OWNER_TYPE_USER]
+            model_ids = {}
+            
+            # 先获取各类型的模型ID
+            for ot in owner_types:
+                model_id = pick_one_model_id_by_owner_type(ot)
+                if model_id:
+                    model_ids[ot] = model_id
+                    print(f"Found {ot} model: {model_id}")
+                else:
+                    print(f"No {ot} model found, skipping...")
+
+            # 测试1: PLATFORM 级别模型 - 所有用户都可以访问
+            if "PLATFORM" in model_ids:
+                print("\n--- Test 1: PLATFORM Level Model ---")
+                model_id = model_ids["PLATFORM"]
+                
+                # 使用只有基本认证的 header（没有 org_id 和 project_id）
+                minimal_header = {**basic_auth_header}
+                
+                status, _, body = client.get(
+                    f"/api/v2/models/{model_id}:checkAccessPermission",
+                    headers=minimal_header
+                )
+                print(f"CheckModelAccessPermission for PLATFORM model {model_id} -> status: {status}")
+                
+                assert status == 200, f"PLATFORM model permission check should succeed, got {status}"
+                assert body is not None, "Response body should not be None"
+                assert hasattr(body, 'has_permission'), "Response should have has_permission field"
+                assert body.has_permission == True, f"PLATFORM model should have permission, got {body.has_permission}"
+                assert hasattr(body, 'owner_type'), "Response should have owner_type field"
+                assert body.owner_type == OWNER_TYPE_PLATFORM, f"Expected owner_type={OWNER_TYPE_PLATFORM}, got {body.owner_type}"
+                print(f"✓ PLATFORM model permission check passed: has_permission={body.has_permission}, owner_type={body.owner_type}")
+
+            # 测试2: ORGANIZATION 级别模型 - 需要组织权限
+            if "ORGANIZATION" in model_ids:
+                print("\n--- Test 2: ORGANIZATION Level Model ---")
+                model_id = model_ids["ORGANIZATION"]
+                
+                # 使用只有基本认证的 header（没有 org_id 和 project_id）
+                minimal_header = {**basic_auth_header}
+                
+                status, _, body = client.get(
+                    f"/api/v2/models/{model_id}:checkAccessPermission",
+                    headers=minimal_header
+                )
+                print(f"CheckModelAccessPermission for ORGANIZATION model {model_id} -> status: {status}")
+                
+                assert status == 200, f"ORGANIZATION model permission check should return 200, got {status}"
+                assert body is not None, "Response body should not be None"
+                assert hasattr(body, 'has_permission'), "Response should have has_permission field"
+                assert hasattr(body, 'owner_type'), "Response should have owner_type field"
+                assert body.owner_type == OWNER_TYPE_ORGANIZATION, f"Expected owner_type={OWNER_TYPE_ORGANIZATION}, got {body.owner_type}"
+                
+                # 如果有权限，应该返回 organization_id
+                if body.has_permission:
+                    assert hasattr(body, 'organization_id'), "Response should have organization_id when has_permission=true"
+                    if body.organization_id:
+                        print(f"✓ ORGANIZATION model has permission: organization_id={body.organization_id}")
+                else:
+                    print(f"✓ ORGANIZATION model no permission (as expected for admin user)")
+                print(f"  has_permission={body.has_permission}, owner_type={body.owner_type}")
+
+            # 测试3: PROJECT 级别模型 - 需要项目权限
+            if "PROJECT" in model_ids:
+                print("\n--- Test 3: PROJECT Level Model ---")
+                model_id = model_ids["PROJECT"]
+                
+                # 使用只有基本认证的 header（没有 org_id 和 project_id）
+                minimal_header = {**basic_auth_header}
+                
+                status, _, body = client.get(
+                    f"/api/v2/models/{model_id}:checkAccessPermission",
+                    headers=minimal_header
+                )
+                print(f"CheckModelAccessPermission for PROJECT model {model_id} -> status: {status}")
+                
+                assert status == 200, f"PROJECT model permission check should return 200, got {status}"
+                assert body is not None, "Response body should not be None"
+                assert hasattr(body, 'has_permission'), "Response should have has_permission field"
+                assert hasattr(body, 'owner_type'), "Response should have owner_type field"
+                assert body.owner_type == OWNER_TYPE_PROJECT, f"Expected owner_type={OWNER_TYPE_PROJECT}, got {body.owner_type}"
+                
+                # 如果有权限，应该返回 organization_id 和 project_id
+                if body.has_permission:
+                    assert hasattr(body, 'organization_id'), "Response should have organization_id when has_permission=true"
+                    assert hasattr(body, 'project_id'), "Response should have project_id when has_permission=true"
+                    if body.organization_id and body.project_id:
+                        print(f"✓ PROJECT model has permission: organization_id={body.organization_id}, project_id={body.project_id}")
+                else:
+                    print(f"✓ PROJECT model no permission (as expected for admin user)")
+                print(f"  has_permission={body.has_permission}, owner_type={body.owner_type}")
+
+            # 测试4: USER 级别模型 - 需要 owner_id 匹配
+            if "USER" in model_ids:
+                print("\n--- Test 4: USER Level Model ---")
+                model_id = model_ids["USER"]
+                
+                # 使用只有基本认证的 header（没有 org_id 和 project_id）
+                minimal_header = {**basic_auth_header}
+                
+                status, _, body = client.get(
+                    f"/api/v2/models/{model_id}:checkAccessPermission",
+                    headers=minimal_header
+                )
+                print(f"CheckModelAccessPermission for USER model {model_id} -> status: {status}")
+                
+                assert status == 200, f"USER model permission check should return 200, got {status}"
+                assert body is not None, "Response body should not be None"
+                assert hasattr(body, 'has_permission'), "Response should have has_permission field"
+                assert hasattr(body, 'owner_type'), "Response should have owner_type field"
+                assert body.owner_type == OWNER_TYPE_USER, f"Expected owner_type={OWNER_TYPE_USER}, got {body.owner_type}"
+                
+                # 如果有权限，应该返回 user_id
+                if body.has_permission:
+                    assert hasattr(body, 'user_id'), "Response should have user_id when has_permission=true"
+                    if body.user_id:
+                        print(f"✓ USER model has permission: user_id={body.user_id}")
+                else:
+                    print(f"✓ USER model no permission (owner_id doesn't match current user)")
+                print(f"  has_permission={body.has_permission}, owner_type={body.owner_type}")
+
+            # 测试5: 无效的模型ID
+            print("\n--- Test 5: Invalid Model ID ---")
+            invalid_model_id = "00000000-0000-0000-0000-000000000000"
+            minimal_header = {**basic_auth_header}
+            
+            status, _, body = client.post(
+                f"/api/v2/models/{invalid_model_id}:checkAccessPermission",
+                headers=minimal_header,
+                body={}
+            )
+            print(f"CheckModelAccessPermission for invalid model {invalid_model_id} -> status: {status}")
+            
+            # 应该返回错误（模型不存在）
+            assert status != 200, f"Invalid model ID should return error, got {status}"
+            print(f"✓ Invalid model ID correctly rejected with status {status}")
+
+            # 测试6: 缺少认证信息
+            print("\n--- Test 6: Missing Authentication ---")
+            if "PLATFORM" in model_ids:
+                model_id = model_ids["PLATFORM"]
+                
+                status, _, body = client.post(
+                    f"/api/v2/models/{model_id}:checkAccessPermission",
+                    headers={},  # 没有认证信息
+                    body={}
+                )
+                print(f"CheckModelAccessPermission without auth -> status: {status}")
+                
+                # 应该返回认证错误
+                assert status in [401, 403], f"Missing auth should return 401 or 403, got {status}"
+                print(f"✓ Missing authentication correctly rejected with status {status}")
+
+            print("\n✓ CheckModelAccessPermission test completed")
+
+        except Exception as e:
+            print(f"Error in test_check_model_access_permission: {e}")
+            import traceback
+            traceback.print_exc()
+            raise
+
+    @pytest.mark.smoke
+    @pytest.mark.regression
     def test_manual_upload_model_creates_ticket(self, ctx, platform_auth_headers):
         """测试 manual upload 方式创建模型和创建模型版本时自动创建工单
         

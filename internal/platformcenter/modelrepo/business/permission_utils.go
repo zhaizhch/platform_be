@@ -601,6 +601,150 @@ func getProjectIDsByOrganization(ctx context.Context, db *gorm.DB, orgID types.U
 	return result, nil
 }
 
+// CheckModelAccessPermission 检查模型访问权限
+// 只检查模型归属和权限,不检查用户 membership 和组织项目是否 active
+// 用于 header 中没有 org id 或 project id 的场景
+// 参数:
+//   - ctx: 上下文
+//   - modelEntity: 模型实体
+//   - currentUserID: 当前用户ID
+//   - authClient: 权限检查客户端
+//
+// 返回:
+//   - bool: 是否有权限
+//   - error: 检查失败时的错误信息
+//
+//nolint:gocyclo,funlen // 函数需要处理多种 OwnerType 和权限检查场景，复杂度合理
+func CheckModelAccessPermission(
+	ctx context.Context,
+	modelEntity *domain.ModelEntity,
+	currentUserID int64,
+	authClient clients.AuthClient,
+) (bool, error) {
+	if modelEntity == nil {
+		return false, commonerrors.NewRPCErrorf(
+			codes.InvalidArguments,
+			"model entity is nil",
+		)
+	}
+
+	ownerType := types.OwnerType(modelEntity.OwnerType)
+
+	switch ownerType {
+	case types.OwnerTypePlatform:
+		// 平台级共享模型：所有用户都可以访问
+		return true, nil
+
+	case types.OwnerTypeOrganization:
+		// 组织级共享模型：检查用户是否有该组织的 view shared model 权限
+		if modelEntity.OrganizationID == nil {
+			return false, commonerrors.NewRPCErrorf(
+				codes.PermissionDenied,
+				"organization model missing organization ID",
+			)
+		}
+		// 检查authClient是否为nil，避免空指针错误
+		if authClient == nil {
+			trace.GetLogger(ctx).Errorf(
+				"CheckModelAccessPermission: authClient is nil for organization model - modelID=%s",
+				modelEntity.ID.String())
+			return false, commonerrors.NewRPCErrorf(
+				codes.UnknownInternalError,
+				"auth client is not configured",
+			)
+		}
+		// 检查用户是否有该组织的 view shared model 权限
+		err := authClient.CheckOrganizationPermissions(
+			ctx,
+			false, // 不使用管理模式
+			currentUserID,
+			*modelEntity.OrganizationID,
+			domain.PermissionViewSharedModel,
+		)
+		if err != nil {
+			// 如果是权限被拒绝，这是正常的业务逻辑，返回 false, nil
+			// 如果是其他系统错误（如数据库错误），需要向上传播
+			if commonerrors.IsError(err, codes.PermissionDenied) {
+				return false, nil
+			}
+			// 系统错误，向上传播
+			return false, err
+		}
+		return true, nil
+
+	case types.OwnerTypeProject:
+		// 项目级共享模型：检查用户是否有该项目的 view shared model 权限
+		if modelEntity.ProjectID == nil {
+			return false, commonerrors.NewRPCErrorf(
+				codes.PermissionDenied,
+				"project model missing project ID",
+			)
+		}
+		if modelEntity.OrganizationID == nil {
+			return false, commonerrors.NewRPCErrorf(
+				codes.PermissionDenied,
+				"project model missing organization ID",
+			)
+		}
+		// 检查authClient是否为nil，避免空指针错误
+		if authClient == nil {
+			trace.GetLogger(ctx).Errorf(
+				"CheckModelAccessPermission: authClient is nil for project model - modelID=%s",
+				modelEntity.ID.String())
+			return false, commonerrors.NewRPCErrorf(
+				codes.UnknownInternalError,
+				"auth client is not configured",
+			)
+		}
+		// 检查用户是否有该项目的 view shared model 权限
+		err := authClient.CheckProjectPermissions(
+			ctx,
+			false, // 不使用管理模式
+			currentUserID,
+			modelEntity.OrganizationID,
+			*modelEntity.ProjectID,
+			domain.PermissionViewSharedModel,
+		)
+		if err != nil {
+			// 如果是权限被拒绝，这是正常的业务逻辑，返回 false, nil
+			// 如果是其他系统错误（如数据库错误），需要向上传播
+			if commonerrors.IsError(err, codes.PermissionDenied) {
+				return false, nil
+			}
+			// 系统错误，向上传播
+			return false, err
+		}
+		return true, nil
+
+	case types.OwnerTypeUser:
+		// 个人模型：检查 ownerID 是否等于当前用户ID
+		if modelEntity.OwnerID == nil {
+			return false, commonerrors.NewRPCErrorf(
+				codes.PermissionDenied,
+				"user model missing owner ID",
+			)
+		}
+		if currentUserID == 0 {
+			return false, commonerrors.NewRPCErrorf(
+				codes.PermissionDenied,
+				"current user id is empty",
+			)
+		}
+		// 只有 ownerID 等于当前用户ID 时才有权限
+		if *modelEntity.OwnerID != currentUserID {
+			return false, nil
+		}
+		return true, nil
+
+	default:
+		return false, commonerrors.NewRPCErrorf(
+			codes.InvalidArguments,
+			"unknown owner type: %d",
+			modelEntity.OwnerType,
+		)
+	}
+}
+
 // CheckModelBelongsTo 检查模型是否属于当前用户
 // 验证模型的组织/项目ID是否与当前用户所属的组织/项目一致
 // 根据模型的ownerType进行不同的归属检查
