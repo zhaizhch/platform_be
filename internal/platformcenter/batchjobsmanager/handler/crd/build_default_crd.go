@@ -137,7 +137,7 @@ func buildReplicaSpec(
 		*templateSpec.Replicas = req.GetResourceConfig()[role].GetReplica()
 	}
 
-	if err := buildEnv(&templateSpec.Template.Spec.Containers[0], req, role, batchJob); err != nil {
+	if err := buildEnv(&templateSpec.Template.Spec.Containers[0], req, role); err != nil {
 		zap.S().Errorf("[Kubeflow Template] Failed to set %s environment variables: %v", role, err)
 		return fmt.Errorf("failed to set %s environment variables: %w", role, err)
 	}
