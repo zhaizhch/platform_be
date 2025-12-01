@@ -996,25 +996,27 @@ func (b *modelBusiness) ListModels(ctx context.Context, req *api.ListModelsReque
 	trace.GetLogger(ctx).Infof("ListModels: location=%s, inManagementMode=%v, userID=%d, orgID=%s, projectID=%s",
 		location, inManagementMode, userID, orgUUID.String(), projectUUID.String())
 
-	// 第一步：根据Location和inManagementMode检查权限
-	err := checkListModelPermissionBasedOnLocation(
-		ctx,
-		location,
-		inManagementMode,
-		userID,
-		orgUUID,
-		projectUUID,
-		b.authClient,
-	)
-	if err != nil {
-		return nil, commonerrors.NewRPCErrorf(
-			codes.PermissionDenied,
-			"failed to check permissions: %v",
-			err,
+	// 第一步：非管理模式需要提前检查权限
+	if !inManagementMode {
+		err := checkListModelPermissionBasedOnLocation(
+			ctx,
+			location,
+			userID,
+			orgUUID,
+			projectUUID,
+			b.authClient,
 		)
+		if err != nil {
+			return nil, commonerrors.NewRPCErrorf(
+				codes.PermissionDenied,
+				"failed to check permissions: %v",
+				err,
+			)
+		}
 	}
 
 	// 第二步：根据权限检查结果构建scope conditions
+	// 管理模式会通过 buildScopeConditions -> buildManagementModeScopeConditions -> ResolveAdminScope 构建
 	scopeConditions, err := buildScopeConditions(
 		ctx,
 		location,
@@ -2147,7 +2149,6 @@ func (b *modelBusiness) GetModelStatistics(
 	err := checkListModelPermissionBasedOnLocation(
 		ctx,
 		location,
-		inManagementMode,
 		userID,
 		orgUUID,
 		projectUUID,
@@ -2257,7 +2258,6 @@ func (b *modelBusiness) ListModelsInStatistics(
 	err := checkListModelPermissionBasedOnLocation(
 		ctx,
 		location,
-		inManagementMode,
 		userID,
 		orgUUID,
 		projectUUID,

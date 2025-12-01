@@ -143,6 +143,33 @@ func (m *mockAuthClientForCheckModelAccessPermission) GetOrgUnitsUserHasPermissi
 	return nil, nil
 }
 
+func (m *mockAuthClientForCheckModelAccessPermission) IsOrganizationAdmin(
+	ctx context.Context,
+	userID int64,
+	orgID types.UUID,
+) (bool, error) {
+	_ = ctx
+	_ = userID
+	_ = orgID
+	return false, nil
+}
+
+func (m *mockAuthClientForCheckModelAccessPermission) IsProjectAdmin(
+	ctx context.Context,
+	userID int64,
+	projectID types.UUID,
+) (bool, error) {
+	_ = ctx
+	_ = userID
+	_ = projectID
+	return false, nil
+}
+
+func (m *mockAuthClientForCheckModelAccessPermission) ResolveAdminScope(userID int64) (apipm.AdminScope, error) {
+	_ = userID
+	return nil, nil
+}
+
 // ============================================================================
 // CheckModelBelongsTo 相关测试
 // ============================================================================
@@ -1308,172 +1335,11 @@ func (m *mockAuthClientForManagement) GetOrgUnitsUserHasPermission(
 }
 
 // TestCheckListModelPermissionBasedOnLocation_ManagementMode 测试管理模式下的权限检查
-func TestCheckListModelPermissionBasedOnLocation_ManagementMode(t *testing.T) {
-	ctx := context.Background()
-	userID := int64(12345)
-	orgID := types.NewUUID()
-	projectID := types.NewUUID()
-	otherProjectID := types.NewUUID()
-	otherOrgID := types.NewUUID()
-
-	tests := []struct {
-		name               string
-		location           types.Location
-		orgID              types.UUID
-		projectID          types.UUID
-		adminScope         *mockAdminScope
-		resolveAdminErr    error
-		isPlatformAdmin    bool
-		isPlatformAdminErr error
-		expectedError      bool
-		expectedErrorMsg   string
-	}{
-		{
-			name:      "项目级别_有项目管理员权限_应该通过",
-			location:  types.ProjectLevel,
-			orgID:     orgID,
-			projectID: projectID,
-			adminScope: func() *mockAdminScope {
-				scope := newMockAdminScope()
-				scope.projectIDs[projectID] = struct{}{}
-				return scope
-			}(),
-			expectedError: false,
-		},
-		{
-			name:      "项目级别_没有项目管理员权限_应该拒绝",
-			location:  types.ProjectLevel,
-			orgID:     orgID,
-			projectID: projectID,
-			adminScope: func() *mockAdminScope {
-				scope := newMockAdminScope()
-				scope.projectIDs[otherProjectID] = struct{}{} // 只有其他项目的权限
-				return scope
-			}(),
-			expectedError:    true,
-			expectedErrorMsg: "lacks admin permission for project",
-		},
-		{
-			name:          "项目级别_空项目ID_应该通过",
-			location:      types.ProjectLevel,
-			orgID:         orgID,
-			projectID:     types.UUID{},
-			adminScope:    newMockAdminScope(),
-			expectedError: false,
-		},
-		{
-			name:      "组织级别_有组织管理员权限_应该通过",
-			location:  types.OrganizationLevel,
-			orgID:     orgID,
-			projectID: types.UUID{},
-			adminScope: func() *mockAdminScope {
-				scope := newMockAdminScope()
-				scope.organizationIDs[orgID] = struct{}{}
-				return scope
-			}(),
-			expectedError: false,
-		},
-		{
-			name:      "组织级别_没有组织管理员权限_应该拒绝",
-			location:  types.OrganizationLevel,
-			orgID:     orgID,
-			projectID: types.UUID{},
-			adminScope: func() *mockAdminScope {
-				scope := newMockAdminScope()
-				scope.organizationIDs[otherOrgID] = struct{}{} // 只有其他组织的权限
-				return scope
-			}(),
-			expectedError:    true,
-			expectedErrorMsg: "lacks admin permission for organization",
-		},
-		{
-			name:          "组织级别_空组织ID_应该通过",
-			location:      types.OrganizationLevel,
-			orgID:         types.UUID{},
-			projectID:     types.UUID{},
-			adminScope:    newMockAdminScope(),
-			expectedError: false,
-		},
-		{
-			name:            "平台级别_是平台管理员_应该通过",
-			location:        types.PlatformLevel,
-			orgID:           types.UUID{},
-			projectID:       types.UUID{},
-			adminScope:      newMockAdminScope(),
-			isPlatformAdmin: true,
-			expectedError:   false,
-		},
-		{
-			name:             "平台级别_不是平台管理员_应该拒绝",
-			location:         types.PlatformLevel,
-			orgID:            types.UUID{},
-			projectID:        types.UUID{},
-			adminScope:       newMockAdminScope(),
-			isPlatformAdmin:  false,
-			expectedError:    true,
-			expectedErrorMsg: "platform admin permission required",
-		},
-		{
-			name:               "平台级别_检查平台管理员权限失败_应该返回错误",
-			location:           types.PlatformLevel,
-			orgID:              types.UUID{},
-			projectID:          types.UUID{},
-			adminScope:         newMockAdminScope(),
-			isPlatformAdminErr: errors.NewRPCErrorf(codes.FailOnDBOperations, "database error"),
-			expectedError:      true,
-			expectedErrorMsg:   "failed to check platform admin permission",
-		},
-		{
-			name:             "ResolveAdminScope失败_应该返回错误",
-			location:         types.ProjectLevel,
-			orgID:            orgID,
-			projectID:        projectID,
-			adminScope:       nil,
-			resolveAdminErr:  errors.NewRPCErrorf(codes.FailOnDBOperations, "database error"),
-			expectedError:    true,
-			expectedErrorMsg: "failed to resolve admin scope",
-		},
-		{
-			name:             "未知的Location_应该返回错误",
-			location:         types.Location("unknown"),
-			orgID:            orgID,
-			projectID:        projectID,
-			adminScope:       newMockAdminScope(),
-			expectedError:    true,
-			expectedErrorMsg: "unknown location",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			authClient := &mockAuthClientForManagement{
-				adminScope:           tt.adminScope,
-				resolveAdminScopeErr: tt.resolveAdminErr,
-				isPlatformAdmin:      tt.isPlatformAdmin,
-				isPlatformAdminErr:   tt.isPlatformAdminErr,
-			}
-
-			err := checkListModelPermissionBasedOnLocation(
-				ctx,
-				tt.location,
-				true, // inManagementMode
-				userID,
-				tt.orgID,
-				tt.projectID,
-				authClient,
-			)
-
-			if tt.expectedError {
-				require.Error(t, err, "期望返回错误但没有返回")
-				if tt.expectedErrorMsg != "" {
-					assert.Contains(t, err.Error(), tt.expectedErrorMsg, "错误消息不匹配")
-				}
-			} else {
-				assert.NoError(t, err, "期望不返回错误但返回了: %v", err)
-			}
-		})
-	}
-}
+// 注意：此测试已废弃，因为管理模式下的权限检查已移至 buildScopeConditions 中通过 ResolveAdminScope 处理
+// 管理模式的权限检查现在由 TestBuildManagementModeScopeConditions 测试覆盖
+// func TestCheckListModelPermissionBasedOnLocation_ManagementMode(t *testing.T) {
+// 	... 测试代码已移除，因为 checkListModelPermissionBasedOnLocation 不再处理管理模式
+// }
 
 // TestBuildManagementModeScopeConditions 测试管理模式下构建 scope conditions
 func TestBuildManagementModeScopeConditions(t *testing.T) {
@@ -1612,7 +1478,7 @@ func TestBuildManagementModeScopeConditions(t *testing.T) {
 			orgID:              types.UUID{},
 			projectID:          types.UUID{},
 			adminScope:         newMockAdminScope(),
-			isPlatformAdminErr: errors.NewRPCErrorf(codes.FailOnDBOperations, "database error"),
+			isPlatformAdminErr: commonerrors.NewRPCErrorf(codes.FailOnDBOperations, "database error"),
 			expectedError:      true,
 			expectedErrorMsg:   "failed to check platform admin",
 		},
@@ -1622,7 +1488,7 @@ func TestBuildManagementModeScopeConditions(t *testing.T) {
 			orgID:            orgID,
 			projectID:        projectID,
 			adminScope:       nil,
-			resolveAdminErr:  errors.NewRPCErrorf(codes.FailOnDBOperations, "database error"),
+			resolveAdminErr:  commonerrors.NewRPCErrorf(codes.FailOnDBOperations, "database error"),
 			expectedError:    true,
 			expectedErrorMsg: "failed to resolve admin scope",
 		},
@@ -1771,7 +1637,7 @@ func TestBuildManagementModeStatisticsScopeConditions(t *testing.T) {
 			orgID:            orgID,
 			projectID:        projectID,
 			adminScope:       nil,
-			resolveAdminErr:  errors.NewRPCErrorf(codes.FailOnDBOperations, "database error"),
+			resolveAdminErr:  commonerrors.NewRPCErrorf(codes.FailOnDBOperations, "database error"),
 			expectedError:    true,
 			expectedErrorMsg: "failed to resolve admin scope",
 		},

@@ -42,25 +42,18 @@ func determineLocation(ctx context.Context, orgID, projectID types.UUID) types.L
 	return types.PlatformLevel
 }
 
-// checkListModelPermissionBasedOnLocation 根据Location和inManagementMode检查权限
+// checkListModelPermissionBasedOnLocation 根据Location检查权限（仅用于非管理模式）
 //
 // 函数检查原则：
-// 1. 项目级别 (ProjectLevel)：
-//   - 管理模式：使用 ResolveAdminScope 检查用户是否有项目管理员权限
-//   - 非管理模式：只需要 ViewSharedModel 权限
+// 1. 项目级别 (ProjectLevel)：需要 ViewSharedModel 权限
+// 2. 组织级别 (OrganizationLevel)：需要 ViewSharedModel 权限
+// 3. 平台级别 (PlatformLevel)：无权限限制
 //
-// 2. 组织级别 (OrganizationLevel)：
-//   - 管理模式：使用 ResolveAdminScope 检查用户是否有组织管理员权限
-//   - 非管理模式：只需要 ViewSharedModel 权限
-//
-// 3. 平台级别 (PlatformLevel)：
-//   - 管理模式：需要平台管理员权限 (IsPlatformAdmin)
-//   - 非管理模式：无权限限制
+// 注意：管理模式下的权限检查已移至 buildScopeConditions 中通过 ResolveAdminScope 处理
 //
 // 参数:
 //   - ctx: 上下文
 //   - location: 位置类型 (项目/组织/平台)
-//   - inManagementMode: 是否在管理模式
 //   - userID: 用户ID
 //   - orgID: 组织ID
 //   - projectID: 项目ID
@@ -68,12 +61,9 @@ func determineLocation(ctx context.Context, orgID, projectID types.UUID) types.L
 //
 // 返回:
 //   - error: 权限检查失败时的错误信息
-//
-//nolint:gocyclo,nestif // 函数包含管理模式和非管理模式的分支逻辑，需要处理多种 location 类型和权限场景
 func checkListModelPermissionBasedOnLocation(
 	ctx context.Context,
 	location types.Location,
-	inManagementMode bool,
 	userID int64,
 	orgID, projectID types.UUID,
 	authClient clients.AuthClient,
@@ -82,55 +72,12 @@ func checkListModelPermissionBasedOnLocation(
 		return fmt.Errorf("auth client is not configured")
 	}
 
-	// 管理模式：通过 ResolveAdminScope 检查管理员权限
-	if inManagementMode {
-		adminScope, err := authClient.ResolveAdminScope(userID)
-		if err != nil {
-			return fmt.Errorf("failed to resolve admin scope: %w", err)
-		}
-
-		switch location {
-		case types.ProjectLevel:
-			// 项目级别：检查用户是否有项目管理员权限
-			if !projectID.IsEmpty() {
-				if adminScope == nil || !adminScope.HasProject(projectID) {
-					return fmt.Errorf("user %d lacks admin permission for project %s", userID, projectID.String())
-				}
-			}
-			return nil
-
-		case types.OrganizationLevel:
-			// 组织级别：检查用户是否有组织管理员权限
-			if !orgID.IsEmpty() {
-				if adminScope == nil || !adminScope.HasOrganization(orgID) {
-					return fmt.Errorf("user %d lacks admin permission for organization %s", userID, orgID.String())
-				}
-			}
-			return nil
-
-		case types.PlatformLevel:
-			// 平台级别：检查用户是否为平台管理员
-			isAdminUser, err := authClient.IsPlatformAdmin(ctx, userID)
-			if err != nil {
-				return fmt.Errorf("failed to check platform admin permission: %w", err)
-			}
-			if !isAdminUser {
-				return fmt.Errorf("platform admin permission required for management mode")
-			}
-			return nil
-
-		default:
-			return fmt.Errorf("unknown location: %s", location)
-		}
-	}
-
-	// 非管理模式：使用原有的权限检查逻辑
 	switch location {
 	case types.ProjectLevel:
-		// 非管理模式：只查看ViewSharedModel权限
+		// 项目级别：需要 ViewSharedModel 权限
 		return authClient.CheckProjectPermissions(
 			ctx,
-			inManagementMode,
+			false, // 非管理模式
 			userID,
 			&orgID,
 			projectID,
@@ -138,17 +85,17 @@ func checkListModelPermissionBasedOnLocation(
 		)
 
 	case types.OrganizationLevel:
-		// 非管理模式：只查看ViewSharedModel权限
+		// 组织级别：需要 ViewSharedModel 权限
 		return authClient.CheckOrganizationPermissions(
 			ctx,
-			inManagementMode,
+			false, // 非管理模式
 			userID,
 			orgID,
 			domain.PermissionViewSharedModel,
 		)
 
 	case types.PlatformLevel:
-		// 非管理模式：不需查看任何权限
+		// 平台级别：无权限限制
 		return nil
 
 	default:
