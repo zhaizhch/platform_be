@@ -165,6 +165,7 @@ type ServingTaskInfo struct {
 	QueueName    string     `gorm:"-"                            json:"queue_name"`    // 队列名字（从resources JSON中提取，查询时填充）
 	Priority     string     `gorm:"-"                            json:"priority"`      // 任务优先级（从resources JSON中提取，查询时填充）
 	HealthStatus int32      `gorm:"-"                            json:"health_status"` // 健康状态（从infer_serving_instances表关联查询获取）
+	EndpointURL  string     `gorm:"-"                            json:"endpoint_url"`  // 推理服务的实际访问端点URL（从infer_serving_instances表关联查询获取）
 }
 
 // ModelInfo 模型信息定义

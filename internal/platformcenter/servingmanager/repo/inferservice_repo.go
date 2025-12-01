@@ -327,7 +327,8 @@ func (r *InferServiceRepo) List(
 			s.organization_id, s.project_id, s.owner_id, s.state,
 			s.creator_id, s.model_info, s.description,
 			s.created_at, s.updated_at, s.deleted_at,
-			COALESCE(i.health_status, 0) as health_status`).
+			COALESCE(i.health_status, 0) as health_status,
+			COALESCE(i.endpoint_url, '') as endpoint_url`).
 		Joins("LEFT JOIN infer_serving_instances i ON s.infer_serving_id = i.infer_serving_id AND i.deleted_at IS NULL").
 		Where("s.deleted_at IS NULL")
 

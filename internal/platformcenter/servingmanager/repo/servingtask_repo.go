@@ -211,7 +211,8 @@ func (r *ServingTaskRepo) List(
 			COALESCE(s.resources->>'queue_id', '') as queue_id,
 			COALESCE(s.resources->>'queue_name', '') as queue_name,
 			COALESCE(s.resources->>'priority', '') as priority,
-			COALESCE(i.health_status, 0) as health_status
+			COALESCE(i.health_status, 0) as health_status,
+			COALESCE(i.endpoint_url, '') as endpoint_url
 		`).
 		Joins("LEFT JOIN infer_serving_instances i ON s.id = i.infer_serving_id AND i.deleted_at IS NULL").
 		Where("s.deleted_at IS NULL")
@@ -247,6 +248,7 @@ func (r *ServingTaskRepo) List(
 		QueueName    string `gorm:"column:queue_name"`
 		Priority     string `gorm:"column:priority"`
 		HealthStatus int32  `gorm:"column:health_status"`
+		EndpointURL  string `gorm:"column:endpoint_url"`
 	}
 
 	var rows []resultRow
@@ -271,6 +273,7 @@ func (r *ServingTaskRepo) List(
 		task.QueueName = row.QueueName
 		task.Priority = row.Priority
 		task.HealthStatus = row.HealthStatus
+		task.EndpointURL = row.EndpointURL
 
 		list = append(list, task)
 	}

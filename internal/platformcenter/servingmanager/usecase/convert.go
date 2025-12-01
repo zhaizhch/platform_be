@@ -67,6 +67,7 @@ func (is *InferService) ToDTO() *pb.InferenceService {
 		CreatorId:          is.CreatorID,
 		CreatorName:        is.Creator,
 		HealthStatus:       is.HealthStatus, // 添加健康状态转换
+		EndpointUrl:        is.EndpointURL,  // 添加端点URL转换
 	}
 	if is.ModelInfo != nil {
 		svc.Model = is.ModelInfo.ToDTO()
@@ -124,6 +125,7 @@ func (is *InferService) ToDTOOInUseModel(detailsMode bool) *pb.InUseModel {
 		svc.UpdatedAt = is.UpdatedAt.Format(time.RFC3339)
 		svc.InferenceServiceId = is.InferServingID.String()
 		svc.OwnerType = types.OwnerType(is.ScopeType).String()
+		svc.EndpointUrl = is.EndpointURL
 	}
 
 	return svc
