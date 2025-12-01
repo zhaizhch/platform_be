@@ -4,6 +4,7 @@ package repo
 
 import (
 	"context"
+	"fmt"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
@@ -336,6 +337,13 @@ func (r *DatasetRepository) ListSharedByScopeWithParams(
 		return nil, 0, err
 	}
 
+	// Determine sorting
+	sortField := paging.SortOrDefault(types.DefaultSortField)
+
+	order := paging.OrderOrDefault(types.SortOrderDesc)
+
+	query = query.Order(fmt.Sprintf("%s %s", sortField, order))
+
 	// Apply pagination if provided
 	if paging.Page > 0 && paging.PageSize > 0 {
 		offset := int((paging.Page - 1) * paging.PageSize)
@@ -522,6 +530,13 @@ func (r *DatasetRepository) ListPersonalByScopeWithParams(
 		offset := int((paging.Page - 1) * paging.PageSize)
 		query = query.Offset(offset).Limit(int(paging.PageSize))
 	}
+
+	// Determine sorting
+	sortField := paging.SortOrDefault(types.DefaultSortField)
+
+	order := paging.OrderOrDefault(types.SortOrderDesc)
+
+	query = query.Order(fmt.Sprintf("%s %s", sortField, order))
 
 	// Execute query
 	var datasets []*api.Dataset
