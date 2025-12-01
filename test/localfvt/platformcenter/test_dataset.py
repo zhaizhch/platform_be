@@ -70,6 +70,48 @@ class TestDatasetManager:
         version_id = res_body.version_id
         print(f"创建数据集成功: {res_body}")
         
+        # fix bug：关于“其他”类型的数据集没有显示出数据集类型和数据集格式
+        create_dataset_request = {
+            "dataset": {
+                "name": "LJTestDataset",
+                "source_name": "test_source",
+                "description": "This is a test dataset",
+                "category": "CAT_OTHERS",
+                "format": "FMT_OTHERS",
+                "purpose": "TRAINING",
+                "tags": {
+                    "environment": "test",
+                    "project": "dataset_test"
+                }
+            },
+            "version": {
+                "name": "v1.0",
+                "description": "Initial version",
+                "import_method": "UPLOAD",
+                "size": 1024
+            }
+        }
+
+        # 创建数据集
+        status, _, res_body = client.post("/api/v2/datasets", 
+                                        body=create_dataset_request, 
+                                        headers=headers)
+        
+        # 验证创建成功
+        assert status == 200
+        print(f"创建数据集成功: {res_body}")
+        
+        #按创建时间默认降序
+        status, _, res_body =client.get(f"/api/v2/datasets?list_type=2&tab_type=2", headers=headers)
+        assert status == 200
+        dataList = res_body.dataset_items
+        print(f"获取数据集列表成功: {dataList}")
+
+        #按创建时间升序
+        status, _, res_body =client.get(f"/api/v2/datasets?list_type=2&tab_type=2&paging.order=ASC", headers=headers)
+        assert status == 200
+        dataList = res_body.dataset_items
+        print(f"获取数据集列表成功,按照创建时间升序排序: {dataList}")
 
         # 尝试创建同名数据集，应该失败
         status2, _, res_body2 = client.post("/api/v2/datasets",
