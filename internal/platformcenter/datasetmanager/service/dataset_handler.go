@@ -158,13 +158,12 @@ func (s *DatasetManagerService) buildDatasetListFilter(
 ) (*datasetapi.DatasetFilter, error) {
 	filter := &datasetapi.DatasetFilter{}
 
-	// 设置当前操作的组织结构上下文: 组织/项目ID (平台则都为空)
-	if err := setDatasetListScopeInfo(filter, request.Header); err != nil {
-		return nil, err
-	}
-
 	// 管理员模式不需要区分
 	if !request.Header.Context.InManagementMode {
+		// 设置当前操作的组织结构上下文: 组织/项目ID (平台则都为空)
+		if err := setDatasetListScopeInfo(filter, request.Header); err != nil {
+			return nil, err
+		}
 		// Set ListTypeFilter and TabTypeFilter only if provided
 		if request.ListType != nil {
 			filter.ListTypeFilter = datasetapi.ListTypeFilter(*request.ListType) // 区分工作台还是资产中心
@@ -207,6 +206,18 @@ func (s *DatasetManagerService) buildDatasetListFilter(
 		filter.Available = &available
 	}
 
+	// Handle ownership filter
+	if len(request.Ownerships) > 0 {
+		var ownerships []types.OwnerType
+		for _, o := range request.Ownerships {
+			ownerships = append(ownerships, types.OwnerType(o))
+		}
+
+		if len(ownerships) > 0 {
+			filter.Ownerships = ownerships
+		}
+	}
+
 	return filter, nil
 }
 
@@ -223,7 +234,7 @@ func setDatasetListScopeInfo(params *datasetapi.DatasetFilter, header *pbcommon.
 	params.OrganizationID = orgID
 	params.ProjectID = projID
 
-	if !header.Context.InManagementMode && params.TabTypeFilter != datasetapi.TabTypeFilterShare {
+	if params.TabTypeFilter != datasetapi.TabTypeFilterShare {
 		// 非管理模式，且非共享tab页，仅展示普通用户个人数据
 		if header.User != nil && header.User.Id > 0 {
 			params.OwnerID = header.User.Id

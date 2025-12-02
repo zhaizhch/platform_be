@@ -97,8 +97,11 @@ message ListDatasetsRequest {
   repeated DatasetCategory category = 12; // 数据集分类
   repeated DatasetFormat format = 13; // 数据集格式
   AvailabilityFilter availability = 14; // 可用性筛选：AVAILABLE/UNAVAILABLE/BOTH
-  aipilot.v2.common.Ownership ownerships = 15;    // 属主类型列表（个人、项目、组织、平台）
-
+  repeated aipilot.v2.common.Ownership ownerships = 15 [(validate.rules).repeated = {
+    items: {enum: {defined_only: true, in: [1, 2, 3, 4]}},
+    ignore_empty: true
+  }];  // 属主类型列表（个人、项目、组织、平台）
+  
   bool include_versions = 16; // 暂不使用，是否包含版本信息，默认false
 
   optional ListTypeFilter list_type = 17 [(validate.rules).enum = {defined_only: true, not_in: [0]}]; // 列表类型，工作台还是资产中心，管理员模式不需要
