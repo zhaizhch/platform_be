@@ -28,6 +28,7 @@ COPY --from=builder /app/output/platform/bin /opt/uci/ai-platform/bin
 COPY --from=builder /app/output/platform/configs /opt/uci/ai-platform/configs
 COPY --from=builder /app/output/platform/database /opt/uci/ai-platform/database
 COPY --from=builder /app/output/platform/template /opt/uci/ai-platform/template
+COPY --from=builder /app/output/platform/locales /opt/uci/ai-platform/locales
 
 # 设置环境变量
 ENV PATH="/opt/uci/ai-platform/bin:$PATH"
