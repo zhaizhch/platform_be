@@ -163,7 +163,7 @@ type WorkerClient interface {
 //
 // 该接口封装了对所有外部模块的调用，包括 ProjectManager、IAM 等。
 // 通过统一的接口抽象，便于在测试时使用 Fake 实现，也便于后续扩展和维护。
-// 注意：QuotaManagerClient 作为独立的客户端，不包含在此接口中。
+// 注意：QuotaManagerClient 和 JobClient 作为独立的客户端，不包含在此接口中。
 type ExternalClient interface {
 	// ProjectManager 相关接口
 	ProjectManagerClient

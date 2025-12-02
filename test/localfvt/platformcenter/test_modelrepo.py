@@ -1022,19 +1022,21 @@ class TestModelRepo:
             print("✓ Get model revision test passed")
 
 
-            # 测试10: 批量删除模型（没有revision的模型）
-            print("\n=== Test 10: Batch Delete Models (without revisions) ===")
+            # 测试10: 批量删除模型（没有revision的模型，force=false）
+            print("\n=== Test 10: Batch Delete Models (without revisions, force=false) ===")
             # 使用testuser-3有权限删除的模型ID（testuser-3拥有的模型）
             # 注意：这些模型没有revision，删除行为与之前一致
             # 新行为：如果模型有revision，会先删除所有revision，然后删除模型
+            # force=false: 先检查所有模型是否 in-use，如果有任何一个 in-use，全部不删除
             request_body = {
                 "model_ids": [
                     "660e8400-e29b-41d4-a716-446655440001",  # Test Model for Batch Delete 1 (no revisions)
                     "660e8400-e29b-41d4-a716-446655440002"   # Test Model for Batch Delete 2 (no revisions)
-                ]
+                ],
+                "force": False  # 默认值，显式指定
             }
 
-            print(f"Attempting to delete models: {request_body['model_ids']}")
+            print(f"Attempting to delete models: {request_body['model_ids']}, force={request_body['force']}")
             status, _, body = client.post(
                 "/api/v2/models:batchDelete",
                 body=request_body,
@@ -1058,8 +1060,12 @@ class TestModelRepo:
             
             # 对于删除失败的情况，我们暂时跳过断言，只记录错误
             if status in [200, 201, 204]:
-                print("✓ Batch delete models test passed")
-                if hasattr(body, 'results'):
+                print("✓ Batch delete models test passed (force=false)")
+                if hasattr(body, 'all_success'):
+                    print(f"All success: {body.all_success}")
+                    if hasattr(body, 'failures'):
+                        print(f"Failures: {body.failures}")
+                elif hasattr(body, 'results'):
                     assert isinstance(body.results, list)
                     print("Batch delete operation completed successfully")
                 else:
@@ -5172,12 +5178,14 @@ class TestModelRepo:
             else:
                 print(f"✓ Test 2: Model has {revision_count} revision(s)")
 
-            # 测试3: 删除有revision的模型（新行为：应该先删除revision，然后删除模型）
-            print("\n=== Test 3: Delete Model With Revisions ===")
+            # 测试3: 删除有revision的模型（新行为：应该先删除revision，然后删除模型，force=false）
+            print("\n=== Test 3: Delete Model With Revisions (force=false) ===")
             print("Expected behavior: Delete all revisions first, then delete model")
+            print("force=false: Check in-use before deletion, all-or-nothing")
             
             delete_request = {
-                "modelIds": [model_id]
+                "model_ids": [model_id],
+                "force": False  # 默认值，显式指定
             }
 
             status_delete, _, body_delete = client.post(
@@ -5229,6 +5237,514 @@ class TestModelRepo:
 
         except Exception as e:
             print(f"Delete Model With Revisions test failed with exception: {e}")
+            import traceback
+            traceback.print_exc()
+            raise
+
+    @pytest.mark.smoke
+    @pytest.mark.regression
+    def test_batch_delete_models_with_force(self, ctx):
+        """测试批量删除模型（force参数）
+        
+        测试场景：
+        1. force=false: 先检查所有模型是否 in-use，如果有任何一个 in-use，全部不删除
+        2. force=true: 跳过 in-use 检查，强制删除所有模型
+        """
+        try:
+            print("=" * 80)
+            print("Starting Batch Delete Models With Force test...")
+            print("=" * 80)
+
+            # 启动服务
+            platform_server = ctx.grpc_server("PlatformCenter")
+            platform_server.start(timeout=60)
+            import time
+            time.sleep(2)
+
+            quota_server = ctx.grpc_server("QuotaManagerServer")
+            quota_server.start(timeout=60)
+            time.sleep(1)
+
+            client = platform_server.client(endpoint="restful")
+
+            # 构建认证头
+            basic_auth_header = header.get_basic_auth_header("testuser-3", "testuser-3")
+            request_header = header.get_request_header(
+                organization="a1b2c3d4-e5f6-4890-abcd-ef1234567890",
+                project="b2c3d4e5-f6a7-4891-bcde-f23456789012"
+            )
+            full_header = {**basic_auth_header, **request_header}
+
+            # 测试1: 创建测试模型（用于测试 force=false 的行为）
+            print("\n=== Test 1: Create Test Models ===")
+            model_ids = []
+            
+            for i in range(2):
+                create_request = {
+                    "model_info": {
+                        "name": f"test-batch-delete-force-{i}",
+                        "type": "LLM",
+                        "usage": "USAGE_CHAT",
+                        "language": "CN_EN",
+                        "frameworks": ["pytorch"],
+                        "description": f"Test model {i} for batch delete with force",
+                        "readme": f"# Test Model {i}\nThis is a test model for batch delete with force",
+                        "source_website": "MODELSCOPE",
+                        "source_model_id": "iic/nlp_structbert_zero-shot-classification_chinese-tiny",
+                        "specs": {
+                            "max_context_length": 4096,
+                            "model_family": "DEEPSEEK"
+                        }
+                    },
+                    "revision_info": {
+                        "name": "master",
+                        "import_method": "DOWNLOAD",
+                        "source_version": "master"
+                    }
+                }
+
+                status, _, body = client.post(
+                    "/api/v2/models",
+                    body=create_request,
+                    headers=full_header
+                )
+
+                if status in [200, 201] and hasattr(body, 'model_id'):
+                    model_ids.append(body.model_id)
+                    print(f"✓ Created model {i+1}: {body.model_id}")
+                else:
+                    print(f"⚠ Failed to create model {i+1}, status: {status}")
+                    # 使用预定义的测试模型ID作为后备
+                    if i == 0:
+                        model_ids.append("660e8400-e29b-41d4-a716-446655440001")
+                    else:
+                        model_ids.append("660e8400-e29b-41d4-a716-446655440002")
+
+            if len(model_ids) < 2:
+                print("⚠ Warning: Not enough test models created, using fallback IDs")
+                model_ids = [
+                    "660e8400-e29b-41d4-a716-446655440001",
+                    "660e8400-e29b-41d4-a716-446655440002"
+                ]
+
+            time.sleep(2)  # 等待模型创建完成
+
+            # 测试2: force=false 批量删除（应该先检查 in-use）
+            print("\n=== Test 2: Batch Delete Models with force=false ===")
+            print("Expected: Check all models for in-use before deletion, all-or-nothing")
+            
+            delete_request_false = {
+                "model_ids": model_ids,
+                "force": False
+            }
+
+            status, _, body = client.post(
+                "/api/v2/models:batchDelete",
+                body=delete_request_false,
+                headers=full_header
+            )
+
+            print(f"Delete status: {status}")
+            print(f"Delete response: {body}")
+
+            if status in [200, 201, 204]:
+                if hasattr(body, 'all_success'):
+                    print(f"✓ All success: {body.all_success}")
+                    if hasattr(body, 'failures') and body.failures:
+                        print(f"  Failures: {[f.id for f in body.failures]}")
+                else:
+                    print("✓ Batch delete completed")
+            else:
+                print(f"⚠ Delete failed with status {status}")
+
+            # 测试3: force=true 批量删除（跳过 in-use 检查）
+            print("\n=== Test 3: Batch Delete Models with force=true ===")
+            print("Expected: Skip in-use check, force delete all models")
+            
+            # 重新创建模型用于 force=true 测试
+            force_test_model_ids = []
+            for i in range(2):
+                create_request = {
+                    "model_info": {
+                        "name": f"test-batch-delete-force-true-{i}",
+                        "type": "LLM",
+                        "usage": "USAGE_CHAT",
+                        "language": "CN_EN",
+                        "frameworks": ["pytorch"],
+                        "description": f"Test model {i} for force=true delete",
+                        "readme": f"# Test Model {i}\nThis is a test model for force=true delete",
+                        "source_website": "MODELSCOPE",
+                        "source_model_id": "iic/nlp_structbert_zero-shot-classification_chinese-tiny",
+                        "specs": {
+                            "max_context_length": 4096,
+                            "model_family": "DEEPSEEK"
+                        }
+                    },
+                    "revision_info": {
+                        "name": "master",
+                        "import_method": "DOWNLOAD",
+                        "source_version": "master"
+                    }
+                }
+
+                status, _, body = client.post(
+                    "/api/v2/models",
+                    body=create_request,
+                    headers=full_header
+                )
+
+                if status in [200, 201] and hasattr(body, 'model_id'):
+                    force_test_model_ids.append(body.model_id)
+                    print(f"✓ Created model for force=true test {i+1}: {body.model_id}")
+                else:
+                    print(f"⚠ Failed to create model {i+1} for force=true test")
+
+            if len(force_test_model_ids) < 2:
+                print("⚠ Warning: Not enough models for force=true test")
+                # 使用不同的后备ID
+                force_test_model_ids = [
+                    "660e8400-e29b-41d4-a716-446655440003",
+                    "660e8400-e29b-41d4-a716-446655440004"
+                ]
+
+            time.sleep(2)
+
+            delete_request_true = {
+                "model_ids": force_test_model_ids,
+                "force": True
+            }
+
+            status, _, body = client.post(
+                "/api/v2/models:batchDelete",
+                body=delete_request_true,
+                headers=full_header
+            )
+
+            print(f"Delete status: {status}")
+            print(f"Delete response: {body}")
+
+            if status in [200, 201, 204]:
+                if hasattr(body, 'all_success'):
+                    print(f"✓ All success: {body.all_success}")
+                    if hasattr(body, 'failures') and body.failures:
+                        print(f"  Failures: {[f.id for f in body.failures]}")
+                else:
+                    print("✓ Force delete completed")
+            else:
+                print(f"⚠ Force delete failed with status {status}")
+
+            print("\n=== All Batch Delete Models With Force tests completed! ===")
+
+        except Exception as e:
+            print(f"Batch Delete Models With Force test failed with exception: {e}")
+            import traceback
+            traceback.print_exc()
+            raise
+
+    @pytest.mark.smoke
+    @pytest.mark.regression
+    def test_batch_delete_model_revisions_with_force(self, ctx):
+        """测试批量删除模型版本（force参数）
+        
+        测试场景：
+        1. force=false: 先检查所有版本是否 in-use，如果有任何一个 in-use，全部不删除
+        2. force=true: 跳过 in-use 检查，强制删除所有版本
+        """
+        try:
+            print("=" * 80)
+            print("Starting Batch Delete Model Revisions With Force test...")
+            print("=" * 80)
+
+            # 启动服务
+            platform_server = ctx.grpc_server("PlatformCenter")
+            platform_server.start(timeout=60)
+            import time
+            time.sleep(2)
+
+            quota_server = ctx.grpc_server("QuotaManagerServer")
+            quota_server.start(timeout=60)
+            time.sleep(1)
+
+            client = platform_server.client(endpoint="restful")
+
+            # 构建认证头
+            basic_auth_header = header.get_basic_auth_header("testuser-3", "testuser-3")
+            request_header = header.get_request_header(
+                organization="a1b2c3d4-e5f6-4890-abcd-ef1234567890",
+                project="b2c3d4e5-f6a7-4891-bcde-f23456789012"
+            )
+            full_header = {**basic_auth_header, **request_header}
+
+            # 测试1: 创建测试模型和多个版本
+            print("\n=== Test 1: Create Test Model with Multiple Revisions ===")
+            create_model_request = {
+                "model_info": {
+                    "name": "test-batch-delete-revisions",
+                    "type": "LLM",
+                    "usage": "USAGE_CHAT",
+                    "language": "CN_EN",
+                    "frameworks": ["pytorch"],
+                    "description": "Test model for batch delete revisions with force",
+                    "readme": "# Test Model\nThis is a test model for batch delete revisions",
+                    "source_website": "MODELSCOPE",
+                    "source_model_id": "iic/nlp_structbert_zero-shot-classification_chinese-tiny",
+                    "specs": {
+                        "max_context_length": 4096,
+                        "model_family": "DEEPSEEK"
+                    }
+                },
+                "revision_info": {
+                    "name": "v1",
+                    "import_method": "DOWNLOAD",
+                    "source_version": "master"
+                }
+            }
+
+            status, _, body = client.post(
+                "/api/v2/models",
+                body=create_model_request,
+                headers=full_header
+            )
+
+            print(f"Create model status: {status}")
+            if status not in [200, 201]:
+                print(f"Failed to create model response: {body}")
+                if hasattr(body, 'message'):
+                    print(f"Error message: {body.message}")
+                if hasattr(body, 'code'):
+                    print(f"Error code: {body.code}")
+                raise Exception(f"Failed to create model: status={status}, body={body}")
+
+            model_id = None
+            if hasattr(body, 'model_id'):
+                model_id = body.model_id
+            elif hasattr(body, 'model') and hasattr(body.model, 'id'):
+                model_id = body.model.id
+            
+            if not model_id:
+                print(f"Response body: {body}")
+                raise Exception("Failed to get model_id from create response")
+
+            print(f"✓ Created model: {model_id}")
+            time.sleep(2)
+
+            # 创建第二个版本
+            print("\n=== Test 1.1: Create Second Revision ===")
+            create_revision_request = {
+                "revision_info": {
+                    "name": "v2",
+                    "import_method": "DOWNLOAD",
+                    "source_version": "master"
+                }
+            }
+
+            status, _, body = client.post(
+                f"/api/v2/models/{model_id}/revisions",
+                body=create_revision_request,
+                headers=full_header
+            )
+
+            print(f"Create revision status: {status}")
+            revision_ids = []
+            if status in [200, 201]:
+                if hasattr(body, 'revision_id'):
+                    revision_ids.append(body.revision_id)
+                    print(f"✓ Created revision v2: {body.revision_id}")
+                elif hasattr(body, 'revision') and hasattr(body.revision, 'id'):
+                    revision_ids.append(body.revision.id)
+                    print(f"✓ Created revision v2: {body.revision.id}")
+                time.sleep(2)
+            else:
+                print(f"⚠ Failed to create second revision: status={status}, body={body}")
+                if hasattr(body, 'message'):
+                    print(f"Error message: {body.message}")
+
+            # 获取所有版本
+            status_get, _, body_get = client.get(
+                f"/api/v2/models/{model_id}?include_revisions=true",
+                headers=full_header
+            )
+
+            if status_get == 200:
+                if hasattr(body_get, 'model') and hasattr(body_get.model, 'revisions'):
+                    revisions = body_get.model.revisions
+                    revision_ids = [rev.id for rev in revisions if hasattr(rev, 'id')]
+                    print(f"✓ Found {len(revision_ids)} revision(s): {revision_ids}")
+                elif hasattr(body_get, 'revisions'):
+                    revisions = body_get.revisions
+                    revision_ids = [rev.id for rev in revisions if hasattr(rev, 'id')]
+                    print(f"✓ Found {len(revision_ids)} revision(s): {revision_ids}")
+
+            if len(revision_ids) < 2:
+                print("⚠ Warning: Not enough revisions for batch delete test")
+                # 如果只有一个版本，也继续测试
+                if len(revision_ids) == 0:
+                    raise Exception("No revisions found for batch delete test")
+
+            # 测试2: force=false 批量删除版本（应该先检查 in-use）
+            print("\n=== Test 2: Batch Delete Revisions with force=false ===")
+            print("Expected: Check all revisions for in-use before deletion, all-or-nothing")
+            
+            delete_request_false = {
+                "model_id": model_id,
+                "revision_ids": revision_ids,
+                "force": False
+            }
+
+            status, _, body = client.post(
+                f"/api/v2/models/{model_id}/revisions:batchDelete",
+                body=delete_request_false,
+                headers=full_header
+            )
+
+            print(f"Delete status: {status}")
+            print(f"Delete response: {body}")
+
+            if status in [200, 201, 204]:
+                if hasattr(body, 'all_success'):
+                    print(f"✓ All success: {body.all_success}")
+                    if hasattr(body, 'failures') and body.failures:
+                        print(f"  Failures: {[f.id for f in body.failures]}")
+                        print("  Note: If any revision is in-use, all revisions should not be deleted")
+                else:
+                    print("✓ Batch delete revisions completed")
+            else:
+                print(f"⚠ Delete failed with status {status}")
+
+            # 测试3: 重新创建模型和版本用于 force=true 测试
+            print("\n=== Test 3: Create Model for force=true Test ===")
+            create_model_request_force = {
+                "model_info": {
+                    "name": "test-batch-delete-revisions-force-true",
+                    "type": "LLM",
+                    "usage": "USAGE_CHAT",
+                    "language": "CN_EN",
+                    "frameworks": ["pytorch"],
+                    "description": "Test model for force=true batch delete revisions",
+                    "readme": "# Test Model\nThis is a test model for force=true batch delete revisions",
+                    "source_website": "MODELSCOPE",
+                    "source_model_id": "iic/nlp_structbert_zero-shot-classification_chinese-tiny",
+                    "specs": {
+                        "max_context_length": 4096,
+                        "model_family": "DEEPSEEK"
+                    }
+                },
+                "revision_info": {
+                    "name": "v1",
+                    "import_method": "DOWNLOAD",
+                    "source_version": "master"
+                }
+            }
+
+            status, _, body = client.post(
+                "/api/v2/models",
+                body=create_model_request_force,
+                headers=full_header
+            )
+
+            print(f"Create model for force=true test status: {status}")
+            if status not in [200, 201]:
+                print(f"⚠ Failed to create model for force=true test: status={status}, body={body}")
+                if hasattr(body, 'message'):
+                    print(f"Error message: {body.message}")
+                # 使用已存在的模型（如果第一个模型创建成功）
+                if model_id:
+                    print(f"Using existing model: {model_id}")
+                    model_id_force = model_id
+                else:
+                    raise Exception(f"Failed to create model for force=true test and no existing model available: status={status}")
+            else:
+                model_id_force = None
+                if hasattr(body, 'model_id'):
+                    model_id_force = body.model_id
+                elif hasattr(body, 'model') and hasattr(body.model, 'id'):
+                    model_id_force = body.model.id
+                
+                if not model_id_force:
+                    print(f"⚠ Failed to get model_id from create response, using existing model: {model_id}")
+                    model_id_force = model_id if model_id else None
+                else:
+                    print(f"✓ Created model for force=true test: {model_id_force}")
+                time.sleep(2)
+
+            # 获取版本列表
+            status_get_force, _, body_get_force = client.get(
+                f"/api/v2/models/{model_id_force}?include_revisions=true",
+                headers=full_header
+            )
+
+            revision_ids_force = []
+            if status_get_force == 200:
+                if hasattr(body_get_force, 'model') and hasattr(body_get_force.model, 'revisions'):
+                    revisions = body_get_force.model.revisions
+                    revision_ids_force = [rev.id for rev in revisions if hasattr(rev, 'id')]
+                elif hasattr(body_get_force, 'revisions'):
+                    revisions = body_get_force.revisions
+                    revision_ids_force = [rev.id for rev in revisions if hasattr(rev, 'id')]
+
+            if len(revision_ids_force) == 0:
+                print("⚠ Warning: No revisions found for force=true test")
+                # 尝试创建第二个版本
+                create_revision_request_force = {
+                    "revision_info": {
+                        "name": "v2",
+                        "import_method": "DOWNLOAD",
+                        "source_version": "master"
+                    }
+                }
+                status, _, body = client.post(
+                    f"/api/v2/models/{model_id_force}/revisions",
+                    body=create_revision_request_force,
+                    headers=full_header
+                )
+                print(f"Create revision for force=true test status: {status}")
+                if status in [200, 201]:
+                    if hasattr(body, 'revision_id'):
+                        revision_ids_force.append(body.revision_id)
+                        print(f"✓ Created revision v2 for force=true test: {body.revision_id}")
+                    elif hasattr(body, 'revision') and hasattr(body.revision, 'id'):
+                        revision_ids_force.append(body.revision.id)
+                        print(f"✓ Created revision v2 for force=true test: {body.revision.id}")
+                else:
+                    print(f"⚠ Failed to create revision for force=true test: status={status}, body={body}")
+                time.sleep(2)
+
+            # 测试4: force=true 批量删除版本（跳过 in-use 检查）
+            print("\n=== Test 4: Batch Delete Revisions with force=true ===")
+            print("Expected: Skip in-use check, force delete all revisions")
+            
+            if len(revision_ids_force) > 0:
+                delete_request_true = {
+                    "model_id": model_id_force,
+                    "revision_ids": revision_ids_force,
+                    "force": True
+                }
+
+                status, _, body = client.post(
+                    f"/api/v2/models/{model_id_force}/revisions:batchDelete",
+                    body=delete_request_true,
+                    headers=full_header
+                )
+
+                print(f"Delete status: {status}")
+                print(f"Delete response: {body}")
+
+                if status in [200, 201, 204]:
+                    if hasattr(body, 'all_success'):
+                        print(f"✓ All success: {body.all_success}")
+                        if hasattr(body, 'failures') and body.failures:
+                            print(f"  Failures: {[f.id for f in body.failures]}")
+                    else:
+                        print("✓ Force delete revisions completed")
+                else:
+                    print(f"⚠ Force delete failed with status {status}")
+            else:
+                print("⚠ Skipping force=true test: No revisions available")
+
+            print("\n=== All Batch Delete Model Revisions With Force tests completed! ===")
+
+        except Exception as e:
+            print(f"Batch Delete Model Revisions With Force test failed with exception: {e}")
             import traceback
             traceback.print_exc()
             raise

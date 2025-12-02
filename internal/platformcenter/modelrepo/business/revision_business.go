@@ -33,6 +33,7 @@ type modelRevisionBusiness struct {
 	externalClient clients.ExternalClient
 	quotaClient    clients.QuotaManagerClient  // 配额管理客户端，用于配额扣除和释放
 	ticketClient   clients.TicketManagerClient // 工单管理客户端，用于创建工单
+	jobClient      clients.JobClient           // Job客户端，用于检查版本是否正在被任务使用
 }
 
 // NewModelRevisionBusiness 创建模型版本业务逻辑实例
@@ -46,6 +47,7 @@ type modelRevisionBusiness struct {
 //   - externalClient: 外部服务客户端，用于访问ProjectManager和IAM服务
 //   - quotaClient: 配额管理客户端，用于配额扣除和释放
 //   - ticketClient: 工单管理客户端，用于创建工单
+//   - jobClient: Job客户端，用于检查版本是否正在被任务使用
 //
 // 返回:
 //   - ModelRevisionBusiness: 模型版本业务逻辑接口实现
@@ -59,6 +61,7 @@ func NewModelRevisionBusiness(
 	externalClient clients.ExternalClient,
 	quotaClient clients.QuotaManagerClient,
 	ticketClient clients.TicketManagerClient,
+	jobClient clients.JobClient,
 ) ModelRevisionBusiness {
 	return &modelRevisionBusiness{
 		revisionRepo:   revisionRepo,
@@ -70,6 +73,7 @@ func NewModelRevisionBusiness(
 		externalClient: externalClient,
 		quotaClient:    quotaClient,
 		ticketClient:   ticketClient,
+		jobClient:      jobClient,
 	}
 }
 
@@ -1039,7 +1043,7 @@ func (b *modelRevisionBusiness) ListModelRevisions(
 //     由错误处理机制后续清理（DELETING 状态，系统会认为配额未释放，统计时会被统计，所以不算泄露）
 //
 //nolint:gocyclo,funlen // 函数包含复杂的版本删除逻辑，包括权限检查和文件清理，复杂度较高但逻辑清晰
-func (b *modelRevisionBusiness) DeleteModelRevision(ctx context.Context, id string) error {
+func (b *modelRevisionBusiness) DeleteModelRevision(ctx context.Context, id string, skipInUseCheck bool) error {
 	if id == "" {
 		return errors.NewRPCErrorf(codes.InvalidArguments, "revision id is empty")
 	}
@@ -1099,6 +1103,28 @@ func (b *modelRevisionBusiness) DeleteModelRevision(ctx context.Context, id stri
 	}
 
 	logger := trace.GetLogger(ctx)
+
+	// 检查版本是否正在被任务使用（如果 skipInUseCheck 为 false）
+	if !skipInUseCheck {
+		hasReference, err := b.jobClient.CheckRevisionInUse(ctx, header, revision.ModelID.String(), id)
+		if err != nil {
+			logger.Errorw("DeleteModelRevision: Failed to check revision in-use",
+				"revision_id", id,
+				"model_id", revision.ModelID.String(),
+				"error", err)
+			return errors.NewRPCErrorf(
+				codes.ModelRepoFailOnDBOperations,
+				"failed to check revision in-use: %v",
+				err,
+			)
+		}
+		if hasReference {
+			return errors.NewRPCErrorf(
+				codes.ModelRepoRevisionInUse,
+				"revision is referenced by jobs and cannot be deleted",
+			)
+		}
+	}
 
 	// 保存原始状态，因为后续会修改状态
 	originalState := types.RevisionState(revision.State)
@@ -1452,11 +1478,59 @@ func (b *modelRevisionBusiness) BatchDeleteModelRevisions(
 		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "revision ids list is empty")
 	}
 
+	logger := trace.GetLogger(ctx)
+	header, ok := types.HeaderFromContext(ctx)
+	if !ok {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
+	}
+
+	// 如果 force 为 false，先检查所有版本是否 in-use
+	// 如果有任何一个 in-use，返回失败和 in-use 列表，不删除任何内容
+	if !req.Force {
+		var inUseRevisions []string
+		for _, revisionID := range req.RevisionIDs {
+			hasReference, err := b.jobClient.CheckRevisionInUse(ctx, header, req.ModelID, revisionID)
+			if err != nil {
+				logger.Errorw("BatchDeleteModelRevisions: Failed to check revision in-use",
+					"revision_id", revisionID,
+					"model_id", req.ModelID,
+					"error", err)
+				return nil, errors.NewRPCErrorf(
+					codes.ModelRepoFailOnDBOperations,
+					"failed to check revision in-use for revision %s: %v",
+					revisionID,
+					err,
+				)
+			}
+			if hasReference {
+				inUseRevisions = append(inUseRevisions, revisionID)
+			}
+		}
+
+		// 如果有任何一个版本 in-use，返回失败和 in-use 列表
+		if len(inUseRevisions) > 0 {
+			failures := make([]*api.DeleteFailureItem, len(inUseRevisions))
+			for i, revisionID := range inUseRevisions {
+				failures[i] = &api.DeleteFailureItem{
+					ID:           revisionID,
+					ErrorMessage: "revision is referenced by jobs and cannot be deleted",
+				}
+			}
+			return &api.BatchDeleteModelRevisionsResponse{
+				BatchOperationResponse: api.BatchOperationResponse{
+					AllSuccess: false,
+					Failures:   failures,
+				},
+			}, nil
+		}
+	}
+
 	var failures []*api.DeleteFailureItem
 	allSuccess := true
 
 	for _, revisionID := range req.RevisionIDs { // TODO: 如果都是同一个模型的版本，权限检查只需要做一次
-		if err := b.DeleteModelRevision(ctx, revisionID); err != nil {
+		// force=true 时跳过 in-use 检查
+		if err := b.DeleteModelRevision(ctx, revisionID, req.Force); err != nil {
 			allSuccess = false
 			failures = append(failures, &api.DeleteFailureItem{
 				ID:           revisionID,

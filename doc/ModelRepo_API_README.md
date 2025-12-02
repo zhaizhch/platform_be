@@ -232,7 +232,7 @@ enum Ownership {
 用于更新模型导入作业的状态，包含版本源ID、作业状态（SUCCESS/FAILED）、错误信息、存储路径、文件列表和文件总大小。
 
 **删除失败项（DeleteFailureItem）**：
-批量删除操作中失败项的信息，包含失败的ID和错误原因。
+批量删除操作中失败项的信息，包含失败的ID和错误原因。当批量删除操作因 in-use 检查失败时，会返回所有 in-use 的项及其错误信息。
 
 **模型单元（ModelUnit）**：
 模型或版本的统一表示结构，用于批量操作中同时处理模型和版本，包含类型标识（"model"或"revision"）和对应的UUID。
@@ -414,6 +414,44 @@ rpc BatchDeleteModels(BatchDeleteModelsRequest) returns (BatchDeleteModelsRespon
 **HTTP路由**：`POST /api/v2/models:batchDelete`
 **功能**：批量删除多个模型（最多50个）
 
+**请求参数**：
+- `model_ids`：模型ID列表，必填，1-50个UUID
+- `force`：是否强制删除，可选，默认为 `false`
+  - `false`（默认）：先检查所有模型是否正在被任务使用（in-use）
+    - 如果**任何一个**模型 in-use，立即返回失败，返回所有 in-use 的模型列表
+    - **不删除任何模型**（全有或全无原则，保证原子性）
+    - 如果**所有**模型都未 in-use，则删除所有模型
+  - `true`：跳过 in-use 检查，强制删除所有模型（即使正在被任务使用）
+
+**In-Use 检查说明**：
+- 检查模型是否被以下类型的任务引用：`TRAINING`、`INFER`、`BATCH_INFER`、`TRAINING_FT`
+- 如果模型正在被任何任务使用，则视为 in-use
+- 检查通过 JobManager 服务查询任务引用关系
+
+**响应字段**：
+- `all_success`：是否全部删除成功
+- `failures`：删除失败的详情列表，包含失败的模型ID和错误原因
+
+**使用场景**：
+- **force=false（默认）**：日常删除操作，确保数据安全，避免删除正在使用的模型
+- **force=true**：紧急清理、系统维护、数据迁移等场景，需要强制删除所有内容
+
+**示例**：
+```json
+// 默认行为（force=false）：先检查 in-use，如果有任何一个 in-use，全部不删除
+POST /api/v2/models:batchDelete
+{
+  "model_ids": ["uuid1", "uuid2", "uuid3"]
+}
+
+// 强制删除（force=true）：跳过检查，直接删除
+POST /api/v2/models:batchDelete
+{
+  "model_ids": ["uuid1", "uuid2", "uuid3"],
+  "force": true
+}
+```
+
 #### 6. 设置推荐状态
 ```
 rpc SetModelRecommend(SetModelRecommendRequest) returns (aipilot.v2.common.SuccessResponse)
@@ -544,6 +582,47 @@ rpc BatchDeleteModelRevisions(BatchDeleteModelRevisionsRequest) returns (BatchDe
 ```
 **HTTP路由**：`POST /api/v2/models/{model_id}/revisions:batchDelete`
 **功能**：批量删除指定模型的多个版本
+
+**请求参数**：
+- `model_id`：模型ID，必填，UUID格式
+- `revision_ids`：版本ID列表，必填，1-50个UUID
+- `force`：是否强制删除，可选，默认为 `false`
+  - `false`（默认）：先检查所有版本是否正在被任务使用（in-use）
+    - 如果**任何一个**版本 in-use，立即返回失败，返回所有 in-use 的版本列表
+    - **不删除任何版本**（全有或全无原则，保证原子性）
+    - 如果**所有**版本都未 in-use，则删除所有版本
+  - `true`：跳过 in-use 检查，强制删除所有版本（即使正在被任务使用）
+
+**In-Use 检查说明**：
+- 检查版本是否被以下类型的任务引用：`TRAINING`、`INFER`、`BATCH_INFER`、`TRAINING_FT`
+- 如果版本正在被任何任务使用，则视为 in-use
+- 检查通过 JobManager 服务查询任务引用关系
+
+**响应字段**：
+- `all_success`：是否全部删除成功
+- `failures`：删除失败的详情列表，包含失败的版本ID和错误原因
+
+**使用场景**：
+- **force=false（默认）**：日常删除操作，确保数据安全，避免删除正在使用的版本
+- **force=true**：紧急清理、系统维护、数据迁移等场景，需要强制删除所有内容
+
+**示例**：
+```json
+// 默认行为（force=false）：先检查 in-use，如果有任何一个 in-use，全部不删除
+POST /api/v2/models/{model_id}/revisions:batchDelete
+{
+  "model_id": "model-uuid",
+  "revision_ids": ["rev-uuid1", "rev-uuid2", "rev-uuid3"]
+}
+
+// 强制删除（force=true）：跳过检查，直接删除
+POST /api/v2/models/{model_id}/revisions:batchDelete
+{
+  "model_id": "model-uuid",
+  "revision_ids": ["rev-uuid1", "rev-uuid2", "rev-uuid3"],
+  "force": true
+}
+```
 
 #### 6. 更新版本README
 ```
@@ -1353,6 +1432,7 @@ internal/platformcenter/modelrepo/
 ```
 
 ### 更新记录
+- **v2.16**：为批量删除模型和版本接口添加 `force` 参数和 in-use 检查功能；当 `force=false`（默认）时，先检查所有模型/版本是否正在被任务使用，如果有任何一个 in-use，返回失败并列出所有 in-use 的项，不删除任何内容（全有或全无原则，保证原子性）；当 `force=true` 时，跳过 in-use 检查，强制删除所有内容；添加 JobManagerClient 集成，实现 CheckModelInUse 和 CheckRevisionInUse 方法；检查范围包括 TRAINING、INFER、BATCH_INFER、TRAINING_FT 等任务类型；更新相关文档和测试用例
 - **v2.15**：为 `ListModels` 和 `ListModelsInStatistics` 接口添加管理模式支持；管理模式下的权限检查使用 `ResolveAdminScope` 获取用户管理权限范围，确保用户只能看到自己有管理权限的项目/组织的模型；更新 `GetModelStatistics` 接口支持管理模式
 - **v2.14**：增强 `checkOrgUnitActive` 函数支持管理模式和平台模型；添加 `inManagementMode` 参数，管理模式时跳过组织/项目活跃状态检查；当组织ID和项目ID都为空时（平台模型场景）自动跳过检查；简化所有调用方代码，移除重复的条件判断；采用提前返回（Guard Clauses）模式优化代码结构
 - **v2.13**：修复 `CheckModelBelongsTo` 在管理模式下的归属检查问题；在管理模式下（`inManagementMode=true`）直接跳过所有归属检查，因为管理模式下 `org/project UUID` 可能为空；简化 `checkOwnerBelonging` 函数，移除 `inManagementMode` 参数，因为该函数只在非管理模式下被调用

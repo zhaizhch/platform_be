@@ -328,6 +328,7 @@ type ListModelsResponse struct {
 // BatchDeleteModelsRequest 批量删除模型请求
 type BatchDeleteModelsRequest struct {
 	ModelIDs []string `json:"model_ids" validate:"required,min=1,max=50"`
+	Force    bool     `json:"force"` // 是否强制删除，默认为 false。当为 true 时，不检查 in-use 直接删除
 }
 
 // DeleteFailureItem 删除失败项

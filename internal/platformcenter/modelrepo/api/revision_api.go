@@ -54,6 +54,7 @@ type GetModelRevisionResponse struct {
 type BatchDeleteModelRevisionsRequest struct {
 	ModelID     string   `json:"model_id"     validate:"required,uuid"`
 	RevisionIDs []string `json:"revision_ids" validate:"required,min=1,max=50"`
+	Force       bool     `json:"force"` // 是否强制删除，默认为 false。当为 true 时，不检查 in-use 直接删除
 }
 
 // BatchDeleteModelRevisionsResponse 批量删除模型版本响应

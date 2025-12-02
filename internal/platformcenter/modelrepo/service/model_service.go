@@ -15,6 +15,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/infra/clients"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/mapper"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/repo"
+	pbjob "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/modelrepo"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -98,6 +99,7 @@ type Clients struct {
 	ExternalClient clients.ExternalClient
 	QuotaClient    clients.QuotaManagerClient
 	TicketClient   clients.TicketManagerClient
+	JobClient      clients.JobClient
 }
 
 // Businesses 业务逻辑依赖集合
@@ -171,11 +173,17 @@ func (f *DependencyFactory) CreateClients() (*Clients, error) {
 	}
 	zap.S().Info("TicketManager client initialized successfully")
 
+	// 创建必需的 JobManager 客户端（复用 TicketManagerConn，因为它们都连接到本地 platformcenter）
+	jobManagerClient := pbjob.NewJobManagerServiceClient(f.config.TicketManagerConn)
+	jobClient := clients.NewJobClient(jobManagerClient)
+	zap.S().Info("JobManager client initialized successfully")
+
 	return &Clients{
 		WorkerClient:   workerClient,
 		ExternalClient: externalClient,
 		QuotaClient:    quotaClient,
 		TicketClient:   ticketClient,
+		JobClient:      jobClient,
 	}, nil
 }
 
@@ -196,6 +204,7 @@ func (f *DependencyFactory) CreateBusinesses(
 		clients.ExternalClient,
 		clients.QuotaClient,
 		clients.TicketClient,
+		clients.JobClient,
 	)
 
 	// 再创建 modelBusiness
@@ -209,6 +218,7 @@ func (f *DependencyFactory) CreateBusinesses(
 		clients.ExternalClient, // 将 externalClient 作为 authClient 传递
 		clients.ExternalClient, // 将 externalClient 作为 projectClient 传递
 		clients.QuotaClient,    // 独立的配额管理客户端
+		clients.JobClient,      // Job客户端，用于检查模型是否正在被任务使用
 		revisionBusiness,       // 版本业务逻辑依赖
 	)
 

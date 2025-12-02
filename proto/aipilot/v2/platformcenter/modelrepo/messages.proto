@@ -70,6 +70,7 @@ message CreateModelResponse {
 message BatchDeleteModelsRequest {
   aipilot.v2.common.Header header = 1 [(validate.rules).message.required = true];
   repeated string model_ids = 11 [(validate.rules).repeated = {min_items: 1, max_items: 50, items: {string: {uuid: true}}}]; // 模型ID列表，1-50个UUID
+  bool force = 12; // 是否强制删除，默认为 false。当为 true 时，不检查 in-use 直接删除
 }
 
 // 批量删除模型响应
@@ -212,6 +213,7 @@ message BatchDeleteModelRevisionsRequest {
   aipilot.v2.common.Header header = 1 [(validate.rules).message.required = true];
   string model_id = 11 [(validate.rules).string = {uuid: true}]; // 模型ID
   repeated string revision_ids = 12 [(validate.rules).repeated = {min_items: 1, max_items: 50, items: {string: {uuid: true}}}]; // 版本ID列表
+  bool force = 13; // 是否强制删除，默认为 false。当为 true 时，不检查 in-use 直接删除
 }
 
 // 批量删除模型版本响应
