@@ -55,7 +55,11 @@ func getLocalizer(lang string) *goi18n.Localizer {
 func loadLocaleFiles() {
 	for _, local := range SupportedLocals {
 		path := fmt.Sprintf("%s/active.%s.json", Root, local)
-		bundle.MustLoadMessageFile(path)
+		_, err := bundle.LoadMessageFile(path)
+		if err != nil {
+			zap.S().Warnw("failed to load active locale file", err)
+			return
+		}
 	}
 	zhLocalizer = goi18n.NewLocalizer(bundle, "zh")
 	enLocalizer = goi18n.NewLocalizer(bundle, "en")
@@ -63,7 +67,11 @@ func loadLocaleFiles() {
 
 // T translate sentences without parameter
 func T(lang, messageID string) string {
-	msg, err := getLocalizer(lang).Localize(&goi18n.LocalizeConfig{
+	local := getLocalizer(lang)
+	if local == nil {
+		return "No such locale file"
+	}
+	msg, err := local.Localize(&goi18n.LocalizeConfig{
 		MessageID: messageID,
 	})
 	if err != nil {
@@ -76,7 +84,11 @@ func T(lang, messageID string) string {
 
 // TWithData translate sentences with parameter
 func TWithData(lang, messageID string, templateData map[string]interface{}) string {
-	msg, err := getLocalizer(lang).Localize(&goi18n.LocalizeConfig{
+	local := getLocalizer(lang)
+	if local == nil {
+		return "No such locale file"
+	}
+	msg, err := local.Localize(&goi18n.LocalizeConfig{
 		MessageID:    messageID,
 		TemplateData: templateData,
 	})
@@ -90,6 +102,10 @@ func TWithData(lang, messageID string, templateData map[string]interface{}) stri
 
 // TPlural translate sentences with plural
 func TPlural(lang, messageID string, count interface{}, templateData map[string]interface{}) string {
+	local := getLocalizer(lang)
+	if local == nil {
+		return "No such locale file"
+	}
 	if templateData == nil {
 		templateData = make(map[string]interface{})
 	}
@@ -97,7 +113,7 @@ func TPlural(lang, messageID string, count interface{}, templateData map[string]
 	// set count into data
 	templateData["Count"] = count
 
-	msg, err := getLocalizer(lang).Localize(&goi18n.LocalizeConfig{
+	msg, err := local.Localize(&goi18n.LocalizeConfig{
 		MessageID:    messageID,
 		PluralCount:  count,
 		TemplateData: templateData,
