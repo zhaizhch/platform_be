@@ -15,6 +15,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/retryhandler"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/repo"
@@ -652,15 +653,11 @@ func (b *modelBusiness) batchEnrichNamesWithExternalAPIs(
 // ============================================================================
 
 // batchGetUserNames 批量获取用户名称
-// 通过AuthManager的批量接口获取用户名称，如果没有批量接口则逐个调用
-//
-//nolint:unparam // TODO实现中暂时总是返回nil
+// 通过AuthManager的批量接口获取用户名称
 func (b *modelBusiness) batchGetUserNames(
 	ctx context.Context,
 	creatorIDs, ownerIDs map[int64]bool,
 ) (map[int64]string, error) {
-	_ = ctx // 标记未使用的参数
-
 	// 合并所有用户ID
 	allUserIDs := make(map[int64]bool)
 	for id := range creatorIDs {
@@ -674,13 +671,22 @@ func (b *modelBusiness) batchGetUserNames(
 		return make(map[int64]string), nil
 	}
 
-	// TODO: 未来调用AuthManager的批量接口
-	// 如果AuthManager提供了BatchGetUsers或GetNamesByUserIds接口，使用批量查询
+	// 检查数据库连接是否可用
+	if b.db == nil {
+		return nil, fmt.Errorf("database connection is not available")
+	}
 
-	// 临时实现：批量接口未实现，使用模拟数据
-	userNames := make(map[int64]string)
+	// 将map转换为slice
+	userIDList := make([]int64, 0, len(allUserIDs))
 	for id := range allUserIDs {
-		userNames[id] = fmt.Sprintf("User-%d", id)
+		userIDList = append(userIDList, id)
+	}
+
+	// 调用AuthManager的批量接口获取真实的用户名称
+	userNames, err := internalapi.GetNamesByUserIDs(b.db, userIDList)
+	if err != nil {
+		trace.GetLogger(ctx).Errorf("failed to batch get user names: %v", err)
+		return nil, fmt.Errorf("failed to batch get user names: %w", err)
 	}
 
 	return userNames, nil
