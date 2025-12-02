@@ -13,7 +13,8 @@ import (
 
 const (
 	// Root path for language files
-	Root = "locales"
+	Root            = "locales"
+	noLocaleFileErr = "Missing locale language file"
 )
 
 // SupportedLocals supported local language
@@ -69,7 +70,7 @@ func loadLocaleFiles() {
 func T(lang, messageID string) string {
 	local := getLocalizer(lang)
 	if local == nil {
-		return "No such locale file"
+		return noLocaleFileErr
 	}
 	msg, err := local.Localize(&goi18n.LocalizeConfig{
 		MessageID: messageID,
@@ -86,7 +87,7 @@ func T(lang, messageID string) string {
 func TWithData(lang, messageID string, templateData map[string]interface{}) string {
 	local := getLocalizer(lang)
 	if local == nil {
-		return "No such locale file"
+		return noLocaleFileErr
 	}
 	msg, err := local.Localize(&goi18n.LocalizeConfig{
 		MessageID:    messageID,
@@ -104,7 +105,7 @@ func TWithData(lang, messageID string, templateData map[string]interface{}) stri
 func TPlural(lang, messageID string, count interface{}, templateData map[string]interface{}) string {
 	local := getLocalizer(lang)
 	if local == nil {
-		return "No such locale file"
+		return noLocaleFileErr
 	}
 	if templateData == nil {
 		templateData = make(map[string]interface{})
