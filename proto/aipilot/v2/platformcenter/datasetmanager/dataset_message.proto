@@ -97,7 +97,7 @@ message ListDatasetsRequest {
   repeated DatasetCategory category = 12; // 数据集分类
   repeated DatasetFormat format = 13; // 数据集格式
   AvailabilityFilter availability = 14; // 可用性筛选：AVAILABLE/UNAVAILABLE/BOTH
-  repeated aipilot.v2.common.Ownership ownerships = 15 [(validate.rules).repeated = {
+  repeated aipilot.v2.common.Ownership ownership = 15 [(validate.rules).repeated = {
     items: {enum: {defined_only: true, in: [1, 2, 3, 4]}},
     ignore_empty: true
   }];  // 属主类型列表（个人、项目、组织、平台）

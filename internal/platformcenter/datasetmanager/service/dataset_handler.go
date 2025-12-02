@@ -207,15 +207,14 @@ func (s *DatasetManagerService) buildDatasetListFilter(
 	}
 
 	// Handle ownership filter
-	if len(request.Ownerships) > 0 {
+	if len(request.Ownership) > 0 {
 		var ownerships []types.OwnerType
-		for _, o := range request.Ownerships {
+		for _, o := range request.Ownership {
 			ownerships = append(ownerships, types.OwnerType(o))
 		}
 
-		if len(ownerships) > 0 {
-			filter.Ownerships = ownerships
-		}
+		filter.Ownerships = ownerships
+
 	}
 
 	return filter, nil
