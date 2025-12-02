@@ -12,8 +12,12 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/infra/clients"
 	projectapi "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
 
+	_ "github.com/ncruces/go-sqlite3/embed" // import sqlite3 driver
+
+	sqlite "github.com/ncruces/go-sqlite3/gormlite"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 // TestModelBusiness_CalculateOwnerType 测试拥有者类型计算逻辑
@@ -141,8 +145,44 @@ func (m *mockProjectManagerClient) BatchGetOrgUnitNames(
 
 // createTestModelBusiness 创建用于测试的 modelBusiness 实例
 func createTestModelBusiness(orgNames, projectNames map[string]string, err error) *modelBusiness {
+	// 创建内存数据库用于测试
+	db, dbErr := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	if dbErr != nil {
+		// 如果创建数据库失败，返回 nil db，测试会处理这个错误
+		db = nil
+	} else {
+		// 创建 users 表用于测试
+		// 注意：这里只创建表结构，不插入数据，因为 GetNamesByUserIDs 会查询不存在的用户
+		// 测试应该能够处理空结果的情况
+		_ = db.Exec(`
+			CREATE TABLE IF NOT EXISTS users (
+				id BIGINT PRIMARY KEY,
+				username VARCHAR(255),
+				display_name VARCHAR(255),
+				email VARCHAR(255),
+				deleted_at TIMESTAMP
+			)
+		`).Error
+	}
+
 	return &modelBusiness{
+		db:            db,
 		projectClient: newMockProjectManagerClient(orgNames, projectNames, err),
+	}
+}
+
+// insertTestUsers 在测试数据库中插入测试用户数据
+func insertTestUsers(db *gorm.DB, userIDs []int64) {
+	if db == nil {
+		return
+	}
+	for _, userID := range userIDs {
+		if userID != 0 {
+			_ = db.Exec(`
+				INSERT OR REPLACE INTO users (id, username, display_name, email, deleted_at)
+				VALUES (?, ?, ?, ?, NULL)
+			`, userID, fmt.Sprintf("user%d", userID), fmt.Sprintf("User-%d", userID), fmt.Sprintf("user%d@test.com", userID)).Error
+		}
 	}
 }
 
@@ -292,6 +332,25 @@ func TestModelBusiness_BatchEnrichNamesWithExternalAPIs(t *testing.T) {
 				business = createTestModelBusiness(tt.orgNames, tt.projectNames, nil)
 			}
 
+			// 在测试数据库中插入测试用户数据
+			if business.db != nil && !tt.expectError {
+				// 收集所有需要的用户ID
+				userIDs := make([]int64, 0)
+				userIDMap := make(map[int64]bool)
+				for _, model := range tt.apiModels {
+					if model.CreatorID != 0 && !userIDMap[model.CreatorID] {
+						userIDs = append(userIDs, model.CreatorID)
+						userIDMap[model.CreatorID] = true
+					}
+					if model.OwnerID != nil && *model.OwnerID != 0 && !userIDMap[*model.OwnerID] {
+						userIDs = append(userIDs, *model.OwnerID)
+						userIDMap[*model.OwnerID] = true
+					}
+				}
+				// 插入测试用户数据
+				insertTestUsers(business.db, userIDs)
+			}
+
 			// 调用批量名称补全方法
 			err := business.batchEnrichNamesWithExternalAPIs(ctx, tt.apiModels)
 
@@ -353,6 +412,9 @@ func TestModelBusiness_EnrichModelWithAdditionalInfo(t *testing.T) {
 		OrganizationID: util.StringPtr("550e8400-e29b-41d4-a716-446655440001"),
 		ProjectID:      util.StringPtr("550e8400-e29b-41d4-a716-446655440002"),
 	}
+
+	// 插入测试用户数据
+	insertTestUsers(business.db, []int64{12345, 67890})
 
 	// 调用单个模型信息补全方法
 	err := business.enrichModelWithAdditionalInfo(ctx, model)
@@ -541,8 +603,22 @@ func TestModelBusiness_ListModels_CreatorName(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// 创建测试用的 modelBusiness 实例
-			// 注意：batchGetUserNames 目前使用模拟数据，返回 fmt.Sprintf("User-%d", id)
 			business := createTestModelBusiness(nil, nil, nil)
+
+			// 收集所有需要的用户ID并插入测试数据
+			userIDs := make([]int64, 0)
+			userIDMap := make(map[int64]bool)
+			for _, model := range tt.apiModels {
+				if model.CreatorID != 0 && !userIDMap[model.CreatorID] {
+					userIDs = append(userIDs, model.CreatorID)
+					userIDMap[model.CreatorID] = true
+				}
+				if model.OwnerID != nil && *model.OwnerID != 0 && !userIDMap[*model.OwnerID] {
+					userIDs = append(userIDs, *model.OwnerID)
+					userIDMap[*model.OwnerID] = true
+				}
+			}
+			insertTestUsers(business.db, userIDs)
 
 			// 调用批量名称补全方法（这是ListModels中会调用的方法）
 			err := business.batchEnrichNamesWithExternalAPIs(ctx, tt.apiModels)
@@ -647,8 +723,22 @@ func TestModelBusiness_ListModelsInStatistics_CreatorName(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// 创建测试用的 modelBusiness 实例
-			// 注意：batchGetUserNames 目前使用模拟数据，返回 fmt.Sprintf("User-%d", id)
 			business := createTestModelBusiness(nil, nil, nil)
+
+			// 收集所有需要的用户ID并插入测试数据
+			userIDs := make([]int64, 0)
+			userIDMap := make(map[int64]bool)
+			for _, model := range tt.apiModels {
+				if model.CreatorID != 0 && !userIDMap[model.CreatorID] {
+					userIDs = append(userIDs, model.CreatorID)
+					userIDMap[model.CreatorID] = true
+				}
+				if model.OwnerID != nil && *model.OwnerID != 0 && !userIDMap[*model.OwnerID] {
+					userIDs = append(userIDs, *model.OwnerID)
+					userIDMap[*model.OwnerID] = true
+				}
+			}
+			insertTestUsers(business.db, userIDs)
 
 			// 调用批量名称补全方法（ListModelsInStatistics中也会调用这个方法）
 			err := business.batchEnrichNamesWithExternalAPIs(ctx, tt.apiModels)
