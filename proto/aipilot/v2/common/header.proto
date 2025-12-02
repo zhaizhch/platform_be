@@ -47,12 +47,12 @@ message Header {
   Context context = 4;        // 用户所处的项目信息
   string x_forwarded_for = 5; //用户真实ip链路
   Upload upload = 6;          // 可选：上传相关头信息
-  string language = 7 [       // local language
+  string language = 7 [
     (validate.rules).string = {
       ignore_empty : true,
       in : [ "zh", "en" ]
     }
-  ];
+  ];                          // optional: Local language. For now just support "zh", "en". Default is "en".
 }
 
 // 上传文件相关的元信息
