@@ -16,6 +16,8 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/i18n"
+	"gitlab.bjuci.io/platform-be/internal/i18n/projectmgr"
 	iamapi "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
 	iaminternal "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
@@ -590,10 +592,11 @@ func (s *PlatformPMService) CreateQueue(ctx context.Context, request *pb.CreateQ
 			"failed on query project's status DB operations")
 	}
 	if !pass {
-		errMsg := fmt.Sprintf(
-			"failed to create queue because the project %v (or any of its ancestors) is inactive",
-			request.ProjectId,
-		)
+		errMsg := i18n.TWithData(request.Header.Language,
+			projectmgr.ProjectStatusInactive.ID,
+			map[string]interface{}{
+				"id": request.ProjectId,
+			})
 		logger.Error(errMsg)
 
 		return nil, errorrpc.NewRPCError(codes.InactiveUserOrOrgUnit, errMsg)
