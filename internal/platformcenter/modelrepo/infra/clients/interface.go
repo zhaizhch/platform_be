@@ -185,24 +185,6 @@ type ProjectManagerClient interface {
 	//   - error: 错误信息，如果成功则为nil
 	GetProjectsWithIDs(ctx context.Context, projectIDs []types.UUID) ([]*api.SimplifiedOrgUnitInfo, error)
 
-	// CheckProjectActive 检查项目是否处于活跃状态
-	// 参数:
-	//   - ctx: 上下文
-	//   - projectUUID: 项目UUID
-	// 返回:
-	//   - bool: 是否活跃
-	//   - error: 错误信息，如果成功则为nil
-	CheckProjectActive(ctx context.Context, projectUUID types.UUID) (bool, error)
-
-	// CheckOrganizationActive 检查组织是否处于活跃状态
-	// 参数:
-	//   - ctx: 上下文
-	//   - organizationUUID: 组织UUID
-	// 返回:
-	//   - bool: 是否活跃
-	//   - error: 错误信息，如果成功则为nil
-	CheckOrganizationActive(ctx context.Context, organizationUUID types.UUID) (bool, error)
-
 	// BatchGetOrgUnitNames 批量获取组织和项目名称
 	// 通过ProjectManager的GetOrgUnitsWithIDs接口批量获取组织和项目名称
 	// 参数:
@@ -244,20 +226,27 @@ type AuthClient interface {
 	//   - userID: 用户ID
 	//   - projectID: 项目ID
 	//   - failOnNonActive: 是否在非活跃项目时失败
+	//   - inManagementMode: 是否在管理模式
 	// 返回:
 	//   - bool: 是否是项目成员
 	//   - error: 错误信息，如果成功则为nil
-	IsProjectMember(userID int64, projectID types.UUID, failOnNonActive bool) (bool, error)
+	IsProjectMember(userID int64, projectID types.UUID, failOnNonActive bool, inManagementMode bool) (bool, error)
 
 	// IsOrganizationMember 检查用户是否是组织成员
 	// 参数:
 	//   - userID: 用户ID
 	//   - organizationID: 组织ID
 	//   - failOnNonActive: 是否在非活跃组织时失败
+	//   - inManagementMode: 是否在管理模式
 	// 返回:
 	//   - bool: 是否是组织成员
 	//   - error: 错误信息，如果成功则为nil
-	IsOrganizationMember(userID int64, organizationID types.UUID, failOnNonActive bool) (bool, error)
+	IsOrganizationMember(
+		userID int64,
+		organizationID types.UUID,
+		failOnNonActive bool,
+		inManagementMode bool,
+	) (bool, error)
 
 	// GetUserOrganizationsWithPermission 获取用户有指定权限的组织列表
 	// 参数:
@@ -317,6 +306,28 @@ type AuthClient interface {
 	//   - error: 错误信息，如果成功则为nil
 	IsPlatformAdmin(ctx context.Context, userID int64) (bool, error)
 
+	// IsProjectAdmin 检查用户是否为项目管理员
+	// 通过调用 GetUserRolesInOrgUnit 获取用户在项目中的角色，检查是否包含项目管理员角色
+	// 参数:
+	//   - ctx: 上下文
+	//   - userID: 用户ID
+	//   - projectID: 项目ID
+	// 返回:
+	//   - bool: 是否为项目管理员
+	//   - error: 错误信息，如果成功则为nil
+	IsProjectAdmin(ctx context.Context, userID int64, projectID types.UUID) (bool, error)
+
+	// IsOrganizationAdmin 检查用户是否为组织管理员
+	// 通过调用 GetUserRolesInOrgUnit 获取用户在组织中的角色，检查是否包含组织管理员角色
+	// 参数:
+	//   - ctx: 上下文
+	//   - userID: 用户ID
+	//   - orgID: 组织ID
+	// 返回:
+	//   - bool: 是否为组织管理员
+	//   - error: 错误信息，如果成功则为nil
+	IsOrganizationAdmin(ctx context.Context, userID int64, orgID types.UUID) (bool, error)
+
 	// CheckProjectPermissions 检查项目级别的权限
 	// 参数:
 	//   - ctx: 上下文
@@ -352,6 +363,14 @@ type AuthClient interface {
 		orgID types.UUID,
 		permission domain.ModelPermission,
 	) error
+
+	// ResolveAdminScope 汇总管理员模式可访问的组织与项目范围
+	// 参数:
+	//   - userID: 管理员用户 ID
+	// 返回:
+	//   - apipm.AdminScope: 管理员范围信息，若 userID 无效则返回空范围
+	//   - error: 查询范围失败时返回的错误
+	ResolveAdminScope(userID int64) (apipm.AdminScope, error)
 
 	// // CheckPlatformPermissions 检查平台级别的权限
 	// // 参数:

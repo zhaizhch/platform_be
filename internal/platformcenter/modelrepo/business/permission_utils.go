@@ -42,25 +42,18 @@ func determineLocation(ctx context.Context, orgID, projectID types.UUID) types.L
 	return types.PlatformLevel
 }
 
-// checkListModelPermissionBasedOnLocation 根据Location和inManagementMode检查权限
+// checkListModelPermissionBasedOnLocation 根据Location检查权限（仅用于非管理模式）
 //
 // 函数检查原则：
-// 1. 项目级别 (ProjectLevel)：
-//   - 管理模式：需要同时具备 ViewSharedModel 和 ViewUserModel 权限
-//   - 非管理模式：只需要 ViewSharedModel 权限
+// 1. 项目级别 (ProjectLevel)：需要 ViewSharedModel 权限
+// 2. 组织级别 (OrganizationLevel)：需要 ViewSharedModel 权限
+// 3. 平台级别 (PlatformLevel)：无权限限制
 //
-// 2. 组织级别 (OrganizationLevel)：
-//   - 管理模式：需要同时具备 ViewSharedModel 和 ViewUserModel 权限
-//   - 非管理模式：只需要 ViewSharedModel 权限
-//
-// 3. 平台级别 (PlatformLevel)：
-//   - 管理模式：需要平台管理员权限 (IsPlatformAdmin)
-//   - 非管理模式：无权限限制
+// 注意：管理模式下的权限检查已移至 buildScopeConditions 中通过 ResolveAdminScope 处理
 //
 // 参数:
 //   - ctx: 上下文
 //   - location: 位置类型 (项目/组织/平台)
-//   - inManagementMode: 是否在管理模式
 //   - userID: 用户ID
 //   - orgID: 组织ID
 //   - projectID: 项目ID
@@ -71,34 +64,20 @@ func determineLocation(ctx context.Context, orgID, projectID types.UUID) types.L
 func checkListModelPermissionBasedOnLocation(
 	ctx context.Context,
 	location types.Location,
-	inManagementMode bool,
 	userID int64,
 	orgID, projectID types.UUID,
 	authClient clients.AuthClient,
 ) error {
+	if authClient == nil {
+		return fmt.Errorf("auth client is not configured")
+	}
+
 	switch location {
 	case types.ProjectLevel:
-		// 项目级别：检查用户在当前项目的权限
-		if inManagementMode {
-			// 管理模式：需要查看项目下的两个权限
-			// 检查ViewSharedModel权限
-			if err := authClient.CheckProjectPermissions(ctx, inManagementMode, userID, &orgID, projectID, domain.PermissionViewSharedModel); err != nil {
-				return err
-			}
-			// 检查ViewUserModel权限
-			return authClient.CheckProjectPermissions(
-				ctx,
-				inManagementMode,
-				userID,
-				&orgID,
-				projectID,
-				domain.PermissionViewUserModel,
-			)
-		}
-		// 非管理模式：只查看ViewSharedModel权限
+		// 项目级别：需要 ViewSharedModel 权限
 		return authClient.CheckProjectPermissions(
 			ctx,
-			inManagementMode,
+			false, // 非管理模式
 			userID,
 			&orgID,
 			projectID,
@@ -106,44 +85,17 @@ func checkListModelPermissionBasedOnLocation(
 		)
 
 	case types.OrganizationLevel:
-		// 组织级别：检查用户在当前组织的权限
-		if inManagementMode {
-			// 管理模式：需要查看组织下的两个权限
-			// 检查ViewSharedModel权限
-			if err := authClient.CheckOrganizationPermissions(ctx, inManagementMode, userID, orgID, domain.PermissionViewSharedModel); err != nil {
-				return err
-			}
-			// 检查ViewUserModel权限
-			return authClient.CheckOrganizationPermissions(
-				ctx,
-				inManagementMode,
-				userID,
-				orgID,
-				domain.PermissionViewUserModel,
-			)
-		}
-		// 非管理模式：只查看ViewSharedModel权限
+		// 组织级别：需要 ViewSharedModel 权限
 		return authClient.CheckOrganizationPermissions(
 			ctx,
-			inManagementMode,
+			false, // 非管理模式
 			userID,
 			orgID,
 			domain.PermissionViewSharedModel,
 		)
 
 	case types.PlatformLevel:
-		// 平台级别：检查用户的平台权限
-		if inManagementMode {
-			// 管理模式：需要查看IsPlatformAdmin
-			isAdminUser, err := authClient.IsPlatformAdmin(ctx, userID)
-			if err != nil {
-				return fmt.Errorf("failed to check platform admin permission: %w", err)
-			}
-			if !isAdminUser {
-				return fmt.Errorf("platform admin permission required for management mode")
-			}
-		}
-		// 非管理模式：不需查看任何权限
+		// 平台级别：无权限限制
 		return nil
 
 	default:
@@ -161,6 +113,12 @@ func buildScopeConditions(
 	db *gorm.DB,
 	authClient clients.AuthClient,
 ) (*types.ScopeConditions, error) {
+	// 管理模式：通过 ResolveAdminScope 构建
+	if inManagementMode {
+		return buildManagementModeScopeConditions(ctx, location, userID, orgID, projectID, authClient)
+	}
+
+	// 非管理模式：使用原有逻辑
 	switch location {
 	case types.ProjectLevel:
 		// 项目级别：构建项目级别的scope conditions
@@ -177,6 +135,100 @@ func buildScopeConditions(
 	default:
 		return nil, fmt.Errorf("unknown location: %s", location)
 	}
+}
+
+// buildManagementModeScopeConditions 在管理模式下构建 scope conditions
+// 使用 ResolveAdminScope 获取管理员范围
+//
+//nolint:gocyclo // 函数包含复杂的权限检查逻辑，需要处理多种 location 类型和权限场景
+func buildManagementModeScopeConditions(
+	ctx context.Context,
+	location types.Location,
+	userID int64,
+	orgID, projectID types.UUID,
+	authClient clients.AuthClient,
+) (*types.ScopeConditions, error) {
+	if authClient == nil {
+		return nil, fmt.Errorf("auth client is not configured")
+	}
+
+	// 获取管理员范围
+	adminScope, err := authClient.ResolveAdminScope(userID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to resolve admin scope: %w", err)
+	}
+
+	result := &types.ScopeConditions{
+		IncludePlatform:   false, // 默认不包含平台级，根据情况调整
+		VisibleOrgIDs:     []string{},
+		VisibleProjectIDs: []string{},
+		OwnerID:           nil, // 管理模式不限制 owner
+	}
+
+	switch location {
+	case types.ProjectLevel:
+		// 项目级别：只包含当前项目
+		if !projectID.IsEmpty() {
+			if adminScope == nil || !adminScope.HasProject(projectID) {
+				// 用户没有该项目的管理权限，返回空范围
+				return result, nil
+			}
+			result.VisibleProjectIDs = append(result.VisibleProjectIDs, projectID.String())
+		}
+		// 添加当前组织ID（用于组织共享模型）
+		if !orgID.IsEmpty() {
+			result.VisibleOrgIDs = append(result.VisibleOrgIDs, orgID.String())
+		}
+		result.IncludePlatform = true // 项目级别包含平台级模型
+
+	case types.OrganizationLevel:
+		// 组织级别：包含组织及其下用户有管理权限的项目
+		if !orgID.IsEmpty() {
+			if adminScope == nil || !adminScope.HasOrganization(orgID) {
+				// 用户没有该组织的管理权限，返回空范围
+				return result, nil
+			}
+			result.VisibleOrgIDs = append(result.VisibleOrgIDs, orgID.String())
+			// 获取组织下用户有管理权限的项目
+			if projects := adminScope.ProjectsForOrg(orgID); len(projects) > 0 {
+				for _, pid := range projects {
+					result.VisibleProjectIDs = append(result.VisibleProjectIDs, pid.String())
+				}
+			}
+		}
+		result.IncludePlatform = true // 组织级别包含平台级模型
+
+	case types.PlatformLevel:
+		// 平台级别：包含所有用户有管理权限的组织和项目
+		isGlobalAdmin, err := authClient.IsPlatformAdmin(ctx, userID)
+		if err != nil {
+			return nil, fmt.Errorf("failed to check platform admin: %w", err)
+		}
+		if isGlobalAdmin {
+			result.IncludePlatform = true // 平台管理员可以查看平台级模型
+		}
+		if adminScope != nil {
+			// 添加所有用户有管理权限的组织
+			if orgIDs := adminScope.OrganizationIDs(); len(orgIDs) > 0 {
+				for _, oid := range orgIDs {
+					result.VisibleOrgIDs = append(result.VisibleOrgIDs, oid.String())
+				}
+			}
+			// 添加所有用户有管理权限的项目
+			if projectIDs := adminScope.ProjectIDs(); len(projectIDs) > 0 {
+				for _, pid := range projectIDs {
+					result.VisibleProjectIDs = append(result.VisibleProjectIDs, pid.String())
+				}
+			}
+		}
+		result.IncludePlatform = true // 平台级别包含平台级模型
+
+	default:
+		return nil, fmt.Errorf("unknown location: %s", location)
+	}
+
+	trace.GetLogger(ctx).Infof("Management mode scope result: %+v, location=%s", result, location)
+	return result, nil
 }
 
 // buildProjectScopeConditions 构建项目级别的scope conditions
@@ -414,6 +466,7 @@ func buildPlatformScopeConditions(
 // 与ListModels的buildScopeConditions主要区别：
 // - 统计不包含上级共享模型（平台级、组织级），只统计当前组织或项目下的模型
 // - 私人模型的处理逻辑与ListModels一致
+// 在管理模式下使用 ResolveAdminScope 构建 scope
 func buildStatisticsScopeConditions(
 	ctx context.Context,
 	location types.Location,
@@ -421,7 +474,14 @@ func buildStatisticsScopeConditions(
 	userID int64,
 	orgID, projectID types.UUID,
 	db *gorm.DB,
+	authClient clients.AuthClient,
 ) (*types.ScopeConditions, error) {
+	// 管理模式：通过 ResolveAdminScope 构建 scope
+	if inManagementMode {
+		return buildManagementModeStatisticsScopeConditions(ctx, location, userID, orgID, projectID, authClient)
+	}
+
+	// 非管理模式：使用原有逻辑
 	switch location {
 	case types.ProjectLevel:
 		// 项目级别：构建项目级别的统计scope conditions
@@ -438,6 +498,87 @@ func buildStatisticsScopeConditions(
 	default:
 		return nil, fmt.Errorf("unknown location: %s", location)
 	}
+}
+
+// buildManagementModeStatisticsScopeConditions 在管理模式下构建统计专用的 scope conditions
+// 使用 ResolveAdminScope 获取管理员范围
+// 统计模式不包含上级共享模型（平台级、组织级）
+//
+//nolint:gocyclo // 函数包含复杂的权限检查逻辑，需要处理多种 location 类型和权限场景
+func buildManagementModeStatisticsScopeConditions(
+	ctx context.Context,
+	location types.Location,
+	userID int64,
+	orgID, projectID types.UUID,
+	authClient clients.AuthClient,
+) (*types.ScopeConditions, error) {
+	if authClient == nil {
+		return nil, fmt.Errorf("auth client is not configured")
+	}
+
+	// 获取管理员范围
+	adminScope, err := authClient.ResolveAdminScope(userID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to resolve admin scope: %w", err)
+	}
+
+	result := &types.ScopeConditions{
+		IncludePlatform:   false, // 统计不包含平台级模型
+		VisibleOrgIDs:     []string{},
+		VisibleProjectIDs: []string{},
+		OwnerID:           nil, // 管理模式不限制 owner
+	}
+
+	switch location {
+	case types.ProjectLevel:
+		// 项目级别统计：只包含当前项目
+		if !projectID.IsEmpty() {
+			if adminScope == nil || !adminScope.HasProject(projectID) {
+				// 用户没有该项目的管理权限，返回空范围
+				return result, nil
+			}
+			result.VisibleProjectIDs = append(result.VisibleProjectIDs, projectID.String())
+		}
+
+	case types.OrganizationLevel:
+		// 组织级别统计：包含组织及其下用户有管理权限的项目
+		if !orgID.IsEmpty() {
+			if adminScope == nil || !adminScope.HasOrganization(orgID) {
+				// 用户没有该组织的管理权限，返回空范围
+				return result, nil
+			}
+			result.VisibleOrgIDs = append(result.VisibleOrgIDs, orgID.String())
+			// 获取组织下用户有管理权限的项目
+			if projects := adminScope.ProjectsForOrg(orgID); len(projects) > 0 {
+				for _, pid := range projects {
+					result.VisibleProjectIDs = append(result.VisibleProjectIDs, pid.String())
+				}
+			}
+		}
+
+	case types.PlatformLevel:
+		// 平台级别统计：包含所有用户有管理权限的组织和项目（不包含平台级）
+		if adminScope != nil {
+			// 添加所有用户有管理权限的组织
+			if orgIDs := adminScope.OrganizationIDs(); len(orgIDs) > 0 {
+				for _, oid := range orgIDs {
+					result.VisibleOrgIDs = append(result.VisibleOrgIDs, oid.String())
+				}
+			}
+			// 添加所有用户有管理权限的项目
+			if projectIDs := adminScope.ProjectIDs(); len(projectIDs) > 0 {
+				for _, pid := range projectIDs {
+					result.VisibleProjectIDs = append(result.VisibleProjectIDs, pid.String())
+				}
+			}
+		}
+
+	default:
+		return nil, fmt.Errorf("unknown location: %s", location)
+	}
+
+	trace.GetLogger(ctx).Infof("Management mode statistics scope result: %+v, location=%s", result, location)
+	return result, nil
 }
 
 // buildProjectStatisticsScopeConditions 构建项目级别的统计scope conditions
@@ -751,17 +892,25 @@ func CheckModelAccessPermission(
 // 参数:
 //   - modelEntity: 模型实体
 //   - currentUserID: 当前用户ID
-//   - currentOrgUUID: 当前用户所属的组织UUID
-//   - currentProjectUUID: 当前用户所属的项目UUID
-//   - inManagementMode: 是否在管理模式
+//   - currentOrgUUID: 当前用户所属的组织UUID（可能为空）
+//   - currentProjectUUID: 当前用户所属的项目UUID（可能为空）
+//   - inManagementMode: 是否在管理模式，会传递到底层的权限检查接口
+//   - authClient: 权限客户端，用于检查用户是否属于模型的组织/项目
+//   - failOnNonActive: 如果组织/项目不活跃时是否返回错误
 //
 // 返回:
 //   - error: 归属检查失败时的错误信息
+//
+// 注意:
+//   - 如果currentOrgUUID或currentProjectUUID为空，会检查用户是否属于模型的组织/项目
+//   - inManagementMode 参数会传递到底层的 IAM 权限检查接口
 func CheckModelBelongsTo(
 	modelEntity *domain.ModelEntity,
 	currentUserID int64,
 	currentOrgUUID, currentProjectUUID types.UUID,
 	inManagementMode bool,
+	authClient clients.AuthClient,
+	failOnNonActive bool,
 ) error {
 	ownerType := types.OwnerType(modelEntity.OwnerType)
 
@@ -772,17 +921,17 @@ func CheckModelBelongsTo(
 
 	case types.OwnerTypeOrganization:
 		// 组织级共享模型：只检查组织归属
-		if err := checkOrganizationBelonging(modelEntity, currentOrgUUID); err != nil {
+		if err := checkOrganizationBelonging(modelEntity, currentUserID, currentOrgUUID, authClient, inManagementMode, failOnNonActive); err != nil {
 			return err
 		}
 		return nil
 
 	case types.OwnerTypeProject:
 		// 项目级共享模型：先检查项目归属，再检查组织归属
-		if err := checkProjectBelonging(modelEntity, currentProjectUUID); err != nil {
+		if err := checkProjectBelonging(modelEntity, currentUserID, currentProjectUUID, authClient, inManagementMode, failOnNonActive); err != nil {
 			return err
 		}
-		if err := checkOrganizationBelonging(modelEntity, currentOrgUUID); err != nil {
+		if err := checkOrganizationBelonging(modelEntity, currentUserID, currentOrgUUID, authClient, inManagementMode, failOnNonActive); err != nil {
 			return err
 		}
 		return nil
@@ -792,10 +941,10 @@ func CheckModelBelongsTo(
 		if err := checkOwnerBelonging(modelEntity, currentUserID, inManagementMode); err != nil {
 			return err
 		}
-		if err := checkProjectBelonging(modelEntity, currentProjectUUID); err != nil {
+		if err := checkProjectBelonging(modelEntity, currentUserID, currentProjectUUID, authClient, inManagementMode, failOnNonActive); err != nil {
 			return err
 		}
-		if err := checkOrganizationBelonging(modelEntity, currentOrgUUID); err != nil {
+		if err := checkOrganizationBelonging(modelEntity, currentUserID, currentOrgUUID, authClient, inManagementMode, failOnNonActive); err != nil {
 			return err
 		}
 		return nil
@@ -811,7 +960,18 @@ func CheckModelBelongsTo(
 }
 
 // checkOrganizationBelonging 检查组织归属
-func checkOrganizationBelonging(modelEntity *domain.ModelEntity, currentOrgUUID types.UUID) error {
+// 如果模型的组织ID为空，返回错误
+// 如果当前用户的组织ID为空，检查用户是否属于模型的组织
+// 如果两者都不为空，检查是否匹配
+func checkOrganizationBelonging(
+	modelEntity *domain.ModelEntity,
+	currentUserID int64,
+	currentOrgUUID types.UUID,
+	authClient clients.AuthClient,
+	inManagementMode bool,
+	failOnNonActive bool,
+) error {
+	// 如果模型的组织ID为空，返回错误
 	if modelEntity.OrganizationID == nil {
 		return commonerrors.NewRPCErrorf(
 			codes.PermissionDenied,
@@ -819,14 +979,42 @@ func checkOrganizationBelonging(modelEntity *domain.ModelEntity, currentOrgUUID 
 		)
 	}
 
+	modelOrgUUID := *modelEntity.OrganizationID
+
+	// 如果当前用户的组织ID为空，检查用户是否属于模型的组织
 	if currentOrgUUID.IsEmpty() {
-		return commonerrors.NewRPCErrorf(
-			codes.PermissionDenied,
-			"current user organization id is empty",
+		if authClient == nil {
+			return commonerrors.NewRPCErrorf(
+				codes.UnknownInternalError,
+				"auth client is not configured",
+			)
+		}
+		isOrgMember, err := authClient.IsOrganizationMember(
+			currentUserID,
+			modelOrgUUID,
+			failOnNonActive,
+			inManagementMode,
 		)
+		if err != nil {
+			return commonerrors.NewRPCErrorf(
+				codes.PermissionDenied,
+				"failed to check organization membership: %v",
+				err,
+			)
+		}
+		if !isOrgMember {
+			return commonerrors.NewRPCErrorf(
+				codes.PermissionDenied,
+				"user %d is not a member of organization %s",
+				currentUserID,
+				modelOrgUUID.String(),
+			)
+		}
+		return nil
 	}
 
-	if *modelEntity.OrganizationID != currentOrgUUID {
+	// 如果组织ID不匹配，返回错误
+	if modelOrgUUID != currentOrgUUID {
 		return commonerrors.NewRPCErrorf(
 			codes.PermissionDenied,
 			"model does not belong to your organization",
@@ -837,7 +1025,18 @@ func checkOrganizationBelonging(modelEntity *domain.ModelEntity, currentOrgUUID 
 }
 
 // checkProjectBelonging 检查项目归属
-func checkProjectBelonging(modelEntity *domain.ModelEntity, currentProjectUUID types.UUID) error {
+// 如果模型的项目ID为空，返回错误
+// 如果当前用户的项目ID为空，检查用户是否属于模型的项目
+// 如果两者都不为空，检查是否匹配
+func checkProjectBelonging(
+	modelEntity *domain.ModelEntity,
+	currentUserID int64,
+	currentProjectUUID types.UUID,
+	authClient clients.AuthClient,
+	inManagementMode bool,
+	failOnNonActive bool,
+) error {
+	// 如果模型的项目ID为空，返回错误
 	if modelEntity.ProjectID == nil {
 		return commonerrors.NewRPCErrorf(
 			codes.PermissionDenied,
@@ -845,14 +1044,42 @@ func checkProjectBelonging(modelEntity *domain.ModelEntity, currentProjectUUID t
 		)
 	}
 
+	modelProjectUUID := *modelEntity.ProjectID
+
+	// 如果当前用户的项目ID为空，检查用户是否属于模型的项目
 	if currentProjectUUID.IsEmpty() {
-		return commonerrors.NewRPCErrorf(
-			codes.PermissionDenied,
-			"current user project id is empty",
+		if authClient == nil {
+			return commonerrors.NewRPCErrorf(
+				codes.UnknownInternalError,
+				"auth client is not configured",
+			)
+		}
+		isProjectMember, err := authClient.IsProjectMember(
+			currentUserID,
+			modelProjectUUID,
+			failOnNonActive,
+			inManagementMode,
 		)
+		if err != nil {
+			return commonerrors.NewRPCErrorf(
+				codes.PermissionDenied,
+				"failed to check project membership: %v",
+				err,
+			)
+		}
+		if !isProjectMember {
+			return commonerrors.NewRPCErrorf(
+				codes.PermissionDenied,
+				"user %d is not a member of project %s",
+				currentUserID,
+				modelProjectUUID.String(),
+			)
+		}
+		return nil
 	}
 
-	if *modelEntity.ProjectID != currentProjectUUID {
+	// 如果项目ID不匹配，返回错误
+	if modelProjectUUID != currentProjectUUID {
 		return commonerrors.NewRPCErrorf(
 			codes.PermissionDenied,
 			"model does not belong to your project",
@@ -863,7 +1090,14 @@ func checkProjectBelonging(modelEntity *domain.ModelEntity, currentProjectUUID t
 }
 
 // checkOwnerBelonging 检查所有者归属
+// 检查模型的所有者是否与当前用户匹配
+// 如果 inManagementMode 为 true，跳过所有者检查, 因为管理模式不需严格一致
 func checkOwnerBelonging(modelEntity *domain.ModelEntity, currentUserID int64, inManagementMode bool) error {
+	// 管理模式时跳过所有者检查
+	if inManagementMode {
+		return nil
+	}
+
 	if modelEntity.OwnerID == nil {
 		return commonerrors.NewRPCErrorf(
 			codes.PermissionDenied,
@@ -878,21 +1112,14 @@ func checkOwnerBelonging(modelEntity *domain.ModelEntity, currentUserID int64, i
 		)
 	}
 
-	// 如果所有者ID与当前用户ID一致，直接通过
-	if *modelEntity.OwnerID == currentUserID {
-		return nil
-	}
-
-	// 所有者不匹配时的处理
-	if !inManagementMode {
-		// 非管理模式：必须匹配所有者
+	// 所有者ID必须与当前用户ID一致
+	if *modelEntity.OwnerID != currentUserID {
 		return commonerrors.NewRPCErrorf(
 			codes.PermissionDenied,
 			"model does not belong to you",
 		)
 	}
 
-	// 管理模式：允许访问其他用户的模型
 	return nil
 }
 
@@ -1417,6 +1644,16 @@ func checkModelDeletePermission(
 	switch ownerType {
 	case types.OwnerTypePlatform:
 		// 平台级公开模型：需要验证用户是否为平台管理员
+		// 检查authClient是否为nil，避免空指针错误
+		if authClient == nil {
+			trace.GetLogger(ctx).Errorf(
+				"checkModelDeletePermission: authClient is nil for platform model - modelID=%s",
+				modelEntity.ID.String())
+			return commonerrors.NewRPCErrorf(
+				codes.UnknownInternalError,
+				"auth client is not configured",
+			)
+		}
 		isAdminUser, err := authClient.IsPlatformAdmin(ctx, userID)
 		if err != nil {
 			return commonerrors.NewRPCErrorf(
@@ -1441,6 +1678,16 @@ func checkModelDeletePermission(
 				"you must belong to an organization to delete organization models",
 			)
 		}
+		// 检查authClient是否为nil，避免空指针错误
+		if authClient == nil {
+			trace.GetLogger(ctx).Errorf(
+				"checkModelDeletePermission: authClient is nil for organization model - modelID=%s",
+				modelEntity.ID.String())
+			return commonerrors.NewRPCErrorf(
+				codes.UnknownInternalError,
+				"auth client is not configured",
+			)
+		}
 		return authClient.CheckOrganizationPermissions(
 			ctx,
 			inManagementMode,
@@ -1455,6 +1702,16 @@ func checkModelDeletePermission(
 			return commonerrors.NewRPCErrorf(
 				codes.PermissionDenied,
 				"you must belong to a project to delete project models",
+			)
+		}
+		// 检查authClient是否为nil，避免空指针错误
+		if authClient == nil {
+			trace.GetLogger(ctx).Errorf(
+				"checkModelDeletePermission: authClient is nil for project model - modelID=%s",
+				modelEntity.ID.String())
+			return commonerrors.NewRPCErrorf(
+				codes.UnknownInternalError,
+				"auth client is not configured",
 			)
 		}
 		return authClient.CheckProjectPermissions(
@@ -1490,6 +1747,16 @@ func checkModelDeletePermission(
 		}
 
 		// 管理模式：检查是否有delete user model permission
+		// 检查authClient是否为nil，避免空指针错误
+		if authClient == nil {
+			trace.GetLogger(ctx).Errorf(
+				"checkModelDeletePermission: authClient is nil for user model in management mode - modelID=%s",
+				modelEntity.ID.String())
+			return commonerrors.NewRPCErrorf(
+				codes.UnknownInternalError,
+				"auth client is not configured",
+			)
+		}
 		if !currentProjectUUID.IsEmpty() {
 			// 优先检查项目权限
 			return authClient.CheckProjectPermissions(
@@ -1523,6 +1790,146 @@ func checkModelDeletePermission(
 			return commonerrors.NewRPCErrorf(
 				codes.PermissionDenied,
 				"platform admin permission required to delete user model",
+			)
+		}
+		return nil
+
+	default:
+		return commonerrors.NewRPCErrorf(
+			codes.InvalidArguments,
+			"unsupported owner type: %s",
+			ownerType.String(),
+		)
+	}
+}
+
+// checkModelOwnership 校验用户是否拥有模型所有权
+// 仅在分享模型时调用，确保只有模型的所有者才能分享模型
+//
+// 参数:
+//   - ctx: 请求上下文
+//   - modelEntity: 模型实体
+//   - userID: 调用者用户 ID
+//   - authClient: 权限检查客户端
+//
+// 返回值:
+//   - error: 权限不足或校验失败时返回错误，成功时为 nil
+//
+// 处理流程:
+// 1. 判断模型归属类型
+// 2. 用户模型要求调用者与拥有者一致
+// 3. 项目或组织模型要求调用者为对应管理员
+// 4. 平台模型要求调用者为平台管理员
+// 5. 返回校验结果
+//
+//nolint:gocyclo,funlen // 函数包含复杂的权限检查逻辑，需要处理多种模型类型和权限场景
+func checkModelOwnership(
+	ctx context.Context,
+	modelEntity *domain.ModelEntity,
+	userID int64,
+	authClient clients.AuthClient,
+) error {
+	ownerType := types.OwnerType(modelEntity.OwnerType)
+
+	switch ownerType {
+	case types.OwnerTypeUser:
+		// 用户模型：检查 OwnerID 是否等于 userID
+		if modelEntity.OwnerID == nil {
+			return commonerrors.NewRPCErrorf(
+				codes.PermissionDenied,
+				"user model must have owner ID",
+			)
+		}
+		if *modelEntity.OwnerID != userID {
+			return commonerrors.NewRPCErrorf(
+				codes.PermissionDenied,
+				"you do not own this model",
+			)
+		}
+		return nil
+
+	case types.OwnerTypeProject:
+		// 项目模型：检查用户是否是项目管理员
+		if modelEntity.ProjectID == nil {
+			return commonerrors.NewRPCErrorf(
+				codes.PermissionDenied,
+				"project model must have project ID",
+			)
+		}
+		if authClient == nil {
+			return commonerrors.NewRPCErrorf(
+				codes.UnknownInternalError,
+				"auth client is not configured",
+			)
+		}
+		isAdmin, err := authClient.IsProjectAdmin(ctx, userID, *modelEntity.ProjectID)
+		if err != nil {
+			return commonerrors.NewRPCErrorf(
+				codes.UnknownInternalError,
+				"failed to check project admin permission: %v",
+				err,
+			)
+		}
+		if !isAdmin {
+			return commonerrors.NewRPCErrorf(
+				codes.PermissionDenied,
+				"you are not the admin of project %s",
+				modelEntity.ProjectID.String(),
+			)
+		}
+		return nil
+
+	case types.OwnerTypeOrganization:
+		// 组织模型：检查用户是否是组织管理员
+		if modelEntity.OrganizationID == nil {
+			return commonerrors.NewRPCErrorf(
+				codes.PermissionDenied,
+				"organization model must have organization ID",
+			)
+		}
+		if authClient == nil {
+			return commonerrors.NewRPCErrorf(
+				codes.UnknownInternalError,
+				"auth client is not configured",
+			)
+		}
+		isAdmin, err := authClient.IsOrganizationAdmin(ctx, userID, *modelEntity.OrganizationID)
+		if err != nil {
+			return commonerrors.NewRPCErrorf(
+				codes.UnknownInternalError,
+				"failed to check organization admin permission: %v",
+				err,
+			)
+		}
+		if !isAdmin {
+			return commonerrors.NewRPCErrorf(
+				codes.PermissionDenied,
+				"you are not the admin of organization %s",
+				modelEntity.OrganizationID.String(),
+			)
+		}
+		return nil
+
+	case types.OwnerTypePlatform:
+		// 平台模型：检查用户是否是平台管理员
+		if authClient == nil {
+			return commonerrors.NewRPCErrorf(
+				codes.UnknownInternalError,
+				"auth client is not configured",
+			)
+		}
+		isAdmin, err := authClient.IsPlatformAdmin(ctx, userID)
+		if err != nil {
+			return commonerrors.NewRPCErrorf(
+				codes.UnknownInternalError,
+				"failed to check platform admin permission: %v",
+				err,
+			)
+		}
+		if !isAdmin {
+			return commonerrors.NewRPCErrorf(
+				codes.PermissionDenied,
+				"platform admin permission required to share platform models",
 			)
 		}
 		return nil

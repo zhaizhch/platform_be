@@ -355,7 +355,8 @@ func (b *modelBusiness) GetModel(ctx context.Context, req *api.GetModelRequest) 
 		logger.Infof("Successfully retrieved model entity: ID=%s, Name=%s", entity.ID.String(), entity.Name)
 
 		// 验证模型属于当前组织或项目或个人
-		if err := CheckModelBelongsTo(entity, userID, currentOrgUUID, currentProjectUUID, inManagementMode); err != nil {
+		// GetModel 是读操作，failOnNonActive 设置为 false
+		if err := CheckModelBelongsTo(entity, userID, currentOrgUUID, currentProjectUUID, inManagementMode, b.authClient, false); err != nil {
 			return err
 		}
 		// 根据模型的ownerType，检查用户是否有权限访问模型
@@ -670,7 +671,8 @@ func (b *modelBusiness) UpdateModel(ctx context.Context, req *api.UpdateModelReq
 			currentOrgUUID.String(), currentProjectUUID.String(), inManagementMode, b.authClient != nil)
 
 		// 验证模型属于当前组织或项目或个人
-		if err := CheckModelBelongsTo(existingEntity, userID, currentOrgUUID, currentProjectUUID, inManagementMode); err != nil {
+		// UpdateModel failOnNonActive 设置为 true
+		if err := CheckModelBelongsTo(existingEntity, userID, currentOrgUUID, currentProjectUUID, inManagementMode, b.authClient, true); err != nil {
 			trace.GetLogger(ctx).Errorf(
 				"UpdateModel: CheckModelBelongsTo failed - modelID=%s, error=%v",
 				existingEntity.ID.String(), err)
@@ -853,7 +855,8 @@ func (b *modelBusiness) deleteModelInTransaction(ctx context.Context, tx *gorm.D
 		inManagementMode = header.Context.GetInManagementMode()
 	}
 
-	if err := CheckModelBelongsTo(existingEntity, userID, currentOrgUUID, currentProjectUUID, inManagementMode); err != nil {
+	// DeleteModel failOnNonActive 设置为 false
+	if err := CheckModelBelongsTo(existingEntity, userID, currentOrgUUID, currentProjectUUID, inManagementMode, b.authClient, false); err != nil {
 		return err
 	}
 
@@ -996,25 +999,27 @@ func (b *modelBusiness) ListModels(ctx context.Context, req *api.ListModelsReque
 	trace.GetLogger(ctx).Infof("ListModels: location=%s, inManagementMode=%v, userID=%d, orgID=%s, projectID=%s",
 		location, inManagementMode, userID, orgUUID.String(), projectUUID.String())
 
-	// 第一步：根据Location和inManagementMode检查权限
-	err := checkListModelPermissionBasedOnLocation(
-		ctx,
-		location,
-		inManagementMode,
-		userID,
-		orgUUID,
-		projectUUID,
-		b.authClient,
-	)
-	if err != nil {
-		return nil, commonerrors.NewRPCErrorf(
-			codes.PermissionDenied,
-			"failed to check permissions: %v",
-			err,
+	// 第一步：非管理模式需要提前检查权限
+	if !inManagementMode {
+		err := checkListModelPermissionBasedOnLocation(
+			ctx,
+			location,
+			userID,
+			orgUUID,
+			projectUUID,
+			b.authClient,
 		)
+		if err != nil {
+			return nil, commonerrors.NewRPCErrorf(
+				codes.PermissionDenied,
+				"failed to check permissions: %v",
+				err,
+			)
+		}
 	}
 
 	// 第二步：根据权限检查结果构建scope conditions
+	// 管理模式会通过 buildScopeConditions -> buildManagementModeScopeConditions -> ResolveAdminScope 构建
 	scopeConditions, err := buildScopeConditions(
 		ctx,
 		location,
@@ -2057,7 +2062,8 @@ func (b *modelBusiness) SetModelRecommend(ctx context.Context, req *api.SetModel
 		}
 
 		// 验证模型属于当前组织或项目或个人
-		if err := CheckModelBelongsTo(existingEntity, userID, currentOrgUUID, currentProjectUUID, inManagementMode); err != nil {
+		// SetModelRecommend failOnNonActive 设置为 true
+		if err := CheckModelBelongsTo(existingEntity, userID, currentOrgUUID, currentProjectUUID, inManagementMode, b.authClient, true); err != nil {
 			return err
 		}
 
@@ -2147,7 +2153,6 @@ func (b *modelBusiness) GetModelStatistics(
 	err := checkListModelPermissionBasedOnLocation(
 		ctx,
 		location,
-		inManagementMode,
 		userID,
 		orgUUID,
 		projectUUID,
@@ -2170,6 +2175,7 @@ func (b *modelBusiness) GetModelStatistics(
 		orgUUID,
 		projectUUID,
 		b.db,
+		b.authClient,
 	)
 	if err != nil {
 		return nil, commonerrors.NewRPCErrorf(
@@ -2256,7 +2262,6 @@ func (b *modelBusiness) ListModelsInStatistics(
 	err := checkListModelPermissionBasedOnLocation(
 		ctx,
 		location,
-		inManagementMode,
 		userID,
 		orgUUID,
 		projectUUID,
@@ -2279,6 +2284,7 @@ func (b *modelBusiness) ListModelsInStatistics(
 		orgUUID,
 		projectUUID,
 		b.db,
+		b.authClient,
 	)
 	if err != nil {
 		return nil, commonerrors.NewRPCErrorf(

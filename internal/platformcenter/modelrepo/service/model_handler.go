@@ -59,9 +59,16 @@ func (s *ModelRepoService) ListModels(ctx context.Context, req *pb.ListModelsReq
 	userID, orgUUID, projectUUID, traceID := types.GetHeaderInfo(header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 
+	// 获取管理模式
+	inManagementMode := false
+	if header.Context != nil {
+		inManagementMode = header.Context.GetInManagementMode()
+	}
+
 	// 第三步：基本权限检查
 	// ListModels 允许 orgUUID 和 projectUUID 为空，但需要检查用户是否加入了相应的组织和项目
-	if err := s.checkListModelsPermissions(userID, orgUUID, projectUUID); err != nil {
+	// 管理模式时跳过成员关系检查
+	if err := s.checkListModelsPermissions(userID, orgUUID, projectUUID, inManagementMode); err != nil {
 		return nil, err
 	}
 
@@ -195,12 +202,19 @@ func (s *ModelRepoService) CreateModel(
 	userID, orgUUID, projectUUID, traceID := types.GetHeaderInfo(header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 
-	trace.GetLogger(ctx).Infof("CreateModel: userID=%d, orgID=%s, projectID=%s, modelName=%s",
-		userID, orgUUID.String(), projectUUID.String(), req.ModelInfo.Name)
+	// 获取管理模式
+	inManagementMode := false
+	if header.Context != nil {
+		inManagementMode = header.Context.GetInManagementMode()
+	}
+
+	trace.GetLogger(ctx).Infof("CreateModel: userID=%d, orgID=%s, projectID=%s, modelName=%s, inManagementMode=%v",
+		userID, orgUUID.String(), projectUUID.String(), req.ModelInfo.Name, inManagementMode)
 
 	// 第三步：基本权限检查
 	// CreateModel 需要 orgUUID 和 projectUUID 都不为空，检查用户是否加入了相应的组织和项目
-	if err := s.checkCreateModelPermissions(userID, orgUUID, projectUUID); err != nil {
+	// 管理模式时跳过成员关系检查
+	if err := s.checkCreateModelPermissions(userID, orgUUID, projectUUID, inManagementMode); err != nil {
 		return nil, err
 	}
 
@@ -288,17 +302,25 @@ func (s *ModelRepoService) BatchDeleteModels(
 	userID, orgUUID, projectUUID, traceID := types.GetHeaderInfo(header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 
+	// 获取管理模式
+	inManagementMode := false
+	if header.Context != nil {
+		inManagementMode = header.Context.GetInManagementMode()
+	}
+
 	// 转换UUID为字符串
 	orgID := orgUUID.String()
 	projectID := projectUUID.String()
 
-	trace.GetLogger(ctx).Infof("BatchDeleteModels: userID=%d, orgID=%s, projectID=%s, modelCount=%d",
-		userID, orgID, projectID, len(req.ModelIds))
+	trace.GetLogger(ctx).
+		Infof("BatchDeleteModels: userID=%d, orgID=%s, projectID=%s, modelCount=%d, inManagementMode=%v",
+			userID, orgID, projectID, len(req.ModelIds), inManagementMode)
 
 	// 删除模型不需要检查组织和项目状态是不是active
 
 	// 权限检查：BatchDeleteModels 需要 orgUUID 和 projectUUID 都不为空
-	if err := s.checkBatchDeleteModelsPermissions(userID, orgUUID, projectUUID); err != nil {
+	// 管理模式时跳过成员关系检查
+	if err := s.checkBatchDeleteModelsPermissions(userID, orgUUID, projectUUID, inManagementMode); err != nil {
 		return nil, err
 	}
 
@@ -355,17 +377,25 @@ func (s *ModelRepoService) GetModel(ctx context.Context, req *pb.GetModelRequest
 	userID, orgUUID, projectUUID, traceID := types.GetHeaderInfo(header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 
+	// 获取管理模式
+	inManagementMode := false
+	if header.Context != nil {
+		inManagementMode = header.Context.GetInManagementMode()
+	}
+
 	// 转换UUID为字符串
 	orgID := orgUUID.String()
 	projectID := projectUUID.String()
 
-	trace.GetLogger(ctx).Infof("GetModel: userID=%d, orgID=%s, projectID=%s, modelID=%s, includeRevisions=%v",
-		userID, orgID, projectID, req.ModelId, req.IncludeRevisions)
+	trace.GetLogger(ctx).
+		Infof("GetModel: userID=%d, orgID=%s, projectID=%s, modelID=%s, includeRevisions=%v, inManagementMode=%v",
+			userID, orgID, projectID, req.ModelId, req.IncludeRevisions, inManagementMode)
 
 	// 权限检查：GetModel 允许 orgUUID 和 projectUUID 为空
 	// 因为查看平台级或组织级共享模型时，可能不需要项目ID
 	// 业务层会根据模型类型进行更细粒度的权限检查
-	if err := s.checkGetModelPermissions(userID, orgUUID, projectUUID); err != nil {
+	// 管理模式时跳过成员关系检查
+	if err := s.checkGetModelPermissions(userID, orgUUID, projectUUID, inManagementMode); err != nil {
 		return nil, err
 	}
 
@@ -420,20 +450,20 @@ func (s *ModelRepoService) UpdateModel(
 	userID, orgUUID, projectUUID, traceID := types.GetHeaderInfo(header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 
+	// 获取管理模式
+	inManagementMode := false
+	if header.Context != nil {
+		inManagementMode = header.Context.GetInManagementMode()
+	}
+
 	// 转换UUID为字符串
 	orgID := orgUUID.String()
 	projectID := projectUUID.String()
 
-	trace.GetLogger(ctx).Infof("UpdateModel: userID=%d, orgID=%s, projectID=%s, modelID=%s",
-		userID, orgID, projectID, req.ModelId)
+	trace.GetLogger(ctx).Infof("UpdateModel: userID=%d, orgID=%s, projectID=%s, modelID=%s, inManagementMode=%v",
+		userID, orgID, projectID, req.ModelId, inManagementMode)
 
-	// 检查组织和项目状态必须是active
-	if err := checkOrgUnitActive(ctx, s.projectManagerClient, orgUUID, projectUUID); err != nil {
-		return nil, err
-	}
-
-	// 权限检查：UpdateModel 需要 orgUUID 和 projectUUID 都不为空
-	if err := s.checkUpdateModelPermissions(userID, orgUUID, projectUUID); err != nil {
+	if err := s.checkUpdateModelPermissions(userID, orgUUID, projectUUID, inManagementMode); err != nil {
 		return nil, err
 	}
 
@@ -578,8 +608,15 @@ func (s *ModelRepoService) GetModelStatistics(
 	userID, orgUUID, projectUUID, traceID := types.GetHeaderInfo(header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 
+	// 获取管理模式
+	inManagementMode := false
+	if header.Context != nil {
+		inManagementMode = header.Context.GetInManagementMode()
+	}
+
 	// 基本权限检查：GetModelStatistics 允许 orgUUID 和 projectUUID 为空
-	if err := s.checkGetModelStatisticsPermissions(userID, orgUUID, projectUUID); err != nil {
+	// 管理模式时跳过成员关系检查
+	if err := s.checkGetModelStatisticsPermissions(userID, orgUUID, projectUUID, inManagementMode); err != nil {
 		return nil, err
 	}
 
@@ -632,8 +669,15 @@ func (s *ModelRepoService) ListModelsInStatistics(
 	userID, orgUUID, projectUUID, traceID := types.GetHeaderInfo(header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 
+	// 获取管理模式
+	inManagementMode := false
+	if header.Context != nil {
+		inManagementMode = header.Context.GetInManagementMode()
+	}
+
 	// 基本权限检查：ListModelsInStatistics 允许 orgUUID 和 projectUUID 为空
-	if err := s.checkGetModelStatisticsPermissions(userID, orgUUID, projectUUID); err != nil {
+	// 管理模式时跳过成员关系检查
+	if err := s.checkGetModelStatisticsPermissions(userID, orgUUID, projectUUID, inManagementMode); err != nil {
 		return nil, err
 	}
 
@@ -740,15 +784,23 @@ func (s *ModelRepoService) BatchGetModelUnitWithIDs(
 	userID, orgUUID, projectUUID, traceID := types.GetHeaderInfo(header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 
+	// 获取管理模式
+	inManagementMode := false
+	if header.Context != nil {
+		inManagementMode = header.Context.GetInManagementMode()
+	}
+
 	// 转换UUID为字符串
 	orgID := orgUUID.String()
 	projectID := projectUUID.String()
 
-	trace.GetLogger(ctx).Infof("BatchGetModelUnitWithIDs: userID=%d, orgID=%s, projectID=%s, modelUnitsCount=%d",
-		userID, orgID, projectID, len(req.ModelUnits))
+	trace.GetLogger(ctx).
+		Infof("BatchGetModelUnitWithIDs: userID=%d, orgID=%s, projectID=%s, modelUnitsCount=%d, inManagementMode=%v",
+			userID, orgID, projectID, len(req.ModelUnits), inManagementMode)
 
 	// 权限检查：BatchGetModelUnitWithIDs 允许 orgUUID 和 projectUUID 为空
-	if err := s.checkBatchGetModelUnitWithIDsPermissions(userID, orgUUID, projectUUID); err != nil {
+	// 管理模式时跳过成员关系检查
+	if err := s.checkBatchGetModelUnitWithIDsPermissions(userID, orgUUID, projectUUID, inManagementMode); err != nil {
 		return nil, err
 	}
 
@@ -970,34 +1022,59 @@ func (s *ModelRepoService) buildDeleteWithScopeResponse(ctx context.Context, suc
 
 // checkListModelsPermissions 检查 ListModels 权限
 // ListModels 允许 orgUUID 和 projectUUID 为空，但需要检查用户是否加入了相应的组织和项目
-func (s *ModelRepoService) checkListModelsPermissions(userID int64, orgUUID, projectUUID types.UUID) error {
-	return s.checkUserMembership(userID, orgUUID, projectUUID, false, false)
+// 管理模式时跳过成员关系检查
+func (s *ModelRepoService) checkListModelsPermissions(
+	userID int64,
+	orgUUID, projectUUID types.UUID,
+	inManagementMode bool,
+) error {
+	return s.checkUserMembership(userID, orgUUID, projectUUID, inManagementMode, false)
 }
 
 // checkCreateModelPermissions 检查 CreateModel 权限
 // CreateModel 需要 orgUUID 和 projectUUID 都不为空，检查用户是否加入了相应的组织和项目
-func (s *ModelRepoService) checkCreateModelPermissions(userID int64, orgUUID, projectUUID types.UUID) error {
-	return s.checkUserMembership(userID, orgUUID, projectUUID, true, true)
+// 该接口需要组织/项目活跃，因此 failOnNonActive 设置为 true
+func (s *ModelRepoService) checkCreateModelPermissions(
+	userID int64,
+	orgUUID, projectUUID types.UUID,
+	inManagementMode bool,
+) error {
+	return s.checkUserMembership(userID, orgUUID, projectUUID, inManagementMode, true)
 }
 
 // checkBatchDeleteModelsPermissions 检查 BatchDeleteModels 权限
 // BatchDeleteModels 需要 orgUUID 和 projectUUID 都不为空
-func (s *ModelRepoService) checkBatchDeleteModelsPermissions(userID int64, orgUUID, projectUUID types.UUID) error {
-	return s.checkUserMembership(userID, orgUUID, projectUUID, true, true)
+// 管理模式时跳过成员关系检查
+func (s *ModelRepoService) checkBatchDeleteModelsPermissions(
+	userID int64,
+	orgUUID, projectUUID types.UUID,
+	inManagementMode bool,
+) error {
+	return s.checkUserMembership(userID, orgUUID, projectUUID, inManagementMode, false)
 }
 
 // checkGetModelPermissions 检查 GetModel 权限
 // GetModel 允许 orgUUID 和 projectUUID 为空
 // 因为查看平台级或组织级共享模型时，可能不需要项目ID或组织ID
 // 业务层会根据模型类型进行更细粒度的权限检查
-func (s *ModelRepoService) checkGetModelPermissions(userID int64, orgUUID, projectUUID types.UUID) error {
-	return s.checkUserMembership(userID, orgUUID, projectUUID, false, false)
+// 管理模式时跳过成员关系检查
+func (s *ModelRepoService) checkGetModelPermissions(
+	userID int64,
+	orgUUID, projectUUID types.UUID,
+	inManagementMode bool,
+) error {
+	return s.checkUserMembership(userID, orgUUID, projectUUID, inManagementMode, false)
 }
 
 // checkUpdateModelPermissions 检查 UpdateModel 权限
 // UpdateModel 需要 orgUUID 和 projectUUID 都不为空
-func (s *ModelRepoService) checkUpdateModelPermissions(userID int64, orgUUID, projectUUID types.UUID) error {
-	return s.checkUserMembership(userID, orgUUID, projectUUID, true, true)
+// 该接口需要组织/项目活跃，因此 failOnNonActive 设置为 true
+func (s *ModelRepoService) checkUpdateModelPermissions(
+	userID int64,
+	orgUUID, projectUUID types.UUID,
+	inManagementMode bool,
+) error {
+	return s.checkUserMembership(userID, orgUUID, projectUUID, inManagementMode, true)
 }
 
 // checkSetModelRecommendPermissions 检查 SetModelRecommend 权限
@@ -1037,17 +1114,24 @@ func (s *ModelRepoService) checkSetModelRecommendPermissions(
 
 // checkGetModelStatisticsPermissions 检查 GetModelStatistics 权限
 // GetModelStatistics 允许 orgUUID 和 projectUUID 为空
-func (s *ModelRepoService) checkGetModelStatisticsPermissions(userID int64, orgUUID, projectUUID types.UUID) error {
-	return s.checkUserMembership(userID, orgUUID, projectUUID, false, false)
+// 管理模式时跳过成员关系检查
+func (s *ModelRepoService) checkGetModelStatisticsPermissions(
+	userID int64,
+	orgUUID, projectUUID types.UUID,
+	inManagementMode bool,
+) error {
+	return s.checkUserMembership(userID, orgUUID, projectUUID, inManagementMode, false)
 }
 
 // checkBatchGetModelUnitWithIDsPermissions 检查 BatchGetModelUnitWithIDs 权限
 // BatchGetModelUnitWithIDs 允许 orgUUID 和 projectUUID 为空
+// 管理模式时跳过成员关系检查
 func (s *ModelRepoService) checkBatchGetModelUnitWithIDsPermissions(
 	userID int64,
 	orgUUID, projectUUID types.UUID,
+	inManagementMode bool,
 ) error {
-	return s.checkUserMembership(userID, orgUUID, projectUUID, false, false)
+	return s.checkUserMembership(userID, orgUUID, projectUUID, inManagementMode, false)
 }
 
 // checkDeleteWithScopePermissions 检查 DeleteWithScope 权限

@@ -162,8 +162,13 @@ func (b *modelRevisionBusiness) validateModelForRevisionCreation(
 	}
 
 	// 检查模型是否属于当前组织或项目
-	if err := CheckModelBelongsTo(modelEntity, userID, currentOrgUUID, currentProjectUUID, inManagementMode); err != nil {
-		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "model does not belong to your organization or project")
+	// CreateModelRevision failOnNonActive 设置为 true
+	if err := CheckModelBelongsTo(modelEntity, userID, currentOrgUUID, currentProjectUUID, inManagementMode, b.externalClient, true); err != nil {
+		// 保留原始错误消息，因为不同的错误原因有不同的消息：
+		// - "model does not belong to you" (个人模型，用户不是所有者)
+		// - "model does not belong to your project" (项目不匹配)
+		// - "model does not belong to your organization" (组织不匹配)
+		return nil, err
 	}
 
 	// 检查创建版本的用户是否是模型所有者
@@ -895,8 +900,13 @@ func (b *modelRevisionBusiness) GetModelRevision(
 	}
 
 	// 检查模型是否属于当前组织或项目
-	if err := CheckModelBelongsTo(modelEntity, userID, currentOrgUUID, currentProjectUUID, inManagementMode); err != nil {
-		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "model does not belong to your organization or project")
+	// CreateModelRevision failOnNonActive 设置为 true
+	if err := CheckModelBelongsTo(modelEntity, userID, currentOrgUUID, currentProjectUUID, inManagementMode, b.externalClient, true); err != nil {
+		// 保留原始错误消息，因为不同的错误原因有不同的消息：
+		// - "model does not belong to you" (个人模型，用户不是所有者)
+		// - "model does not belong to your project" (项目不匹配)
+		// - "model does not belong to your organization" (组织不匹配)
+		return nil, err
 	}
 
 	// 检查权限
@@ -968,8 +978,13 @@ func (b *modelRevisionBusiness) ListModelRevisions(
 	}
 
 	// 检查模型是否属于当前组织或项目
-	if err := CheckModelBelongsTo(modelEntity, userID, currentOrgUUID, currentProjectUUID, inManagementMode); err != nil {
-		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "model does not belong to your organization or project")
+	// CreateModelRevision failOnNonActive 设置为 true
+	if err := CheckModelBelongsTo(modelEntity, userID, currentOrgUUID, currentProjectUUID, inManagementMode, b.externalClient, true); err != nil {
+		// 保留原始错误消息，因为不同的错误原因有不同的消息：
+		// - "model does not belong to you" (个人模型，用户不是所有者)
+		// - "model does not belong to your project" (项目不匹配)
+		// - "model does not belong to your organization" (组织不匹配)
+		return nil, err
 	}
 
 	// 检查权限
@@ -1074,7 +1089,8 @@ func (b *modelRevisionBusiness) DeleteModelRevision(ctx context.Context, id stri
 
 	// 第三步：验证权限
 	// 验证模型属于当前组织或项目
-	if ownershipErr := CheckModelBelongsTo(model, userID, currentOrgUUID, currentProjectUUID, inManagementMode); ownershipErr != nil {
+	// DeleteModelRevision failOnNonActive 设置为 false
+	if ownershipErr := CheckModelBelongsTo(model, userID, currentOrgUUID, currentProjectUUID, inManagementMode, b.externalClient, false); ownershipErr != nil {
 		return ownershipErr
 	}
 	// 检查权限
@@ -1557,12 +1573,23 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 	}
 
 	// 验证模型版本权限属于当前组织或项目
-	if err := CheckModelBelongsTo(sourceModel, userID, currentOrgUUID, currentProjectUUID, inManagementMode); err != nil {
-		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "model does not belong to your organization or project")
+	// CopyModelRevision failOnNonActive 设置为 true
+	if err := CheckModelBelongsTo(sourceModel, userID, currentOrgUUID, currentProjectUUID, inManagementMode, b.externalClient, true); err != nil {
+		// 保留原始错误消息，因为不同的错误原因有不同的消息：
+		// - "model does not belong to you" (个人模型，用户不是所有者)
+		// - "model does not belong to your project" (项目不匹配)
+		// - "model does not belong to your organization" (组织不匹配)
+		return nil, err
 	}
 	// 检查源区域模型权限
 	if err := checkModelAccessPermission(ctx, sourceModel, userID, currentOrgUUID, currentProjectUUID, inManagementMode, b.externalClient); err != nil {
 		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "model does not have permission to access")
+	}
+	// 检查用户是否是模型的所有者（只有所有者才能分享模型）
+	authClient := b.externalClient
+	if err := checkModelOwnership(ctx, sourceModel, userID, authClient); err != nil {
+		tx.Rollback()
+		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "only model owner can share model: %v", err)
 	}
 	// 检查目标区域模型权限
 	if err := checkModelShareToRegionPermission(ctx, req.ShareScope, req.ScopeID, userID, b.externalClient); err != nil {

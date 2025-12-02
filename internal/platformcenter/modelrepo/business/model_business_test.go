@@ -124,21 +124,6 @@ func (m *mockProjectManagerClient) GetProjectsWithIDs(
 	return nil, nil
 }
 
-func (m *mockProjectManagerClient) CheckProjectActive(ctx context.Context, projectUUID types.UUID) (bool, error) {
-	_ = ctx
-	_ = projectUUID
-	return true, nil
-}
-
-func (m *mockProjectManagerClient) CheckOrganizationActive(
-	ctx context.Context,
-	organizationUUID types.UUID,
-) (bool, error) {
-	_ = ctx
-	_ = organizationUUID
-	return true, nil
-}
-
 func (m *mockProjectManagerClient) BatchGetOrgUnitNames(
 	ctx context.Context,
 	orgIDs, projectIDs map[string]bool,

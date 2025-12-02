@@ -366,6 +366,13 @@ rpc ListModels(ListModelsRequest) returns (ListModelsResponse)
   - `tags`：标签列表过滤，支持多值过滤，使用 `tags=tag1&tags=tag2` 格式，或使用 `tags=tag1` 进行单值过滤
 - **选项参数**：是否包含版本列表
 
+**管理模式**：
+- 支持管理模式（通过 header 中的 `In-Management-Mode` 字段启用）
+- **项目级别管理模式**：需要项目管理员权限，只能查看有管理权限的项目下的模型
+- **组织级别管理模式**：需要组织管理员权限，只能查看有管理权限的组织及其下有管理权限的项目下的模型
+- **平台级别管理模式**：需要平台管理员权限，可以查看所有管理范围的模型
+- **权限范围**：管理模式下的可见范围基于 `ResolveAdminScope` 获取的用户管理权限范围，确保用户只能看到自己有管理权限的项目/组织的模型
+
 **示例**：
 ```
 GET /api/v2/models?paging.page=1&paging.page_size=10&paging.sort=created_at&paging.order=DESC
@@ -431,14 +438,20 @@ rpc GetModelStatistics(GetModelStatisticsRequest) returns (GetModelStatisticsRes
 
 **响应字段**：
 - `total`：总模型数
-- `private_models_count`：私人模型数（Ownership=user 且 owner_id=当前用户）
+- `private_models_count`：私人模型数（Ownership=user 且 owner_id=当前用户，非管理模式）
 - `shared_models_count`：共享模型数（Ownership ∈ {platform, organization, project}）
 
-**管理模式**：不支持管理模式（inManagementMode=true 将返回 InvalidArguments）
+**管理模式**：
+- 支持管理模式（通过 header 中的 `In-Management-Mode` 字段启用）
+- **项目级别管理模式**：需要项目管理员权限，统计当前项目下的模型（不包含平台级模型）
+- **组织级别管理模式**：需要组织管理员权限，统计组织及其下有管理权限的项目下的模型（不包含平台级模型）
+- **平台级别管理模式**：需要平台管理员权限，统计所有管理范围的模型（不包含平台级模型）
+- **权限范围**：管理模式下的统计范围基于 `ResolveAdminScope` 获取的用户管理权限范围
+- **统计特点**：统计模式不包含平台级共享模型，只统计组织级和项目级模型
 
 **平台范围说明**：
-- 统计包含：平台级共享模型 + 用户有权限可见的组织/项目下共享模型
-- 私人模型计数限定为当前用户（非管理模式）
+- **非管理模式**：统计包含平台级共享模型 + 用户有权限可见的组织/项目下共享模型，私人模型计数限定为当前用户
+- **管理模式**：统计只包含用户有管理权限的组织/项目下的模型，不包含平台级模型
 
 #### 8. 统计模式下的模型列表
 ```
@@ -480,7 +493,13 @@ GET /api/v2/models/statistics/list?tags=llm&tags=text-generation  # 多值标签
 - `paging`：分页信息（page、page_size、total）
 - `models`：模型列表（不包含统计数字）
 
-**管理模式**：不支持管理模式（inManagementMode=true 将返回 InvalidArguments）
+**管理模式**：
+- 支持管理模式（通过 header 中的 `In-Management-Mode` 字段启用）
+- **项目级别管理模式**：需要项目管理员权限，只能查看当前项目下的模型（不包含平台级模型）
+- **组织级别管理模式**：需要组织管理员权限，只能查看组织及其下有管理权限的项目下的模型（不包含平台级模型）
+- **平台级别管理模式**：需要平台管理员权限，可以查看所有管理范围的模型（不包含平台级模型）
+- **权限范围**：管理模式下的可见范围基于 `ResolveAdminScope` 获取的用户管理权限范围，确保用户只能看到自己有管理权限的项目/组织的模型
+- **统计特点**：统计模式不包含平台级共享模型，只包含组织级和项目级模型
 
 #### 9. 根据作用域删除模型
 ```
@@ -669,7 +688,13 @@ Service 层采用统一的权限检查架构，检查接口的基本访问控制
 - 检查用户是否为平台管理员
 - 适用于：只有平台管理员可以执行的接口（设置推荐状态等管理操作）
 
-**5. 服务密钥模式（Service Key Mode）**
+**5. 管理模式（Management Mode）**
+- 管理模式时跳过 Service 层的快速关系检查（`checkUserMembership`）
+- 实际的权限控制由业务层的权限检查函数（如 `checkModelAccessPermission`）来完成
+- 适用于：管理模式下访问资源，此时 org/project id 可能会缺失
+- 注意：管理模式不是完全跳过权限检查，而是将权限控制交给业务层进行更细粒度的检查
+
+**6. 服务密钥模式（Service Key Mode）**
 - 通过服务密钥访问，跳过用户权限检查
 - 适用于：通过服务秘钥访问的接口（内部系统调用）
 
@@ -680,7 +705,8 @@ Service 层采用统一的权限检查架构，检查接口的基本访问控制
 func (s *ModelRepoService) checkUserMembership(
     userID int64, 
     orgUUID, projectUUID types.UUID, 
-    requireOrg, requireProject bool
+    requireOrg, requireProject bool,
+    inManagementMode bool
 ) error
 ```
 
@@ -690,13 +716,61 @@ func (s *ModelRepoService) checkUserMembership(
 - `projectUUID`：项目UUID，可选
 - `requireOrg`：是否要求组织ID不为空
 - `requireProject`：是否要求项目ID不为空
+- `inManagementMode`：是否处于管理模式，管理模式时跳过快速关系检查，由业务层的权限检查来控制
 
 **检查逻辑**：
 1. 验证 `userID` 不为空
-2. 如果 `requireOrg` 为 true，检查 `orgUUID` 不为空
-3. 如果 `orgUUID` 不为空，检查用户是否为组织成员
-4. 如果 `requireProject` 为 true，检查 `projectUUID` 不为空
-5. 如果 `projectUUID` 不为空，检查用户是否为项目成员
+2. **管理模式检查**：如果 `inManagementMode` 为 true，直接返回 nil（跳过快速关系检查）
+   - 管理模式时 org/project id 可能会缺失
+   - 实际的权限控制由业务层的权限检查函数（如 `checkModelAccessPermission`）来控制
+3. 如果 `requireOrg` 为 true，检查 `orgUUID` 不为空
+4. 如果 `orgUUID` 不为空，检查用户是否为组织成员
+5. 如果 `requireProject` 为 true，检查 `projectUUID` 不为空
+6. 如果 `projectUUID` 不为空，检查用户是否为项目成员
+
+**设计说明**：
+- **快速关系检查**：`checkUserMembership` 是 Service 层的快速关系检查，用于验证用户是否是组织/项目成员
+- **管理模式支持**：管理模式时跳过快速关系检查，因为 org/project id 可能缺失，但实际的权限控制由业务层完成
+- **权限分层**：Service 层进行快速关系检查，Business 层进行细粒度的权限检查（如模型访问权限、操作权限等）
+
+**组织/项目活跃状态检查函数**：
+```go
+func checkOrgUnitActive(
+    ctx context.Context,
+    pmClient clients.ProjectManagerClient,
+    orgUUID, projectUUID types.UUID,
+    inManagementMode bool,
+) error
+```
+
+**参数说明**：
+- `ctx`：上下文
+- `pmClient`：项目管理器客户端
+- `orgUUID`：组织UUID，如果为空则只检查项目
+- `projectUUID`：项目UUID，如果为空则只检查组织
+- `inManagementMode`：是否为管理模式，管理模式时跳过检查
+
+**检查逻辑**：
+1. **管理模式检查**：如果 `inManagementMode` 为 true，直接返回 nil（跳过检查）
+   - 管理模式时 org/project id 可能会缺失，实际的权限控制由业务层的权限检查函数来控制
+2. **平台模型检查**：如果组织ID和项目ID都为空，直接返回 nil（跳过检查）
+   - 平台模型不需要组织或项目上下文，权限检查在业务层完成
+3. **项目状态检查**：如果项目ID存在，优先检查项目状态
+   - 项目状态检查会递归检查其父组织状态
+   - 如果项目或其父组织不活跃，返回错误
+4. **组织状态检查**：如果只有组织ID，检查组织状态
+   - 如果组织不活跃，返回错误
+
+**使用场景**：
+- `UpdateModel`：更新模型前检查组织和项目是否活跃
+- `ShareModelRevision`：分享版本前检查源组织和项目，以及目标组织/项目是否活跃
+- `UpdateModelRevisionReadme`：更新版本README前检查组织和项目是否活跃
+
+**设计特点**：
+- **统一处理**：所有接口的组织/项目活跃状态检查都通过此函数完成
+- **管理模式支持**：管理模式时自动跳过检查，与 `checkUserMembership` 保持一致
+- **平台模型支持**：平台模型场景（两个ID都为空）自动跳过检查
+- **提前返回**：采用 Guard Clauses 模式，优先处理边界条件，提高代码可读性
 
 #### 接口权限分类
 
@@ -737,23 +811,24 @@ func (s *ModelRepoService) checkUserMembership(
 **权限检查函数分类**：
 
 1. **模型标准权限检查函数**（调用 `checkUserMembership`）：
-   - `checkListModelsPermissions` - 平台级模式（false, false）
-   - `checkCreateModelPermissions` - 项目级模式（true, true）
-   - `checkGetModelPermissions` - 项目级模式（true, true）
-   - `checkUpdateModelPermissions` - 项目级模式（true, true）
-   - `checkBatchDeleteModelsPermissions` - 项目级模式（true, true）
-   - `checkGetModelStatisticsPermissions` - 平台级模式（false, false）
-   - `checkBatchGetModelUnitWithIDsPermissions` - 平台级模式（false, false）
+   - `checkListModelsPermissions` - 平台级模式（false, false），支持管理模式
+   - `checkCreateModelPermissions` - 项目级模式（true, true），支持管理模式
+   - `checkGetModelPermissions` - 平台级模式（false, false），支持管理模式
+   - `checkUpdateModelPermissions` - 项目级模式（true, true），支持管理模式
+   - `checkBatchDeleteModelsPermissions` - 项目级模式（true, true），支持管理模式
+   - `checkGetModelStatisticsPermissions` - 平台级模式（false, false），支持管理模式
+   - `checkBatchGetModelUnitWithIDsPermissions` - 平台级模式（false, false），支持管理模式
 
 2. **版本标准权限检查函数**：
-   - `checkListModelRevisionsPermissions` - 项目级模式（true, true）
-   - `checkCreateModelRevisionPermissions` - 项目级模式（true, true）
-   - `checkGetModelRevisionPermissions` - 项目级模式（true, true）
-   - `checkRedownloadRevisionPermissions` - 项目级模式（true, true）
-   - `checkBatchDeleteModelRevisionsPermissions` - 项目级模式（true, true）
-   - `checkShareModelRevisionSourcePermissions` - 组织级模式（true, false）
-   - `checkUpdateModelRevisionReadmePermissions` - 项目级模式（true, true）
-   - `checkBatchPreCheckRevisionInfoPermissions` - 平台级模式（false, false）
+   - `checkListModelRevisionsPermissions` - 非管理模式时允许 org/project UUID 为空（支持平台/组织级别），管理模式时跳过检查
+   - `checkCreateModelRevisionPermissions` - 项目级模式（true, true），支持管理模式
+   - `checkGetModelRevisionPermissions` - 非管理模式时允许 org/project UUID 为空（支持平台/组织级别），管理模式时跳过检查
+   - `checkRedownloadRevisionPermissions` - 项目级模式（true, true），支持管理模式
+   - `checkBatchDeleteModelRevisionsPermissions` - 项目级模式（true, true），支持管理模式
+   - `checkShareModelRevisionSourcePermissions` - 组织级模式（true, false），支持管理模式
+   - `checkShareModelRevisionTargetPermissions` - 动态模式（根据目标区域类型），支持管理模式
+   - `checkUpdateModelRevisionReadmePermissions` - 项目级模式（true, true），支持管理模式
+   - `checkBatchPreCheckRevisionInfoPermissions` - 平台级模式（false, false），支持管理模式
 
 3. **特殊权限检查函数**（独立实现）：
    - `checkSetModelRecommendPermissions` - 管理员模式（平台管理员权限检查）
@@ -810,7 +885,9 @@ func (s *ModelRepoService) checkUserMembership(
 ┌─────────┐ ┌─────────┐ ┌─────────────────────┐ ┌─────────┐
 │ 请求解析 │ │ 用户信息 │ │ 通用权限检查函数     │ │ 业务处理 │
 │ 参数验证 │ │ 组织项目 │ │ checkUserMembership │ │ 数据转换 │
-│ 错误处理 │ │ 权限验证 │ │ AuthClient 接口调用  │ │ 响应格式化│
+│ 错误处理 │ │ 管理模式 │ │ - 管理模式：跳过检查 │ │ 响应格式化│
+│         │ │ 权限验证 │ │ - 非管理模式：检查  │ │         │
+│         │ │         │ │ AuthClient 接口调用  │ │         │
 └─────────┘ └─────────┘ └─────────────────────┘ └─────────┘
 ```
 
@@ -825,6 +902,7 @@ func (s *ModelRepoService) checkUserMembership(
 - 每次请求都进行权限检查
 - 不依赖客户端权限信息
 - 服务端权限验证
+- **管理模式权限控制**：管理模式时 Service 层跳过快速关系检查，但业务层仍会进行细粒度的权限检查，确保权限安全
 
 **3. 权限审计**
 - 记录所有权限检查操作
@@ -875,6 +953,26 @@ Business 层实现了基于模型所有权类型的细粒度权限控制，与 S
 | `checkModelDeletePermission` | 检查模型删除权限 | 删除模型、版本 |
 | `checkModelShareToRegionPermission` | 检查分享权限 | 模型版本分享操作 |
 
+**`CheckModelBelongsTo` 详细说明**：
+
+`CheckModelBelongsTo` 是模型权限检查的基础函数，用于验证模型是否属于当前用户/组织/项目。该函数根据模型的 `OwnerType` 进行分层归属检查：
+
+- **管理模式处理**：
+  - 在管理模式下（`inManagementMode=true`），函数会直接返回 `nil`，跳过所有归属检查
+  - 原因：管理模式下 `org/project UUID` 可能为空，无法进行归属比较
+  - 注意：管理模式的权限检查应该通过其他权限检查函数（如 `checkModelAccessPermission`）来完成
+
+- **检查逻辑**（非管理模式）：
+  - **平台级模型（OwnerTypePlatform）**：无需检查，直接通过
+  - **组织级模型（OwnerTypeOrganization）**：只检查组织归属
+  - **项目级模型（OwnerTypeProject）**：先检查项目归属，再检查组织归属
+  - **个人模型（OwnerTypeUser）**：先检查所有者归属，再检查项目归属，最后检查组织归属
+
+- **错误消息**：
+  - `"model does not belong to you"`：个人模型，用户不是所有者
+  - `"model does not belong to your project"`：项目不匹配
+  - `"model does not belong to your organization"`：组织不匹配
+
 **权限检查逻辑**：
 
 **1. 平台级模型（Ownership=platform）**：
@@ -897,9 +995,34 @@ Business 层实现了基于模型所有权类型的细粒度权限控制，与 S
 - 更新：仅所有者可更新
 - 删除：所有者直接删除，或通过 `DeleteUserModel` 权限（管理模式）
 
+**管理模式下的权限检查**：
+
+管理模式（`inManagementMode=true`）下的权限检查使用 `ResolveAdminScope` 来获取用户的管理权限范围：
+
+- **项目级别管理模式**：
+  - 权限检查：通过 `adminScope.HasProject(projectID)` 验证用户是否有项目管理员权限
+  - 可见范围：当前项目 + 当前组织 + 平台级模型
+  - 如果用户没有项目管理员权限，返回权限错误
+
+- **组织级别管理模式**：
+  - 权限检查：通过 `adminScope.HasOrganization(orgID)` 验证用户是否有组织管理员权限
+  - 可见范围：当前组织 + 组织下有管理权限的项目 + 平台级模型
+  - 通过 `adminScope.ProjectsForOrg(orgID)` 获取组织下有管理权限的项目列表
+  - 如果用户没有组织管理员权限，返回权限错误
+
+- **平台级别管理模式**：
+  - 权限检查：通过 `IsPlatformAdmin` 验证用户是否为平台管理员
+  - 可见范围：所有有管理权限的组织和项目 + 平台级模型（如果是平台管理员）
+  - 通过 `adminScope.OrganizationIDs()` 和 `adminScope.ProjectIDs()` 获取所有管理范围
+  - 如果用户不是平台管理员，返回权限错误
+
+**权限范围保证**：
+- 管理模式确保用户只能看到自己有管理权限的项目/组织的模型
+- 例如：组织管理员只能看到组织下有管理权限的项目的模型，不会看到没有管理权限的项目的模型
+
 **权限检查特点**：
 - **上下文感知**：根据用户当前的组织/项目上下文进行权限检查
-- **管理模式支持**：支持管理员模式下的跨用户权限检查
+- **管理模式支持**：支持管理员模式下的跨用户权限检查，基于管理权限范围而非成员关系
 - **权限解耦**：权限检查函数与业务逻辑解耦，支持复用
 - **错误处理**：统一的权限错误处理和用户友好的错误信息
 
@@ -1230,6 +1353,10 @@ internal/platformcenter/modelrepo/
 ```
 
 ### 更新记录
+- **v2.15**：为 `ListModels` 和 `ListModelsInStatistics` 接口添加管理模式支持；管理模式下的权限检查使用 `ResolveAdminScope` 获取用户管理权限范围，确保用户只能看到自己有管理权限的项目/组织的模型；更新 `GetModelStatistics` 接口支持管理模式
+- **v2.14**：增强 `checkOrgUnitActive` 函数支持管理模式和平台模型；添加 `inManagementMode` 参数，管理模式时跳过组织/项目活跃状态检查；当组织ID和项目ID都为空时（平台模型场景）自动跳过检查；简化所有调用方代码，移除重复的条件判断；采用提前返回（Guard Clauses）模式优化代码结构
+- **v2.13**：修复 `CheckModelBelongsTo` 在管理模式下的归属检查问题；在管理模式下（`inManagementMode=true`）直接跳过所有归属检查，因为管理模式下 `org/project UUID` 可能为空；简化 `checkOwnerBelonging` 函数，移除 `inManagementMode` 参数，因为该函数只在非管理模式下被调用
+- **v2.12**：增强 `checkUserMembership` 函数支持管理模式；添加 `inManagementMode` 参数，管理模式时跳过快速关系检查（因为管理模式 org/project id 可能缺失），实际的权限控制由业务层的权限检查函数来控制；更新所有16个权限检查函数和17个服务接口处理函数以支持管理模式；特别优化 `checkListModelRevisionsPermissions` 和 `checkGetModelRevisionPermissions`，允许非管理模式时 org/project UUID 为空（支持平台/组织级别访问）
 - **v2.11**：将模型标签字段从单值 `tag` 改为数组类型 `tags`，支持多个标签（最多20个，每个最大100字符）；更新 `ListModels` 和 `ListModelsInStatistics` 接口支持 `tags` 多值过滤；在数据库中添加 `tags` 字段的 GIN 索引以优化查询性能；更新相关文档说明
 - **v2.10**：统一 `ListModels` 和 `ListModelsInStatistics` 的输入输出格式，移除 `ListModelsInStatisticsRequest` 消息定义，直接复用 `ListModelsRequest`；移除 `GetModelStatistics` 和 `ListModelsInStatistics` 的 `scope` 和 `scope_id` 参数，改为通过 header 中的用户信息和权限相关字段确定统计范围；更新相关文档说明
 - **v2.9**：新增Business层权限检查架构文档，详细说明基于模型所有权类型的细粒度权限控制机制，包括核心权限检查函数、权限检查逻辑和权限检查特点；完善Business层职责描述

@@ -1,7 +1,6 @@
 package service
 
 import (
-	"context"
 	"fmt"
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
@@ -9,7 +8,6 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/infra/clients"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/modelrepo"
 
@@ -621,30 +619,25 @@ type UserContext struct {
 //   - userID: 用户ID
 //   - orgUUID: 组织UUID（可选，为空时不检查组织权限）
 //   - projectUUID: 项目UUID（可选，为空时不检查项目权限）
-//   - requireOrg: 是否要求组织ID不为空
-//   - requireProject: 是否要求项目ID不为空
+//   - inManagementMode: 是否处于管理模式，会传递到底层的权限检查接口
+//   - failOnNonActive: 是否在非活跃组织/项目时失败
 //
 // 返回:
 //   - error: 如果检查失败，返回相应的错误；否则返回nil
 func (s *ModelRepoService) checkUserMembership(
 	userID int64,
 	orgUUID, projectUUID types.UUID,
-	requireOrg, requireProject bool,
+	inManagementMode bool,
+	failOnNonActive bool,
 ) error {
 	// 检查 userID 不可为空
 	if userID <= 0 {
 		return errors.NewRPCErrorf(codes.InvalidArguments, "userID cannot be empty")
 	}
 
-	// 检查组织权限
-	if requireOrg {
-		if orgUUID.IsEmpty() {
-			return errors.NewRPCErrorf(codes.InvalidArguments, "organizationID cannot be empty")
-		}
-	}
-
+	// 检查组织权限（如果组织ID不为空）
 	if !orgUUID.IsEmpty() {
-		isOrgMember, err := s.authClient.IsOrganizationMember(userID, orgUUID, true)
+		isOrgMember, err := s.authClient.IsOrganizationMember(userID, orgUUID, failOnNonActive, inManagementMode)
 		if err != nil {
 			return errors.NewRPCErrorf(codes.PermissionDenied, "failed to check organization membership: %v", err)
 		}
@@ -658,15 +651,9 @@ func (s *ModelRepoService) checkUserMembership(
 		}
 	}
 
-	// 检查项目权限
-	if requireProject {
-		if projectUUID.IsEmpty() {
-			return errors.NewRPCErrorf(codes.InvalidArguments, "projectUUID cannot be empty")
-		}
-	}
-
+	// 检查项目权限（如果项目ID不为空）
 	if !projectUUID.IsEmpty() {
-		isProjectMember, err := s.authClient.IsProjectMember(userID, projectUUID, true)
+		isProjectMember, err := s.authClient.IsProjectMember(userID, projectUUID, failOnNonActive, inManagementMode)
 		if err != nil {
 			return errors.NewRPCErrorf(codes.PermissionDenied, "failed to check project membership: %v", err)
 		}
@@ -681,48 +668,4 @@ func (s *ModelRepoService) checkUserMembership(
 	}
 
 	return nil
-}
-
-// checkOrgUnitActive 检查组织单元（组织或项目）是否处于活跃状态
-// 根据提供的组织ID和项目ID，智能判断需要检查的组织单元类型
-//
-// 参数:
-//   - ctx: 上下文
-//   - pmClient: 项目管理器客户端
-//   - orgUUID: 组织UUID，如果为空则只检查项目
-//   - projectUUID: 项目UUID，如果为空则只检查组织
-//
-// 返回:
-//   - error: 如果组织单元不活跃或检查失败，返回相应错误
-func checkOrgUnitActive(
-	ctx context.Context,
-	pmClient clients.ProjectManagerClient,
-	orgUUID, projectUUID types.UUID,
-) error {
-	// 如果项目ID存在，优先检查项目状态（项目状态会递归检查其父组织）
-	if !projectUUID.IsEmpty() {
-		pass, err := pmClient.CheckProjectActive(ctx, projectUUID)
-		if err != nil {
-			return errors.NewRPCErrorf(codes.FailOnDBOperations, "failed to check project status: %v", err)
-		}
-		if !pass {
-			return errors.NewRPCErrorf(codes.InactiveUserOrOrgUnit, "project or its parent organization is inactive")
-		}
-		return nil
-	}
-
-	// 如果只有组织ID，检查组织状态
-	if !orgUUID.IsEmpty() {
-		pass, err := pmClient.CheckOrganizationActive(ctx, orgUUID)
-		if err != nil {
-			return errors.NewRPCErrorf(codes.FailOnDBOperations, "failed to check organization status: %v", err)
-		}
-		if !pass {
-			return errors.NewRPCErrorf(codes.InactiveUserOrOrgUnit, "organization is inactive")
-		}
-		return nil
-	}
-
-	// 如果组织ID和项目ID都为空，返回错误
-	return errors.NewRPCErrorf(codes.InvalidArguments, "both organization ID and project ID are empty")
 }
