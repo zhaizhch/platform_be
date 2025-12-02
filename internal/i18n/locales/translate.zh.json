@@ -1,6 +1,6 @@
 {
-  "quota.list.permission": {
-    "hash": "sha1-a9d12ad0e5a737fb37f4b1e26c49962385b83aad",
-    "other": "用户没有查看配额的权限"
+  "project.status.inactive": {
+    "hash": "sha1-c39b7a256506b57ae86547b5a1ac904d8dff2b0a",
+    "other": "项目({{.id}})或上层组织处于非活跃状态，无法创建队列"
   }
 }
