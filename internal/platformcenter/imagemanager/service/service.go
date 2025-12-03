@@ -2599,16 +2599,23 @@ func (h *Service) ensureDeletePermission(
 	switch image.OwnerType {
 	case types.OwnerTypeUser:
 		ownerID, err := strconv.ParseInt(image.OwnerID, 10, 64)
-		if err != nil || ownerID != userID {
-			logger.Warnf(
-				"delete permission denied for image %s: owner %s, requester %d",
-				image.ID.String(),
-				image.OwnerID,
-				userID,
-			)
-			return localerrors.NewRPCError(codes.ImagePermissionDenied, "permission denied")
+		if err == nil && ownerID == userID {
+			return nil
 		}
-		return nil
+
+		if inManagementMode && image.ProjectID != nil && !image.ProjectID.IsEmpty() {
+			if adminErr := h.ensureAdmin(ctx, userID, *image.ProjectID, types.OwnerTypeProject); adminErr == nil {
+				return nil
+			}
+		}
+
+		logger.Warnf(
+			"delete permission denied for image %s: owner %s, requester %d",
+			image.ID.String(),
+			image.OwnerID,
+			userID,
+		)
+		return localerrors.NewRPCError(codes.ImagePermissionDenied, "permission denied")
 	case types.OwnerTypeProject:
 		return h.ensureDeleteSharedImagePermission(
 			ctx,
