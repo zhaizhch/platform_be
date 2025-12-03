@@ -799,6 +799,15 @@ class TestProjectManager:
         assert res_body.page.total == expected_data["total"]
         validate_my_queues(res_body.queue_info_list, expected_data)
 
+
+        print(f"✅ [3] 当用户仅在组织中时，测试用户所在组织项目树")
+        # 以testuser-1查询所在的组织项目树
+        header_user1=platform_auth_headers["testuser-1"]
+        status, _, res_body = client.get(f"/api/v2/projects/me?returnUserRoles=true&returnDetails=true&page.page_size=-1&page.page=-1", headers=header_user1)
+        assert status == 200
+        print(f"获取testuser-1所在项目成功: {res_body}")
+        assert res_body.page.total == '1'
+
         print(f"=================组织项目队列模块普通用户视角测试 End =================")
 
 

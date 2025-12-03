@@ -395,15 +395,12 @@ func (s *PlatformPMService) GetUserProjectListGroupByOrganizations(
 			apicommon.RoleIDMap[apicommon.ProjectRoleUser],
 		},
 	}
-	userProjects, totalProjs, err := s.pmDBModel.GetUserLocatedProjects(
+	userProjects, _, err := s.pmDBModel.GetUserLocatedProjects(
 		userID, queryParamProjs, request.ReturnUserRoles)
 	if err != nil {
 		errMsg := fmt.Sprintf("failed on query user %d located projects DB operations: %s", userID, err)
 		logger.Errorf(errMsg)
 		return nil, errorsrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
-	}
-	if totalProjs == 0 {
-		return &pb.UserProjectList{}, nil
 	}
 
 	// build the reply based on organizations and projects data, and get the userIDs
