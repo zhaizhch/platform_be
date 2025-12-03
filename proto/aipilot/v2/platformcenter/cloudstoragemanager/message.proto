@@ -4,14 +4,18 @@ option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter
 package aipilot.v2.platformcenter.cloudstoragemanager;
 
 import "aipilot/v2/common/header.proto";
+import "aipilot/v2/common/paging.proto";
 
 
 message UserListRequest {
   aipilot.v2.common.Header header= 1;
+  aipilot.v2.common.PagingRequest paging = 2;  // 分页请求参数
+  string user_name = 3; // 用户名（模糊匹配）
 }
 
 message UserListResponse {
   repeated UserInfo list = 1; // 用户数据列表
+  aipilot.v2.common.PagingInfo paging = 2;  // 分页信息，包含总数、当前页等
 }
 
 message UserInfo {

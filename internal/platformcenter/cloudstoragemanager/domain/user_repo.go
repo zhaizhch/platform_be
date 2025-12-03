@@ -5,10 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/cloudstoragemanager/key"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // UserRepo cloud-storage user repository
@@ -31,18 +34,40 @@ func NewUserRepo() *UserRepo {
 }
 
 // List 用户列表
-func (t *UserRepo) List(ctx context.Context, db *gorm.DB, status string) ([]*UserRepo, error) {
+func (t *UserRepo) List(ctx context.Context, db *gorm.DB, params *UserQueryParams) ([]*UserRepo, int64, error) {
 	var users []*CloudStorageUser
-	err := db.WithContext(ctx).Where("status = ?", status).Find(&users).Error
-	if err != nil {
-		return nil, err
+	db = db.WithContext(ctx).Model(t.DbUser)
+	if params.Status != "" {
+		db = db.Where("status = ?", params.Status)
+	}
+
+	if params.IDs != nil {
+		db = db.Where("id IN (?)", params.IDs)
+	}
+
+	// 统计总数
+	var total int64
+	if err := db.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+
+	// 排序和分页
+	db = db.Order(clause.OrderByColumn{
+		Column: clause.Column{Name: types.CreatedAt},
+		Desc:   !strings.EqualFold(params.Paging.Order, "ASC"),
+	}).Order("id DESC").
+		Offset(params.Paging.Offset()).
+		Limit(params.Paging.Limit())
+
+	if err := db.Find(&users).Error; err != nil {
+		return nil, 0, err
 	}
 
 	list := make([]*UserRepo, len(users))
 	for i, user := range users {
 		list[i] = (&UserRepo{DbUser: user}).UnmarshalUserInfo().UnmarshalBucketInfo()
 	}
-	return list, nil
+	return list, total, nil
 }
 
 // GetUserByUID 根据平台uid查询网盘user信息
