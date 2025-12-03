@@ -2414,7 +2414,31 @@ func TestEnsureDeletePermission(t *testing.T) {
 		t.Fatalf("expected permission denied for non-owner, got %v", err)
 	}
 
+	// Test case: Admin can delete user image in management mode
 	projectID := types.NewUUID()
+	userImageInProject := &models.Image{
+		ID:        types.NewUUID(),
+		OwnerType: types.OwnerTypeUser,
+		OwnerID:   "999", // Not 808
+		ProjectID: &projectID,
+	}
+
+	setup.iam.canManageImageFn = func(userID int64, targetID types.UUID, scope string) (bool, error) {
+		if userID == 808 && targetID == projectID && scope == utils.ToProtoOwnerType(types.OwnerTypeProject) {
+			return true, nil
+		}
+		return false, nil
+	}
+
+	if err := setup.svc.ensureDeletePermission(ctx, 808, userImageInProject, true); err != nil {
+		t.Fatalf("unexpected error for admin deletion of user image: %v", err)
+	}
+
+	// Test case: Admin cannot delete user image if NOT in management mode
+	if err := setup.svc.ensureDeletePermission(ctx, 808, userImageInProject, false); err == nil || !localerrors.IsError(err, codes.ImagePermissionDenied) {
+		t.Fatalf("expected permission denied for admin deletion of user image when not in management mode, got %v", err)
+	}
+
 	shared := &models.Image{ID: types.NewUUID(), OwnerType: types.OwnerTypeProject, OwnerID: projectID.String()}
 	setup.iam.canDeleteSharedImageFn = func(int64, types.UUID, string, bool, bool) (bool, error) {
 		return true, nil

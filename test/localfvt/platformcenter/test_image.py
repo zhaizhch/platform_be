@@ -730,6 +730,31 @@ class TestImageService:
         assert status == 403, "organization normal user should not update shared org image"
         log_result("Organization shared image update permissions confirmed")
 
+        log_step("Verify project admin can delete member's image in management mode")
+        member_image_id = _create_image_unique(project_member_headers, "member-img")
+        member_image_url = _wait_active(member_image_id, project_member_headers)
+
+        # Admin (who is not owner) cannot delete in normal mode
+        _expect_status(client.delete, member_image_url, owner_headers, 403)
+
+        # Admin can delete in management mode
+        status, _, del_body = client.delete(member_image_url, headers=admin_headers)
+        assert status == 200, "project admin should delete member image in management mode"
+
+        # Wait for deletion
+        elapsed = 0
+        delete_timeout = 20
+        delete_interval = 2
+        while elapsed < delete_timeout:
+            get_status, _, _ = client.get(member_image_url, headers=owner_headers)
+            if get_status == 404:
+                break
+            time.sleep(delete_interval)
+            elapsed += delete_interval
+        else:
+            raise AssertionError("member image not deleted by admin within timeout")
+        log_result("Project admin deleted member image in management mode")
+
         _expect_status(client.delete, user_image_url, project_member_headers, 403)
 
         delete_timeout = 20
