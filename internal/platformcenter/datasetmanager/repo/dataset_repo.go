@@ -104,7 +104,9 @@ func (r *DatasetRepository) applyFilters(query *gorm.DB, filter *api.DatasetFilt
 	query = r.applyAvailabilityFilter(query, filter)
 
 	// Apply ownerships filter if provided
-	query = r.applyOwnershipsFilter(query, filter)
+	if len(filter.Ownerships) > 0 {
+		query = query.Where("owner_type IN ?", filter.Ownerships)
+	}
 
 	// Apply scope-based filtering
 	query = r.applyScopeFilter(query, filter)
@@ -134,29 +136,6 @@ func (r *DatasetRepository) applyAvailabilityFilter(query *gorm.DB, filter *api.
 			query = query.Where("available_at IS NOT NULL")
 		} else {
 			query = query.Where("available_at IS NULL")
-		}
-	}
-	return query
-}
-
-// applyOwnershipsFilter applies the ownerships filter to the query
-func (r *DatasetRepository) applyOwnershipsFilter(query *gorm.DB, filter *api.DatasetFilter) *gorm.DB {
-	if len(filter.Ownerships) > 0 {
-		var ownerTypes []int
-		for _, ownership := range filter.Ownerships {
-			switch ownership {
-			case "PERSONAL":
-				ownerTypes = append(ownerTypes, 1)
-			case "PROJECT":
-				ownerTypes = append(ownerTypes, 2)
-			case "ORGANIZATION":
-				ownerTypes = append(ownerTypes, 3)
-			case "PLATFORM":
-				ownerTypes = append(ownerTypes, 4)
-			}
-		}
-		if len(ownerTypes) > 0 {
-			query = query.Where("owner_type IN ?", ownerTypes)
 		}
 	}
 	return query

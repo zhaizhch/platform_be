@@ -15,6 +15,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/common/util"
+	authmanagerInternalAPI "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/auth"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/job"
@@ -1584,6 +1585,48 @@ func isIDInVisibleList(targetID types.UUID, visibleIDs []types.UUID) bool {
 	return false
 }
 
+// filterOwnershipsByScope filters the requested ownerships based on the user's available scopes
+func (dm *datasetManager) filterOwnershipsByScope(
+	ctx context.Context,
+	userID int64,
+	filter *api.DatasetFilter,
+) {
+	log := trace.GetLogger(ctx)
+	log.Debugf("filterOwnershipsByScope called for user %d with initial ownerships: %v", userID, filter.Ownerships)
+
+	// Calculate available ownerships based on visible scopes
+	var availableOwnerships []types.OwnerType
+	if len(filter.VisibleProjects) > 0 {
+		availableOwnerships = append(availableOwnerships, types.OwnerTypeProject, types.OwnerTypeUser)
+	}
+	if len(filter.VisibleOrgs) > 0 {
+		availableOwnerships = append(availableOwnerships, types.OwnerTypeOrganization)
+	}
+	if authmanagerInternalAPI.IsGlobalAdmin(dm.db, userID) {
+		availableOwnerships = append(availableOwnerships, types.OwnerTypePlatform)
+	}
+
+	log.Debugf("Available ownerships for user %d: %v", userID, availableOwnerships)
+
+	// Filter ownerships
+	if len(filter.Ownerships) > 0 {
+		// Intersect filter.Ownerships and availableOwnerships
+		var intersectedOwnerships []types.OwnerType
+		for _, ownership := range filter.Ownerships {
+			for _, available := range availableOwnerships {
+				if ownership == available {
+					intersectedOwnerships = append(intersectedOwnerships, ownership)
+					break
+				}
+			}
+		}
+		filter.Ownerships = intersectedOwnerships
+	} else {
+		filter.Ownerships = availableOwnerships
+	}
+	log.Debugf("Final filtered ownerships for user %d: %v", userID, filter.Ownerships)
+}
+
 // listDatasetsInManagementMode lists datasets in management mode
 func (dm *datasetManager) listDatasetsInManagementMode(
 	ctx context.Context,
@@ -1592,21 +1635,52 @@ func (dm *datasetManager) listDatasetsInManagementMode(
 	filter *api.DatasetFilter,
 ) (*[]DatasetListItem, int64, error) {
 	log := trace.GetLogger(ctx)
-	log.Debugf("listDatasetsInManagementMode called with filter: %+v", filter)
+	log.Infof("listDatasetsInManagementMode called with filter: %+v", filter)
 
-	// 根据项目还是组织管理员，获取用户有权限访问的相关组织/项目
-	if err := dm.handleProjectScopeFilter(ctx, header, filter); err != nil {
+	// 初始化，获取用户可以管理的所有OrgUnit并填充AdminScopeInfo数据
+	adminScope, err := projectAPI.NewAdminScopeInfo(dm.db, header.GetUser().GetId())
+	if err != nil {
+		return nil, 0, NewErrInternal(fmt.Errorf("failed to get admin scope info: %w", err))
+	}
+	projectIDs := adminScope.ProjectIDs()
+	organizationIDs := adminScope.OrganizationIDs()
+
+	headerOrgID, headerProjID, err := types.ExtractOrgAndProjectIDs(header)
+	if err != nil {
 		return nil, 0, err
 	}
 
-	if err := dm.handleOrganizationScopeFilter(ctx, header, filter); err != nil {
-		return nil, 0, err
+	log.Infof(
+		"User %d has admin scope - projects: %v, organizations: %v, headerOrgID: %v, headerProjID: %v",
+		header.GetUser().GetId(),
+		projectIDs,
+		organizationIDs,
+		headerOrgID,
+		headerProjID,
+	)
+
+	if headerProjID.IsEmpty() {
+		filter.VisibleProjects = adminScope.ProjectIDs()
+	} else {
+		if !adminScope.HasProject(headerProjID) {
+			return nil, 0, platformapi.ErrPermissionDenied
+		}
+		filter.VisibleProjects = []types.UUID{filter.ProjectID}
 	}
 
-	// Management mode filtering based on scope type
-	if err := dm.applyManagementModeFiltering(filter); err != nil {
-		return nil, 0, err
+	if headerOrgID.IsEmpty() {
+		filter.VisibleOrgs = adminScope.OrganizationIDs()
+	} else {
+		if !adminScope.HasOrganization(headerOrgID) {
+			return nil, 0, platformapi.ErrPermissionDenied
+		}
+		filter.VisibleOrgs = []types.UUID{headerOrgID}
 	}
+
+	// Filter ownerships based on available scopes
+	dm.filterOwnershipsByScope(ctx, header.GetUser().GetId(), filter)
+
+	log.Infof("Calling datasetRepo.List with filter: %+v", filter)
 
 	// Use the general List method with our management filter
 	datasets, total, err := dm.datasetRepo.List(ctx, dm.db, paging, filter)
@@ -1621,91 +1695,6 @@ func (dm *datasetManager) listDatasetsInManagementMode(
 	}
 
 	return &items, int64(total), nil
-}
-
-// handleProjectScopeFilter handles filtering for project scope in management mode
-func (dm *datasetManager) handleProjectScopeFilter(
-	ctx context.Context,
-	header *pbcommon.Header,
-	filter *api.DatasetFilter,
-) error {
-	if filter.ScopeType != types.OwnerTypeProject {
-		return nil
-	}
-
-	// 获取用户有权限访问的相关项目
-	visibleProjects, err := auth.GetUserVisibleProjects(
-		ctx,
-		dm.db,
-		header.GetUser().GetId(),
-		platformapi.PermissionViewProjectMeta,
-		true,
-	)
-	if err != nil {
-		return NewErrInternal(fmt.Errorf("failed to get visible orgs and projects for user: %w", err))
-	}
-
-	if filter.ProjectID.IsEmpty() {
-		filter.VisibleProjects = visibleProjects
-		return nil
-	}
-
-	filter.VisibleProjects = []types.UUID{filter.ProjectID}
-	// Check if filter.ProjectID is contained in visibleProjects
-	if !isIDInVisibleList(filter.ProjectID, visibleProjects) {
-		return platformapi.ErrPermissionDenied
-	}
-
-	return nil
-}
-
-// handleOrganizationScopeFilter handles filtering for organization scope in management mode
-func (dm *datasetManager) handleOrganizationScopeFilter(
-	ctx context.Context,
-	header *pbcommon.Header,
-	filter *api.DatasetFilter,
-) error {
-	if filter.ScopeType != types.OwnerTypeOrganization {
-		return nil
-	}
-
-	// 获取用户有权限访问的相关组织
-	visibleOrgs, err := auth.GetUserVisibleOrganizations(ctx, dm.db, header.GetUser().GetId(), true)
-	if err != nil {
-		return NewErrInternal(fmt.Errorf("failed to get visible orgs and projects for user: %w", err))
-	}
-
-	if filter.OrganizationID.IsEmpty() {
-		filter.VisibleOrgs = visibleOrgs
-		return nil
-	}
-
-	filter.VisibleOrgs = []types.UUID{filter.OrganizationID}
-	// Check if filter.OrganizationID is contained in visibleOrgs
-	if !isIDInVisibleList(filter.OrganizationID, visibleOrgs) {
-		return platformapi.ErrPermissionDenied
-	}
-
-	return nil
-}
-
-// applyManagementModeFiltering applies the appropriate filtering based on scope type in management mode
-func (dm *datasetManager) applyManagementModeFiltering(filter *api.DatasetFilter) error {
-	switch filter.ScopeType {
-	case types.OwnerTypePlatform:
-		// Platform level - only list platform shared datasets (owner_type = 4)
-		filter.Ownerships = []string{"PLATFORM"}
-	case types.OwnerTypeOrganization:
-		// Organization level - only list project datasets for the passed organization
-		// Filter by the organization and project ID passed in
-		filter.Ownerships = []string{"ORGANIZATION"}
-	case types.OwnerTypeProject:
-		// Project level
-		filter.Ownerships = []string{"PROJECT", "PERSONAL"}
-	default:
-		return NewErrValidation("scope_type", "unsupported scope type")
-	}
-	return nil
 }
 
 // DeleteScopedDataset 删除指定范围内的数据集
@@ -1982,6 +1971,7 @@ func (dm *datasetManager) ListBriefDatasetsWithVersions(
 	// Get datasets based on tab type
 	var datasets []*api.Dataset
 	var total int
+
 	var err error
 
 	switch tabType {

@@ -8,11 +8,11 @@ import (
 
 // DatasetFilter 数据集过滤条件
 type DatasetFilter struct {
-	Name       *string  `json:"name"`
-	Category   []string `json:"category"`
-	Format     []string `json:"format"`
-	Available  *bool    `json:"available"`
-	Ownerships []string `json:"ownerships"`
+	Name       *string           `json:"name"`
+	Category   []string          `json:"category"`
+	Format     []string          `json:"format"`
+	Available  *bool             `json:"available"`
+	Ownerships []types.OwnerType `json:"ownerships"`
 
 	ScopeType      types.OwnerType
 	OrganizationID types.UUID
