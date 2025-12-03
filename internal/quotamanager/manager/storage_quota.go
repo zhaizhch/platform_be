@@ -544,9 +544,8 @@ func (m *InternalQuotaManager) GetUserStorageQuota(ctx context.Context,
 	}
 	usedNode := m.storageQuotaCache.GetUsedRootNode().FindNodeByID(userNodeID)
 	if usedNode != nil {
-		reply.Used = &pbcenter.UserStorageQuota{
-			DevelopmentStorageQuotaGib: 0,
-			AssetStorageQuotaGib:       commonapi.BytesToGiB(usedNode.GetQuota().AssetStorageUsedBytes),
+		reply.Used = &pbcenter.UsedStorageQuota{
+			AssetStorageUsedBytes: usedNode.GetQuota().AssetStorageUsedBytes,
 		}
 	}
 	return reply, nil
