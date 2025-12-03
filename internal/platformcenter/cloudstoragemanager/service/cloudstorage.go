@@ -14,6 +14,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/common/util"
 	authz "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/cloudstoragemanager/common/mapinter"
@@ -22,6 +23,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/cloudstoragemanager/domain"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/cloudstoragemanager/key"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/cloudstoragemanager/minio"
+	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/cloudstoragemanager"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -343,11 +345,18 @@ func (s *CloudStorageManagerService) UserList(
 
 	logger := trace.GetLogger(ctx)
 	// 1. 数据库中网盘账号处于开通成功的用户列表
-	list, err := domain.NewUserRepo().List(ctx, s.db, UserStatusActivated)
+	userNames, params, err := buildUserListQueryParams(ctx, s.db, req)
 	if err != nil {
 		logger.Error(err.Error())
+		return nil, errors.NewRPCError(codes.UnknownInternalError, err.Error())
+	}
+
+	list, total, err := domain.NewUserRepo().List(ctx, s.db, params)
+	if err != nil {
+		logger.Errorf(err.Error(), params.String())
 		return nil, errors.NewRPCError(codes.FailOnDBOperations, err.Error())
 	}
+	logger.Infof("UserList", "params", params, "total", total, "list", list)
 
 	// 2. minio服务批量获取所有数据桶的使用情况
 	minioClient := minio.New(s.endpoint, s.consoleEndpoint, s.minioRootUser, s.minioRootPasswd)
@@ -357,7 +366,7 @@ func (s *CloudStorageManagerService) UserList(
 		return nil, errors.NewRPCError(codes.UnknownInternalError, err.Error())
 	}
 
-	// 3. 如果minio scnaner未开始或未完成桶扫描，逐个桶计算数据
+	// 3. 如果minio scanner未开始或未完成桶扫描，逐个桶计算数据
 	if usageInfo.LastUpdate.IsZero() {
 		if usageInfo, err = minioClient.GetBucketUsageInfoByUserList(ctx, list); err != nil {
 			logger.Error(err.Error())
@@ -366,10 +375,10 @@ func (s *CloudStorageManagerService) UserList(
 	}
 
 	// 4. IAM方法查询用户名称
-	userNames, err := fetchUserNames(ctx, s.db, list)
-	if err != nil {
-		logger.Error(err.Error())
-		return nil, errors.NewRPCError(codes.UnknownInternalError, err.Error())
+	if req.UserName == "" || userNames == nil {
+		if userNames, err = fetchUserNames(ctx, s.db, list); err != nil {
+			return nil, errors.NewRPCError(codes.UnknownInternalError, err.Error())
+		}
 	}
 
 	// 5. 组装数据，用户ID/用户名/总配额/已用配额/桶内对象数/bucket name
@@ -390,7 +399,14 @@ func (s *CloudStorageManagerService) UserList(
 		}
 	}
 
-	return &pb.UserListResponse{List: data}, nil
+	return &pb.UserListResponse{
+		List: data,
+		Paging: &common.PagingInfo{
+			Total:    total,
+			Page:     params.Paging.Page,
+			PageSize: params.Paging.PageSize,
+		},
+	}, nil
 }
 
 // fetchUserNames 批量获取用户名称
@@ -411,4 +427,47 @@ func fetchUserNames(ctx context.Context, db *gorm.DB, userRepos []*domain.UserRe
 	}
 
 	return userNames, nil
+}
+
+// fetchUserNamesWithFuzzyName 用户名模糊匹配获取用户id和用户名
+func fetchUserNamesWithFuzzyName(ctx context.Context, db *gorm.DB, userName string) ([]int64, map[int64]string, error) {
+	id2UserInfo, err := authz.GetUsersSimplifiedInfoWithFuzzyName(db, userName)
+	if err != nil {
+		trace.GetLogger(ctx).Errorw("failed to GetUsersSimplifiedInfoWithFuzzyName", "error", err)
+		return nil, nil, err
+	}
+
+	ids := make([]int64, 0, len(id2UserInfo))
+	id2Names := make(map[int64]string, len(id2UserInfo))
+	for id, info := range id2UserInfo {
+		id2Names[id] = info.Username
+		ids = append(ids, id)
+	}
+
+	return ids, id2Names, nil
+}
+
+// buildUserListQueryParams build query parameters for user list
+func buildUserListQueryParams(
+	ctx context.Context,
+	db *gorm.DB,
+	req *pb.UserListRequest,
+) (map[int64]string, *domain.UserQueryParams, error) {
+	params := &domain.UserQueryParams{
+		Status: UserStatusActivated,
+		Paging: types.NewPagingFromRequest(req.Paging),
+	}
+
+	var err error
+	var ids []int64
+	var userNames map[int64]string
+	if req.UserName != "" {
+		ids, userNames, err = fetchUserNamesWithFuzzyName(ctx, db, req.UserName)
+		if err != nil {
+			return nil, nil, errors.NewRPCError(codes.UnknownInternalError, err.Error())
+		}
+		params.IDs = ids
+	}
+
+	return userNames, params, nil
 }

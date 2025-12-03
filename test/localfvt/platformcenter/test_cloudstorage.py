@@ -13,7 +13,7 @@ from test.localfvt.utils import header, pretty_print_json
 class TestCloudStorageManager:
 
     @pytest.mark.smoke
-    def test_cloudstroage_basic(self, ctx):
+    def test_cloudstroage_basic(self, ctx, platform_auth_headers):
         """ cloud-storage Manager external RESTful verify test """
         if sys.platform == 'darwin':
             print("当前系统是 macOS[darwin]，由于Minio在macOS某些新版本中创建用户时，存在参数解析异常的问题，因此忽略个人网盘的pytest")
@@ -41,7 +41,7 @@ class TestCloudStorageManager:
         self.create_user(client, headers)
         self.get_user_after_create(client, headers)
         self.get_token(client, headers)
-        self.user_list(client, ctx)
+        self.user_list(client, ctx, platform_auth_headers)
 
     def get_user(self, client, headers):
         """ cloud-storage Manager external RESTful verify test """
@@ -119,9 +119,9 @@ class TestCloudStorageManager:
         assert res_body.access_key_id != None, f"empty access_key_id, res_body {res_body}, headers {headers}"
         assert res_body.secret_access_key != None, f"empty secret_access_key, res_body {res_body}, headers {headers}"
 
-    def user_list(self, client, ctx):
+    def user_list(self, client, ctx, platform_auth_headers):
         """ cloud-storage Manager external RESTful verify test """
-        basic_auth_header = header.get_basic_auth_header("admin","admin")
+        basic_auth_header = platform_auth_headers["admin"]
         basic_auth_header['In-Management-Mode'] = True
         status, _, res_body = client.get("/api/v2/cloudstorage/users", headers=basic_auth_header)
 
@@ -162,9 +162,42 @@ class TestCloudStorageManager:
         assert len(res_body.list) == 1, f"len(res_body.list) expect 1, res_body {pretty_print_json(res_body)}, headers {basic_auth_header}"
         assert res_body.list[0].quota == '5368709120', f"quota should be 5368709120, got {pretty_print_json(res_body)}"
         assert getattr(res_body.list[0], 'quota_used', 0) == str(len(test_data)*2), f'quota_used should be 0, got {pretty_print_json(res_body)}'
-        assert getattr(res_body.list[0], 'objects_count', 1) == '2', f'objects_count should be 1, got {pretty_print_json(res_body)}'
+        assert getattr(res_body.list[0], 'objects_count', 1) == '2', f'objects_count should be 2, got {pretty_print_json(res_body)}'
         print("\nuser_list response:")
         print(pretty_print_json(res_body))
+
+        # 用户名模糊匹配到数据
+        status, _, res_body = client.get("/api/v2/cloudstorage/users?user_name=ad", headers=basic_auth_header)
+        assert status == 200 , f"status {status}, res_body {res_body}, headers {basic_auth_header}"
+        assert len(res_body.list) == 1, f"len(res_body.list) expect 1, res_body {pretty_print_json(res_body)}, headers {basic_auth_header}"
+
+        # 用户名模糊匹配未匹配到数据
+        status, _, res_body = client.get("/api/v2/cloudstorage/users?user_name=han", headers=basic_auth_header)
+        assert status == 200 , f"status {status}, res_body {res_body}, headers {basic_auth_header}"
+        assert len(getattr(res_body, 'list', [])) == 0, f"len(res_body.list) expect 0, res_body {pretty_print_json(res_body)}, headers {basic_auth_header}"
+
+        print(platform_auth_headers)
+        self.create_user(client, platform_auth_headers['guest'])
+        self.create_user(client, platform_auth_headers['testuser-1'])
+        self.create_user(client, platform_auth_headers['testuser-2'])
+        self.create_user(client, platform_auth_headers['testuser-3'])
+
+        # 用户名模糊匹配到数据
+        status, _, res_body = client.get("/api/v2/cloudstorage/users?user_name=user", headers=basic_auth_header)
+        assert status == 200 , f"status {status}, res_body {res_body}, headers {basic_auth_header}"
+        assert len(res_body.list) == 3, f"len(res_body.list) expect 3, res_body {pretty_print_json(res_body)}, headers {basic_auth_header}"
+
+        # 数据分页
+        status, _, res_body = client.get("/api/v2/cloudstorage/users?paging.page=1&paging.page_size=3", headers=basic_auth_header)
+        assert status == 200 , f"status {status}, res_body {res_body}, headers {basic_auth_header}"
+        assert len(res_body.list) == 3, f"len(res_body.list) expect 3, res_body {pretty_print_json(res_body)}, headers {basic_auth_header}"
+        assert int(res_body.paging.total) == 5, f"res_body.paging.total expect 5, res_body {pretty_print_json(res_body)}, headers {basic_auth_header}"
+
+        # 模糊匹配数据分页
+        status, _, res_body = client.get("/api/v2/cloudstorage/users?user_name=user&paging.page=1&paging.page_size=2", headers=basic_auth_header)
+        assert status == 200 , f"status {status}, res_body {res_body}, headers {basic_auth_header}"
+        assert len(res_body.list) == 2, f"len(res_body.list) expect 2, res_body {pretty_print_json(res_body)}, headers {basic_auth_header}"
+        assert int(res_body.paging.total) == 3, f"res_body.paging.total expect 3, res_body {pretty_print_json(res_body)}, headers {basic_auth_header}"
 
     def create_test_data(self, ctx, test_bucket, test_file, test_data):
         """ cloud-storage Manager external RESTful verify test """
