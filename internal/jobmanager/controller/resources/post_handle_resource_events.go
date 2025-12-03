@@ -57,9 +57,9 @@ func (j *JobResourceEventPostHandler) postHandleEventUpdated(event *ResourceEven
 			zap.S().Infof("postHandleEventUpdated %s started", op)
 		}
 	case domain.JobStateFailed:
-		j.complteJob(event.Job, true)
+		j.completeJob(event.Job, true)
 	case domain.JobStateSucceeded:
-		j.complteJob(event.Job, false)
+		j.completeJob(event.Job, false)
 	default:
 		// ignore it
 	}
@@ -104,7 +104,7 @@ func (j *JobResourceEventPostHandler) updateJobStatusOthers(job *domain.Job, new
 		newStatus.ReadyReplicas, newStatus.ReplicaStatus)
 }
 
-func (j *JobResourceEventPostHandler) complteJob(job *domain.Job, jobFailed bool) {
+func (j *JobResourceEventPostHandler) completeJob(job *domain.Job, jobFailed bool) {
 	mInstance := &manager.JobManager{}
 	err := mInstance.CompleteJob(context.Background(), job, jobFailed)
 	if err != nil {
@@ -120,12 +120,6 @@ func (j *JobResourceEventPostHandler) complteJob(job *domain.Job, jobFailed bool
 
 // postHandleEventDeleted 注意，本方法会遍历job中所有k8sObjs，不使用Resource字段
 func (j *JobResourceEventPostHandler) postHandleEventDeleted(event *ResourceEvent) {
-	op := event.Job.Status.LatestOp
-	// 若非stop/succeed/fail 3种op进行中，返回
-	if !op.IsCompleteOp() {
-		return
-	}
-
 	for _, obj := range event.Job.Spec.K8sObjects {
 		_, err := resource.Repo.Get(&obj)
 		if errors.IsNotFound(err) {
@@ -141,7 +135,16 @@ func (j *JobResourceEventPostHandler) postHandleEventDeleted(event *ResourceEven
 		zap.S().Errorf("postHandleEventDeleted failed: resource.Repo.Get %s failed: %v", obj, err)
 		return
 	}
-	op.Status.ResourceDeleted = true
-	operations.Handle(op)
+
+	// 至此，说明job的所有k8sObjs都已删除
+
+	op := event.Job.Status.LatestOp
+	if op.IsCompleteOp() {
+		op.Status.ResourceDeleted = true
+		operations.Handle(op)
+	} else {
+		j.completeJob(event.Job, true)
+	}
+
 	zap.S().Infof("postHandleEventDeleted %s resources deleted", op)
 }
