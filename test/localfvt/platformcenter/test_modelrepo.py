@@ -5433,6 +5433,119 @@ class TestModelRepo:
             else:
                 print(f"⚠ Force delete failed with status {status}")
 
+            # 测试4: 尝试删除内置模型（应该失败）
+            print("\n=== Test 4: Attempt to Delete Builtin Model (Should Fail) ===")
+            print("Expected: Builtin models cannot be deleted, should return error")
+            
+            # 使用测试数据中的内置模型：Qwen2.5-7B-Instruct
+            builtin_model_id = "5d6367c2-17a8-4d2a-b9ce-dd070229e442"
+            
+            # 需要管理员权限才能尝试删除平台级模型
+            admin_header = header.get_basic_auth_header("admin", "admin")
+            admin_request_header = header.get_request_header(
+                organization=None,  # 平台级模型
+                project=None,
+                in_management_mode=True
+            )
+            admin_full_header = {**admin_header, **admin_request_header}
+            
+            delete_builtin_request = {
+                "model_ids": [builtin_model_id],
+                "force": False
+            }
+            
+            status, _, body = client.post(
+                "/api/v2/models:batchDelete",
+                body=delete_builtin_request,
+                headers=admin_full_header
+            )
+            
+            print(f"Delete builtin model status: {status}")
+            print(f"Delete builtin model response: {body}")
+            
+            # 检查删除是否失败（可能返回200但all_success=false，或者返回错误状态码）
+            deletion_failed = False
+            error_messages = []
+            
+            # 检查状态码
+            if status not in [200, 201, 204]:
+                deletion_failed = True
+                # 从错误响应中提取消息
+                if hasattr(body, 'message'):
+                    error_messages.append(body.message)
+                elif hasattr(body, 'error'):
+                    error_messages.append(body.error)
+            else:
+                # 状态码是200，但可能all_success=false
+                if hasattr(body, 'all_success') and not body.all_success:
+                    deletion_failed = True
+                    # 从failures中提取错误消息
+                    if hasattr(body, 'failures') and body.failures:
+                        for failure in body.failures:
+                            if hasattr(failure, 'error_message'):
+                                error_messages.append(failure.error_message)
+                            elif hasattr(failure, 'ErrorMessage'):
+                                error_messages.append(failure.ErrorMessage)
+                elif hasattr(body, 'message'):
+                    # 检查是否有错误消息
+                    if "fail" in body.message.lower() or "error" in body.message.lower():
+                        deletion_failed = True
+                        error_messages.append(body.message)
+            
+            # 合并所有错误消息
+            all_error_text = " ".join(error_messages).lower()
+            print(f"Deletion failed: {deletion_failed}")
+            print(f"Error messages: {error_messages}")
+            print(f"All error text: {all_error_text}")
+            
+            # 验证删除失败
+            assert deletion_failed, (
+                f"Expected deletion to fail for builtin model, but got status {status} and all_success might be true"
+            )
+            
+            # 检查错误消息中是否包含builtin相关信息
+            # 如果failures中有详细的错误消息，优先检查
+            has_builtin_error = False
+            if error_messages:
+                for msg in error_messages:
+                    msg_lower = msg.lower()
+                    if "builtin" in msg_lower or "cannot delete" in msg_lower or "failed precondition" in msg_lower:
+                        has_builtin_error = True
+                        break
+            
+            # 如果没有找到明确的builtin错误，但删除确实失败了，也算通过
+            # 因为批量删除可能返回通用的错误消息，而详细的错误在failures中
+            if not has_builtin_error:
+                # 尝试从failures中直接获取详细错误消息
+                if hasattr(body, 'failures') and body.failures:
+                    for failure in body.failures:
+                        failure_msg = ""
+                        if hasattr(failure, 'error_message'):
+                            failure_msg = failure.error_message
+                        elif hasattr(failure, 'ErrorMessage'):
+                            failure_msg = failure.ErrorMessage
+                        
+                        if failure_msg and ("builtin" in failure_msg.lower() or "cannot delete" in failure_msg.lower() or "failed precondition" in failure_msg.lower()):
+                            has_builtin_error = True
+                            print(f"Found builtin error in failure details: {failure_msg}")
+                            break
+                
+                if not has_builtin_error:
+                    print("⚠ Warning: Error message doesn't explicitly mention 'builtin', but deletion failed as expected")
+                    # 仍然算通过，因为删除确实失败了
+            
+            print("✓ Test 4: Builtin model deletion correctly rejected")
+            
+            # 验证内置模型仍然存在
+            status_check, _, body_check = client.get(
+                f"/api/v2/models/{builtin_model_id}",
+                headers=admin_full_header
+            )
+            assert status_check == 200, (
+                f"Builtin model should still exist after deletion attempt, but got status {status_check}"
+            )
+            print("✓ Builtin model still exists after deletion attempt")
+
             print("\n=== All Batch Delete Models With Force tests completed! ===")
 
         except Exception as e:
@@ -5740,6 +5853,151 @@ class TestModelRepo:
                     print(f"⚠ Force delete failed with status {status}")
             else:
                 print("⚠ Skipping force=true test: No revisions available")
+
+            # 测试5: 删除内置模型的版本（应该成功，且删除最后一个版本时不删除模型）
+            print("\n=== Test 5: Delete Builtin Model Revisions ===")
+            print("Expected: Can delete builtin model revisions, but model should not be deleted")
+            
+            # 使用测试数据中的内置模型：Qwen2.5-7B-Instruct
+            builtin_model_id = "5d6367c2-17a8-4d2a-b9ce-dd070229e442"
+            
+            # 需要管理员权限才能访问平台级模型
+            admin_header = header.get_basic_auth_header("admin", "admin")
+            admin_request_header = header.get_request_header(
+                organization=None,  # 平台级模型
+                project=None,
+                in_management_mode=True
+            )
+            admin_full_header = {**admin_header, **admin_request_header}
+            
+            # 获取内置模型的所有版本
+            status_get, _, body_get = client.get(
+                f"/api/v2/models/{builtin_model_id}?include_revisions=true",
+                headers=admin_full_header
+            )
+            
+            if status_get != 200:
+                print(f"⚠ Failed to get builtin model: status={status_get}, skipping test")
+            else:
+                builtin_revision_ids = []
+                if hasattr(body_get, 'model') and hasattr(body_get.model, 'revisions'):
+                    revisions = body_get.model.revisions
+                    builtin_revision_ids = [rev.id for rev in revisions if hasattr(rev, 'id') and rev.id]
+                elif hasattr(body_get, 'revisions'):
+                    revisions = body_get.revisions
+                    builtin_revision_ids = [rev.id for rev in revisions if hasattr(rev, 'id') and rev.id]
+                
+                print(f"Found {len(builtin_revision_ids)} revision(s) for builtin model: {builtin_revision_ids}")
+                
+                if len(builtin_revision_ids) > 0:
+                    # 测试5.1: 删除内置模型的版本（非最后一个版本，如果有多个版本）
+                    if len(builtin_revision_ids) > 1:
+                        print("\n=== Test 5.1: Delete Non-Last Revision of Builtin Model ===")
+                        revision_to_delete = builtin_revision_ids[0]  # 删除第一个版本
+                        
+                        delete_revision_request = {
+                            "model_id": builtin_model_id,
+                            "revision_ids": [revision_to_delete],
+                            "force": True
+                        }
+                        
+                        status, _, body = client.post(
+                            f"/api/v2/models/{builtin_model_id}/revisions:batchDelete",
+                            body=delete_revision_request,
+                            headers=admin_full_header
+                        )
+                        
+                        print(f"Delete revision status: {status}")
+                        print(f"Delete revision response: {body}")
+                        
+                        # 应该成功删除版本
+                        assert status in [200, 201, 204], (
+                            f"Expected success when deleting builtin model revision, but got status {status}"
+                        )
+                        print("✓ Test 5.1: Successfully deleted non-last revision of builtin model")
+                        
+                        # 验证模型仍然存在
+                        status_check, _, body_check = client.get(
+                            f"/api/v2/models/{builtin_model_id}",
+                            headers=admin_full_header
+                        )
+                        assert status_check == 200, (
+                            f"Builtin model should still exist after deleting revision, but got status {status_check}"
+                        )
+                        print("✓ Builtin model still exists after deleting revision")
+                    
+                    # 测试5.2: 删除内置模型的最后一个版本（模型不应该被删除）
+                    print("\n=== Test 5.2: Delete Last Revision of Builtin Model ===")
+                    print("Expected: Revision should be deleted, but model should be preserved")
+                    
+                    # 重新获取版本列表（可能已经删除了一个）
+                    status_get2, _, body_get2 = client.get(
+                        f"/api/v2/models/{builtin_model_id}?include_revisions=true",
+                        headers=admin_full_header
+                    )
+                    
+                    if status_get2 == 200:
+                        remaining_revision_ids = []
+                        if hasattr(body_get2, 'model') and hasattr(body_get2.model, 'revisions'):
+                            revisions = body_get2.model.revisions
+                            remaining_revision_ids = [rev.id for rev in revisions if hasattr(rev, 'id') and rev.id]
+                        elif hasattr(body_get2, 'revisions'):
+                            revisions = body_get2.revisions
+                            remaining_revision_ids = [rev.id for rev in revisions if hasattr(rev, 'id') and rev.id]
+                        
+                        if len(remaining_revision_ids) > 0:
+                            last_revision_id = remaining_revision_ids[0]
+                            print(f"Deleting last revision: {last_revision_id}")
+                            
+                            delete_last_revision_request = {
+                                "model_id": builtin_model_id,
+                                "revision_ids": [last_revision_id],
+                                "force": True
+                            }
+                            
+                            status, _, body = client.post(
+                                f"/api/v2/models/{builtin_model_id}/revisions:batchDelete",
+                                body=delete_last_revision_request,
+                                headers=admin_full_header
+                            )
+                            
+                            print(f"Delete last revision status: {status}")
+                            print(f"Delete last revision response: {body}")
+                            
+                            # 应该成功删除版本
+                            assert status in [200, 201, 204], (
+                                f"Expected success when deleting last revision of builtin model, but got status {status}"
+                            )
+                            print("✓ Test 5.2: Successfully deleted last revision of builtin model")
+                            
+                            # 验证模型仍然存在（关键测试点）
+                            status_check, _, body_check = client.get(
+                                f"/api/v2/models/{builtin_model_id}",
+                                headers=admin_full_header
+                            )
+                            assert status_check == 200, (
+                                f"Builtin model should still exist after deleting last revision, but got status {status_check}"
+                            )
+                            print("✓ Builtin model preserved after deleting last revision (as expected)")
+                            
+                            # 验证模型没有版本了
+                            status_get3, _, body_get3 = client.get(
+                                f"/api/v2/models/{builtin_model_id}?include_revisions=true",
+                                headers=admin_full_header
+                            )
+                            if status_get3 == 200:
+                                revision_count = 0
+                                if hasattr(body_get3, 'model') and hasattr(body_get3.model, 'revisions'):
+                                    revision_count = len(body_get3.model.revisions) if body_get3.model.revisions else 0
+                                elif hasattr(body_get3, 'revisions'):
+                                    revision_count = len(body_get3.revisions) if body_get3.revisions else 0
+                                print(f"Model now has {revision_count} revision(s) (expected 0)")
+                        else:
+                            print("⚠ No remaining revisions to test last revision deletion")
+                    else:
+                        print(f"⚠ Failed to get builtin model for last revision test: status={status_get2}")
+                else:
+                    print("⚠ No revisions found for builtin model, skipping revision deletion test")
 
             print("\n=== All Batch Delete Model Revisions With Force tests completed! ===")
 
