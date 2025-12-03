@@ -182,7 +182,7 @@ func (s *DatasetManagerService) buildDatasetListFilter(
 	if len(request.Category) > 0 {
 		categories := make([]string, len(request.Category))
 		for i, cat := range request.Category {
-			categories[i] = cat.String()
+			categories[i] = string(convertDatasetCategory(cat))
 		}
 		filter.Category = categories
 	}
@@ -191,7 +191,7 @@ func (s *DatasetManagerService) buildDatasetListFilter(
 	if len(request.Format) > 0 {
 		formats := make([]string, len(request.Format))
 		for i, format := range request.Format {
-			formats[i] = format.String()
+			formats[i] = string(convertDatasetFormat(format))
 		}
 		filter.Format = formats
 	}
