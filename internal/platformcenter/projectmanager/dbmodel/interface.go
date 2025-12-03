@@ -39,7 +39,7 @@ type ProjectManagementDBModel interface {
 		userID int64,
 		queryParam *api.UserInOrgUnitQuery,
 		returnRoles bool,
-	) ([]*api.UserProject, int64, error)
+	) ([]*api.UserProject, error)
 	// GetUserLocatedQueues get user located queues
 	GetUserLocatedQueues(
 		userID int64,

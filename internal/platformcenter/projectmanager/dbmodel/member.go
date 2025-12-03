@@ -177,7 +177,7 @@ func (dbm *pmDBModel) GetUserLocatedProjects(
 	userID int64,
 	queryParam *api.UserInOrgUnitQuery,
 	returnRoles bool,
-) ([]*api.UserProject, int64, error) {
+) ([]*api.UserProject, error) {
 	// query projects where user locates
 	// filter projects that user is with specified roles
 	config := queryConfig{
@@ -188,10 +188,10 @@ func (dbm *pmDBModel) GetUserLocatedProjects(
 	}
 	tx, total, err := dbm.queryUserLocatedEntities(userID, queryParam, returnRoles, config)
 	if err != nil {
-		return nil, 0, err
+		return nil, err
 	}
 	if total == 0 {
-		return nil, 0, nil
+		return nil, nil
 	}
 
 	paging := queryParam.Paging
@@ -214,10 +214,10 @@ func (dbm *pmDBModel) GetUserLocatedProjects(
 		},
 	)
 	if err != nil {
-		return nil, 0, err
+		return nil, err
 	}
 
-	return userProjects, total, nil
+	return userProjects, nil
 }
 
 type userQueueRaw struct {

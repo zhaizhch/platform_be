@@ -485,7 +485,7 @@ func GetUserLocatedOrgUnitTree(
 	if asManagementRoles {
 		userAsRoles = append(userAsRoles, apicommon.RoleIDMap[apicommon.ProjectRoleAdmin])
 	}
-	userProjects, _, err := dbModel.GetUserLocatedProjects(userID, &api.UserInOrgUnitQuery{
+	userProjects, err := dbModel.GetUserLocatedProjects(userID, &api.UserInOrgUnitQuery{
 		Paging: types.Paging{
 			Page:     -1,
 			PageSize: -1,
@@ -561,7 +561,7 @@ func GetUserOrgUnitsAsRole(
 		}
 	}
 
-	userProjects, _, err := dbModel.GetUserLocatedProjects(userID, &api.UserInOrgUnitQuery{
+	userProjects, err := dbModel.GetUserLocatedProjects(userID, &api.UserInOrgUnitQuery{
 		Paging: types.Paging{
 			Page:     -1,
 			PageSize: -1,

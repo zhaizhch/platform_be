@@ -395,7 +395,7 @@ func (s *PlatformPMService) GetUserProjectListGroupByOrganizations(
 			apicommon.RoleIDMap[apicommon.ProjectRoleUser],
 		},
 	}
-	userProjects, _, err := s.pmDBModel.GetUserLocatedProjects(
+	userProjects, err := s.pmDBModel.GetUserLocatedProjects(
 		userID, queryParamProjs, request.ReturnUserRoles)
 	if err != nil {
 		errMsg := fmt.Sprintf("failed on query user %d located projects DB operations: %s", userID, err)
