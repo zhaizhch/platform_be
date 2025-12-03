@@ -203,7 +203,7 @@ func (s *TicketManagerService) convertExtraInfo(
 		// Determine allowed extensions based on format
 		var allowedExtensions []string
 		var recommendCommand string
-		switch dataImportInfo.Format {
+		switch dataImportInfo.Category {
 		case string(types.DatasetCategoryLLMFT):
 			allowedExtensions = constants.LLMFTExtensions
 			// Generate rsync command for LLM_FT format

@@ -612,6 +612,7 @@ func (s *DatasetManagerService) convertPreprocessJobListItemToProto(
 		Name:               item.PreprocessJob.Name,
 		CreatedAt:          item.PreprocessJob.CreatedAt.Format(time.RFC3339),
 		CreatorId:          item.PreprocessJob.CreatorID,
+		CreatorName:        item.CreatorName,
 		OrganizationId:     item.PreprocessJob.OrganizationID.String(),
 		OrganizationName:   item.OrganizationName,
 		ProjectId:          item.PreprocessJob.ProjectID.String(),

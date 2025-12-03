@@ -2,12 +2,25 @@ import pytest
 import json
 import uuid
 from test.localfvt.utils import header
-from test.localfvt.utils import(SHARE_SCOPE_PLATFORM, SHARE_SCOPE_ORGANIZATION, SHARE_SCOPE_PROJECT,
-                                SHARE_SCOPE_USER, SHARE_SCOPE_UNKNOWN, OWNER_TYPE_USER, OWNER_TYPE_PROJECT, OWNER_TYPE_ORGANIZATION, OWNER_TYPE_PLATFORM, ORG_UNIT_TYPE_PLATFORM, ORG_UNIT_TYPE_ORGANIZATION, ORG_UNIT_TYPE_PROJECT)
+from test.localfvt.utils import (
+    SHARE_SCOPE_PLATFORM,
+    SHARE_SCOPE_ORGANIZATION,
+    SHARE_SCOPE_PROJECT,
+    SHARE_SCOPE_USER,
+    SHARE_SCOPE_UNKNOWN,
+    OWNER_TYPE_USER,
+    OWNER_TYPE_PROJECT,
+    OWNER_TYPE_ORGANIZATION,
+    OWNER_TYPE_PLATFORM,
+    ORG_UNIT_TYPE_PLATFORM,
+    ORG_UNIT_TYPE_ORGANIZATION,
+    ORG_UNIT_TYPE_PROJECT,
+)
 
 ORG_ID = "f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
 PROJECT_ID = "1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
 SUCCESS = "success"
+
 
 class TestDatasetManager:
     """数据集管理测试用例"""
@@ -33,20 +46,17 @@ class TestDatasetManager:
                 "category": "LLM_FT",
                 "format": "ALPACA_FT",
                 "purpose": "TRAINING",
-                "tags": {
-                    "environment": "test",
-                    "project": "dataset_test"
-                }
+                "tags": {"environment": "test", "project": "dataset_test"},
             },
             "version": {
                 "name": "v1.0",
                 "description": "Initial version",
                 "import_method": "UPLOAD",
-                "size": 1024
-            }
+                "size": 1024,
+            },
         }
 
-         # 准备请求头
+        # 准备请求头
         auth_headers = platform_auth_headers["testuser-7"]
         headers = {
             **auth_headers,
@@ -63,16 +73,16 @@ class TestDatasetManager:
         print(json.dumps(print_headers, indent=4, ensure_ascii=False, sort_keys=True))
 
         # 创建数据集
-        status, _, res_body = client.post("/api/v2/datasets", 
-                                        body=create_dataset_request, 
-                                        headers=headers)
-        
+        status, _, res_body = client.post(
+            "/api/v2/datasets", body=create_dataset_request, headers=headers
+        )
+
         # 验证创建成功
         assert status == 200
         dataset_id = res_body.id
         version_id = res_body.version_id
         print(f"创建数据集成功: {res_body}")
-        
+
         # fix bug：关于“其他”类型的数据集没有显示出数据集类型和数据集格式
         create_dataset_request = {
             "dataset": {
@@ -82,50 +92,119 @@ class TestDatasetManager:
                 "category": "CAT_OTHERS",
                 "format": "FMT_OTHERS",
                 "purpose": "TRAINING",
-                "tags": {
-                    "environment": "test",
-                    "project": "dataset_test"
-                }
+                "tags": {"environment": "test", "project": "dataset_test"},
             },
             "version": {
                 "name": "v1.0",
                 "description": "Initial version",
                 "import_method": "UPLOAD",
-                "size": 1024
-            }
+                "size": 1024,
+            },
         }
 
         # 创建数据集
-        status, _, res_body = client.post("/api/v2/datasets", 
-                                        body=create_dataset_request, 
-                                        headers=headers)
-        
+        status, _, res_body = client.post(
+            "/api/v2/datasets", body=create_dataset_request, headers=headers
+        )
+
         # 验证创建成功
         assert status == 200
         print(f"创建数据集成功: {res_body}")
-        
-        #按创建时间默认降序
-        status, _, res_body =client.get(f"/api/v2/datasets?list_type=2&tab_type=2", headers=headers)
+
+        # 按创建时间默认降序
+        status, _, res_body = client.get(
+            f"/api/v2/datasets?list_type=2&tab_type=2", headers=headers
+        )
         assert status == 200
         dataList = res_body.dataset_items
         print(f"获取数据集列表成功: {dataList}")
 
-        #按创建时间升序
-        status, _, res_body =client.get(f"/api/v2/datasets?list_type=2&tab_type=2&paging.order=ASC", headers=headers)
+        # 按创建时间升序
+        status, _, res_body = client.get(
+            f"/api/v2/datasets?list_type=2&tab_type=2&paging.order=ASC", headers=headers
+        )
         assert status == 200
         dataList = res_body.dataset_items
         print(f"获取数据集列表成功,按照创建时间升序排序: {dataList}")
 
+        # 筛选“其他”类型的数据集
+        status, _, res_body = client.get(
+            f"/api/v2/datasets?list_type=2&tab_type=2&category=3", headers=headers
+        )
+        assert status == 200
+        dataList = res_body.dataset_items
+        print(f"获取数据集列表成功,筛选“其他”类型的数据集: {dataList}")
+        assert len(dataList) == 1
+        assert dataList[0].category == "CAT_OTHERS"
+
+        # 筛选“LLM_FT”类型的数据集
+        status, _, res_body = client.get(
+            f"/api/v2/datasets?list_type=2&tab_type=2&category=1", headers=headers
+        )
+        assert status == 200
+        dataList = res_body.dataset_items
+        print(f"获取数据集列表成功,筛选“LLM_FT”类型的数据集: {dataList}")
+        assert len(dataList) == 2
+        assert dataList[0].category == "LLM_FT"
+        assert dataList[1].category == "LLM_FT"
+
+        # 筛选“其他”格式的数据集
+        status, _, res_body = client.get(
+            f"/api/v2/datasets?list_type=2&tab_type=2&format=5", headers=headers
+        )
+        assert status == 200
+        dataList = res_body.dataset_items
+        print(f"获取数据集列表成功,筛选“其他”格式的数据集: {dataList}")
+        assert len(dataList) == 1
+        assert dataList[0].format == "FMT_OTHERS"
+
+        # 筛选“ALPACA_FT”格式的数据集
+        status, _, res_body = client.get(
+            f"/api/v2/datasets?list_type=2&tab_type=2&format=1", headers=headers
+        )
+        assert status == 200
+        dataList = res_body.dataset_items
+        print(f"获取数据集列表成功,筛选“ALPACA_FT”格式的数据集: {dataList}")
+        assert len(dataList) == 1
+        assert dataList[0].format == "ALPACA_FT"
+
+        # 查询可用数据集
+        status, _, res_body = client.get(
+            f"/api/v2/datasets?list_type=2&tab_type=2&availability=1", headers=headers
+        )
+        assert status == 200
+        dataList = res_body.dataset_items
+        print(f"获取可用数据集列表成功: {dataList}")
+        assert len(dataList) == 1
+        assert dataList[0].available == True
+
+        # 查询不可用数据集
+        status, _, res_body = client.get(
+            f"/api/v2/datasets?list_type=2&tab_type=2&availability=2", headers=headers
+        )
+        assert status == 200
+        dataList = res_body.dataset_items
+        print(f"获取不可用数据集列表成功: {dataList}")
+        assert len(dataList) == 2
+
+        # 查询可用+不可用数据集
+        status, _, res_body = client.get(
+            f"/api/v2/datasets?list_type=2&tab_type=2&availability=3", headers=headers
+        )
+        assert status == 200
+        dataList = res_body.dataset_items
+        print(f"获取可用+不可用数据集列表成功: {dataList}")
+        assert len(dataList) == 3
+
         # 尝试创建同名数据集，应该失败
-        status2, _, res_body2 = client.post("/api/v2/datasets",
-                                          body=create_dataset_request,
-                                          headers=headers)
+        status2, _, res_body2 = client.post(
+            "/api/v2/datasets", body=create_dataset_request, headers=headers
+        )
 
         # 验证第二个数据集创建失败（应该返回409冲突错误）
         assert status2 == 409
         assert "already exists" in str(res_body2).lower()
         print(f"创建重复数据集失败（预期）: {res_body2}")
-
 
         # 使用SAVE_AS方式添加新版本
         add_version_request = {
@@ -134,15 +213,17 @@ class TestDatasetManager:
                 "description": "Version created with SAVE_AS method",
                 "import_method": 4,
                 "saveas_storage_path": "pvc://batch:/test/data/saveas_source_path",
-                "size": 1024
+                "size": 1024,
             }
         }
 
         # 添加版本
-        status, _, res_body = client.post(f"/api/v2/datasets/{dataset_id}/versions",
-                                        body=add_version_request,
-                                        headers=headers)
-        
+        status, _, res_body = client.post(
+            f"/api/v2/datasets/{dataset_id}/versions",
+            body=add_version_request,
+            headers=headers,
+        )
+
         # 验证添加版本成功
         assert status == 200
         new_version_id = res_body.id
@@ -150,9 +231,10 @@ class TestDatasetManager:
         print(f"使用SAVE_AS方式添加版本成功: {res_body}")
 
         # 验证新版本存在
-        get_status, _, get_res_body = client.get(f"/api/v2/datasets/{dataset_id}/versions/{new_version_id}", 
-                                               headers=headers)
-        
+        get_status, _, get_res_body = client.get(
+            f"/api/v2/datasets/{dataset_id}/versions/{new_version_id}", headers=headers
+        )
+
         # 验证获取成功
         assert get_status == 200
         assert get_res_body.version_item.id == new_version_id
@@ -172,21 +254,18 @@ class TestDatasetManager:
                 "category": "LLM_FT",
                 "format": "ALPACA_FT",
                 "purpose": "TRAINING",
-                "tags": {
-                    "environment": "test",
-                    "project": "dataset_test"
-                }
+                "tags": {"environment": "test", "project": "dataset_test"},
             },
             "version": {
                 "name": "v.2",
                 "description": "Initial version",
                 "import_method": "SAVE_AS",
                 "size": 1024,
-                "saveas_storage_path": "pvc://batch:/test/data/saveas_source_path"
-            }
+                "saveas_storage_path": "pvc://batch:/test/data/saveas_source_path",
+            },
         }
 
-         # 准备请求头
+        # 准备请求头
         auth_headers = platform_auth_headers["testuser-7"]
         headers = {
             **auth_headers,
@@ -203,53 +282,68 @@ class TestDatasetManager:
         print(json.dumps(print_headers, indent=4, ensure_ascii=False, sort_keys=True))
 
         # 创建数据集
-        status, _, res_body = client.post("/api/v2/datasets", 
-                                        body=create_dataset_request, 
-                                        headers=headers)
-        
+        status, _, res_body = client.post(
+            "/api/v2/datasets", body=create_dataset_request, headers=headers
+        )
+
         # 验证创建成功
         assert status == 200
         print(f"创建数据集成功: {res_body}")
 
-        #=========================================================================
+        # =========================================================================
         # 测试列出简化版数据集及版本 - 个人tab
-        list_status, _, list_res_body = client.get("/api/v2/datasetsBrief?tab_type=2&category=1", 
-                                                 headers=headers)
-        
+        list_status, _, list_res_body = client.get(
+            "/api/v2/datasetsBrief?tab_type=2&category=1", headers=headers
+        )
+
         # 验证列出成功
         assert list_status == 200
-        print(f"列出简化版数据集及版本成功，总共 {len(list_res_body.dataset_items)} 个数据集")
-        
+        print(
+            f"列出简化版数据集及版本成功，总共 {len(list_res_body.dataset_items)} 个数据集"
+        )
+
         # 验证返回的数据结构
         for dataset_item in list_res_body.dataset_items:
-            assert hasattr(dataset_item, 'id') and dataset_item.id is not None
-            assert hasattr(dataset_item, 'name') and dataset_item.name is not None
-            assert hasattr(dataset_item, 'project_id') and dataset_item.project_id is not None
-            assert hasattr(dataset_item, 'organization_id') and dataset_item.organization_id is not None
-            assert hasattr(dataset_item, 'category') and dataset_item.category is not None
-            assert hasattr(dataset_item, 'format') and dataset_item.format is not None
-            assert hasattr(dataset_item, 'purpose') and  dataset_item.purpose is not None
+            assert hasattr(dataset_item, "id") and dataset_item.id is not None
+            assert hasattr(dataset_item, "name") and dataset_item.name is not None
+            assert (
+                hasattr(dataset_item, "project_id")
+                and dataset_item.project_id is not None
+            )
+            assert (
+                hasattr(dataset_item, "organization_id")
+                and dataset_item.organization_id is not None
+            )
+            assert (
+                hasattr(dataset_item, "category") and dataset_item.category is not None
+            )
+            assert hasattr(dataset_item, "format") and dataset_item.format is not None
+            assert hasattr(dataset_item, "purpose") and dataset_item.purpose is not None
             # 验证每个数据集都有版本信息
             assert len(dataset_item.version_items) > 0
             for version_item in dataset_item.version_items:
-                assert hasattr(version_item, 'id') and version_item.id is not None
-                assert hasattr(version_item, 'name') and version_item.name is not None
-                assert hasattr(version_item, 'status') and version_item.status is not None
-                
+                assert hasattr(version_item, "id") and version_item.id is not None
+                assert hasattr(version_item, "name") and version_item.name is not None
+                assert (
+                    hasattr(version_item, "status") and version_item.status is not None
+                )
+
         print(f"验证简化版数据集及版本列表结构成功: {list_res_body}")
 
         # 测试列出简化版数据集及版本 - 共享tab
-        list_status_share, _, list_res_body_share = client.get("/api/v2/datasetsBrief?tab_type=1&category=LLM_FT", 
-                                                            headers=headers)
-        
+        list_status_share, _, list_res_body_share = client.get(
+            "/api/v2/datasetsBrief?tab_type=1&category=LLM_FT", headers=headers
+        )
+
         # 验证列出成功
         assert list_status_share == 200
         print(f"列出共享tab简化版数据集及版本成功")
 
         # 测试列出简化版数据集及版本 - 不指定category
-        list_status_share, _, list_res_body_share = client.get("/api/v2/datasetsBrief?tab_type=1", 
-                                                            headers=headers)
-        
+        list_status_share, _, list_res_body_share = client.get(
+            "/api/v2/datasetsBrief?tab_type=1", headers=headers
+        )
+
         # 验证列出成功
         assert list_status_share == 200
         print(f"列出不指定category简化版数据集及版本成功")
@@ -261,15 +355,17 @@ class TestDatasetManager:
                 "description": "Version created with MANUAL_UPLOAD method",
                 "import_method": 2,
                 "size": 3072000,
-                "comment": "Manual upload test comment"
+                "comment": "Manual upload test comment",
             }
         }
 
         # 添加版本
-        status, _, res_body = client.post(f"/api/v2/datasets/{dataset_id}/versions",
-                                        body=add_version_request,
-                                        headers=headers)
-        
+        status, _, res_body = client.post(
+            f"/api/v2/datasets/{dataset_id}/versions",
+            body=add_version_request,
+            headers=headers,
+        )
+
         # 验证添加版本成功
         assert status == 200
         new_version_id = res_body.id
@@ -279,9 +375,10 @@ class TestDatasetManager:
         print(f"使用MANUAL_UPLOAD方式添加版本成功: {res_body}")
 
         # 验证新版本存在
-        get_status, _, get_res_body = client.get(f"/api/v2/datasets/{dataset_id}/versions/{new_version_id}", 
-                                               headers=headers)
-        
+        get_status, _, get_res_body = client.get(
+            f"/api/v2/datasets/{dataset_id}/versions/{new_version_id}", headers=headers
+        )
+
         # 验证获取成功
         assert get_status == 200
         assert get_res_body.version_item.id == new_version_id
@@ -289,17 +386,17 @@ class TestDatasetManager:
         assert get_res_body.version_item.import_method == "MANUAL_UPLOAD"
         print(f"验证MANUAL_UPLOAD版本成功: {get_res_body}")
 
-       
         # 获取数据集
         get_headers = {
             **auth_headers,
             "Organization-ID": ORG_ID,
             "Project-ID": PROJECT_ID,
         }
-        
-        get_status, _, get_res_body = client.get(f"/api/v2/datasets/{dataset_id}", 
-                                               headers=get_headers)
-        
+
+        get_status, _, get_res_body = client.get(
+            f"/api/v2/datasets/{dataset_id}", headers=get_headers
+        )
+
         # 验证获取成功
         assert get_status == 200
         assert get_res_body.dataset_item.id == dataset_id
@@ -309,8 +406,8 @@ class TestDatasetManager:
         assert get_res_body.dataset_item.format == "ALPACA_FT"
         assert get_res_body.dataset_item.purpose == "TRAINING"
         # Check if tags is a namespace object with expected attributes
-        assert hasattr(get_res_body.dataset_item.tags, 'environment')
-        assert hasattr(get_res_body.dataset_item.tags, 'project')
+        assert hasattr(get_res_body.dataset_item.tags, "environment")
+        assert hasattr(get_res_body.dataset_item.tags, "project")
         assert get_res_body.dataset_item.tags.environment == "test"
         assert get_res_body.dataset_item.tags.project == "dataset_test"
         assert get_res_body.dataset_item.source_name == "test_source"
@@ -319,19 +416,19 @@ class TestDatasetManager:
 
         # 测试获取不存在的数据集
         invalid_dataset_id = "00000000-0000-0000-0000-000000000001"
-        invalid_status, _, invalid_res_body = client.get(f"/api/v2/datasets/{invalid_dataset_id}", 
-                                                       headers=get_headers)
-        
+        invalid_status, _, invalid_res_body = client.get(
+            f"/api/v2/datasets/{invalid_dataset_id}", headers=get_headers
+        )
+
         # 验证获取不存在的数据集失败
         assert invalid_status == 404
         print(f"获取不存在的数据集失败（预期）: {invalid_res_body}")
 
-        
+        # 验证获取数据集版本
+        get_status, _, get_res_body = client.get(
+            f"/api/v2/datasets/{dataset_id}/versions/{version_id}", headers=get_headers
+        )
 
-        # 验证获取数据集版本 
-        get_status, _, get_res_body = client.get(f"/api/v2/datasets/{dataset_id}/versions/{version_id}", 
-                                               headers=get_headers)
-        
         # 验证获取成功
         assert get_status == 200
         assert get_res_body.version_item.id == version_id
@@ -340,14 +437,15 @@ class TestDatasetManager:
 
         # 测试获取不存在的版本
         invalid_version_id = "00000000-0000-0000-0000-000000000001"
-        invalid_status, _, invalid_res_body = client.get(f"/api/v2/datasets/{dataset_id}/versions/{invalid_version_id}", 
-                                                       headers=get_headers)
-        
+        invalid_status, _, invalid_res_body = client.get(
+            f"/api/v2/datasets/{dataset_id}/versions/{invalid_version_id}",
+            headers=get_headers,
+        )
+
         # 验证获取不存在的数据集失败
         ########
         assert invalid_status == 404
         print(f"获取不存在的数据集版本失败（预期）: {invalid_res_body}")
-
 
         # 准备上传文件请求
         auth_headers = platform_auth_headers["testuser-7"]
@@ -365,14 +463,13 @@ class TestDatasetManager:
         # 上传版本文件
         status, _, res_body = client.post(
             f"/api/v2/datasets/{dataset_id}/versions/{version_id}/upload",
-            headers=headers
+            headers=headers,
         )
-        
+
         # 验证上传成功
         assert status == 200
         assert res_body.status == SUCCESS
         print(f"上传版本文件成功: {res_body}")
-
 
     @pytest.mark.smoke
     def test_update_delete_add_dataset(self, ctx, platform_auth_headers):
@@ -406,24 +503,21 @@ class TestDatasetManager:
                 "category": "LLM_FT",
                 "format": "ALPACA_FT",
                 "purpose": "BATCH_INFER",
-                "tags": {
-                    "environment": "test",
-                    "project": "update_test"
-                }
+                "tags": {"environment": "test", "project": "update_test"},
             },
             "version": {
                 "name": "v1.0",
                 "description": "Initial version",
                 "import_method": "UPLOAD",
-                "size": 1024000
-            }
+                "size": 1024000,
+            },
         }
 
         # 创建数据集
-        status, _, res_body = client.post("/api/v2/datasets", 
-                                        body=create_dataset_request, 
-                                        headers=headers)
-        
+        status, _, res_body = client.post(
+            "/api/v2/datasets", body=create_dataset_request, headers=headers
+        )
+
         # 验证创建成功
         assert status == 200
         dataset_id = res_body.id
@@ -437,58 +531,66 @@ class TestDatasetManager:
             "tags": {
                 "environment": "test",
                 "project": "update_test",
-                "updated": "true"
-            }
+                "updated": "true",
+            },
         }
 
         # 更新数据集
-        update_status, _, update_res_body = client.put(f"/api/v2/datasets/{dataset_id}",
-                                                     body=update_dataset_request,
-                                                     headers=headers)
-        
+        update_status, _, update_res_body = client.put(
+            f"/api/v2/datasets/{dataset_id}",
+            body=update_dataset_request,
+            headers=headers,
+        )
+
         # 验证更新成功
         assert update_status == 200
         assert update_res_body.id == dataset_id
         print(f"更新数据集成功: {update_res_body}")
 
         # 验证更新后的数据集信息
-        get_status, _, get_res_body = client.get(f"/api/v2/datasets/{dataset_id}", 
-                                               headers=headers)
-        
+        get_status, _, get_res_body = client.get(
+            f"/api/v2/datasets/{dataset_id}", headers=headers
+        )
+
         # 验证获取成功并且信息已更新
         assert get_status == 200
         assert get_res_body.dataset_item.name == "UpdatedTestDataset"
-        assert get_res_body.dataset_item.description == "This is an updated test dataset"
+        assert (
+            get_res_body.dataset_item.description == "This is an updated test dataset"
+        )
         assert get_res_body.dataset_item.tags.environment == "test"
         print(f"验证更新后的数据集信息成功: {get_res_body}")
 
         # 测试更新不存在的数据集
         invalid_dataset_id = "00000000-0000-0000-0000-000000000001"
-        invalid_update_status, _, invalid_update_res_body = client.put(f"/api/v2/datasets/{invalid_dataset_id}",
-                                                                    body=update_dataset_request,
-                                                                    headers=headers)
-        
+        invalid_update_status, _, invalid_update_res_body = client.put(
+            f"/api/v2/datasets/{invalid_dataset_id}",
+            body=update_dataset_request,
+            headers=headers,
+        )
+
         # 验证更新不存在的数据集失败
         assert invalid_update_status == 404
         print(f"更新不存在的数据集失败（预期）: {invalid_update_res_body}")
 
-         # 准备添加新版本的请求
+        # 准备添加新版本的请求
         add_version_request = {
             "dataset_id": dataset_id,
             "version": {
                 "name": "v2.0",
                 "description": "Second version",
                 "import_method": "UPLOAD",
-                "size": 2048000
-            }
+                "size": 2048000,
+            },
         }
 
-
         # 添加新版本
-        add_status, _, add_res_body = client.post(f"/api/v2/datasets/{dataset_id}/versions",
-                                                body=add_version_request,
-                                                headers=headers)
-        
+        add_status, _, add_res_body = client.post(
+            f"/api/v2/datasets/{dataset_id}/versions",
+            body=add_version_request,
+            headers=headers,
+        )
+
         # 验证添加成功
         assert add_status == 200
         new_version_id = add_res_body.id
@@ -496,31 +598,32 @@ class TestDatasetManager:
         print(f"添加新版本成功: {add_res_body}")
 
         # 验证新版本存在
-        get_status, _, get_res_body = client.get(f"/api/v2/datasets/{dataset_id}/versions/{new_version_id}", 
-                                               headers=headers)
-        
+        get_status, _, get_res_body = client.get(
+            f"/api/v2/datasets/{dataset_id}/versions/{new_version_id}", headers=headers
+        )
+
         # 验证获取成功
         assert get_status == 200
         assert get_res_body.version_item.id == new_version_id
         assert get_res_body.version_item.name == "v2.0"
         print(f"验证新版本信息成功: {get_res_body}")
 
+        # 删除数据集
+        delete_status, _, delete_res_body = client.delete(
+            f"/api/v2/datasets/{dataset_id}", headers=headers
+        )
 
-         # 删除数据集
-        delete_status, _, delete_res_body = client.delete(f"/api/v2/datasets/{dataset_id}",
-                                                        headers=headers)
-        
         # 验证删除成功
         assert delete_status == 200
         assert delete_res_body.id == dataset_id
         print(f"删除数据集成功: {delete_res_body}")
 
         # 验证数据集已被删除
-        get_status, _, get_res_body = client.get(f"/api/v2/datasets/{dataset_id}/versions/{new_version_id}", 
-                                               headers=headers)
+        get_status, _, get_res_body = client.get(
+            f"/api/v2/datasets/{dataset_id}/versions/{new_version_id}", headers=headers
+        )
         assert get_res_body.version_item.status == "VERSION_DELETING"
         print(f"验证数据集已被删除（预期）: {get_res_body}")
-
 
     @pytest.mark.smoke
     def test_delete_temp_files(self, ctx, platform_auth_headers):
@@ -552,24 +655,21 @@ class TestDatasetManager:
                 "category": "LLM_FT",
                 "format": "ALPACA_FT",
                 "purpose": "TRAINING",
-                "tags": {
-                    "environment": "test",
-                    "project": "delete_temp_files_test"
-                }
+                "tags": {"environment": "test", "project": "delete_temp_files_test"},
             },
             "version": {
                 "name": "v1.0",
                 "description": "Initial version",
                 "import_method": "UPLOAD",
-                "size": 1024000
-            }
+                "size": 1024000,
+            },
         }
 
         # 创建数据集
-        status, _, res_body = client.post("/api/v2/datasets", 
-                                        body=create_dataset_request, 
-                                        headers=headers)
-        
+        status, _, res_body = client.post(
+            "/api/v2/datasets", body=create_dataset_request, headers=headers
+        )
+
         # 验证创建成功
         assert status == 200
         dataset_id = res_body.id
@@ -581,16 +681,16 @@ class TestDatasetManager:
             "dataset_id": dataset_id,
             "version_id": version_id,
             "file_names": ["temp_file1.txt", "temp_file2.csv", "temp_file3.json"],
-            "delete_all_files": False
+            "delete_all_files": False,
         }
 
         # 删除指定的临时文件
         delete_specific_status, _, delete_specific_res_body = client.post(
             f"/api/v2/datasets/{dataset_id}/versions/{version_id}/filesBatchDelete",
             body=delete_specific_files_request,
-            headers=headers
+            headers=headers,
         )
-        
+
         # 验证删除成功（即使文件不存在也应该成功）
         assert delete_specific_status == 200
         assert delete_specific_res_body.all_success == True
@@ -601,21 +701,20 @@ class TestDatasetManager:
             "dataset_id": dataset_id,
             "version_id": version_id,
             "file_names": [],  # 当delete_all_files为True时，此字段被忽略
-            "delete_all_files": True
+            "delete_all_files": True,
         }
 
         # 删除所有临时文件
         delete_all_status, _, delete_all_res_body = client.post(
             f"/api/v2/datasets/{dataset_id}/versions/{version_id}/filesBatchDelete",
             body=delete_all_files_request,
-            headers=headers
+            headers=headers,
         )
-        
+
         # 验证删除成功
         assert delete_all_status == 200
         assert delete_all_res_body.all_success == True
         print(f"删除所有临时文件成功: {delete_all_res_body}")
-        
 
     @pytest.mark.smoke
     def test_list_datasets(self, ctx, platform_auth_headers):
@@ -651,35 +750,34 @@ class TestDatasetManager:
                     "tags": {
                         "environment": "test",
                         "project": "list_test",
-                        "index": str(i)
-                    }
+                        "index": str(i),
+                    },
                 },
                 "version": {
                     "name": f"v1.{i}",
                     "description": f"Initial version {i}",
                     "import_method": "UPLOAD",
-                    "size": 1024000
-                }
+                    "size": 1024000,
+                },
             }
 
             # 创建数据集
-            status, _, res_body = client.post("/api/v2/datasets", 
-                                            body=create_dataset_request, 
-                                            headers=headers)
-            
+            status, _, res_body = client.post(
+                "/api/v2/datasets", body=create_dataset_request, headers=headers
+            )
+
             # 验证创建成功
             assert status == 200
-            created_datasets.append({
-                "id": res_body.id,
-                "version_id": res_body.version_id,
-                "name": name
-            })
+            created_datasets.append(
+                {"id": res_body.id, "version_id": res_body.version_id, "name": name}
+            )
             print(f"创建用于列出测试的数据集成功: {res_body}")
 
         # 测试列出数据集 - 资产中心，个人数据集
-        list_status, _, list_res_body = client.get("/api/v2/datasets?list_type=2&tab_type=2", 
-                                                 headers=headers)
-        
+        list_status, _, list_res_body = client.get(
+            "/api/v2/datasets?list_type=2&tab_type=2", headers=headers
+        )
+
         # 验证列出成功
         assert list_status == 200
         assert int(list_res_body.paging.total) >= len(created_datasets)
@@ -687,16 +785,15 @@ class TestDatasetManager:
         print(f"列出数据集成功，总共 {list_res_body.paging.total} 个数据集")
         print(f"列出数据集成功: {list_res_body}")
 
-         # 准备请求头
+        # 准备请求头
         admin_auth_headers = platform_auth_headers["admin"]
         headers = {
             **admin_auth_headers,
             "Content-Type": "application/json",
         }
         headers["In-Management-Mode"] = True
-        list_status, _, list_res_body = client.get("/api/v2/datasets", 
-                                                 headers=headers)
-        
+        list_status, _, list_res_body = client.get("/api/v2/datasets", headers=headers)
+
         # 验证列出成功
         assert list_status == 200
         assert int(list_res_body.paging.total) >= len(created_datasets)
@@ -710,15 +807,15 @@ class TestDatasetManager:
             "Organization-ID": ORG_ID,
             "Project-ID": PROJECT_ID,
         }
-        
-        count_status, _, count_res_body = client.get("/api/v2/datasets/statistic", 
-                                                   headers=count_headers)
-        
+
+        count_status, _, count_res_body = client.get(
+            "/api/v2/datasets/statistic", headers=count_headers
+        )
+
         # 验证统计成功
         assert count_status == 200
         assert int(count_res_body.stats.personal) >= len(created_datasets)
         print(f"统计数据集结果： {count_res_body}")
-        
 
     @pytest.mark.smoke
     def test_share_listfiles_version(self, ctx, platform_auth_headers):
@@ -750,25 +847,22 @@ class TestDatasetManager:
                 "category": "LLM_FT",
                 "format": "ALPACA_FT",
                 "purpose": "TRAINING",
-                "tags": {
-                    "environment": "test",
-                    "project": "share_version_test"
-                }
+                "tags": {"environment": "test", "project": "share_version_test"},
             },
-             "version": {
+            "version": {
                 "name": "v2.0",
                 "description": "Initial version",
                 "import_method": "SAVE_AS",
                 "size": 1024,
-                "saveas_storage_path": "pvc://batch:/test/data/saveas_source_path"
-            }
+                "saveas_storage_path": "pvc://batch:/test/data/saveas_source_path",
+            },
         }
 
         # 创建数据集
-        status, _, res_body = client.post("/api/v2/datasets", 
-                                        body=create_dataset_request, 
-                                        headers=headers)
-        
+        status, _, res_body = client.post(
+            "/api/v2/datasets", body=create_dataset_request, headers=headers
+        )
+
         # 验证创建成功
         assert status == 200
         dataset_id = res_body.id
@@ -784,15 +878,15 @@ class TestDatasetManager:
             "name": "SharedDatasetToProject",
             "description": "Dataset shared to project",
             "version_name": "sharedv1.0",
-            "version_description": "Shared version description"
+            "version_description": "Shared version description",
         }
 
         share_project_status, _, share_project_res_body = client.post(
             f"/api/v2/datasets/{dataset_id}/versions/{version_id}/share",
             body=share_project_request,
-            headers=headers
+            headers=headers,
         )
-        
+
         # # 验证分享到项目成功，版本不是available，分享不成功，符合预期
         assert share_project_status == 200
         print(f"分享版本到项目成功: {share_project_res_body}")
@@ -802,23 +896,21 @@ class TestDatasetManager:
         shared_dataset_id = share_project_res_body.dataset_id
         get_shared_version_status, _, get_shared_version_res_body = client.get(
             f"/api/v2/datasets/{shared_dataset_id}/versions/{shared_version_id}",
-            headers=headers
+            headers=headers,
         )
         assert get_shared_version_status == 200
         assert get_shared_version_res_body.version_item.total_size_bytes is not None
         print(f"验证分享成功的版本详情成功: {get_shared_version_res_body}")
 
-
         # 测试列出版本文件
         list_files_status, _, list_files_res_body = client.get(
             f"/api/v2/datasets/{dataset_id}/versions/{version_id}/files",
-            headers=headers
+            headers=headers,
         )
-        
+
         # 验证列出文件成功
         assert list_files_status == 200
         print(f"列出版本文件成功: {list_files_res_body}")
-
 
         # 添加第二个版本
         add_version_request = {
@@ -826,15 +918,17 @@ class TestDatasetManager:
                 "name": "v2test",
                 "description": "Second version for testing list files",
                 "import_method": "UPLOAD",
-                "size": 2048000
+                "size": 2048000,
             }
         }
 
         # 调用AddVersion添加版本
-        add_status, _, add_res_body = client.post(f"/api/v2/datasets/{dataset_id}/versions",
-                                                body=add_version_request,
-                                                headers=headers)
-        
+        add_status, _, add_res_body = client.post(
+            f"/api/v2/datasets/{dataset_id}/versions",
+            body=add_version_request,
+            headers=headers,
+        )
+
         # 验证添加版本成功
         assert add_status == 200
         version_id_2 = add_res_body.id
@@ -843,14 +937,14 @@ class TestDatasetManager:
         # 调用ListFiles列出新添加版本的文件
         list_files_status, _, list_files_res_body = client.get(
             f"/api/v2/datasets/{dataset_id}/versions/{version_id_2}/files",
-            headers=headers
+            headers=headers,
         )
-        
+
         # 验证列出文件成功
         assert list_files_status == 200
         print(f"列出新版本文件成功: {list_files_res_body}")
 
-         # 测试检查上传前提条件
+        # 测试检查上传前提条件
         checkheaders = {
             **auth_headers,
             "Content-Type": "application/json",
@@ -859,17 +953,15 @@ class TestDatasetManager:
             "X-Original-File-Name": "test.txt",
             "X-File-Name": "/tmp/nginx_upload_datasets/00000000021",
             "X-File-Size-Bytes": "200",
-            "X-Original-URI": f"/api/v2/datasets/{dataset_id}/versions/{version_id}/upload"
+            "X-Original-URI": f"/api/v2/datasets/{dataset_id}/versions/{version_id}/upload",
         }
         check_upload_status, _, check_upload_res_body = client.get(
-            f"/api/v2/datasets/checkUploadPrerequisites",
-            headers=checkheaders
+            f"/api/v2/datasets/checkUploadPrerequisites", headers=checkheaders
         )
-        
+
         # 验证检查上传前提条件成功
         assert check_upload_status == 200
         print(f"检查上传前提条件成功: {check_upload_res_body}")
-
 
         # 准备请求头,admin创建upload数据集
         UPLOAD_PROJECT_ID = "f6a7b8c9-d0e1-4f23-abcd-ef1234567890"
@@ -889,25 +981,22 @@ class TestDatasetManager:
                 "category": "LLM_FT",
                 "format": "ALPACA_FT",
                 "purpose": "TRAINING",
-                "tags": {
-                    "environment": "test",
-                    "project": "upload_version_test"
-                }
+                "tags": {"environment": "test", "project": "upload_version_test"},
             },
-             "version": {
+            "version": {
                 "name": "v2.0",
                 "description": "Initial version",
                 "import_method": "UPLOAD",
                 "size": 1024,
-                "saveas_storage_path": "pvc://batch:/test/data/upload_source_path"
-            }
+                "saveas_storage_path": "pvc://batch:/test/data/upload_source_path",
+            },
         }
 
         # 创建数据集
-        status, _, res_body = client.post("/api/v2/datasets", 
-                                        body=create_dataset_request, 
-                                        headers=upload_headers)
-        
+        status, _, res_body = client.post(
+            "/api/v2/datasets", body=create_dataset_request, headers=upload_headers
+        )
+
         # 验证创建成功
         assert status == 200
         dataset_id = res_body.id
@@ -922,13 +1011,13 @@ class TestDatasetManager:
             "X-Original-File-Name": "large_file.txt",
             "X-File-Name": "/tmp/nginx_upload_datasets/00000000022",
             "X-File-Size-Bytes": "200",  # Very large file size
-            "X-Original-URI": f"/api/v2/datasets/{dataset_id}/versions/{version_id}/upload"
+            "X-Original-URI": f"/api/v2/datasets/{dataset_id}/versions/{version_id}/upload",
         }
         large_file_check_status, _, large_file_check_res_body = client.get(
             f"/api/v2/datasets/checkUploadPrerequisites",
-            headers=large_file_checkheaders
+            headers=large_file_checkheaders,
         )
-        
+
         # 验证检查上传前提条件失败 (quota不足)
         assert large_file_check_status == 500
         print(f"检查上传前提条件失败 (quota不足): {large_file_check_res_body}")
@@ -963,24 +1052,21 @@ class TestDatasetManager:
                 "category": "LLM_FT",
                 "format": "ALPACA_FT",
                 "purpose": "TRAINING",
-                "tags": {
-                    "environment": "test",
-                    "project": "list_versions_test"
-                }
+                "tags": {"environment": "test", "project": "list_versions_test"},
             },
             "version": {
                 "name": "v1.0",
                 "description": "Initial version",
                 "import_method": "UPLOAD",
-                "size": 1024000
-            }
+                "size": 1024000,
+            },
         }
 
         # 创建数据集
-        status, _, res_body = client.post("/api/v2/datasets", 
-                                        body=create_dataset_request, 
-                                        headers=headers)
-        
+        status, _, res_body = client.post(
+            "/api/v2/datasets", body=create_dataset_request, headers=headers
+        )
+
         # 验证创建成功
         assert status == 200
         dataset_id = res_body.id
@@ -998,24 +1084,27 @@ class TestDatasetManager:
                     "name": name,
                     "description": f"Version {name}",
                     "import_method": "UPLOAD",
-                    "size": 1024000 + i * 102400
-                }
+                    "size": 1024000 + i * 102400,
+                },
             }
 
             # 添加版本
-            add_status, _, add_res_body = client.post(f"/api/v2/datasets/{dataset_id}/versions",
-                                                    body=add_version_request,
-                                                    headers=headers)
-            
+            add_status, _, add_res_body = client.post(
+                f"/api/v2/datasets/{dataset_id}/versions",
+                body=add_version_request,
+                headers=headers,
+            )
+
             # 验证添加成功
             assert add_status == 200
             created_version_ids.append(add_res_body.id)
             print(f"添加版本 {name} 成功: {add_res_body}")
 
         # 测试列出版本
-        list_status, _, list_res_body = client.get(f"/api/v2/datasets/{dataset_id}/versions", 
-                                                 headers=headers)
-        
+        list_status, _, list_res_body = client.get(
+            f"/api/v2/datasets/{dataset_id}/versions", headers=headers
+        )
+
         # 验证列出成功
         print(f"列出版本成功: {list_res_body}")
         assert list_status == 200
@@ -1023,11 +1112,10 @@ class TestDatasetManager:
         assert len(list_res_body.version_items) == len(created_version_ids)
         print(f"列出版本成功，总共 {list_res_body.paging.total} 个版本")
 
-
         # 测试版本完成功能
         version_complete_status, _, version_complete_res_body = client.post(
             f"/api/v2/datasets/{dataset_id}/versions/{version_id_1}/versionComplete",
-            headers=headers
+            headers=headers,
         )
         print(f"版本完成状态码: {version_complete_status}")
         print(f"版本完成结果: {version_complete_res_body}")
@@ -1039,24 +1127,31 @@ class TestDatasetManager:
             "Organization-ID": ORG_ID,
             "Project-ID": PROJECT_ID,
         }
-        
-        get_status, _, get_res_body = client.get(f"/api/v2/datasets/{dataset_id}/versions/{version_id_1}", 
-                                                headers=get_headers)
-        
+
+        get_status, _, get_res_body = client.get(
+            f"/api/v2/datasets/{dataset_id}/versions/{version_id_1}",
+            headers=get_headers,
+        )
+
         # 验证获取成功
         assert get_status == 200
         print(f"验证版本完成状态成功: {get_res_body}")
 
         # 验证版本状态为
-        assert get_res_body.version_item.status in ["VERSION_QUOTA_PENDING", "VERSION_AVAILABLE"], \
-                f"Expected status to be VERSION_QUOTA_PENDING or VERSION_AVAILABLE, got {get_res_body.version_item.status}"
+        assert get_res_body.version_item.status in [
+            "VERSION_QUOTA_PENDING",
+            "VERSION_AVAILABLE",
+        ], f"Expected status to be VERSION_QUOTA_PENDING or VERSION_AVAILABLE, got {get_res_body.version_item.status}"
 
-        print(f"版本状态验证通过: {get_res_body.version_item.status} as expected when quota service is unavailable")
+        print(
+            f"版本状态验证通过: {get_res_body.version_item.status} as expected when quota service is unavailable"
+        )
 
         # 获取数据集信息验证状态
-        dataset_status, _, dataset_res_body = client.get(f"/api/v2/datasets/{dataset_id}", 
-                                                        headers=get_headers)
-        
+        dataset_status, _, dataset_res_body = client.get(
+            f"/api/v2/datasets/{dataset_id}", headers=get_headers
+        )
+
         # 验证获取成功
         assert dataset_status == 200
         print(f"获取数据集信息成功: {dataset_res_body}")
@@ -1064,16 +1159,16 @@ class TestDatasetManager:
         # 测试批量删除版本 - 不强制删除
         batch_delete_request = {
             "dataset_id": dataset_id,
-            "version_id": created_version_ids[1:3], 
-            "force": False
+            "version_id": created_version_ids[1:3],
+            "force": False,
         }
 
         batch_delete_status, _, batch_delete_res_body = client.delete(
             f"/api/v2/datasets/{dataset_id}/versions",
             body=batch_delete_request,
-            headers=headers
+            headers=headers,
         )
-        
+
         # # 验证批量删除成功
         assert batch_delete_status == 200
         assert batch_delete_res_body.all_success == True
@@ -1097,35 +1192,32 @@ class TestDatasetManager:
                 "category": "LLM_FT",
                 "format": "ALPACA_FT",
                 "purpose": "TRAINING",
-                "tags": {
-                    "environment": "test",
-                    "project": "complete_version_test"
-                }
+                "tags": {"environment": "test", "project": "complete_version_test"},
             },
-             "version": {
+            "version": {
                 "name": "v2.0",
                 "description": "Initial version",
                 "import_method": "UPLOAD",
                 "size": 1024,
-                "saveas_storage_path": "pvc://batch:/test/data/upload_source_path"
-            }
+                "saveas_storage_path": "pvc://batch:/test/data/upload_source_path",
+            },
         }
 
         # 创建数据集
-        status, _, res_body = client.post("/api/v2/datasets", 
-                                        body=create_dataset_request, 
-                                        headers=upload_headers)
-        
+        status, _, res_body = client.post(
+            "/api/v2/datasets", body=create_dataset_request, headers=upload_headers
+        )
+
         # 验证创建成功
         assert status == 200
         upload_dataset_id = res_body.id
         upload_version_id = res_body.version_id
         print(f"创建用于上传版本测试的数据集成功: {res_body}")
 
-         # 测试版本完成功能，强制扣减，admin没有quota也可以扣减成功
+        # 测试版本完成功能，强制扣减，admin没有quota也可以扣减成功
         version_complete_status, _, version_complete_res_body = client.post(
             f"/api/v2/datasets/{upload_dataset_id}/versions/{upload_version_id}/versionComplete",
-            headers=upload_headers
+            headers=upload_headers,
         )
         print(f"版本完成状态码: {version_complete_status}")
         print(f"版本完成结果: {version_complete_res_body}")
@@ -1135,23 +1227,28 @@ class TestDatasetManager:
         print(f"\nGetting version status...")
         get_status, _, get_res_body = client.get(
             f"/api/v2/datasets/{upload_dataset_id}/versions/{upload_version_id}",
-            headers=upload_headers
+            headers=upload_headers,
         )
-        
+
         # 验证获取成功
         assert get_status == 200
         version_status = get_res_body.version_item.status
         print(f"Version status: {version_status}")
 
-        assert version_status in ["VERSION_AVAILABLE", "VERSION_QUOTA_PENDING"], \
-            f"Expected status to be VERSION_AVAILABLE or VERSION_QUOTA_PENDING, got {version_status}"
-        
-        print(f"Test passed: Version status is {version_status} as expected when quota service is unavailable")
+        assert version_status in [
+            "VERSION_AVAILABLE",
+            "VERSION_QUOTA_PENDING",
+        ], f"Expected status to be VERSION_AVAILABLE or VERSION_QUOTA_PENDING, got {version_status}"
 
+        print(
+            f"Test passed: Version status is {version_status} as expected when quota service is unavailable"
+        )
 
     @pytest.mark.regression
-    def test_dataset_cleanup(self, ctx, platform_auth_headers, precreated_orgs_and_projects):
-        """ Dataset Cleanup function verify test """
+    def test_dataset_cleanup(
+        self, ctx, platform_auth_headers, precreated_orgs_and_projects
+    ):
+        """Dataset Cleanup function verify test"""
 
         platformcenter = ctx.grpc_server("PlatformCenter")
         platformcenter.start()
@@ -1161,7 +1258,7 @@ class TestDatasetManager:
         import aipilot.v2.common.header_pb2 as header_pb2
         import aipilot.v2.common.pm_delete_pb2 as pm_delete_pb2
 
-        service_token = platform_auth_headers["testuser-7"]['Authorization']
+        service_token = platform_auth_headers["testuser-7"]["Authorization"]
 
         # 项目删除用户成员
         request = pm_delete_pb2.DeleteWithScopeRequest(
@@ -1172,11 +1269,11 @@ class TestDatasetManager:
             scope_type=3,
             scope_id=precreated_orgs_and_projects["org1"]["projects"]["projectA"]["id"],
             is_remove_member=True,
-            user_id=6
+            user_id=6,
         )
 
         response = client.DeleteScopedDataset(request)
-        assert type(response).__name__ == 'SuccessResponse', str(response)
+        assert type(response).__name__ == "SuccessResponse", str(response)
 
         # 组织删除用户成员
         request = pm_delete_pb2.DeleteWithScopeRequest(
@@ -1187,11 +1284,11 @@ class TestDatasetManager:
             scope_type=2,
             scope_id=precreated_orgs_and_projects["org1"]["id"],
             is_remove_member=True,
-            user_id=6
+            user_id=6,
         )
 
         response = client.DeleteScopedDataset(request)
-        assert type(response).__name__ == 'SuccessResponse', str(response)
+        assert type(response).__name__ == "SuccessResponse", str(response)
 
         # 删除项目
         request = pm_delete_pb2.DeleteWithScopeRequest(
@@ -1204,7 +1301,7 @@ class TestDatasetManager:
         )
 
         response = client.DeleteScopedDataset(request)
-        assert type(response).__name__ == 'SuccessResponse', str(response)
+        assert type(response).__name__ == "SuccessResponse", str(response)
 
         # 删除组织
         request = pm_delete_pb2.DeleteWithScopeRequest(
@@ -1217,7 +1314,7 @@ class TestDatasetManager:
         )
 
         response = client.DeleteScopedDataset(request)
-        assert type(response).__name__ == 'SuccessResponse', str(response)
+        assert type(response).__name__ == "SuccessResponse", str(response)
 
         # 平台删除用户成员
         request = pm_delete_pb2.DeleteWithScopeRequest(
@@ -1228,11 +1325,11 @@ class TestDatasetManager:
             scope_type=1,
             scope_id="00000000-0000-0000-0000-000000000001",
             is_remove_member=True,
-            user_id=7
+            user_id=7,
         )
 
         response = client.DeleteScopedDataset(request)
-        assert type(response).__name__ == 'SuccessResponse', str(response)
+        assert type(response).__name__ == "SuccessResponse", str(response)
 
         # 平台删除用户
         request = pm_delete_pb2.DeleteWithScopeRequest(
@@ -1241,16 +1338,18 @@ class TestDatasetManager:
                 token=service_token,
             ),
             scope_type=1,
-            scope_id=str(uuid.uuid4()), #随便给个ID、因为删用户是平台级，没有scope_id
-            user_id=6
+            scope_id=str(uuid.uuid4()),  # 随便给个ID、因为删用户是平台级，没有scope_id
+            user_id=6,
         )
 
         response = client.DeleteScopedDataset(request)
-        assert type(response).__name__ == 'SuccessResponse', str(response)
+        assert type(response).__name__ == "SuccessResponse", str(response)
 
     @pytest.mark.regression
-    def test_internal_callback_functions(self, ctx, platform_auth_headers, precreated_orgs_and_projects):
-        """ Test internal callback functions: DeleteDatasetCallback, FileSizeCallback, VersionUpdateStatus """
+    def test_internal_callback_functions(
+        self, ctx, platform_auth_headers, precreated_orgs_and_projects
+    ):
+        """Test internal callback functions: DeleteDatasetCallback, FileSizeCallback, VersionUpdateStatus"""
 
         platformcenter = ctx.grpc_server("PlatformCenter")
         platformcenter.start()
@@ -1265,7 +1364,7 @@ class TestDatasetManager:
         import aipilot.v2.platformcenter.datasetmanager.dataset_message_pb2 as dataset_message_pb2
         import aipilot.v2.common.pm_delete_pb2 as pm_delete_pb2
 
-        service_token = platform_auth_headers["testuser-7"]['Authorization']
+        service_token = platform_auth_headers["testuser-7"]["Authorization"]
 
         # Test DeleteDatasetCallback with random UUIDs first
         delete_callback_request = dataset_message_pb2.DeleteDatasetCallbackRequest(
@@ -1274,12 +1373,16 @@ class TestDatasetManager:
                 token=service_token,
             ),
             dataset_id=str(uuid.uuid4()),  # Using a random UUID for testing
-            version_id=str(uuid.uuid4())   # Using a random UUID for testing
+            version_id=str(uuid.uuid4()),  # Using a random UUID for testing
         )
 
         delete_callback_response = client.DeleteDatasetCallback(delete_callback_request)
-        assert type(delete_callback_response).__name__ == 'DeleteDatasetCallbackResponse', str(delete_callback_response)
-        print(f"DeleteDatasetCallback response with random UUIDs: {delete_callback_response}")
+        assert (
+            type(delete_callback_response).__name__ == "DeleteDatasetCallbackResponse"
+        ), str(delete_callback_response)
+        print(
+            f"DeleteDatasetCallback response with random UUIDs: {delete_callback_response}"
+        )
 
         # First create a dataset and version for realistic testing
         ORG_ID = "f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
@@ -1302,23 +1405,20 @@ class TestDatasetManager:
                 "category": "LLM_FT",
                 "format": "ALPACA_FT",
                 "purpose": "TRAINING",
-                "tags": {
-                    "environment": "test",
-                    "project": "callback_test"
-                }
+                "tags": {"environment": "test", "project": "callback_test"},
             },
             "version": {
                 "name": "v1.0",
                 "description": "Initial version for callback testing",
                 "import_method": "UPLOAD",
-                "size": 1024000
-            }
+                "size": 1024000,
+            },
         }
 
         # Create dataset via REST API
-        status, _, res_body = rest_client.post("/api/v2/datasets", 
-                                             body=create_dataset_request, 
-                                             headers=headers)
+        status, _, res_body = rest_client.post(
+            "/api/v2/datasets", body=create_dataset_request, headers=headers
+        )
 
         # Verify creation success
         assert status == 200
@@ -1332,33 +1432,39 @@ class TestDatasetManager:
                 user=header_pb2.User(id=1),
                 token=service_token,
             ),
-            dataset_id=dataset_id,   # Using real dataset ID
-            version_id=version_id,   # Using real version ID
+            dataset_id=dataset_id,  # Using real dataset ID
+            version_id=version_id,  # Using real version ID
             storage_path="/test/storage/path",
             type=1,  # UPLOAD type
             total_size=1024000,  # 1MB
             expected_format="json",
             deleted_files=["file1.txt", "file2.csv"],
-            timestamp="2023-01-01T00:00:00Z"
+            timestamp="2023-01-01T00:00:00Z",
         )
 
-        file_size_callback_response = client.FileSizeCallback(file_size_callback_request)
-        assert type(file_size_callback_response).__name__ == 'SuccessResponse', str(file_size_callback_response)
+        file_size_callback_response = client.FileSizeCallback(
+            file_size_callback_request
+        )
+        assert type(file_size_callback_response).__name__ == "SuccessResponse", str(
+            file_size_callback_response
+        )
         print(f"FileSizeCallback response: {file_size_callback_response}")
 
         # Test VersionUpdateStatus with real dataset IDs
-        service_token_user1 = platform_auth_headers["admin"]['Authorization']
+        service_token_user1 = platform_auth_headers["admin"]["Authorization"]
         version_update_request = dataset_message_pb2.VersionCompleteRequest(
             header=header_pb2.Header(
                 user=header_pb2.User(id=1),
                 token=service_token_user1,
             ),
-            dataset_id=dataset_id,   # Using real dataset ID
-            version_id=version_id    # Using real version ID
+            dataset_id=dataset_id,  # Using real dataset ID
+            version_id=version_id,  # Using real version ID
         )
 
         version_update_response = client.VersionUpdateStatus(version_update_request)
-        assert type(version_update_response).__name__ == 'SuccessResponse', str(version_update_response)
+        assert type(version_update_response).__name__ == "SuccessResponse", str(
+            version_update_response
+        )
         print(f"VersionUpdateStatus response: {version_update_response}")
 
     @pytest.mark.smoke
@@ -1382,21 +1488,18 @@ class TestDatasetManager:
                 "category": "LLM_FT",
                 "format": "ALPACA_FT",
                 "purpose": "TRAINING",
-                "tags": {
-                    "environment": "test",
-                    "project": "manual_upload_test"
-                }
+                "tags": {"environment": "test", "project": "manual_upload_test"},
             },
             "version": {
                 "name": "v1.0",
                 "description": "Initial version with MANUAL_UPLOAD",
                 "import_method": "MANUAL_UPLOAD",
                 "size": 2048000,
-                "comment": "Manual upload test comment"
-            }
+                "comment": "Manual upload test comment",
+            },
         }
 
-         # 准备请求头
+        # 准备请求头
         auth_headers = platform_auth_headers["testuser-7"]
         headers = {
             **auth_headers,
@@ -1413,31 +1516,38 @@ class TestDatasetManager:
         print(json.dumps(print_headers, indent=4, ensure_ascii=False, sort_keys=True))
 
         # 创建数据集
-        status, _, res_body = client.post("/api/v2/datasets", 
-                                        body=create_dataset_request, 
-                                        headers=headers)
-        
+        status, _, res_body = client.post(
+            "/api/v2/datasets", body=create_dataset_request, headers=headers
+        )
+
         # 验证创建成功
         assert status == 200
         dataset_id = res_body.id
         version_id = res_body.version_id
         ticket_id = res_body.ticket_id
         print(f"创建 MANUAL_UPLOAD 数据集成功: {res_body}")
-        
+
         # 验证返回了 ticket_id 且不为空
-        assert ticket_id is not None, "ticket_id should not be None for MANUAL_UPLOAD import method"
-        assert ticket_id != "", "ticket_id should not be empty string for MANUAL_UPLOAD import method"
+        assert (
+            ticket_id is not None
+        ), "ticket_id should not be None for MANUAL_UPLOAD import method"
+        assert (
+            ticket_id != ""
+        ), "ticket_id should not be empty string for MANUAL_UPLOAD import method"
         print(f"验证 ticket_id 成功: {ticket_id}")
 
         # 验证数据集和版本信息
         assert dataset_id is not None and dataset_id != ""
         assert version_id is not None and version_id != ""
-        print(f"验证数据集和版本ID成功: dataset_id={dataset_id}, version_id={version_id}")
+        print(
+            f"验证数据集和版本ID成功: dataset_id={dataset_id}, version_id={version_id}"
+        )
 
         # 获取创建的数据集以验证信息
-        get_status, _, get_res_body = client.get(f"/api/v2/datasets/{dataset_id}", 
-                                               headers=headers)
-        
+        get_status, _, get_res_body = client.get(
+            f"/api/v2/datasets/{dataset_id}", headers=headers
+        )
+
         # 验证获取成功
         assert get_status == 200
         assert get_res_body.dataset_item.id == dataset_id
@@ -1445,9 +1555,10 @@ class TestDatasetManager:
         print(f"验证创建的数据集信息成功: {get_res_body}")
 
         # 验证版本信息
-        get_version_status, _, get_version_res_body = client.get(f"/api/v2/datasets/{dataset_id}/versions/{version_id}", 
-                                                               headers=headers)
-        
+        get_version_status, _, get_version_res_body = client.get(
+            f"/api/v2/datasets/{dataset_id}/versions/{version_id}", headers=headers
+        )
+
         # 验证版本获取成功
         assert get_version_status == 200
         assert get_version_res_body.version_item.id == version_id
@@ -1460,68 +1571,77 @@ class TestDatasetManager:
 
         # 验证工单是否存在
         ticket_client = platformcenter.client(endpoint="restful")
-        ticket_status, _, ticket_res_body = ticket_client.get(f"/api/v2/tickets/{ticket_id}", headers=headers)
+        ticket_status, _, ticket_res_body = ticket_client.get(
+            f"/api/v2/tickets/{ticket_id}", headers=headers
+        )
         assert ticket_status == 200, f"Failed to get ticket with id {ticket_id}"
-        assert ticket_res_body.id == ticket_id, f"Ticket ID mismatch: expected {ticket_id}, got {ticket_res_body.id}"
+        assert (
+            ticket_res_body.id == ticket_id
+        ), f"Ticket ID mismatch: expected {ticket_id}, got {ticket_res_body.id}"
         assert ticket_res_body.status is not None, "Ticket status should not be None"
-        print(f"验证工单存在成功: ticket_id={ticket_id}, status={ticket_res_body.status}")
+        print(
+            f"验证工单存在成功: ticket_id={ticket_id}, status={ticket_res_body.status}"
+        )
 
     @pytest.mark.regression
-    def test_get_versions_by_status(self, ctx, platform_auth_headers, precreated_orgs_and_projects):
+    def test_get_versions_by_status(
+        self, ctx, platform_auth_headers, precreated_orgs_and_projects
+    ):
         """Test GetVersionsByStatus internal API - retrieves versions by status and import method"""
-        
+
         platformcenter = ctx.grpc_server("PlatformCenter")
         platformcenter.start()
 
         # Get database connection for test data setup
         db = ctx.pgsql_database("PlatformPgsqlDB")
-        
+
         # Insert test data with PREPROCESS_FAILED and CALCULATING statuses
         from datetime import datetime, timezone
+
         current_time = datetime.now(timezone.utc)
-        
+
         # Create a test dataset first
         dataset_id = str(uuid.uuid4())
         db.execute(
             f"INSERT INTO dataset (id, owner_type, name, source_name, creator_id, organization_id, project_id, owner_id, description, category, format, purpose) "
             f"VALUES ('{dataset_id}', 1, 'test-get-versions', 'test-get-source', 5, 'a1b2c3d4-e5f6-4890-abcd-ef1234567890', 'b2c3d4e5-f6a7-4891-bcde-f23456789012', 5, 'Test for GetVersionsByStatus', 'LLM_FT', 'ALPACA_FT', 'TRAINING')",
-            False
+            False,
         )
-        
+
         # Insert 2 PREPROCESS_FAILED versions
         preprocess_failed_ids = []
         for i in range(2):
             version_id = str(uuid.uuid4())
             source_id = str(uuid.uuid4())
             preprocess_failed_ids.append(version_id)
-            
+
             db.execute(
                 f"INSERT INTO dataset_version (id, dataset_id, name, description, status, import_method, source_id) "
                 f"VALUES ('{version_id}', '{dataset_id}', 'v-preprocess-failed-{i}', 'PREPROCESS failed version {i}', 'PREPROCESS_FAILED', 'PREPROCESS', '{source_id}')",
-                False
+                False,
             )
-            
+
             db.execute(
                 f"INSERT INTO dataset_version_source (id, file_storage_path) VALUES ('{source_id}', 'test/preprocess_failed/{i}')",
-                False
+                False,
             )
-        
+
         # Insert 2 CALCULATING versions
         calculating_ids = []
         for i in range(2):
             version_id = str(uuid.uuid4())
             source_id = str(uuid.uuid4())
             calculating_ids.append(version_id)
-            
+
             db.execute(
                 f"INSERT INTO dataset_version (id, dataset_id, name, description, status, import_method, source_id) "
                 f"VALUES ('{version_id}', '{dataset_id}', 'v-calculating-{i}', 'MANUAL_UPLOAD calculating version {i}', 'CALCULATING', 'MANUAL_UPLOAD', '{source_id}')",
-                False
+                False,
             )
-            
+
             db.execute(
                 f"INSERT INTO dataset_version_source (id, file_storage_path) VALUES ('{source_id}', 'test/calculating/{i}')",
-                False
+                False,
             )
 
         client = platformcenter.client(endpoint="grpc", service="DatasetManagerService")
@@ -1531,7 +1651,7 @@ class TestDatasetManager:
         import aipilot.v2.platformcenter.datasetmanager.dataset_message_pb2 as dataset_message_pb2
         import aipilot.v2.platformcenter.datasetmanager.dataset_types_pb2 as dataset_types_pb2
 
-        service_token = platform_auth_headers["testuser-7"]['Authorization']
+        service_token = platform_auth_headers["testuser-7"]["Authorization"]
         auth_headers = platform_auth_headers["testuser-7"]
         PRO_ID_USER7 = "b2c3d4e5-f6a7-4891-bcde-f23456789012"
         ORG_ID_USER7 = "a1b2c3d4-e5f6-4890-abcd-ef1234567890"
@@ -1551,43 +1671,56 @@ class TestDatasetManager:
             statuses=[
                 dataset_types_pb2.VERSION_PREPROCESS_FAILED,
                 dataset_types_pb2.VERSION_CALCULATING,
-            ]
+            ],
         )
 
         get_versions_response = client.GetVersionsByStatus(get_versions_request)
-        
+
         # Print the full response for debugging
         print(f"GetVersionsByStatus full response: {get_versions_response}")
-        
+
         # Verify response structure
-        assert hasattr(get_versions_response, 'preprocess_versions')
-        assert hasattr(get_versions_response, 'manual_versions')
-        
+        assert hasattr(get_versions_response, "preprocess_versions")
+        assert hasattr(get_versions_response, "manual_versions")
+
         # Verify response contains our created versions
-        print(f"GetVersionsByStatus response - preprocess versions: {len(get_versions_response.preprocess_versions)}, "
-              f"manual versions: {len(get_versions_response.manual_versions)}")
-        
+        print(
+            f"GetVersionsByStatus response - preprocess versions: {len(get_versions_response.preprocess_versions)}, "
+            f"manual versions: {len(get_versions_response.manual_versions)}"
+        )
+
         # Check if our created versions are in the response
-        preprocess_version_ids = [v.version_id for v in get_versions_response.preprocess_versions]
-        manual_version_ids = [v.version_id for v in get_versions_response.manual_versions]
-        
+        preprocess_version_ids = [
+            v.version_id for v in get_versions_response.preprocess_versions
+        ]
+        manual_version_ids = [
+            v.version_id for v in get_versions_response.manual_versions
+        ]
+
         # Verify we found at least the inserted versions
         for ver_id in preprocess_failed_ids:
-            assert ver_id in preprocess_version_ids, f"PREPROCESS_FAILED version {ver_id} not found in response"
-        
+            assert (
+                ver_id in preprocess_version_ids
+            ), f"PREPROCESS_FAILED version {ver_id} not found in response"
+
         for ver_id in calculating_ids:
-            assert ver_id in manual_version_ids, f"CALCULATING version {ver_id} not found in response"
-        
-        print(f"GetVersionsByStatus test passed: found {len(preprocess_version_ids)} preprocess and "
-              f"{len(manual_version_ids)} manual versions")
+            assert (
+                ver_id in manual_version_ids
+            ), f"CALCULATING version {ver_id} not found in response"
+
+        print(
+            f"GetVersionsByStatus test passed: found {len(preprocess_version_ids)} preprocess and "
+            f"{len(manual_version_ids)} manual versions"
+        )
 
     @pytest.mark.regression
-    def test_batch_get_dataset_version_info(self, ctx, platform_auth_headers, precreated_orgs_and_projects):
+    def test_batch_get_dataset_version_info(
+        self, ctx, platform_auth_headers, precreated_orgs_and_projects
+    ):
         """Test BatchGetDatasetVersionInfo internal API - retrieves dataset version info in batch"""
-        
+
         platformcenter = ctx.grpc_server("PlatformCenter")
         platformcenter.start()
-
 
         client = platformcenter.client(endpoint="grpc", service="DatasetManagerService")
         rest_client = platformcenter.client(endpoint="restful")
@@ -1595,9 +1728,9 @@ class TestDatasetManager:
         import aipilot.v2.common.header_pb2 as header_pb2
         import aipilot.v2.platformcenter.datasetmanager.dataset_message_pb2 as dataset_message_pb2
 
-        service_token = platform_auth_headers["testuser-7"]['Authorization']
+        service_token = platform_auth_headers["testuser-7"]["Authorization"]
         auth_headers = platform_auth_headers["testuser-7"]
-        
+
         headers = {
             **auth_headers,
             "Content-Type": "application/json",
@@ -1607,7 +1740,7 @@ class TestDatasetManager:
 
         # Create multiple test datasets
         dataset_version_pairs = []
-        
+
         for i in range(3):
             create_dataset_request = {
                 "dataset": {
@@ -1617,27 +1750,26 @@ class TestDatasetManager:
                     "category": "LLM_FT",
                     "format": "ALPACA_FT",
                     "purpose": "TRAINING",
-                    "tags": {"batch_index": str(i)}
+                    "tags": {"batch_index": str(i)},
                 },
                 "version": {
                     "name": f"v{i}.0",
                     "description": f"Version {i}",
                     "import_method": "UPLOAD",
-                    "size": 1024000 * (i + 1)
-                }
+                    "size": 1024000 * (i + 1),
+                },
             }
 
-            status, _, res_body = rest_client.post("/api/v2/datasets", 
-                                                  body=create_dataset_request, 
-                                                  headers=headers)
+            status, _, res_body = rest_client.post(
+                "/api/v2/datasets", body=create_dataset_request, headers=headers
+            )
             assert status == 200
-            
+
             dataset_id = res_body.id
             version_id = res_body.version_id
             dataset_version_pairs.append(
                 dataset_message_pb2.DatasetVersionPair(
-                    dataset_id=dataset_id,
-                    version_id=version_id
+                    dataset_id=dataset_id, version_id=version_id
                 )
             )
             print(f"Created dataset {i}: {dataset_id}, version: {version_id}")
@@ -1648,119 +1780,129 @@ class TestDatasetManager:
                 user=header_pb2.User(id=1),
                 token=service_token,
             ),
-            items=dataset_version_pairs
+            items=dataset_version_pairs,
         )
 
         batch_get_response = client.BatchGetDatasetVersionInfo(batch_get_request)
-        
+
         # Verify response structure
-        assert hasattr(batch_get_response, 'items')
+        assert hasattr(batch_get_response, "items")
         assert len(batch_get_response.items) == 3
-        
+
         # Verify each item has required fields
         for item in batch_get_response.items:
-            assert hasattr(item, 'dataset_id')
-            assert hasattr(item, 'dataset_name')
-            assert hasattr(item, 'version_id')
-            assert hasattr(item, 'version_name')
-            assert hasattr(item, 'status')
-            
+            assert hasattr(item, "dataset_id")
+            assert hasattr(item, "dataset_name")
+            assert hasattr(item, "version_id")
+            assert hasattr(item, "version_name")
+            assert hasattr(item, "status")
+
             # Verify fields are not empty
             assert item.dataset_id is not None
             assert item.dataset_name is not None
             assert item.version_id is not None
             assert item.version_name is not None
             assert item.status is not None
-            
-            print(f"Dataset: {item.dataset_name} (ID: {item.dataset_id}), "
-                  f"Version: {item.version_name} (ID: {item.version_id}), "
-                  f"Status: {item.status}")
-        
-        print(f"BatchGetDatasetVersionInfo test passed: retrieved {len(batch_get_response.items)} dataset version infos")
 
-    def test_dataset_version_complete_quota_unavailable(self, ctx, platform_auth_headers):
-            """测试版本完成时quota服务不可用的场景"""
-            # 获取平台中心服务
-            platformcenter = ctx.grpc_server("PlatformCenter")
-            platformcenter.start()
-
-            # 注意：不启动quotamanager服务，模拟quota服务不可用
-            client = platformcenter.client(endpoint="restful")
-
-            # 使用admin用户的认证头
-            auth_headers = platform_auth_headers["testuser-7"]
-            headers = {
-                **auth_headers,
-                "Content-Type": "application/json",
-                "Organization-ID": ORG_ID,
-                "Project-ID": PROJECT_ID,
-            }
-
-            # 创建UPLOAD类型的数据集
-            create_dataset_request = {
-                "dataset": {
-                    "name": f"QuotaTestDataset_{uuid.uuid4().hex[:8]}",
-                    "source_name": "quota_test_source",
-                    "description": "Dataset for testing quota unavailable scenario",
-                    "category": "LLM_FT",
-                    "format": "ALPACA_FT",
-                    "purpose": "TRAINING",
-                },
-                "version": {
-                    "name": "v1.0",
-                    "description": "Test version",
-                    "import_method": "UPLOAD",
-                    "size": 1024
-                }
-            }
-
-            # 创建数据集
-            print("\nCreating dataset with UPLOAD method...")
-            status, _, res_body = client.post("/api/v2/datasets",
-                                            body=create_dataset_request,
-                                            headers=headers)
-
-            # 验证创建成功
-            assert status == 200
-            dataset_id = res_body.id
-            version_id = res_body.version_id
-            print(f"Dataset created successfully: dataset_id={dataset_id}, version_id={version_id}")
-
-            # 调用版本完成接口
-            print(f"\nCalling VersionComplete API...")
-            complete_status, _, complete_res_body = client.post(
-                f"/api/v2/datasets/{dataset_id}/versions/{version_id}/versionComplete",
-                body={},
-                headers=headers
+            print(
+                f"Dataset: {item.dataset_name} (ID: {item.dataset_id}), "
+                f"Version: {item.version_name} (ID: {item.version_id}), "
+                f"Status: {item.status}"
             )
 
-            # quota服务不可用
-            print(f"VersionComplete response status: {complete_status}")
-            print(f"VersionComplete response body: {complete_res_body}")
-            assert complete_status == 500, f"Expected status 500, got {complete_status}"
+        print(
+            f"BatchGetDatasetVersionInfo test passed: retrieved {len(batch_get_response.items)} dataset version infos"
+        )
 
-            # 获取版本状态
-            print(f"\nGetting version status...")
-            get_status, _, get_res_body = client.get(
-                f"/api/v2/datasets/{dataset_id}/versions/{version_id}",
-                headers=headers
-            )
+    def test_dataset_version_complete_quota_unavailable(
+        self, ctx, platform_auth_headers
+    ):
+        """测试版本完成时quota服务不可用的场景"""
+        # 获取平台中心服务
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
 
-            # 验证获取成功
-            assert get_status == 200
-            version_status = get_res_body.version_item.status
-            print(f"Version status: {version_status}")
+        # 注意：不启动quotamanager服务，模拟quota服务不可用
+        client = platformcenter.client(endpoint="restful")
 
-            assert version_status in ["VERSION_QUOTA_PENDING"], \
-                f"Expected status to be VERSION_QUOTA_PENDING, got {version_status}"
+        # 使用admin用户的认证头
+        auth_headers = platform_auth_headers["testuser-7"]
+        headers = {
+            **auth_headers,
+            "Content-Type": "application/json",
+            "Organization-ID": ORG_ID,
+            "Project-ID": PROJECT_ID,
+        }
 
-            print(f"Test passed: Version status is {version_status} as expected when quota service is unavailable")
+        # 创建UPLOAD类型的数据集
+        create_dataset_request = {
+            "dataset": {
+                "name": f"QuotaTestDataset_{uuid.uuid4().hex[:8]}",
+                "source_name": "quota_test_source",
+                "description": "Dataset for testing quota unavailable scenario",
+                "category": "LLM_FT",
+                "format": "ALPACA_FT",
+                "purpose": "TRAINING",
+            },
+            "version": {
+                "name": "v1.0",
+                "description": "Test version",
+                "import_method": "UPLOAD",
+                "size": 1024,
+            },
+        }
+
+        # 创建数据集
+        print("\nCreating dataset with UPLOAD method...")
+        status, _, res_body = client.post(
+            "/api/v2/datasets", body=create_dataset_request, headers=headers
+        )
+
+        # 验证创建成功
+        assert status == 200
+        dataset_id = res_body.id
+        version_id = res_body.version_id
+        print(
+            f"Dataset created successfully: dataset_id={dataset_id}, version_id={version_id}"
+        )
+
+        # 调用版本完成接口
+        print(f"\nCalling VersionComplete API...")
+        complete_status, _, complete_res_body = client.post(
+            f"/api/v2/datasets/{dataset_id}/versions/{version_id}/versionComplete",
+            body={},
+            headers=headers,
+        )
+
+        # quota服务不可用
+        print(f"VersionComplete response status: {complete_status}")
+        print(f"VersionComplete response body: {complete_res_body}")
+        assert complete_status == 500, f"Expected status 500, got {complete_status}"
+
+        # 获取版本状态
+        print(f"\nGetting version status...")
+        get_status, _, get_res_body = client.get(
+            f"/api/v2/datasets/{dataset_id}/versions/{version_id}", headers=headers
+        )
+
+        # 验证获取成功
+        assert get_status == 200
+        version_status = get_res_body.version_item.status
+        print(f"Version status: {version_status}")
+
+        assert version_status in [
+            "VERSION_QUOTA_PENDING"
+        ], f"Expected status to be VERSION_QUOTA_PENDING, got {version_status}"
+
+        print(
+            f"Test passed: Version status is {version_status} as expected when quota service is unavailable"
+        )
 
     @pytest.mark.smoke
     @pytest.mark.regression
     def test_list_datasets_management_mode(self, ctx, platform_auth_headers):
         """FVT: 测试管理模式下的数据集列表权限检查
-        
+
         验证场景：
         1. 项目级别管理模式：用户有项目管理员权限时可以查看，无权限时被拒绝
         2. 组织级别管理模式：用户有组织管理员权限时可以查看，无权限时被拒绝
@@ -1769,14 +1911,15 @@ class TestDatasetManager:
         5. 验证用户只能看到自己有管理权限的项目/组织的数据集
         """
         try:
-            print("\n" + "="*80)
+            print("\n" + "=" * 80)
             print("Starting Management Mode List Datasets Test")
-            print("="*80)
+            print("=" * 80)
 
             # 获取PlatformCenter服务器的HTTP客户端并启动服务
             platform_server = ctx.grpc_server("PlatformCenter")
             platform_server.start(timeout=60)
             import time
+
             time.sleep(1)
             client = platform_server.client(endpoint="restful")
 
@@ -1786,111 +1929,117 @@ class TestDatasetManager:
 
             # 测试用户：使用 admin 用户（通常是平台管理员）
             admin_headers = platform_auth_headers.get("admin", {})
-            
+
             # 测试用户：使用 testuser-3（通常不是管理员）
             testuser3_headers = platform_auth_headers.get("testuser-3", {})
 
-             # 测试用户：使用 testuser-1（不是组织/项目管理员，不具备权限）
+            # 测试用户：使用 testuser-1（不是组织/项目管理员，不具备权限）
             testuser1_headers = platform_auth_headers.get("testuser-1", {})
 
             # ========== 测试1: 项目级别管理模式 ==========
             print("\n=== Test 1: Project Level Management Mode ===")
-            
+
             # 1.1: 有项目管理员权限的用户（使用 admin）
             print("\n--- Test 1.1: User with project admin permission ---")
             project_header_admin = header.get_request_header(
-                organization=org_id,
-                in_management_mode=True
+                organization=org_id, in_management_mode=True
             )
             full_header_admin = {**admin_headers, **project_header_admin}
-            
+
             status, _, body = client.get(
                 "/api/v2/datasets?paging.page=1&paging.page_size=10",
-                headers=full_header_admin
+                headers=full_header_admin,
             )
             print(f"Status: {status}")
-            
+
             if status == 200:
                 assert body is not None
-                if hasattr(body, 'datasets'):
+                if hasattr(body, "datasets"):
                     assert isinstance(body.datasets, list)
-                    print(f"✓ User with project admin permission can list datasets: {len(body.datasets)} datasets")
+                    print(
+                        f"✓ User with project admin permission can list datasets: {len(body.datasets)} datasets"
+                    )
                     # 验证返回的数据集应该包含项目级、组织级和平台级数据集
                     if len(body.datasets) > 0:
                         owner_types = set()
                         for dataset in body.datasets[:5]:  # 只检查前5个
-                            if hasattr(dataset, 'owner_type'):
+                            if hasattr(dataset, "owner_type"):
                                 owner_types.add(dataset.owner_type)
                         print(f"  Found owner types: {owner_types}")
                 else:
                     print("  Warning: Response structure not as expected")
             elif status == 403:
-                print("  ⚠️  Permission denied - user may not have project admin permission")
+                print(
+                    "  ⚠️  Permission denied - user may not have project admin permission"
+                )
             else:
                 print(f"  ⚠️  Unexpected status: {status}")
 
             # 1.2: 没有项目管理员权限的用户（使用 testuser-1）
             print("\n--- Test 1.2: User without project admin permission ---")
             project_header_user = header.get_request_header(
-                organization=org_id,
-                project=project_id,
-                in_management_mode=True
+                organization=org_id, project=project_id, in_management_mode=True
             )
             full_header_user = {**testuser1_headers, **project_header_user}
-            
+
             status, _, body = client.get(
                 "/api/v2/datasets?paging.page=1&paging.page_size=10",
-                headers=full_header_user
+                headers=full_header_user,
             )
             print(f"Status: {status}")
-            
+
             if status == 403:
                 print("✓ User without project admin permission correctly denied")
                 error_msg = str(body).lower()
                 assert (
-                    "lacks admin permission" in error_msg  
+                    "lacks admin permission" in error_msg
                     or "permission denied" in error_msg
                     or "admin permission" in error_msg
                 ), f"Expected permission error, got: {body}"
             elif status == 200:
                 # 如果返回200，说明用户可能有权限，或者测试环境配置不同
-                print("  ⚠️  User got access - may have project admin permission in test environment")
+                print(
+                    "  ⚠️  User got access - may have project admin permission in test environment"
+                )
             else:
                 print(f"  ⚠️  Unexpected status: {status}")
 
             # ========== 测试2: 组织级别管理模式 ==========
             print("\n=== Test 2: Organization Level Management Mode ===")
-            
+
             # 2.1: 有组织管理员权限的用户
             print("\n--- Test 2.1: User with organization admin permission ---")
             org_header_admin = header.get_request_header(
-                organization=org_id,
-                in_management_mode=True
+                organization=org_id, in_management_mode=True
             )
             full_header_admin = {**admin_headers, **org_header_admin}
-            
+
             status, _, body = client.get(
                 "/api/v2/datasets?paging.page=1&paging.page_size=10",
-                headers=full_header_admin
+                headers=full_header_admin,
             )
             print(f"Status: {status}")
-            
+
             if status == 200:
                 assert body is not None
-                if hasattr(body, 'datasets'):
+                if hasattr(body, "datasets"):
                     assert isinstance(body.datasets, list)
-                    print(f"✓ User with organization admin permission can list datasets: {len(body.datasets)} datasets")
+                    print(
+                        f"✓ User with organization admin permission can list datasets: {len(body.datasets)} datasets"
+                    )
                     # 验证返回的数据集应该包含组织级和平台级数据集，以及组织下有管理权限的项目数据集
                     if len(body.datasets) > 0:
                         owner_types = set()
                         for dataset in body.datasets[:5]:
-                            if hasattr(dataset, 'owner_type'):
+                            if hasattr(dataset, "owner_type"):
                                 owner_types.add(dataset.owner_type)
                         print(f"  Found owner types: {owner_types}")
                 else:
                     print("  Warning: Response structure not as expected")
             elif status == 403:
-                print("  ⚠️  Permission denied - user may not have organization admin permission")
+                print(
+                    "  ⚠️  Permission denied - user may not have organization admin permission"
+                )
             else:
                 print(f"  ⚠️  Unexpected status: {status}")
 
@@ -1898,28 +2047,29 @@ class TestDatasetManager:
             print("\n--- Test 2.2: User without organization admin permission ---")
 
             org_header_user = header.get_request_header(
-                organization=org_id,
-                in_management_mode=True
+                organization=org_id, in_management_mode=True
             )
             testuser2_headers = platform_auth_headers.get("testuser-2", {})
             full_header_user = {**testuser2_headers, **org_header_user}
-            
+
             status, _, body = client.get(
                 "/api/v2/datasets?paging.page=1&paging.page_size=10",
-                headers=full_header_user
+                headers=full_header_user,
             )
             print(f"Status: {status}")
-            
+
             if status == 403:
                 print("✓ User without organization admin permission correctly denied")
                 error_msg = str(body).lower()
                 assert (
-                    "lacks admin permission" in error_msg 
+                    "lacks admin permission" in error_msg
                     or "permission denied" in error_msg
                     or "admin permission" in error_msg
                 ), f"Expected permission error, got: {body}"
             elif status == 200:
-                print("  ⚠️  User got access - may have organization admin permission in test environment")
+                print(
+                    "  ⚠️  User got access - may have organization admin permission in test environment"
+                )
             else:
                 print(f"  ⚠️  Unexpected status: {status}")
 
@@ -1930,114 +2080,144 @@ class TestDatasetManager:
             print("Scenario: testuser-3 is org1 admin, org1 has projectA and projectB,")
             print("         testuser-3 joined projectA but not projectB,")
             print("         list should NOT include projectB's shared datasets")
-            
+
             # 使用组织1的ID（假设 testuser-3 是组织1的管理员）
             org1_id = org_id  # "a1b2c3d4-e5f6-4890-abcd-ef1234567890"
-            project_a_id = project_id  # "b2c3d4e5-f6a7-4891-bcde-f23456789012" (假设这是项目A)
+            project_a_id = (
+                project_id  # "b2c3d4e5-f6a7-4891-bcde-f23456789012" (假设这是项目A)
+            )
             # 假设项目B的ID（需要根据实际测试数据调整）
             project_b_id = "c3d4e5f6-a7b8-4892-cdef-345678901234"  # 项目B的ID
-            
+
             # 测试：testuser-3 作为组织1管理员，在组织级别查看数据集列表
-            print("\n--- Test 2.3.1: testuser-3 as org1 admin lists datasets at organization level ---")
+            print(
+                "\n--- Test 2.3.1: testuser-3 as org1 admin lists datasets at organization level ---"
+            )
             org1_header = header.get_request_header(
-                organization=org1_id,
-                in_management_mode=True
+                organization=org1_id, in_management_mode=True
             )
             full_header_org1 = {**testuser3_headers, **org1_header}
-            
+
             status, _, body = client.get(
                 "/api/v2/datasets?paging.page=1&paging.page_size=100",  # 使用较大的page_size以获取更多数据集
-                headers=full_header_org1
+                headers=full_header_org1,
             )
             print(f"Status: {status}")
-            
+
             if status == 200:
                 assert body is not None
-                if hasattr(body, 'datasets'):
+                if hasattr(body, "datasets"):
                     assert isinstance(body.datasets, list)
-                    print(f"✓ testuser-3 (org1 admin) can list datasets: {len(body.datasets)} datasets")
-                    
+                    print(
+                        f"✓ testuser-3 (org1 admin) can list datasets: {len(body.datasets)} datasets"
+                    )
+
                     # 验证：不应该包含项目B的项目共享数据集
                     project_b_datasets = []
                     project_a_datasets = []
                     other_datasets = []
-                    
+
                     for dataset in body.datasets:
-                        if hasattr(dataset, 'owner_type') and hasattr(dataset, 'project_id'):
-                            dataset_project_id = getattr(dataset, 'project_id', None)
+                        if hasattr(dataset, "owner_type") and hasattr(
+                            dataset, "project_id"
+                        ):
+                            dataset_project_id = getattr(dataset, "project_id", None)
                             if dataset_project_id:
                                 dataset_project_id_str = str(dataset_project_id)
                                 if dataset_project_id_str == project_b_id:
                                     # 检查是否是项目共享数据集（owner_type = PROJECT）
-                                    if hasattr(dataset, 'owner_type') and dataset.owner_type == OWNER_TYPE_PROJECT:
+                                    if (
+                                        hasattr(dataset, "owner_type")
+                                        and dataset.owner_type == OWNER_TYPE_PROJECT
+                                    ):
                                         project_b_datasets.append(dataset)
                                 elif dataset_project_id_str == project_a_id:
                                     project_a_datasets.append(dataset)
                                 else:
                                     other_datasets.append(dataset)
-                    
+
                     print(f"  Found {len(project_a_datasets)} datasets from projectA")
-                    print(f"  Found {len(project_b_datasets)} PROJECT shared datasets from projectB")
+                    print(
+                        f"  Found {len(project_b_datasets)} PROJECT shared datasets from projectB"
+                    )
                     print(f"  Found {len(other_datasets)} datasets from other projects")
-                    
+
                     # 关键验证：不应该有项目B的项目共享数据集
                     if len(project_b_datasets) > 0:
-                        print(f"  ✗ ERROR: Found {len(project_b_datasets)} PROJECT shared datasets from projectB!")
-                        print(f"    This should NOT happen - testuser-3 is not projectB admin")
+                        print(
+                            f"  ✗ ERROR: Found {len(project_b_datasets)} PROJECT shared datasets from projectB!"
+                        )
+                        print(
+                            f"    This should NOT happen - testuser-3 is not projectB admin"
+                        )
                         for dataset in project_b_datasets[:3]:  # 只打印前3个
-                            print(f"    - Dataset: {getattr(dataset, 'name', 'unknown')} (project_id={getattr(dataset, 'project_id', 'unknown')})")
+                            print(
+                                f"    - Dataset: {getattr(dataset, 'name', 'unknown')} (project_id={getattr(dataset, 'project_id', 'unknown')})"
+                            )
                         # 在测试环境中，如果数据配置不同，这可能不是错误，所以只打印警告
-                        print(f"  ⚠️  Warning: This may be expected if testuser-3 has projectB admin permission in test data")
+                        print(
+                            f"  ⚠️  Warning: This may be expected if testuser-3 has projectB admin permission in test data"
+                        )
                     else:
-                        print(f"  ✓ Correct: No PROJECT shared datasets from projectB (testuser-3 is not projectB admin)")
-                    
+                        print(
+                            f"  ✓ Correct: No PROJECT shared datasets from projectB (testuser-3 is not projectB admin)"
+                        )
+
                     # 验证：应该能看到项目A的数据集（如果testuser-3是项目A的管理员）
                     if len(project_a_datasets) > 0:
-                        print(f"  ✓ Found datasets from projectA (testuser-3 may be projectA admin)")
-                    
+                        print(
+                            f"  ✓ Found datasets from projectA (testuser-3 may be projectA admin)"
+                        )
+
                     # 打印一些数据集信息用于调试
                     if len(body.datasets) > 0:
                         print(f"\n  Sample datasets (first 5):")
                         for i, dataset in enumerate(body.datasets[:5]):
-                            dataset_name = getattr(dataset, 'name', 'unknown')
-                            dataset_owner_type = getattr(dataset, 'owner_type', 'unknown')
-                            dataset_project_id = getattr(dataset, 'project_id', None)
-                            dataset_org_id = getattr(dataset, 'organization_id', None)
-                            print(f"    {i+1}. {dataset_name} (owner_type={dataset_owner_type}, "
-                                  f"project_id={dataset_project_id}, org_id={dataset_org_id})")
+                            dataset_name = getattr(dataset, "name", "unknown")
+                            dataset_owner_type = getattr(
+                                dataset, "owner_type", "unknown"
+                            )
+                            dataset_project_id = getattr(dataset, "project_id", None)
+                            dataset_org_id = getattr(dataset, "organization_id", None)
+                            print(
+                                f"    {i+1}. {dataset_name} (owner_type={dataset_owner_type}, "
+                                f"project_id={dataset_project_id}, org_id={dataset_org_id})"
+                            )
                 else:
                     print("  Warning: Response structure not as expected")
             elif status == 403:
-                print("  ⚠️  Permission denied - testuser-3 may not be org1 admin in test environment")
+                print(
+                    "  ⚠️  Permission denied - testuser-3 may not be org1 admin in test environment"
+                )
             else:
                 print(f"  ⚠️  Unexpected status: {status}")
 
             # ========== 测试3: 平台级别管理模式 ==========
             print("\n=== Test 3: Platform Level Management Mode ===")
-            
+
             # 3.1: 平台管理员
             print("\n--- Test 3.1: Platform admin user ---")
-            platform_header_admin = header.get_request_header(
-                in_management_mode=True
-            )
+            platform_header_admin = header.get_request_header(in_management_mode=True)
             full_header_admin = {**admin_headers, **platform_header_admin}
-            
+
             status, _, body = client.get(
                 "/api/v2/datasets?paging.page=1&paging.page_size=10",
-                headers=full_header_admin
+                headers=full_header_admin,
             )
             print(f"Status: {status}")
-            
+
             if status == 200:
                 assert body is not None
-                if hasattr(body, 'datasets'):
+                if hasattr(body, "datasets"):
                     assert isinstance(body.datasets, list)
-                    print(f"✓ Platform admin can list datasets: {len(body.datasets)} datasets")
+                    print(
+                        f"✓ Platform admin can list datasets: {len(body.datasets)} datasets"
+                    )
                     # 平台管理员应该能看到所有管理范围的数据集
                     if len(body.datasets) > 0:
                         owner_types = set()
                         for dataset in body.datasets[:5]:
-                            if hasattr(dataset, 'owner_type'):
+                            if hasattr(dataset, "owner_type"):
                                 owner_types.add(dataset.owner_type)
                         print(f"  Found owner types: {owner_types}")
                 else:
@@ -2050,5 +2230,6 @@ class TestDatasetManager:
         except Exception as e:
             print(f"Error in test_list_datasets_management_mode: {e}")
             import traceback
+
             traceback.print_exc()
             raise
