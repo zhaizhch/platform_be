@@ -324,7 +324,10 @@ func (s *ModelRepoService) BatchDeleteModels(
 		return nil, err
 	}
 
-	apiReq := &api.BatchDeleteModelsRequest{ModelIDs: req.ModelIds}
+	apiReq := &api.BatchDeleteModelsRequest{
+		ModelIDs: req.ModelIds,
+		Force:    req.Force,
+	}
 	apiResp, err := s.modelBusiness.BatchDeleteModels(ctx, apiReq)
 	if err != nil {
 		// 检查是否已经是RPC Error

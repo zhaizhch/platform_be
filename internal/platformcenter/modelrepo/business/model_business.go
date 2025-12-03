@@ -35,6 +35,7 @@ type modelBusiness struct {
 	authClient       clients.AuthClient           // 权限客户端，用于权限检查
 	projectClient    clients.ProjectManagerClient // 项目管理客户端，用于项目和组织相关操作
 	quotaClient      clients.QuotaManagerClient   // 配额管理客户端，用于配额扣除和释放
+	jobClient        clients.JobClient            // Job客户端，用于检查模型是否正在被任务使用
 	revisionBusiness ModelRevisionBusiness        // 版本业务逻辑，用于处理导入方法
 }
 
@@ -49,6 +50,7 @@ type modelBusiness struct {
 //   - authClient: 权限客户端，用于权限检查
 //   - projectClient: 项目管理客户端，用于项目和组织相关操作
 //   - quotaClient: 配额管理客户端，用于配额扣除和释放
+//   - jobClient: Job客户端，用于检查模型是否正在被任务使用
 //   - revisionBusiness: 版本业务逻辑，用于处理导入方法
 //
 // 返回:
@@ -63,6 +65,7 @@ func NewModelBusiness(
 	authClient clients.AuthClient,
 	projectClient clients.ProjectManagerClient,
 	quotaClient clients.QuotaManagerClient,
+	jobClient clients.JobClient,
 	revisionBusiness ModelRevisionBusiness,
 ) ModelBusiness {
 	return &modelBusiness{
@@ -75,6 +78,7 @@ func NewModelBusiness(
 		authClient:       authClient,
 		projectClient:    projectClient,
 		quotaClient:      quotaClient,
+		jobClient:        jobClient,
 		revisionBusiness: revisionBusiness,
 	}
 }
@@ -751,7 +755,7 @@ func (b *modelBusiness) UpdateModel(ctx context.Context, req *api.UpdateModelReq
 // 在单个事务中执行所有删除操作，确保数据一致性和性能优化
 // 参数:
 //   - ctx: 上下文
-//   - req: 批量删除请求，包含要删除的模型ID列表
+//   - req: 批量删除请求，包含要删除的模型ID列表和 force 标志
 //
 // 返回:
 //   - *api.BatchDeleteModelsResponse: 批量删除结果，包含成功/失败统计
@@ -768,13 +772,60 @@ func (b *modelBusiness) BatchDeleteModels(
 		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "model ids list is empty")
 	}
 
+	logger := trace.GetLogger(ctx)
+	header, ok := types.HeaderFromContext(ctx)
+	if !ok {
+		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
+	}
+
+	// 如果 force 为 false，先检查所有模型是否 in-use
+	// 如果有任何一个 in-use，返回失败和 in-use 列表，不删除任何内容
+	if !req.Force {
+		var inUseModels []string
+		for _, modelID := range req.ModelIDs {
+			hasReference, err := b.jobClient.CheckModelInUse(ctx, header, modelID)
+			if err != nil {
+				logger.Errorw("BatchDeleteModels: Failed to check model in-use",
+					"model_id", modelID,
+					"error", err)
+				return nil, commonerrors.NewRPCErrorf(
+					codes.ModelRepoFailOnDBOperations,
+					"failed to check model in-use for model %s: %v",
+					modelID,
+					err,
+				)
+			}
+			if hasReference {
+				inUseModels = append(inUseModels, modelID)
+			}
+		}
+
+		// 如果有任何一个模型 in-use，返回失败和 in-use 列表
+		if len(inUseModels) > 0 {
+			failures := make([]*api.DeleteFailureItem, len(inUseModels))
+			for i, modelID := range inUseModels {
+				failures[i] = &api.DeleteFailureItem{
+					ID:           modelID,
+					ErrorMessage: "model is referenced by jobs and cannot be deleted",
+				}
+			}
+			return &api.BatchDeleteModelsResponse{
+				BatchOperationResponse: api.BatchOperationResponse{
+					AllSuccess: false,
+					Failures:   failures,
+				},
+			}, nil
+		}
+	}
+
 	var failures []*api.DeleteFailureItem
 	var successfulModelIDs []string
 
 	// 在单个事务中执行所有删除操作
 	txErr := b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		for _, modelID := range req.ModelIDs {
-			if deleteErr := b.deleteModelInTransaction(ctx, tx, modelID); deleteErr != nil {
+			// force=true 时跳过 in-use 检查
+			if deleteErr := b.deleteModelInTransaction(ctx, tx, modelID, req.Force); deleteErr != nil {
 				failures = append(failures, &api.DeleteFailureItem{
 					ID:           modelID,
 					ErrorMessage: deleteErr.Error(),
@@ -811,7 +862,12 @@ func (b *modelBusiness) BatchDeleteModels(
 // 这是 DeleteModel 方法的内部版本，用于批量删除操作
 //
 //nolint:gocyclo,funlen,nestif // 业务逻辑清晰，不需要优化
-func (b *modelBusiness) deleteModelInTransaction(ctx context.Context, tx *gorm.DB, id string) error {
+func (b *modelBusiness) deleteModelInTransaction(
+	ctx context.Context,
+	tx *gorm.DB,
+	id string,
+	skipInUseCheck bool,
+) error {
 	if id == "" {
 		return commonerrors.NewRPCErrorf(codes.InvalidArguments, "model id is empty")
 	}
@@ -865,6 +921,28 @@ func (b *modelBusiness) deleteModelInTransaction(ctx context.Context, tx *gorm.D
 		return err
 	}
 
+	// 检查模型是否正在被任务使用（如果 skipInUseCheck 为 false）
+	if !skipInUseCheck {
+		logger := trace.GetLogger(ctx)
+		hasReference, err := b.jobClient.CheckModelInUse(ctx, header, id)
+		if err != nil {
+			logger.Errorw("deleteModelInTransaction: Failed to check model in-use",
+				"model_id", id,
+				"error", err)
+			return commonerrors.NewRPCErrorf(
+				codes.ModelRepoFailOnDBOperations,
+				"failed to check model in-use: %v",
+				err,
+			)
+		}
+		if hasReference {
+			return commonerrors.NewRPCErrorf(
+				codes.ModelRepoModelInUse,
+				"model is referenced by jobs and cannot be deleted",
+			)
+		}
+	}
+
 	// 如果模型有revision，先删除所有revision
 	revisionEntities, listRevisionsErr := b.revisionRepo.ListModelRevisions(ctx, tx, &uuid, nil)
 	if listRevisionsErr != nil {
@@ -891,9 +969,11 @@ func (b *modelBusiness) deleteModelInTransaction(ctx context.Context, tx *gorm.D
 		// 在事务外批量删除所有revision
 		// 注意：BatchDeleteModelRevisions包含外部服务调用（worker、quota），需要在事务外执行
 		// 最后一个revision删除时会自动删除模型，所以我们需要检查模型是否还存在
+		// 删除模型时，如果模型本身是 force 删除，那么删除其 revision 也应该使用 force
 		batchDeleteReq := &api.BatchDeleteModelRevisionsRequest{
 			ModelID:     id,
 			RevisionIDs: revisionIDs,
+			Force:       skipInUseCheck, // 如果模型删除时跳过了 in-use 检查，revision 删除也应该跳过
 		}
 		batchDeleteResp, deleteRevisionErr := b.revisionBusiness.BatchDeleteModelRevisions(ctx, batchDeleteReq)
 		if deleteRevisionErr != nil {
