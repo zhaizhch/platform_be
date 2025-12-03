@@ -309,5 +309,10 @@ message GetUserStorageQuotaRequest{
 // 获取个人的共享存储响应
 message GetUserStorageQuotaResponse{
   UserStorageQuota quota = 1; // 用户存储配额信息
-  UserStorageQuota used = 2; // 用户已使用存储配额信息
+  UsedStorageQuota used = 2; // 用户已使用存储配额信息
+}
+
+// 用户已使用存储配额信息
+message UsedStorageQuota{
+  int64 asset_storage_used_bytes = 1; // 资产存储已使用，单位bytes
 }

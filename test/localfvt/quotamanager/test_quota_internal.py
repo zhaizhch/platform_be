@@ -906,4 +906,4 @@ class TestQuotaGrpcManager:
         response = grpc_client.GetUserStorageUsage(request)
         assert response.quota.development_storage_quota_gib == 100
         assert response.quota.asset_storage_quota_gib == 200
-        assert response.used.asset_storage_quota_gib == 16
+        assert response.used.asset_storage_used_bytes == 17852341248
