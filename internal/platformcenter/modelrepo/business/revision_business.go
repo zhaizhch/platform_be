@@ -1296,7 +1296,17 @@ func (b *modelRevisionBusiness) DeleteModelRevision(ctx context.Context, id stri
 		}
 
 		// 3.1.5: 如果是最后一个版本，删除模型
+		// 注意：内置模型的最后一个版本删除时，不连带删除模型
 		if shouldDeleteModel {
+			// 检查是否是内置模型，内置模型不允许删除，跳过删除模型操作
+			if model.Builtin {
+				logger.Infow("DeleteModelRevision: Skipping model deletion for builtin model (last revision deleted)",
+					"revision_id", id,
+					"model_id", model.ID.String())
+				// 内置模型的最后一个版本删除时，只删除版本，不删除模型
+				return nil
+			}
+
 			logger.Infow("DeleteModelRevision: Deleting model (last revision)",
 				"revision_id", id,
 				"model_id", model.ID.String())

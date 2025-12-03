@@ -921,6 +921,15 @@ func (b *modelBusiness) deleteModelInTransaction(
 		return err
 	}
 
+	// 检查是否是内置模型，内置模型不允许删除
+	if existingEntity.Builtin {
+		return commonerrors.NewRPCErrorf(
+			codes.FailedPrecondition,
+			"cannot delete builtin model: %s",
+			existingEntity.ID.String(),
+		)
+	}
+
 	// 检查模型是否正在被任务使用（如果 skipInUseCheck 为 false）
 	if !skipInUseCheck {
 		logger := trace.GetLogger(ctx)
