@@ -81,8 +81,9 @@ func (a *MultiNodeBuilder) BuildObjects(ctx *ServingContext) ([]types.WrappedK8s
 		},
 	}
 
-	// 7. 分布式的也需要创建Service
+	// 7. 分布式的也需要创建Service，仅包括ray.io/node-type=head的节点
 	svc := BuildService(RayCluster.Namespace, RayCluster.Name, servedModelName(ctx.Task))
+	svc.Spec.Selector["ray.io/node-type"] = "head"
 	k8sObjs = append(k8sObjs, types.WrappedK8sObject{
 		Type:      types.JobK8sObjectTypeService,
 		IsCrucial: false,
