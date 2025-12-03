@@ -42,6 +42,8 @@ spec:
                 aipilot.bjuci.io/user: {{.user_id}}
                 aipilot.bjuci.io/runtime-type: dl-inference
                 aipilot.bjuci.io/runtime-name: {{.runtime_name}}
+              annotations:
+                scheduling.volcano.sh/queue-name: {{.queue_id}}
             spec:
               containers:
                 - name: prefill
@@ -129,6 +131,8 @@ spec:
                 aipilot.bjuci.io/user: {{.user_id}}
                 aipilot.bjuci.io/runtime-type: dl-inference
                 aipilot.bjuci.io/runtime-name: {{.runtime_name}}
+              annotations:
+                scheduling.volcano.sh/queue-name: {{.queue_id}}
             spec:
               containers:
                 - name: decode
