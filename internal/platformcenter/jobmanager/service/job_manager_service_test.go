@@ -66,7 +66,7 @@ func setupGRPC() internalpb.JobManagerServiceClient {
 	svc := service.NewJobManagerService(nil)
 	internalpb.RegisterJobManagerServiceServer(grpcServer, svc)
 	//nolint:noctx // test
-	listen, err := net.Listen("tcp", "localhost:8090")
+	listen, err := net.Listen("tcp", "localhost:0")
 	if err != nil {
 		panic(err)
 	}
@@ -74,7 +74,7 @@ func setupGRPC() internalpb.JobManagerServiceClient {
 
 	// return client
 	var jmConn *grpc.ClientConn
-	jmConn, err = grpc.NewClient("localhost:8090", dialOption)
+	jmConn, err = grpc.NewClient(listen.Addr().String(), dialOption)
 	if err != nil {
 		panic(err)
 	}
