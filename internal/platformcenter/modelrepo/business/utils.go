@@ -929,44 +929,6 @@ func isInternalServerError(err error) bool {
 // 配额管理工具函数
 // ============================================================================
 
-// getQuotaOwnerInfoByRevisionID 根据版本ID获取配额管理的拥有者信息
-// 这是一个工具函数，用于确定配额管理中的拥有者类型和ID
-//
-// 参数:
-//   - ctx: 上下文
-//   - modelRepo: 模型仓库接口
-//   - revisionRepo: 版本仓库接口
-//   - db: 数据库连接
-//   - revisionID: 版本ID
-//
-// 返回:
-//   - types.OwnerType: 拥有者类型
-//   - string: 拥有者ID
-//   - string: 项目ID（对于用户级模型）
-//   - error: 查询失败时的错误信息
-func getQuotaOwnerInfoByRevisionID(
-	ctx context.Context,
-	modelRepo repo.ModelRepo,
-	revisionRepo repo.ModelRevisionRepo,
-	db *gorm.DB,
-	revisionID types.UUID,
-) (types.OwnerType, string, string, error) {
-	// 根据版本ID查询版本信息
-	revisionEntity, err := revisionRepo.GetModelRevisionByID(ctx, db, &revisionID)
-	if err != nil {
-		return types.OwnerTypePlatform, "", "", fmt.Errorf("failed to get revision by ID: %w", err)
-	}
-
-	// 根据版本信息查询对应的模型信息
-	modelEntity, err := modelRepo.GetModelByID(ctx, db, &revisionEntity.ModelID)
-	if err != nil {
-		return types.OwnerTypePlatform, "", "", fmt.Errorf("failed to get model by ID: %w", err)
-	}
-
-	// 直接调用 getQuotaOwnerInfoFromModelEntity 函数
-	return getQuotaOwnerInfoFromModelEntity(modelEntity)
-}
-
 // getQuotaOwnerInfoFromModelEntity 根据模型实体确定配额管理的拥有者信息
 // 这是一个优化版本，避免重复查询数据库
 //
