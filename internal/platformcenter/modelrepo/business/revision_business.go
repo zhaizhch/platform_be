@@ -142,6 +142,7 @@ func (b *modelRevisionBusiness) validateModelForRevisionCreation(
 	userID int64,
 	currentOrgUUID, currentProjectUUID types.UUID,
 	inManagementMode bool,
+	skipCanCreateCheck bool, // 是否跳过 CanCreateRevision 检查（用于 SHARE import method）
 ) (*domain.ModelEntity, error) {
 	// 需要先获取模型信息来确定共享级别
 	modelEntity, err := b.modelRepo.GetModelByID(ctx, nil, &modelUUID)
@@ -154,15 +155,18 @@ func (b *modelRevisionBusiness) validateModelForRevisionCreation(
 	}
 
 	// 检查模型是否可以创建新版本
-	canCreate, err := CanCreateRevision(modelEntity)
-	if err != nil {
-		return nil, err
-	}
-	if !canCreate {
-		return nil, errors.NewRPCErrorf(
-			codes.ModelRepoRevisionShareNotAllowed,
-			"shared models cannot create new revisions",
-		)
+	// 对于 SHARE import method，跳过此检查（因为这是新模型的第一个版本）
+	if !skipCanCreateCheck {
+		canCreate, err := CanCreateRevision(modelEntity)
+		if err != nil {
+			return nil, err
+		}
+		if !canCreate {
+			return nil, errors.NewRPCErrorf(
+				codes.ModelRepoRevisionShareNotAllowed,
+				"shared models cannot create new revisions",
+			)
+		}
 	}
 
 	// 检查模型是否属于当前组织或项目
@@ -346,6 +350,89 @@ func (b *modelRevisionBusiness) createModelRevision(
 		modelSize = *req.Revision.UploadEstimatedSize
 		logger.Infof("Using estimated size for manual upload: revisionID=%s, size=%d bytes (%.2f MB)",
 			revisionEntity.ID.String(), modelSize, float64(modelSize)/(1024*1024))
+
+	case types.ImportMethodShare:
+		// SHARE 方式从源版本获取 total size 和 source id
+		// 从 ExtraInfo 中获取源版本ID
+		sourceRevisionIDStr, ok := req.Revision.ExtraInfo["source_revision_id"].(string)
+		if !ok || sourceRevisionIDStr == "" {
+			return nil, errors.NewRPCErrorf(
+				codes.InvalidArguments,
+				"source_revision_id is required in extra_info for share method",
+			)
+		}
+		sourceRevisionID, parseErr := types.ParseUUID(sourceRevisionIDStr)
+		if parseErr != nil {
+			return nil, errors.NewRPCErrorf(
+				codes.InvalidArguments,
+				"invalid source_revision_id format: %v",
+				parseErr,
+			)
+		}
+
+		// 获取源版本信息
+		sourceRevision, getSourceErr := b.revisionRepo.GetModelRevisionByID(ctx, tx, &sourceRevisionID)
+		if getSourceErr != nil {
+			if stderrors.Is(getSourceErr, domain.ErrEntityNotFound) {
+				return nil, errors.NewRPCErrorf(
+					codes.ModelRepoRevisionNotFound,
+					"source revision not found: %s",
+					sourceRevisionIDStr,
+				)
+			}
+			return nil, errors.NewRPCErrorf(
+				codes.ModelRepoFailOnDBOperations,
+				"failed to get source revision: %v",
+				getSourceErr,
+			)
+		}
+
+		// 验证源版本必须有 SourceID
+		if sourceRevision.SourceID == nil {
+			return nil, errors.NewRPCErrorf(
+				codes.InvalidArguments,
+				"source revision must have source_id for share method",
+			)
+		}
+
+		// 从源版本获取 total size
+		if sourceRevision.TotalSize <= 0 {
+			return nil, errors.NewRPCErrorf(
+				codes.InvalidArguments,
+				"source revision has invalid total size: %d",
+				sourceRevision.TotalSize,
+			)
+		}
+		modelSize = sourceRevision.TotalSize
+
+		// 将 SourceID 添加到 ExtraInfo（如果还没有的话，ShareModelRevision 中应该已经设置了）
+		// 供 callWorkerOrTicketSystem 使用
+		if req.Revision.ExtraInfo == nil {
+			req.Revision.ExtraInfo = make(map[string]interface{})
+		}
+		// 如果 source_id 还没有设置，则设置它（正常情况下 ShareModelRevision 已经设置了）
+		if _, exists := req.Revision.ExtraInfo["source_id"]; !exists {
+			if sourceRevision.SourceID != nil {
+				req.Revision.ExtraInfo["source_id"] = sourceRevision.SourceID.String()
+				logger.Debugf("SourceID not found in ExtraInfo, setting it from source revision: sourceID=%s",
+					sourceRevision.SourceID.String())
+			} else {
+				// 这不应该发生，因为 ShareModelRevision 已经验证过
+				return nil, errors.NewRPCErrorf(
+					codes.InvalidArguments,
+					"source_id is missing in extra_info and source revision has no source_id",
+				)
+			}
+		}
+
+		logger.Infof(
+			"Using source revision total size for share: revisionID=%s, sourceRevisionID=%s, sourceID=%s, size=%d bytes (%.2f MB)",
+			revisionEntity.ID.String(),
+			sourceRevisionIDStr,
+			sourceRevision.SourceID.String(),
+			modelSize,
+			float64(modelSize)/(1024*1024),
+		)
 	}
 
 	// 2. 设置 revision 的 TotalSize
@@ -506,6 +593,10 @@ func (b *modelRevisionBusiness) CreateModelRevision(
 		inManagementMode = header.Context.GetInManagementMode()
 	}
 
+	// 对于 SHARE import method，跳过 CanCreateRevision 检查
+	// 因为这是通过分享创建的新模型的第一个版本，应该允许创建
+	skipCanCreateCheck := req.Revision != nil && req.Revision.ImportMethod == types.ImportMethodShare
+
 	// 调用权限验证函数，确保所有必要的检查都被执行
 	validatedModelEntity, validationErr := b.validateModelForRevisionCreation(
 		ctx,
@@ -514,6 +605,7 @@ func (b *modelRevisionBusiness) CreateModelRevision(
 		currentOrgUUID,
 		currentProjectUUID,
 		inManagementMode,
+		skipCanCreateCheck, // 传递跳过检查标志
 	)
 	if validationErr != nil {
 		return nil, validationErr
@@ -1660,6 +1752,93 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 		}
 	}
 
+	// 在开启事务之前，先获取源版本信息以检查配额
+	// 这样可以避免在事务内调用外部服务，如果配额不足可以直接返回错误
+	sourceModelID, parseModelUUIDErr := types.ParseUUID(req.ModelID)
+	if parseModelUUIDErr != nil {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid model id: %v", parseModelUUIDErr)
+	}
+	sourceRevisionID, parseRevisionUUIDErr := types.ParseUUID(req.RevisionID)
+	if parseRevisionUUIDErr != nil {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid revision id: %v", parseRevisionUUIDErr)
+	}
+
+	// 获取源版本信息以获取大小（用于配额检查）
+	sourceRevisionForQuota, getSourceRevisionErr := b.revisionRepo.GetModelRevisionByID(ctx, b.db, &sourceRevisionID)
+	if getSourceRevisionErr != nil {
+		if stderrors.Is(getSourceRevisionErr, domain.ErrEntityNotFound) {
+			return nil, errors.NewRPCErrorf(codes.ModelRepoRevisionNotFound, "source revision not found")
+		}
+		return nil, errors.NewRPCErrorf(
+			codes.ModelRepoFailOnDBOperations,
+			"failed to get source revision: %v",
+			getSourceRevisionErr,
+		)
+	}
+
+	// 检查目标区域的存储配额是否充足（在事务外进行，避免在事务内调用外部服务）
+	if b.quotaClient != nil {
+		// 根据分享范围获取配额拥有者信息
+		ownerType, ownerID, projectID, quotaOwnerErr := getQuotaOwnerInfoFromShareScope(req.ShareScope, req.ScopeID)
+		if quotaOwnerErr != nil {
+			return nil, errors.NewRPCErrorf(
+				codes.ModelRepoRevisionShareFailed,
+				"failed to get quota owner info: %v",
+				quotaOwnerErr,
+			)
+		}
+
+		// 生成临时版本ID用于配额检查（实际创建时会生成新的ID）
+		tempRevisionID, tempIDErr := types.NewRandomUUID()
+		if tempIDErr != nil {
+			return nil, errors.NewRPCErrorf(
+				codes.UnknownInternalError,
+				"failed to generate temporary revision id for quota check: %v",
+				tempIDErr,
+			)
+		}
+
+		// 检查目标区域的存储配额是否充足
+		trace.GetLogger(ctx).
+			Infof("Checking storage quota for share: ownerType=%v, ownerID=%s, projectID=%s, size=%d bytes (%.2f MB)",
+				ownerType, ownerID, projectID, sourceRevisionForQuota.TotalSize, float64(sourceRevisionForQuota.TotalSize)/(1024*1024))
+
+		quotaSufficient, quotaCheckErr := b.quotaClient.CheckStorageQuota(
+			ctx,
+			ownerType,
+			ownerID,
+			projectID,
+			"model",
+			tempRevisionID,
+			sourceRevisionForQuota.TotalSize,
+		)
+		if quotaCheckErr != nil {
+			// 配额检查失败应该直接返回错误，不跳过
+			// 配额检查是资源管理的关键环节，如果无法验证配额，操作应该失败
+			// 这符合 Fail-Fast 原则，避免在配额服务不可用时继续执行可能导致资源泄漏的操作
+			return nil, errors.NewRPCErrorf(
+				codes.ModelRepoRevisionShareFailed,
+				"failed to check storage quota: %v",
+				quotaCheckErr,
+			)
+		}
+		if !quotaSufficient {
+			trace.GetLogger(ctx).
+				Warnf("Insufficient storage quota for share: ownerType=%v, ownerID=%s, projectID=%s, required=%d bytes (%.2f MB), sourceRevisionID=%s",
+					ownerType, ownerID, projectID, sourceRevisionForQuota.TotalSize, float64(sourceRevisionForQuota.TotalSize)/(1024*1024), sourceRevisionID.String())
+			return nil, errors.NewRPCErrorf(
+				codes.QuotaNotEnough,
+				"insufficient storage quota in target region for sharing model, required: %d bytes (%.2f MB)",
+				sourceRevisionForQuota.TotalSize,
+				float64(sourceRevisionForQuota.TotalSize)/(1024*1024),
+			)
+		}
+
+		trace.GetLogger(ctx).
+			Infof("Storage quota check passed for share: ownerType=%v, ownerID=%s, size=%d bytes",
+				ownerType, ownerID, sourceRevisionForQuota.TotalSize)
+	}
+
 	// 开启事务
 	tx := b.db.Begin()
 	if tx.Error != nil {
@@ -1672,17 +1851,8 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 		}
 	}()
 
-	// 1. 获取源模型和版本信息
-	sourceModelID, parseModelUUIDErr := types.ParseUUID(req.ModelID)
-	if parseModelUUIDErr != nil {
-		tx.Rollback()
-		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid model id: %v", parseModelUUIDErr)
-	}
-	sourceRevisionID, parseRevisionUUIDErr := types.ParseUUID(req.RevisionID)
-	if parseRevisionUUIDErr != nil {
-		tx.Rollback()
-		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid revision id: %v", parseRevisionUUIDErr)
-	}
+	// 1. 获取源模型和版本信息（在事务内再次获取，确保数据一致性）
+	// 注意：sourceModelID 和 sourceRevisionID 已在事务外解析，这里直接使用
 
 	// 获取源模型信息
 	sourceModel, getSourceModelErr := b.modelRepo.GetModelByID(ctx, tx, &sourceModelID)
@@ -1698,7 +1868,7 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 		)
 	}
 
-	// 获取源版本信息
+	// 获取源版本信息（在事务内再次获取，确保数据一致性）
 	sourceRevision, getSourceRevisionErr := b.revisionRepo.GetModelRevisionByID(ctx, tx, &sourceRevisionID)
 	if getSourceRevisionErr != nil {
 		tx.Rollback()
@@ -1739,12 +1909,27 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 	}
 
 	// 验证版本状态 - 只有available状态的版本才能分享
+	// 注意：在事务内再次验证，确保源版本状态在配额检查后没有改变
 	if sourceRevision.State != string(types.RevisionStateAvailable) {
 		tx.Rollback()
+		trace.GetLogger(ctx).
+			Warnf("Source revision state changed after quota check: revisionID=%s, expectedState=AVAILABLE, actualState=%s",
+				sourceRevisionID.String(), sourceRevision.State)
 		return nil, errors.NewRPCErrorf(
 			codes.InvalidArguments,
 			"only available revisions can be shared, current revision state is %s",
 			sourceRevision.State,
+		)
+	}
+
+	// 验证源版本必须有 SourceID（用于创建软链接）
+	if sourceRevision.SourceID == nil {
+		tx.Rollback()
+		trace.GetLogger(ctx).Errorf("Source revision missing source_id: revisionID=%s", sourceRevisionID.String())
+		return nil, errors.NewRPCErrorf(
+			codes.InvalidArguments,
+			"source revision must have source_id for share method, revisionID=%s",
+			sourceRevisionID.String(),
 		)
 	}
 
@@ -1823,25 +2008,6 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 		readme = *newModelInfo.Readme
 	}
 
-	// 根据分享范围预先设置OwnerType
-	var ownerType api.OwnerType
-	switch req.ShareScope {
-	case types.OrganizationLevel:
-		ownerType = types.OwnerTypeOrganization
-	case types.ProjectLevel:
-		ownerType = types.OwnerTypeProject
-	case types.PlatformLevel:
-		ownerType = types.OwnerTypePlatform
-	default:
-		// 不支持的分享范围，这里不应该到达
-		tx.Rollback()
-		return nil, errors.NewRPCErrorf(
-			codes.ModelRepoRevisionShareScopeInvalid,
-			"unsupported share scope: %s",
-			req.ShareScope,
-		)
-	}
-
 	newModel := &api.Model{
 		Name:        newModelInfo.Name,
 		Type:        newModelInfo.Type,
@@ -1849,12 +2015,11 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 		Language:    newModelInfo.Language,
 		Frameworks:  newModelInfo.Frameworks,
 		Description: newModelInfo.Description,
-		State:       types.ModelStateAvailable, // 分享模型初始状态为AVAILABLE
+		State:       types.ModelStateCreated, // 分享模型初始状态为CREATED，后续会根据版本状态更新
 		Builtin:     false,
 		Recommended: false,
 		CreatorID:   sourceModelAPI.CreatorID, // 从源模型复制创建者ID
-		ClusterID:   &platformEntityIDStr,
-		OwnerType:   ownerType, // 设置OwnerType字段
+		ClusterID:   &platformEntityIDStr,     // ToEntity 会自动转换 ClusterID
 		// 分享模型的OwnerID应该为空（共享模型没有个人拥有者）
 		// OwnerID: nil, // 共享模型没有个人拥有者
 		SourceWebsite: newModelInfo.SourceWebsite,
@@ -1865,6 +2030,7 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 	}
 
 	// 转换为Domain实体并创建新模型
+	// 注意：ToEntity 不会转换 OwnerType 字段，需要在转换后单独设置
 	newModelEntity, convertModelEntityErr := b.modelMapper.ToEntity(newModel)
 	if convertModelEntityErr != nil {
 		tx.Rollback()
@@ -1874,9 +2040,6 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 			convertModelEntityErr,
 		)
 	}
-
-	// 设置ClusterID - 分享模型需要设置集群ID
-	newModelEntity.ClusterID = &platformEntityID
 
 	// 验证新模型的Specs - 确保分享后的模型规格信息有效
 	trace.GetLogger(ctx).
@@ -1934,6 +2097,8 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 		if uniquenessErr := HandleModelNameUniquenessError(createModelErr, newModelEntity.Name); uniquenessErr != nil {
 			return nil, uniquenessErr
 		}
+		trace.GetLogger(ctx).Errorf("Failed to create model for share: modelName=%s, shareScope=%s, error=%v",
+			newModelEntity.Name, req.ShareScope, createModelErr)
 		return nil, errors.NewRPCErrorf(
 			codes.ModelRepoModelCreateFailed,
 			"failed to create new model: %v",
@@ -1941,82 +2106,15 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 		)
 	}
 
-	// 3. 创建新版本（复制源版本）
-	newRevisionID, generateRevisionIDErr := types.NewRandomUUID()
-	if generateRevisionIDErr != nil {
-		tx.Rollback()
-		return nil, errors.NewRPCErrorf(
-			codes.UnknownInternalError,
-			"failed to generate revision id: %v",
-			generateRevisionIDErr,
-		)
-	}
+	trace.GetLogger(ctx).
+		Infof("Model created successfully for share: modelID=%s, modelName=%s, shareScope=%s, sourceModelID=%s, sourceRevisionID=%s",
+			createdModel.ID.String(),
+			createdModel.Name, req.ShareScope, sourceModelID.String(), sourceRevisionID.String())
 
-	// 获取当前时间作为创建时间
-	now := time.Now()
-
-	// 复制源版本信息，确保所有字段都被正确设置
-	newRevision := &domain.ModelRevisionEntity{
-		BaseModel: types.BaseModel{
-			ID:        newRevisionID,
-			CreatedAt: now, // 使用当前时间作为创建时间
-			UpdatedAt: now, // 使用当前时间作为更新时间
-		},
-		// 基本信息字段（必填）
-		ModelID:     createdModel.ID,
-		Name:        sourceRevision.Name,
-		Description: sourceRevision.Description,
-
-		// 时间和状态字段
-		AvailableAt: &now, // 分享模型版本创建时立即可用
-		State:       sourceRevision.State,
-
-		// 导入相关字段（必填）
-		ImportMethod: sourceRevision.ImportMethod,
-		SourceID:     sourceRevision.SourceID,
-
-		// 路径相关字段（可选）
-		FileMountPath:     sourceRevision.FileMountPath,
-		SaveAsStoragePath: sourceRevision.SaveAsStoragePath,
-
-		// 文件和存储字段（必填）
-		Readme:    sourceRevision.Readme,
-		Files:     sourceRevision.Files,
-		TotalSize: sourceRevision.TotalSize, // 复制源版本的TotalSize
-
-		// 上传相关字段（可选）
-		UploadEstimatedSize: sourceRevision.UploadEstimatedSize,
-		UploadModelID:       sourceRevision.UploadModelID,
-
-		// JSON存储字段
-		ExtraInfo: sourceRevision.ExtraInfo,
-	}
-
-	// 如果请求中指定了新的版本名称或描述，使用新的值
-	if req.RevisionName != nil {
-		newRevision.Name = *req.RevisionName
-		// 验证新版本名称在目标模型中的唯一性
-		if err := validateRevisionNameUniqueness(ctx, b.revisionRepo, b.db, createdModel.ID, newRevision.Name); err != nil {
-			tx.Rollback()
-			return nil, err
-		}
-	}
-	if req.RevisionDescription != nil {
-		newRevision.Description = req.RevisionDescription
-	}
-
-	createdRevision, createRevisionErr := b.revisionRepo.CreateModelRevision(ctx, tx, newRevision)
-	if createRevisionErr != nil {
-		tx.Rollback()
-		return nil, errors.NewRPCErrorf(
-			codes.ModelRepoRevisionShareFailed,
-			"failed to create new revision: %v",
-			createRevisionErr,
-		)
-	}
-
-	// 提交事务
+	// 提交事务（模型创建完成）
 	if commitTransactionErr := tx.Commit().Error; commitTransactionErr != nil {
+		trace.GetLogger(ctx).Errorf("Failed to commit transaction after model creation: modelID=%s, error=%v",
+			createdModel.ID.String(), commitTransactionErr)
 		return nil, errors.NewRPCErrorf(
 			codes.UnknownInternalError,
 			"failed to commit transaction: %v",
@@ -2024,9 +2122,106 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 		)
 	}
 
+	// 3. 调用 CreateModelRevision 创建版本（复用创建版本的逻辑）
+	// 构建 RevisionInfo，使用 SHARE import method，从源版本获取 total size
+	revisionName := sourceRevision.Name
+	if req.RevisionName != nil {
+		revisionName = *req.RevisionName
+	}
+	revisionDescription := sourceRevision.Description
+	if req.RevisionDescription != nil {
+		revisionDescription = req.RevisionDescription
+	}
+
+	// 通过 ExtraInfo 传递源版本ID和SourceID，供 worker 使用
+	extraInfo := make(map[string]interface{})
+	if len(sourceRevision.ExtraInfo) > 0 {
+		// 解析源版本的 ExtraInfo（JSON bytes）
+		if err := json.Unmarshal(sourceRevision.ExtraInfo, &extraInfo); err != nil {
+			trace.GetLogger(ctx).Warnf("Failed to unmarshal source revision ExtraInfo, using empty map: %v", err)
+			extraInfo = make(map[string]interface{})
+		}
+	}
+	// 添加源版本ID和SourceID到 ExtraInfo（避免在 createModelRevision 中再次查询源版本）
+	extraInfo["source_revision_id"] = sourceRevisionID.String()
+	if sourceRevision.SourceID != nil {
+		extraInfo["source_id"] = sourceRevision.SourceID.String()
+		trace.GetLogger(ctx).Infof("Added source_id to ExtraInfo for share: sourceRevisionID=%s, sourceID=%s",
+			sourceRevisionID.String(), sourceRevision.SourceID.String())
+	} else {
+		// 这不应该发生，因为前面已经验证过
+		trace.GetLogger(ctx).Errorf("Source revision SourceID is nil after validation: revisionID=%s",
+			sourceRevisionID.String())
+		return nil, errors.NewRPCErrorf(
+			codes.InvalidArguments,
+			"source revision source_id is nil after validation, this should not happen",
+		)
+	}
+
+	revisionInfo := &api.RevisionInfo{
+		Name:         revisionName,
+		Description:  revisionDescription,
+		ImportMethod: types.ImportMethodShare, // 使用 SHARE import method
+		Readme:       &sourceRevision.Readme,
+		ExtraInfo:    extraInfo,
+		// TotalSize 会在 CreateModelRevision 中从源版本获取（SHARE 模式特殊处理）
+	}
+
+	// 构建 CreateModelRevisionRequest
+	createRevisionReq := &api.CreateModelRevisionRequest{
+		ModelID:  createdModel.ID.String(),
+		Revision: revisionInfo,
+	}
+
+	// 调用 CreateModelRevision 创建版本（会处理配额扣减和 worker 调用）
+	// 注意：配额已在事务外检查过，这里会实际扣减配额
+	trace.GetLogger(ctx).Infof("Creating revision for shared model: modelID=%s, sourceRevisionID=%s, sourceID=%s",
+		createdModel.ID.String(), sourceRevisionID.String(), sourceRevision.SourceID.String())
+	createRevisionResp, createRevisionErr := b.CreateModelRevision(ctx, createRevisionReq)
+	if createRevisionErr != nil {
+		// 版本创建失败，需要删除已创建的模型
+		logger := trace.GetLogger(ctx)
+		logger.Errorf(
+			"Failed to create revision after model creation: modelID=%s, sourceRevisionID=%s, error=%v, deleting model",
+			createdModel.ID.String(),
+			sourceRevisionID.String(),
+			createRevisionErr,
+		)
+
+		// 在事务中删除 model（不需要权限验证，因为这是内部清理操作）
+		deleteErr := b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			if deleteModelErr := b.modelRepo.DeleteModel(ctx, tx, &createdModel.ID); deleteModelErr != nil {
+				logger.Errorw("Failed to delete model after revision creation failure, model will be orphaned",
+					"model_id", createdModel.ID.String(),
+					"model_name", createdModel.Name,
+					"share_scope", req.ShareScope,
+					"error", deleteModelErr)
+				// TODO: 记录到错误恢复机制，后续清理孤立模型
+				// 注意：孤立模型不会占用配额（因为没有 revision），但会在数据库中留下记录
+				return deleteModelErr
+			}
+			logger.Infof("Model deleted after revision creation failure: modelID=%s", createdModel.ID.String())
+			return nil
+		})
+		if deleteErr != nil {
+			logger.Errorw(
+				"Failed to delete model in transaction after revision creation failure, model may be orphaned",
+				"model_id",
+				createdModel.ID.String(),
+				"error",
+				deleteErr,
+			)
+		}
+		return nil, createRevisionErr
+	}
+
+	trace.GetLogger(ctx).
+		Infof("Share model completed successfully: newModelID=%s, newRevisionID=%s, sourceModelID=%s, sourceRevisionID=%s",
+			createdModel.ID.String(), createRevisionResp.RevisionID, sourceModelID.String(), sourceRevisionID.String())
+
 	return &api.ShareModelRevisionResponse{
 		NewModelID:    createdModel.ID.String(),
-		NewRevisionID: createdRevision.ID.String(),
+		NewRevisionID: createRevisionResp.RevisionID,
 	}, nil
 }
 
@@ -3664,6 +3859,45 @@ func (b *modelRevisionBusiness) callWorkerOrTicketSystem(
 		}
 
 		logger.Infof("Worker CopyModel called successfully: revisionID=%s", revisionID.String())
+		return &ImportMethodResult{ActualSize: modelSize}, nil
+
+	case types.ImportMethodShare:
+		// 调用 worker 启动分享任务
+		// 从 ExtraInfo 中获取源版本的 SourceID（在 createModelRevision 中已设置）
+		sourceIDStr, ok := req.Revision.ExtraInfo["source_id"].(string)
+		if !ok || sourceIDStr == "" {
+			return nil, errors.NewRPCErrorf(
+				codes.InvalidArguments,
+				"source_id is required in extra_info for share method (should be set in createModelRevision)",
+			)
+		}
+		sourceID, parseSourceIDErr := types.ParseUUID(sourceIDStr)
+		if parseSourceIDErr != nil {
+			return nil, errors.NewRPCErrorf(
+				codes.InvalidArguments,
+				"invalid source_id format: %v",
+				parseSourceIDErr,
+			)
+		}
+
+		// 调用 worker 的 ShareModel 方法，传入源版本的 SourceID
+		// 注意：worker 接口参数名是 sourceRevisionID，但实际传入的是 sourceID
+		// 这是为了保持接口一致性，worker 内部会使用这个 ID 作为 source ID
+		err := b.workerClient.ShareModel(
+			ctx,
+			header,
+			&modelID,
+			&revisionID,
+			&sourceID, // 传入源版本的 SourceID
+		)
+		if err != nil {
+			logger.Errorf("Failed to call worker ShareModel: revisionID=%s, sourceID=%s, error=%v",
+				revisionID.String(), sourceIDStr, err)
+			return nil, err
+		}
+
+		logger.Infof("Worker ShareModel called successfully: revisionID=%s, sourceID=%s",
+			revisionID.String(), sourceIDStr)
 		return &ImportMethodResult{ActualSize: modelSize}, nil
 
 	default:

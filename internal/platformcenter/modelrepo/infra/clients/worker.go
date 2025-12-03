@@ -318,6 +318,47 @@ func (c *workerClient) GetLocalModelSize(
 	return response.TotalSize, nil
 }
 
+// ShareModel 分享模型版本
+// 用于share模式，调用worker创建软链接，将源版本的source id关联到新版本
+// Worker 会：
+// - 创建 file_mount_path 的软链接指向源版本 source id 对应的 file_storage_path
+// - 将 source id 填入 revision 表的 source_id 字段
+// - 根据 source 的状态更新版本和模型的状态
+func (c *workerClient) ShareModel(
+	ctx context.Context,
+	header *common.Header,
+	modelID, revisionID *types.UUID,
+	sourceID *types.UUID,
+) error {
+	// 构建请求体
+	requestBody := map[string]interface{}{
+		"source_id": sourceID.String(),
+	}
+
+	jsonData, err := json.Marshal(requestBody)
+	if err != nil {
+		return fmt.Errorf("failed to marshal request data: %w", err)
+	}
+
+	// 构建请求URL
+	requestURL := fmt.Sprintf("%s/internalapi/v2/models/%s/revisions/%s/share",
+		c.baseURL, modelID.String(), revisionID.String())
+
+	// 使用通用函数执行POST请求
+	successLogMsg := fmt.Sprintf("Share model task created successfully: modelID=%s, revisionID=%s, sourceID=%s",
+		modelID.String(), revisionID.String(), sourceID.String())
+	_, err = c.doRequest(
+		ctx,
+		http.MethodPost,
+		requestURL,
+		bytes.NewBuffer(jsonData),
+		header,
+		"application/json",
+		successLogMsg,
+	)
+	return err
+}
+
 // DeleteRevision 删除模型版本
 // 调用worker服务删除指定模型版本，Worker 负责文件系统清理：
 // - 停止作业（如果有）：如果 revision 有正在运行的下载/复制任务，必须停止

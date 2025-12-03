@@ -74,6 +74,19 @@ func (f *fakeWorkerClient) GetLocalModelSize(
 	return DefaultLocalModelSize, nil
 }
 
+// ShareModel 在测试环境中模拟分享模型版本
+func (f *fakeWorkerClient) ShareModel(
+	ctx context.Context,
+	_ *common.Header,
+	modelID, revisionID *types.UUID,
+	sourceID *types.UUID,
+) error {
+	logger := trace.GetLogger(ctx)
+	logger.Debugf("[FAKE] ShareModel called: modelID=%s, revisionID=%s, sourceID=%s",
+		modelID.String(), revisionID.String(), sourceID.String())
+	return nil
+}
+
 // DeleteRevision 在测试环境中模拟删除模型版本
 func (f *fakeWorkerClient) DeleteRevision(
 	ctx context.Context,

@@ -78,6 +78,27 @@ type WorkerClient interface {
 		sourcePath string,
 	) (int64, error)
 
+	// ShareModel 分享模型版本
+	// 用于share模式，调用worker创建软链接，将源版本的source id关联到新版本
+	// Worker 会：
+	// - 创建 file_mount_path 的软链接指向源版本 source id 对应的 file_storage_path
+	// - 将 source id 填入 revision 表的 source_id 字段
+	// - 根据 source 的状态更新版本和模型的状态
+	// 参数:
+	//   - ctx: 上下文
+	//   - header: 请求头信息
+	//   - modelID: 新模型ID
+	//   - revisionID: 新版本ID
+	//   - sourceID: 源版本的 SourceID（用于创建软链接和关联）
+	// 返回:
+	//   - error: 错误信息，如果成功则为nil
+	ShareModel(
+		ctx context.Context,
+		header *common.Header,
+		modelID, revisionID *types.UUID,
+		sourceID *types.UUID,
+	) error
+
 	// DeleteRevision 调用worker服务删除模型版本
 	// Worker 负责文件系统清理，包括：
 	// - 停止作业（如果有）：如果 revision 有正在运行的下载/复制任务，必须停止
