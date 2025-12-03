@@ -1,0 +1,36 @@
+name: ReportdbClient
+kind: pgsql-db
+meta:
+  dbname: platform_be_test
+  schema: database/reportdb/schema
+  init: database/reportdb/init
+  testdata: database/reportdb/testdata
+  pgsqld:
+    username: ${ReportdbServer:meta.username}
+    password: ${ReportdbServer:meta.password}
+    hostname: ${ReportdbServer:meta.hostname}
+    port: ${ReportdbServer:meta.port}
+
+exposes:
+  client-conf:
+    kind: yaml-file
+    path: configs/pgsql/reportdb.yaml
+    content:
+      reportdb:
+        master:
+          host: ${ReportdbServer:meta.hostname}
+          port: ${ReportdbServer:meta.port}
+          user: ${ReportdbServer:meta.username}
+          password: ${ReportdbServer:meta.password}
+          dbname: ${meta.dbname}
+          maxOpenConns: 20
+          maxIdleConns: 2
+          connMaxLifetime: 10m
+          debug: true
+          logSql: true
+
+localfvt:
+  scope: session
+  patches:
+    - action: append-uid
+      target: meta.dbname

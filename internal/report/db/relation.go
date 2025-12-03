@@ -25,7 +25,7 @@ func From[T any](dbs ...*gorm.DB) *Relation[T] {
 	if len(dbs) > 0 {
 		db = dbs[0]
 	} else {
-		db = Prime()
+		db = Primary()
 	}
 	var table string
 	statement := (&gorm.Statement{DB: db})

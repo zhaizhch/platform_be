@@ -22,8 +22,8 @@ func (*ReportService) UsagesLatest(_ context.Context, req *pb.Latest_Request) (*
 	if ok, err := authorized(req.Header, req.ScopeId); !ok {
 		return nil, err
 	}
-	now := model.Usages().Order("created_at DESC").Pick1("created_at").(time.Time)
 	only := []string{"scope_id", "machine_id", "priority_id"}
+	now := model.Usages().Where(params(req, only...)).Order("created_at DESC").Pick1("created_at").(time.Time)
 	sums := helper.Map(factCols, func(i int) string { return "sum(" + factCols[i] + ") " + factCols[i] })
 	usages, err := model.Usages().Wherekv("created_at", now).Where(params(req, only...)).Select(sums).Takes()
 	if err != nil {
@@ -123,10 +123,6 @@ var queryNames = []string{
 	"mem_size",
 	"gpu_num",
 	"gpu_mem_size",
-	"used_cpu_core_num",
-	"used_mem_size",
-	"used_gpu_num",
-	"used_gpu_mem_size",
 }
 
 var queryKinds = []string{

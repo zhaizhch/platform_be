@@ -23,15 +23,15 @@ func authorized(header *pb.Header, scopeID *int32) (bool, error) {
 	if scope == nil {
 		return false, errors.NewRPCError(codes.PermissionDenied, "the scope ID is required")
 	}
-	userID := header.GetUser().GetId()
 	orgUnit := scope.OrgUnit()
 	if orgUnit == nil {
 		return false, errors.NewRPCError(codes.PermissionDenied, "the scope is unknown")
 	}
+	userID := header.GetUser().GetId()
 	ids := []int64{api.PermissionIDMap[api.PermissionViewAnalytics]}
 	items := []internalapi.VerifyPermissionItem{{OrgUnit: *orgUnit, PermissionIDs: ids}}
 	mode := header.GetContext().GetInManagementMode()
-	ok, _, err := internalapi.VerifyPermissions(db.Prime(), userID, items, mode, false)
+	ok, _, err := internalapi.VerifyPermissions(db.Primary(), userID, items, mode, false)
 	return ok, err
 }
 
