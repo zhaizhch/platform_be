@@ -599,7 +599,8 @@ func (h *BatchHandler) CreateBatchJob(
 		return nil, dealManagerError(err)
 	}
 	// 5 调用JM创建任务 如成功 更新状态为Start
-	if _, err := external.CreateTrainingJob(ctx, req, batchJobEntity, h.jmClient); err != nil {
+	if _, err := external.CreateTrainingJob(ctx, req, batchJobEntity, h.jmClient,
+		commonpb.WorkloadType_BATCH_INFER); err != nil {
 		zap.S().Errorf("submit job failed: %v", err)
 		// 6 返回成功
 		batchJobEntity.Status = int32(types.Failed)

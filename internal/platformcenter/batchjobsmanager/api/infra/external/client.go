@@ -22,8 +22,9 @@ func CreateTrainingJob(ctx context.Context,
 	req *pb.CreateBatchJobRequest,
 	batchJobEntity *entity.BatchJobsEntity,
 	jobManagerClient pbjob.JobManagerServiceClient,
+	workLoadType pbcommon.WorkloadType,
 ) (*pbjob.CreateJobResponse, error) {
-	JobSpec, jobMeta := buildTrainingJobSpecAndMeta(req, batchJobEntity)
+	JobSpec, jobMeta := buildTrainingJobSpecAndMeta(req, batchJobEntity, workLoadType)
 	resp, err := jobManagerClient.CreateJob(
 		ctx,
 		&pbjob.CreateJobRequest{
@@ -47,6 +48,7 @@ func CreateTrainingJob(ctx context.Context,
 // buildTrainingJobSpec 构建任务
 func buildTrainingJobSpecAndMeta(req *pb.CreateBatchJobRequest,
 	trainEntity *entity.BatchJobsEntity,
+	workloadType pbcommon.WorkloadType,
 ) (*pbjob.JobSpec, *pbjob.JobMeta) {
 	resourceList := make([]*pbjob.VersionedResource, 0)
 	for _, dataset := range req.GetDatasetsConfig() {
@@ -67,7 +69,7 @@ func buildTrainingJobSpecAndMeta(req *pb.CreateBatchJobRequest,
 
 	jobMeta := &pbjob.JobMeta{
 		Id:             trainEntity.JobID.String(),
-		WorkloadType:   pbcommon.WorkloadType_TRAINING,
+		WorkloadType:   workloadType,
 		WorkloadId:     trainEntity.JobID.String(),
 		Priority:       req.GetRuntimeConfig().GetPriority(),
 		OwnerId:        trainEntity.UserID,

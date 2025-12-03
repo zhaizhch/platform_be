@@ -181,20 +181,18 @@ func TestBuildResources(t *testing.T) {
 		assert.Equal(t, expectedMemory, container.Resources.Requests[corev1.ResourceMemory])
 		assert.Equal(t, expectedMemory, container.Resources.Limits[corev1.ResourceMemory])
 
-		// Check GPU core resources
-		expectedGPUCore := resource.MustParse("2")
+		// Check GPU core resources - ILUVATAR GPU cores should be multiplied by 100
+		expectedGPUCore := resource.MustParse("200")
 		gpuCoreResourceName := corev1.ResourceName("iluvatar.ai/BI-V150.vCore")
 		assert.Equal(t, expectedGPUCore, container.Resources.Requests[gpuCoreResourceName])
 		assert.Equal(t, expectedGPUCore, container.Resources.Limits[gpuCoreResourceName])
 
 		// Check GPU memory resources - each device gets its own memory allocation
-		// When DeviceMemUnitMib > 0 and DeviceMemResourceName is not empty, only GPU core resources are set
-		// GPU memory resources are only set in the else branch
+		// When DeviceMemUnitMib > 0 and DeviceMemResourceName is not empty, GPU memory resources should be set
+		expectedGPUMem := resource.MustParse("131072") // 2 (accelerator count) * 64 * 1024 (MiB)
 		gpuMemResourceName := corev1.ResourceName("iluvatar.ai/BI-V150.vMem")
-		_, gpuMemRequestExists := container.Resources.Requests[gpuMemResourceName]
-		_, gpuMemLimitExists := container.Resources.Limits[gpuMemResourceName]
-		assert.False(t, gpuMemRequestExists, "GPU memory request should not exist in this case")
-		assert.False(t, gpuMemLimitExists, "GPU memory limit should not exist in this case")
+		assert.Equal(t, expectedGPUMem, container.Resources.Requests[gpuMemResourceName])
+		assert.Equal(t, expectedGPUMem, container.Resources.Limits[gpuMemResourceName])
 	})
 }
 

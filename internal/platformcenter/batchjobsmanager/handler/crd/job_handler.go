@@ -5,11 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/hierarchy"
 	crdCommnon "gitlab.bjuci.io/platform-be/internal/common/offlinejob/crd"
-	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/data"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/entity"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/batchmanager"
@@ -36,6 +36,15 @@ func buildModelAndDatasets(jobVolumes *[]corev1.Volume, jobVolumesMounts *[]core
 		zap.S().Error("[Kubeflow Template] Failed to build volume", zap.Error(err))
 		return fmt.Errorf("failed to build volume: %w", err)
 	}
+	// 处理模型挂载路径，去除modelId层级
+	modelPath := filepath.Join(crdCommnon.Sep, hierarchy.WORKSPACE, hierarchy.JobModelPath)
+	for i := range *volumesMounts {
+		if strings.HasPrefix((*volumesMounts)[i].Name, "model-") {
+			// 将/workspace/model/modelId/改为/workspace/model/
+			(*volumesMounts)[i].MountPath = modelPath
+		}
+	}
+
 	*jobVolumes = append(*jobVolumes, *volumes...)
 	*jobVolumesMounts = append(*jobVolumesMounts, *volumesMounts...)
 
@@ -72,7 +81,6 @@ func buildEnv(
 	jobContainer *corev1.Container,
 	req *pb.CreateBatchJobRequest,
 	role string,
-	trainDetail *entity.BatchJobsEntity,
 ) error {
 	if req == nil {
 		zap.S().Error("[Kubeflow Template] req is nil")
@@ -80,7 +88,7 @@ func buildEnv(
 	}
 
 	// 添加任务参数环境变量
-	jobParamsEnvVars, err := buildJobParamsEnvVars(req, trainDetail, role)
+	jobParamsEnvVars, err := buildJobParamsEnvVars(req, role)
 	if err != nil {
 		return err
 	}
@@ -100,7 +108,6 @@ func buildEnv(
 // buildJobParamsEnvVars builds job parameters environment variables for batch jobs
 func buildJobParamsEnvVars(
 	req *pb.CreateBatchJobRequest,
-	trainDetail *entity.BatchJobsEntity,
 	role string,
 ) ([]corev1.EnvVar, error) {
 	var envVars []corev1.EnvVar
@@ -118,7 +125,7 @@ func buildJobParamsEnvVars(
 
 	// 低代码模式
 	if !req.GetIsExpertMode() {
-		base64Str, err := buildDLJobParamsWithBase64(req, trainDetail)
+		base64Str, err := buildDLJobParamsWithBase64(req)
 		if err != nil {
 			zap.S().Error("[Kubeflow Template] Failed to build DL_JOB_PARAMS", zap.Error(err))
 			return nil, fmt.Errorf("failed to build DL_JOB_PARAMS: %w", err)
@@ -143,11 +150,11 @@ func buildJobParamsEnvVars(
 // buildDLJobParamsWithBase64 构建DL_JOB_PARAMS
 func buildDLJobParamsWithBase64(
 	req *pb.CreateBatchJobRequest,
-	batchJob *entity.BatchJobsEntity,
 ) (string, error) {
 	// 构建JSON结构
-	_, _, inputPath, _ := util.ParseStorageURI(batchJob.RunResult.DatasetVersionInfo[0].StoragePath)
-	_, _, outputPath, _ := util.ParseStorageURI(batchJob.RunResult.Location)
+	inputPath := filepath.Join(crdCommnon.Sep, hierarchy.WORKSPACE,
+		hierarchy.JobDatasetsPath, req.GetDatasetsConfig()[0].GetId())
+	outputPath := hierarchy.GenerateContainerPath(hierarchy.UserResult, req.GetHeader().GetUser().GetUsername())
 	params := map[string]any{
 		"input_path":  inputPath,
 		"output_path": outputPath,

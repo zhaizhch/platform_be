@@ -128,24 +128,25 @@ func buildGPUResources(
 		// 添加显存资源（假设默认值）
 		if model.GetResourceDetail().GetDeviceMemUnitMib() > 0 &&
 			model.GetResourceDetail().GetDeviceMemResourceName() != "" {
-			gpuCoreResource := corev1.ResourceName(model.GetResourceDetail().GetAcceleratorResourceName())
-			jobContainer.Resources.Requests[gpuCoreResource] = resource.MustParse(fmt.Sprintf("%d",
-				resources.GetAcceleratorCount()))
-			jobContainer.Resources.Limits[gpuCoreResource] = resource.MustParse(fmt.Sprintf("%d",
-				resources.GetAcceleratorCount()))
-		} else {
-			// iluvatar.ai/BI-V150.vCore: 100
+			// iluvatar.ai/BI-V150.Core: 100
 			gpuCoreResource := corev1.ResourceName(model.GetResourceDetail().GetAcceleratorResourceName())
 			jobContainer.Resources.Requests[gpuCoreResource] = resource.MustParse(fmt.Sprintf("%d",
 				resources.GetAcceleratorCount()*100))
 			jobContainer.Resources.Limits[gpuCoreResource] = resource.MustParse(fmt.Sprintf("%d",
 				resources.GetAcceleratorCount()*100))
-			// iluvatar.ai/BI-V150.vMem: 128
+			// iluvatar.ai/BI-V150.Mem: 128
 			gpuMemResource := corev1.ResourceName(model.GetResourceDetail().GetDeviceMemResourceName())
 			jobContainer.Resources.Requests[gpuMemResource] = resource.MustParse(fmt.Sprintf("%d",
 				int64(resources.GetAcceleratorCount())*model.GetResourceDetail().GetDeviceMemUnitMib()))
 			jobContainer.Resources.Limits[gpuMemResource] = resource.MustParse(fmt.Sprintf("%d",
 				int64(resources.GetAcceleratorCount())*model.GetResourceDetail().GetDeviceMemUnitMib()))
+		} else {
+			gpuCoreResource := corev1.ResourceName(model.GetResourceDetail().GetAcceleratorResourceName())
+			jobContainer.Resources.Requests[gpuCoreResource] = resource.MustParse(fmt.Sprintf("%d",
+				resources.GetAcceleratorCount()))
+			jobContainer.Resources.Limits[gpuCoreResource] = resource.MustParse(fmt.Sprintf("%d",
+				resources.GetAcceleratorCount()))
+
 		}
 	}
 	return nil
