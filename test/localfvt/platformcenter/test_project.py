@@ -457,7 +457,7 @@ class TestProjectManager:
         validate_member_deleted(ctx,header_admin,"organization",organizationID,"guest",True)
 
         # 查询成员类型保留存储
-        status, _, res_body = client.get(f"/api/v2/storage-kept?type=member", headers=header_admin)
+        status, _, res_body = client.get(f"/api/v2/storage-kept?type=member&name=guest", headers=header_admin)
         assert status == 200
         print(f"验证空组织中成员删除后查询成员类型的保留存储成功 {res_body}")
 

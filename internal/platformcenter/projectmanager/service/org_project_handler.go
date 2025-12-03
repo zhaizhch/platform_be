@@ -550,9 +550,9 @@ func (s *PlatformPMService) queryMemberStorageKept(
 			return nil, 0, nil
 		}
 
-		userIDsFiltered = make([]int64, len(usersFiltered))
-		for index, userFiltered := range usersFiltered {
-			userIDsFiltered[index] = userFiltered.ID
+		userIDsFiltered = make([]int64, 0, len(usersFiltered))
+		for userID := range usersFiltered {
+			userIDsFiltered = append(userIDsFiltered, userID)
 		}
 	}
 	relations, total, err := s.pmDBModel.GetMemberRelations(&api.QueryMemberRelationParam{
