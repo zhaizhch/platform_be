@@ -78,7 +78,11 @@ func (ticketRepo *ticketRepo) applyFilters(query *gorm.DB, req *api.ListTicketsP
 
 	// Apply title filter
 	if req.Title != nil && *req.Title != "" {
-		query = query.Where("title LIKE ?", "%"+*req.Title+"%")
+		if id, err := types.ParseUUID(*req.Title); err == nil {
+			query = query.Where("id = ?", id.String())
+		} else {
+			query = query.Where("title LIKE ?", "%"+*req.Title+"%")
+		}
 	}
 
 	// Apply created_at_start filter
