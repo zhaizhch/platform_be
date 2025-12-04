@@ -185,6 +185,7 @@ class TestImageService:
         req = image_pb2.GetImageFQINRequest(header=hdr, id=created_image_id)
         resp = grpc_client.GetImageFQIN(req)
         assert resp is not None and hasattr(resp, 'fqin') and resp.fqin is not None
+        assert hasattr(resp, 'type') and resp.type == "custom"
         print(f"✓ GetImageFQIN returned: '{resp.fqin}'")
 
     def _share_image(self, client, headers, created_image_id):

@@ -508,6 +508,12 @@ message GetImageFQINRequest {
 // 镜像 FQIN 响应
 message GetImageFQINResponse {
   string fqin = 1; // 镜像 FQIN 字符串，格式：{Registry}/{项目名}/{镜像名}:{标签}
+  string type = 2 [(validate.rules).string = {
+    in: [
+      "stock",
+      "custom"
+    ]
+  }]; // 镜像类型：stock 表示平台内置镜像，custom 表示自定义镜像
 }
 
 // 获取镜像统计请求
