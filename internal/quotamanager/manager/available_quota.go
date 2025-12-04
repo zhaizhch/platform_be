@@ -31,7 +31,9 @@ func (m *InternalQuotaManager) GetAvailableQuota(ctx context.Context,
 	}
 	computingNode := m.computingQuotaCache.GetQuotaRootNode().FindNodeByID(entityID)
 	if computingNode == nil {
-		logger.Panicf("not find related computing quota node: %v(%v)", request.EntityType, request.EntityId)
+		logger.Errorf("not find related computing quota node: %v(%v)", request.EntityType, request.EntityId)
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments,
+			"not find related computing quota node: %v(%v)", request.EntityType, request.EntityId)
 	}
 	computingNode.Lock()
 	defer computingNode.Unlock()
@@ -45,7 +47,7 @@ func (m *InternalQuotaManager) GetAvailableQuota(ctx context.Context,
 		quotaPackage, err := m.computingQuotaCache.GetQuotaPackageByMachineModel(machineModel)
 		if err != nil {
 			logger.Errorf("get quota package by machine model error: %v", err)
-			return nil, errors.NewRPCErrorf(codes.QueryQuotaErr, "get quota package by machine model error: %v",
+			return nil, errors.NewRPCErrorf(codes.InvalidArguments, "get quota package by machine model error: %v",
 				err)
 
 		}

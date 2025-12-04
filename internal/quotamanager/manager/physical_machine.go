@@ -2,8 +2,9 @@ package manager
 
 import (
 	"context"
-	"fmt"
 
+	"gitlab.bjuci.io/platform-be/internal/common/codes"
+	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
@@ -21,7 +22,7 @@ func (m *InternalQuotaManager) UpdatePhysicalMachine(
 	physicalMachines, err := m.accessor.ListPhysicalMachines(m.db, "", types.Paging{})
 	if err != nil {
 		zap.S().Errorf("list physical machine model failed, err: %v", err)
-		return fmt.Errorf("list physical machine model failed")
+		return errors.NewRPCErrorf(codes.PhysicalMachineQueryErr, "list physical machine model failed")
 	}
 	physicalMachineMap := make(map[string]*api.PhysicalMachine)
 	for _, pm := range physicalMachines {
@@ -34,11 +35,16 @@ func (m *InternalQuotaManager) UpdatePhysicalMachine(
 		target, exists := physicalMachineMap[physicalMachine.MachineModel]
 		if !exists {
 			zap.S().Errorf("physical machine model %s not exists", physicalMachine.MachineModel)
-			return fmt.Errorf("physical machine model %s not exists", physicalMachine.MachineModel)
+			return errors.NewRPCErrorf(codes.PhysicalMachineQueryErr, "physical machine model %s not exists",
+				physicalMachine.MachineModel)
 		}
 		target.MachineCount = physicalMachine.MachineCount
 		updateMachineModes = append(updateMachineModes, target)
 	}
 	// 批量更新
-	return m.accessor.UpdatePhysicalMachines(m.db, updateMachineModes)
+	err = m.accessor.UpdatePhysicalMachines(m.db, updateMachineModes)
+	if err != nil {
+		return errors.NewRPCErrorf(codes.PhysicalMachineUpdateErr, "update physical machine model failed")
+	}
+	return nil
 }

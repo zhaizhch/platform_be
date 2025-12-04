@@ -107,7 +107,7 @@ func (s *QuotaManagerService) UpdateComputingQuota(
 	}
 	err := s.manager.UpdateComputingQuota(ctx, req)
 	if err != nil {
-		return nil, errors.NewRPCErrorf(codes.QuotaUpdateErr, "update computing quota failed: %v", err)
+		return nil, err
 	}
 	return &pbcommon.SuccessResponse{Id: req.EntityId}, nil
 }
@@ -122,7 +122,7 @@ func (s *QuotaManagerService) UpdateStorageQuota(
 	}
 	err := s.manager.UpdateStorageQuota(ctx, req)
 	if err != nil {
-		return nil, errors.NewRPCErrorf(codes.StorageQuotaUpdateErr, "update storage quota failed: %v", err)
+		return nil, err
 	}
 	return &pbcommon.SuccessResponse{
 		Id: req.EntityId,
@@ -154,7 +154,7 @@ func (s *QuotaManagerService) SaveUserStorageQuota(ctx context.Context, //nolint
 ) (*emptypb.Empty, error) {
 	err := s.manager.SaveUserStorageQuota(req.UserStorageQuota)
 	if err != nil {
-		return nil, errors.NewRPCErrorf(codes.QuotaUpdateErr, "save user storage quota failed: %v", err)
+		return nil, err
 	}
 	return &emptypb.Empty{}, nil
 }

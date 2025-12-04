@@ -31,7 +31,7 @@ var (
 	QuotaPreCheckErr = Factory.RegisterCode("010007", "QuotaPreCheckErr",
 		codes.Internal, http.StatusInternalServerError)
 	// QuotaCheckErr pre check error
-	QuotaCheckErr = Factory.RegisterCode("010008", "QuotaCheckErr", codes.Internal, http.StatusInternalServerError)
+	QuotaCheckErr = Factory.RegisterCode("010008", "QuotaCheckErr", codes.Internal, http.StatusBadRequest)
 	// QuotaUpdateErr pre check error
 	QuotaUpdateErr = Factory.RegisterCode("010009", "QuotaUpdateErr", codes.Internal, http.StatusInternalServerError)
 	// PhysicalMachineUpdateErr physical machine update error

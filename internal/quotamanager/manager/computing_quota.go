@@ -250,7 +250,8 @@ func (m *InternalQuotaManager) ListQueueComputingQuota(ctx context.Context,
 	computingQuotaNode := m.computingQuotaCache.GetQuotaRootNode().FindNodeByID(types.MustParseUUID(projectID))
 	if computingQuotaNode == nil {
 		log.Errorf("not find related computing quota node: projectID=%s", projectID)
-		return nil, fmt.Errorf("not find related computing quota node: projectID=%s", projectID)
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments,
+			"not find related computing quota node: projectID=%s", projectID)
 	}
 	computingQuotaNode.Lock()
 	defer computingQuotaNode.Unlock()
