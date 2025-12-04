@@ -310,7 +310,7 @@ func (m *PMCManager) AddMembers(ctx context.Context, request *pbcenter.ManageMem
 	failedUserIDs := make([]int64, 0, len(request.MemberRolesList))
 	addMemberParam := &dbmodel.AddMemberParam{}
 	orgUnitType := types.ProjectLevel
-	orgUnitParentID := ""
+	var parentOrgUnit *internalapi.OrgUnit
 	if request.OrgUnitType == api.OrgUnitTypeOrganizations {
 		orgUnitType = types.OrganizationLevel
 	} else {
@@ -327,24 +327,21 @@ func (m *PMCManager) AddMembers(ctx context.Context, request *pbcenter.ManageMem
 			AncestorOrgUnits: ancestorOrgUnits,
 			MemberStatus:     []string{apicommon.ACTIVE},
 		}
-		orgUnitParentID = ancestorOrgUnits[0].ID.String()
+		parentOrgUnit = ancestorOrgUnits[0]
 	}
+
+	var err error
 	containUserErr := false
+	orgUnit := &internalapi.OrgUnit{
+		Type: orgUnitType,
+		ID:   orgUnitID,
+	}
 	// add members one by one and record the failed users
 	for _, member := range request.MemberRolesList {
-		if internaliam.IsServiceUser(member.UserId, "") {
+		containUserErr, err = m.validateBeforeAddMember(orgUnit, parentOrgUnit, member.UserId)
+		if err != nil {
+			logger.Errorf("failed to validate before add member: %v", err)
 			failedUserIDs = append(failedUserIDs, member.UserId)
-			logger.Errorf("service user cannot be added into orgunit")
-			containUserErr = true
-			continue
-		}
-		// check if the user has kept storage
-		noKeptStorage, err := m.validateNoKeptStorage(orgUnitType, orgUnitID, member.UserId, logger)
-		if err != nil || !noKeptStorage {
-			failedUserIDs = append(failedUserIDs, member.UserId)
-			if !noKeptStorage {
-				containUserErr = true
-			}
 			continue
 		}
 
@@ -360,7 +357,7 @@ func (m *PMCManager) AddMembers(ctx context.Context, request *pbcenter.ManageMem
 	}
 	if len(failedUserIDs) > 0 {
 		return nil, generateErrorForBatchUserOperations(len(request.MemberRolesList), failedUserIDs, containUserErr,
-			orgUnitType, orgUnitID, apicommon.AddMemberOperation)
+			apicommon.AddMemberOperation)
 	}
 
 	if orgUnitType == types.OrganizationLevel {
@@ -368,10 +365,13 @@ func (m *PMCManager) AddMembers(ctx context.Context, request *pbcenter.ManageMem
 	}
 
 	// Call QM to add user's storage quota, currently only one user is supported
+	if parentOrgUnit == nil {
+		return nil, errorrpc.NewRPCError(codes.UnknownInternalError, "parentOrgUnit is nil")
+	}
 	addMemberInfo := request.MemberRolesList[0]
 	_, rpcErr := m.qmcClient.SaveUserStorageQuota(ctx, &pbqm.UserStorageQuotaRequest{
 		Header:           request.Header,
-		UserStorageQuota: buildUserStorageQuota(request, orgUnitParentID),
+		UserStorageQuota: buildUserStorageQuota(request, parentOrgUnit.ID.String()),
 	})
 	if rpcErr != nil {
 		logger.Errorf("failed to create storage quota for newly added member %d in %s %v: %s",
@@ -434,7 +434,7 @@ func (m *PMCManager) RemoveMembers(ctx context.Context, request *pbcenter.Manage
 	}
 	if len(failedUserIDs) > 0 {
 		return nil, generateErrorForBatchUserOperations(len(request.MemberRolesList), failedUserIDs, containUserErr,
-			orgUnitType, orgUnitID, apicommon.RemoveMemberOperation)
+			apicommon.RemoveMemberOperation)
 	}
 
 	return &pbcommon.SuccessResponse{}, nil
@@ -735,7 +735,6 @@ func (m *PMCManager) validateNoKeptStorage(
 	orgUnitType string,
 	orgUnitID types.UUID,
 	userID int64,
-	logger *zap.SugaredLogger,
 ) (bool, error) {
 	_, total, err := m.pmDBModel.GetMemberRelations(&api.QueryMemberRelationParam{
 		Paging:              types.NewNoPaging(),
@@ -745,15 +744,105 @@ func (m *PMCManager) validateNoKeptStorage(
 		UserIDs:             []int64{userID},
 	})
 	if err != nil {
-		return false, fmt.Errorf("failed to query user %d with %s %v member relations DB operations: %w",
+		return true, fmt.Errorf("failed to query user %d with %s %v member relations DB operations: %w",
 			userID, orgUnitType, orgUnitID, err)
 	}
 	if total > 0 {
-		logger.Errorf("the user %d still has kept storage in %s %v",
+		return false, fmt.Errorf("the user %d still has kept storage in %s %v",
 			userID, orgUnitType, orgUnitID)
-		return false, nil
 	}
 	return true, nil
+}
+
+func (m *PMCManager) validateRolesInParent(
+	parentOrgUnit *internalapi.OrgUnit,
+	userID int64,
+	rolesInParent []int64,
+) (bool, error) {
+	queryParam := &api.UserInOrgUnitQuery{
+		Paging:      types.NewNoPaging(),
+		OrgUnitID:   parentOrgUnit.ID,
+		UserAsRoles: rolesInParent,
+	}
+	var total int64
+	var err error
+	if parentOrgUnit.Type == types.OrganizationLevel {
+		_, total, err = m.pmDBModel.GetUserLocatedOrganizations(
+			userID, queryParam, false)
+	} else if parentOrgUnit.Type == types.ProjectLevel {
+		var userProjects []*api.UserProject
+		userProjects, err = m.pmDBModel.GetUserLocatedProjects(
+			userID, queryParam, false)
+		total = int64(len(userProjects))
+	}
+
+	if err != nil {
+		return true, fmt.Errorf("fail to query user %d located org-units DB operations: %w", userID, err)
+	}
+	if total == 0 {
+		return false, fmt.Errorf(
+			"user %d is not with expected roles %v in %s %v",
+			userID,
+			rolesInParent,
+			parentOrgUnit.Type,
+			parentOrgUnit.ID,
+		)
+	}
+	return true, nil
+}
+
+// validateBeforeAddMember validate the user can be add into orgUnit or not
+// return values:
+//   - containUserErr: whether the error is user caused error, when it is true, the returned "err" won't be nil
+func (m *PMCManager) validateBeforeAddMember(
+	orgUnit *internalapi.OrgUnit,
+	parentOrgUnit *internalapi.OrgUnit,
+	userID int64,
+) (containUserErr bool, err error) {
+	if orgUnit.Type != types.OrganizationLevel {
+		// check if the user is not a pure analyst in parent level
+		var rolesSatisfy bool
+		var expectRolesInParent []int64
+		if orgUnit.Type == types.ProjectLevel {
+			expectRolesInParent = []int64{
+				// do not allow adding the user when the user is only an analyst in upper level
+				apicommon.RoleIDMap[apicommon.OrganizationRoleAdmin],
+				apicommon.RoleIDMap[apicommon.OrganizationRoleUser],
+			}
+		} else {
+			expectRolesInParent = []int64{
+				// do not allow adding the user when the user is only an analyst in upper level
+				apicommon.RoleIDMap[apicommon.ProjectRoleAdmin],
+				apicommon.RoleIDMap[apicommon.ProjectRoleUser],
+			}
+		}
+		rolesSatisfy, err = m.validateRolesInParent(parentOrgUnit, userID, expectRolesInParent)
+		if !rolesSatisfy {
+			containUserErr = true
+			err = fmt.Errorf("failed to add user %d into %s %v: %w",
+				userID, orgUnit.Type, orgUnit.ID, err)
+		}
+		if err != nil {
+			return containUserErr, err
+		}
+	}
+	if orgUnit.Type == types.OrganizationLevel && internaliam.IsServiceUser(userID, "") {
+		containUserErr = true
+		return containUserErr, fmt.Errorf("service user cannot be added into orgunit")
+	}
+
+	if orgUnit.Type != types.QueueLevel {
+		// check if the user has kept storage
+		noKeptStorage, err := m.validateNoKeptStorage(orgUnit.Type, orgUnit.ID, userID)
+		if !noKeptStorage {
+			containUserErr = true
+		}
+		if err != nil {
+			return containUserErr, err
+		}
+	}
+
+	return false, nil
 }
 
 func (m *PMCManager) rollBackAddedMember(userID int64, orgUnitType string, orgUnitID types.UUID) {
@@ -779,8 +868,6 @@ func generateErrorForBatchUserOperations(
 	requestedUserNum int,
 	failedUserIDs []int64,
 	containUserErr bool,
-	orgUnitType string,
-	orgUnitID types.UUID,
 	operation string,
 ) error {
 	var errMsg string
@@ -796,12 +883,11 @@ func generateErrorForBatchUserOperations(
 				rpcErrCode = codes.FailAddSomeMembers
 			}
 			errMsg = fmt.Sprintf(
-				"failed to add users '%v', "+
-					"fail reason can be: some user(s) already exist in the %s %v with different roles"+
-					"or user(s) are not active in upper levels or user(s) have kept storage not cleaned up.",
+				"failed to add users '%v': "+
+					"some user(s) already exist or user(s) are not active "+
+					"or user(s) roles in parent level cannot be added in current level or "+
+					"user(s) have kept storage not cleaned up.",
 				failedUserIDs,
-				orgUnitType,
-				orgUnitID,
 			)
 		case false:
 			rpcErrCode = codes.FailOnDBOperations
@@ -818,11 +904,9 @@ func generateErrorForBatchUserOperations(
 				rpcErrCode = codes.FailRemoveSomeMembers
 			}
 			errMsg = fmt.Sprintf(
-				"failed to remove users '%v', fail reason can be: some user("+
-					"s) does not exist in the %s %v or cannot be removed as the owner of current level or lower levels",
+				"failed to remove users '%v': "+
+					"some user(s) does not exist or cannot be removed as the owner of current level or lower levels",
 				failedUserIDs,
-				orgUnitType,
-				orgUnitID,
 			)
 		case false:
 			rpcErrCode = codes.FailOnDBOperations
