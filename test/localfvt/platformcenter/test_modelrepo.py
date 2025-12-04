@@ -1398,16 +1398,26 @@ class TestModelRepo:
             platform_server.start(timeout=60)
             print("PlatformCenter service started successfully")
 
-            # 启动 QuotaManager 服务（分享模型需要配额检查）
+            # 启动 QuotaManager 服务（分享模型需要配额检查，特别是测试5需要）
             print("Starting QuotaManager service...")
+            quota_server = ctx.grpc_server("QuotaManagerServer")
             try:
-                quota_server = ctx.grpc_server("QuotaManagerServer")
                 quota_server.start(timeout=60)
                 print("QuotaManager service started successfully")
                 import time
                 time.sleep(1)  # 等待服务完全启动
             except Exception as e:
-                print(f"Warning: QuotaManager service may already be running or failed to start: {e}")
+                # 如果服务已经在运行，start() 可能会失败，这是正常的
+                # 只要 quota_server 对象存在，后续测试就可以使用
+                print(f"QuotaManager service may already be running: {e}")
+                # 尝试检查服务是否真的在运行
+                try:
+                    # 简单的健康检查：尝试获取客户端
+                    test_client = quota_server.client(endpoint="grpc", service="QuotaManagerService")
+                    print("QuotaManager service is already running and accessible")
+                except Exception as check_error:
+                    print(f"Warning: QuotaManager service may not be accessible: {check_error}")
+                    # 如果服务不可用，测试5可能会失败，但这是可以接受的
 
             print("Getting HTTP client...")
             client = platform_server.client(endpoint="restful")
@@ -1572,16 +1582,8 @@ class TestModelRepo:
             # 测试5: 分享到配额不足的区域应该失败
             print("\n=== Test 5: Share Model to Region with Insufficient Quota ===")
             
-            # 启动 QuotaManager 服务（如果还没有启动）
-            quota_server_started = False
-            try:
-                quota_server = ctx.grpc_server("QuotaManagerServer")
-                quota_server.start(timeout=60)
-                print("QuotaManager service started successfully")
-                quota_server_started = True
-                time.sleep(1)  # 等待服务完全启动
-            except Exception as e:
-                print(f"QuotaManager may already be running or failed to start: {e}")
+            # 注意：QuotaManager 服务已经在函数开始时启动，这里直接使用
+            # 如果服务启动失败，测试可能会失败，但这是可以接受的
             
             # 使用一个已有的模型和版本进行测试
             # 注意：这个测试假设源模型和版本存在且状态为 AVAILABLE
