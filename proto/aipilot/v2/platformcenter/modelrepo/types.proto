@@ -37,6 +37,7 @@ enum ModelState {
   CREATED = 1;      // 已创建
   ALLOCATED = 2;    // 已分配（存储配额扣减后）
   IMPORTING = 3;    // 导入中
+  IMPORTED = 7;     // 已导入（上传完成，介于导入中和可用之间）
   AVAILABLE = 4;    // 可用
   UNAVAILABLE = 5;  // 不可用
   DELETING = 6;     // 正在删除
@@ -74,6 +75,7 @@ enum RevisionState {
   REVISION_CREATED = 1;      // 已创建
   REVISION_ALLOCATED = 2;    // 已分配（存储配额扣减后）
   REVISION_IMPORTING = 3;    // 导入中
+  REVISION_IMPORTED = 7;     // 已导入（上传完成，介于导入中和可用之间）
   REVISION_AVAILABLE = 4;    // 可用
   REVISION_UNAVAILABLE = 5;  // 不可用
   REVISION_DELETING = 6;     // 正在删除

@@ -3166,11 +3166,13 @@ func (b *modelRevisionBusiness) BatchGetModelRevisionQuotaUsages(
 	conditions := make(map[string]interface{})
 
 	// 添加状态过滤条件：只查询已分配配额的版本
-	// 包括 AVAILABLE、IMPORTING、ALLOCATED、UNAVAILABLE 和 DELETING 状态的版本
+	// 包括 AVAILABLE、IMPORTED、IMPORTING、ALLOCATED、UNAVAILABLE 和 DELETING 状态的版本
 	// 注意：CREATED 状态不包含在内，因为 CREATED 状态表示刚创建但尚未分配存储配额
 	// UNAVAILABLE 状态也需要包含，因为可能是从 AVAILABLE 状态转换而来，配额尚未释放
+	// IMPORTED 状态需要包含，因为上传完成后配额已分配
 	conditions["states"] = []string{
 		string(types.RevisionStateAvailable),
+		string(types.RevisionStateImported),
 		string(types.RevisionStateImporting),
 		string(types.RevisionStateAllocated),
 		string(types.RevisionStateUnavailable),
@@ -3371,6 +3373,7 @@ func (b *modelRevisionBusiness) updateModelStateBasedOnRevisions(
 
 	// 统计各种状态的版本数量
 	hasAvailable := false
+	hasImported := false
 	hasImporting := false
 	hasUnavailable := false
 	hasAllocated := false
@@ -3388,6 +3391,8 @@ func (b *modelRevisionBusiness) updateModelStateBasedOnRevisions(
 			hasAllocated = true
 		case string(types.RevisionStateImporting):
 			hasImporting = true
+		case string(types.RevisionStateImported):
+			hasImported = true
 		case string(types.RevisionStateAvailable):
 			hasAvailable = true
 		case string(types.RevisionStateUnavailable):
@@ -3415,13 +3420,17 @@ func (b *modelRevisionBusiness) updateModelStateBasedOnRevisions(
 
 	// 按优先级确定模型状态（从高到低）：
 	// 1. AVAILABLE - 最高优先级，表示有可用版本
-	// 2. IMPORTING - 第二优先级，因为 IMPORTING 状态都是在 ALLOCATED 之后的
-	// 3. ALLOCATED - 第三优先级，表示已分配配额但尚未开始导入
-	// 4. CREATED - 第四优先级，比 UNAVAILABLE 高，表示刚创建但尚未分配配额
-	// 5. UNAVAILABLE - 第五优先级，表示不可用状态
-	// 6. DELETING - 最低优先级，只有当所有版本都是 DELETING 时才使用
+	// 2. IMPORTED - 第二优先级，表示上传完成但尚未可用
+	// 3. IMPORTING - 第三优先级，因为 IMPORTING 状态都是在 ALLOCATED 之后的
+	// 4. ALLOCATED - 第四优先级，表示已分配配额但尚未开始导入
+	// 5. CREATED - 第五优先级，比 UNAVAILABLE 高，表示刚创建但尚未分配配额
+	// 6. UNAVAILABLE - 第六优先级，表示不可用状态
+	// 7. DELETING - 最低优先级，只有当所有版本都是 DELETING 时才使用
 	if hasAvailable {
 		newModelState = types.ModelStateAvailable
+	} else if hasImported {
+		// IMPORTED 优先级高于 IMPORTING，表示上传已完成
+		newModelState = types.ModelStateImported
 	} else if hasImporting {
 		// IMPORTING 优先级高于 ALLOCATED，因为 IMPORTING 状态都是在 ALLOCATED 之后的
 		newModelState = types.ModelStateImporting
@@ -3438,8 +3447,8 @@ func (b *modelRevisionBusiness) updateModelStateBasedOnRevisions(
 	} else {
 		// 如果所有条件都不满足，说明数据异常，应该报错而不是设置为 UNAVAILABLE（会占用配额）
 		return fmt.Errorf(
-			"cannot determine model state for model %s: no valid revision states found (revision states: %v, hasAvailable=%v, hasImporting=%v, hasAllocated=%v, hasCreated=%v, hasUnavailable=%v, hasDeleting=%v, deletingCount=%d, totalCount=%d)",
-			modelID, revisionStates, hasAvailable, hasImporting, hasAllocated, hasCreated, hasUnavailable, hasDeleting, deletingCount, totalCount,
+			"cannot determine model state for model %s: no valid revision states found (revision states: %v, hasAvailable=%v, hasImported=%v, hasImporting=%v, hasAllocated=%v, hasCreated=%v, hasUnavailable=%v, hasDeleting=%v, deletingCount=%d, totalCount=%d)",
+			modelID, revisionStates, hasAvailable, hasImported, hasImporting, hasAllocated, hasCreated, hasUnavailable, hasDeleting, deletingCount, totalCount,
 		)
 	}
 
