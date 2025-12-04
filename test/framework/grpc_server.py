@@ -263,3 +263,6 @@ class GRpcServer(instance.Instance, instance.Startable, instance.HealthCheckable
                 curr_idx += 1
 
         return logs, curr_idx
+
+    def update_env(self, new_env):
+        self._process.update_env(new_env)

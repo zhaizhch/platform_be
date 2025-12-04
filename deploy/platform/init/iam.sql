@@ -1,6 +1,6 @@
 INSERT INTO users (id,username, display_name, password_hash, email) VALUES (1,'admin','admin','$2a$10$OgcJRvbWRI2v/qBGcRoueuc/cj2/75JIK4hf/g/OlOng0idUlcsBW','admin@test.com') ON CONFLICT (id) DO NOTHING;
--- TODO lxj remove this test data after adding user functions are ready
-INSERT INTO users (id,username, display_name, password_hash, email) VALUES (2,'guest','guest','$2a$10$ALkGG9hzKlkD869DhjVB5uqK0f0X82qy2kEH0h2T0S/ksxqjAJCBu', 'guest@test.com') ON CONFLICT (id) DO NOTHING;
+-- service-user is the bound user for service token, its password is randomly generated (cY8pZR2qKx9NfB3mD7tV) and not be used
+INSERT INTO users (id,username, display_name, password_hash, email) VALUES (2,'service-user','service-user','$2a$12$a1fqSz5kHyn3dBhusCJHlOzRREIvspOoMB1KAFcK48nnVXbhUcPJq', 'service-user@test.com') ON CONFLICT (id) DO NOTHING;
 
 -- 创建角色
 INSERT INTO roles (id, name, display_name, role_type, description) VALUES (1, 'Admin', '平台管理员', 'platform','the platform admin role') ON CONFLICT (name) DO NOTHING;
@@ -257,13 +257,16 @@ ON CONFLICT (role_id, permission_id) DO NOTHING;
 
 -- 为build-in admin设置角色
 INSERT INTO user_peer_relations (user_id, peer_type, peer_id, status) VALUES
-    (1, 'platform', '00000000-0000-0000-0000-000000000001', 'active')
+    (1, 'platform', '00000000-0000-0000-0000-000000000001', 'active'),
+    (2, 'platform', '00000000-0000-0000-0000-000000000001', 'active')
 ON CONFLICT (user_id, peer_type,peer_id)  WHERE deleted_at IS NULL DO NOTHING;
 
 INSERT INTO user_relation_roles (user_peer_relation_id, role_id)
 SELECT up.id, r.id
 FROM user_peer_relations as up
          CROSS JOIN roles AS r
-WHERE up.user_id = 1 AND up.peer_id = '00000000-0000-0000-0000-000000000001'
+WHERE up.user_id IN (1, 2)  AND up.peer_id = '00000000-0000-0000-0000-000000000001'
     AND r.name = 'Admin'
 ON CONFLICT (user_peer_relation_id, role_id) WHERE deleted_at IS NULL DO NOTHING;
+
+ALTER SEQUENCE users_id_seq RESTART WITH 1001;

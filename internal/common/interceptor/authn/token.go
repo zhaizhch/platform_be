@@ -47,7 +47,7 @@ func ValidateAuth(checkInfo types.CheckTokenInfo) (*types.TokenUser, error) {
 	}
 
 	switch splitToken[0] {
-	case AuthzBearer:
+	case auth.AuthzBearer:
 		tokenUser, err := auth.ParseJWT(splitToken[1])
 		if err != nil {
 			tokenUser, err = CheckAPIKey(apiKeyService, splitToken[1])
@@ -60,7 +60,7 @@ func ValidateAuth(checkInfo types.CheckTokenInfo) (*types.TokenUser, error) {
 			return nil, err
 		}
 		return tokenUser, nil
-	case AuthzAPIKey:
+	case auth.AuthzAPIKey:
 		tokenUser, err := CheckAPIKey(apiKeyService, splitToken[1])
 		if err != nil {
 			return nil, errors.NewRPCErrorf(codes.InvalidAPIKey, "invalid api key: %v", err)
@@ -70,7 +70,7 @@ func ValidateAuth(checkInfo types.CheckTokenInfo) (*types.TokenUser, error) {
 			return nil, err
 		}
 		return tokenUser, nil
-	case AuthzUserPass:
+	case auth.AuthzUserPass:
 		// CheckUserPass will return formated RPC error
 		tokenUser, err := CheckUserPass(iamSrv, splitToken[1])
 		if err != nil {

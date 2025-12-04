@@ -9,9 +9,9 @@ INSERT INTO users (id, username, display_name, password_hash, email) VALUES
 (9, 'testuser-7', '测试用户7', '$2a$12$4gZIQb6dRMqKo8OmmexXBOodrRKzisvyCaBGAs8rAYG/F/KiiqQYK', 'testuser-7@test.com'),
 (10, 'testuser-8', '测试用户8', '$2a$12$Pdge3pAJT70Cw4gxfQtUl.GX81ImQ6/oWXznrkP0Orz97TRVx.yte', 'testuser-8@test.com'),
 (11, 'testuser-9', '测试用户9', '$2a$12$2tw4FxGa8fx8p8ZF5NurlO0FwJ.G5nZKWpHi8Nos1GHWWaYya5cnu', 'testuser-9@test.com'),
-(12, 'testuser-10', '测试用户10', '$2a$12$Gx88UsJNoGJK9NFzGPpMMuFtcQmMdOdc2fma1szcYrVRl23wH3Cne', 'testuser-10@test.com')
+(12, 'testuser-10', '测试用户10', '$2a$12$Gx88UsJNoGJK9NFzGPpMMuFtcQmMdOdc2fma1szcYrVRl23wH3Cne', 'testuser-10@test.com'),
+(100,'guest','guest','$2a$10$ALkGG9hzKlkD869DhjVB5uqK0f0X82qy2kEH0h2T0S/ksxqjAJCBu', 'guest@test.com')
 ON CONFLICT (id) DO NOTHING;
-ALTER SEQUENCE users_id_seq RESTART WITH 100;
 /*
 创建以下组织、项目、队列结构树
 

@@ -9,11 +9,11 @@ CREATE TABLE IF NOT EXISTS users (
     -- hash password with bcrypt in 2.0 to improve security. it is with fixed 60 length.
     password_hash CHAR(60) NOT NULL,
     phone VARCHAR(31),
-    email VARCHAR(255) NOT NULL,
-    UNIQUE (username),
-    UNIQUE(email)
+    email VARCHAR(255) NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_users ON users (id) WHERE deleted_at IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_name ON users (username) WHERE  deleted_at IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users (email) WHERE  deleted_at IS NULL;
 
 
 CREATE TABLE IF NOT EXISTS roles (
@@ -54,7 +54,6 @@ CREATE TABLE IF NOT EXISTS role_permissions (
 );
 CREATE INDEX IF NOT EXISTS idx_role_permissions_roleid ON role_permissions(role_id) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_role_permissions_ermissionid  ON role_permissions(permission_id) WHERE deleted_at IS NULL;
-CREATE INDEX IF NOT EXISTS idx_role_permissions_roleid_permissionid ON role_permissions(role_id, permission_id) WHERE deleted_at IS NULL;
 
 CREATE TABLE IF NOT EXISTS tb_apikey (
                            id UUID PRIMARY KEY,

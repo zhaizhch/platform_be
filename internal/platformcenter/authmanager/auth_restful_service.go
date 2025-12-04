@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"time"
 
-	pbapi "gitlab.bjuci.io/platform-be/internal/api"
+	apicommon "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/auth"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/components"
@@ -381,7 +381,7 @@ func (s *PlatformAuthService) CreateUser(ctx context.Context, in *pb.CreateUserR
 	logger := trace.GetLogger(ctx)
 
 	// permission check: CreateUser
-	err := s.authUser(in.GetHeader(), userID, pbapi.PermissionCreateUser, "create user")
+	err := s.authUser(in.GetHeader(), userID, apicommon.PermissionCreateUser, "create user")
 	if err != nil {
 		return nil, err
 	}
@@ -393,7 +393,7 @@ func (s *PlatformAuthService) CreateUser(ctx context.Context, in *pb.CreateUserR
 	}
 	// check if all roles valid, "" resresents normal user
 	for _, roleID := range roleIDList {
-		roleInfo := pbapi.RoleInfoMap[roleID]
+		roleInfo := apicommon.RoleInfoMap[roleID]
 		if roleInfo == nil || roleInfo.RoleType != types.PlatformLevel {
 			logger.Errorf("invalid role id %d provided for creating user %v", roleID, in.UserName)
 			return nil, errors.NewRPCErrorf(codes.InvalidArguments,
@@ -419,7 +419,7 @@ func (s *PlatformAuthService) GetUserList(
 	logger := trace.GetLogger(ctx)
 
 	// permission check: ViewUser
-	err := s.authUser(in.GetHeader(), userID, pbapi.PermissionViewUser, "view users")
+	err := s.authUser(in.GetHeader(), userID, apicommon.PermissionViewUser, "view users")
 	if err != nil {
 		return nil, err
 	}
@@ -443,7 +443,7 @@ func (s *PlatformAuthService) GetUser(
 
 	// permission check: ViewUser for viewing other user detail
 	if userID != request.GetUserId() {
-		err := s.authUser(request.GetHeader(), userID, pbapi.PermissionViewUser, "view other user detail")
+		err := s.authUser(request.GetHeader(), userID, apicommon.PermissionViewUser, "view other user detail")
 		if err != nil {
 			return nil, err
 		}
@@ -483,8 +483,12 @@ func (s *PlatformAuthService) UpdateUser(
 	logger := trace.GetLogger(ctx)
 	userName := in.GetHeader().GetUser().GetUsername()
 
+	if internalapi.IsServiceUser(in.UserId, "") {
+		return nil, errors.NewRPCError(codes.PermissionDenied, "build-in service user cannot be updated")
+	}
+
 	// only built-in admin user can modify its account
-	if in.UserName == pbapi.AdminUsername && userName != pbapi.AdminUsername {
+	if in.UserName == apicommon.AdminUsername && userName != apicommon.AdminUsername {
 		logger.Errorf("only build-in admin user can modify its account")
 		return nil, errors.NewRPCError(codes.PermissionDenied, "only build-in admin user can modify its account")
 	}
@@ -498,7 +502,7 @@ func (s *PlatformAuthService) UpdateUser(
 
 	// permission check: ModifyUser
 	if userID != in.GetUserId() {
-		err := s.authUser(in.GetHeader(), userID, pbapi.PermissionModifyUser, "modify other user")
+		err := s.authUser(in.GetHeader(), userID, apicommon.PermissionModifyUser, "modify other user")
 		if err != nil {
 			return nil, err
 		}
@@ -528,6 +532,10 @@ func (s *PlatformAuthService) UpdateUserGlobalRole(
 		return nil, err
 	}
 
+	if internalapi.IsServiceUser(in.UserId, "") {
+		return nil, errors.NewRPCError(codes.PermissionDenied, "build-in service user cannot be updated")
+	}
+
 	// check valid parameters
 	if len(in.RoleIdList) == 0 {
 		logger.Errorf("no role ids provided for updating user %v global roles", in.UserId)
@@ -537,7 +545,7 @@ func (s *PlatformAuthService) UpdateUserGlobalRole(
 	roleIDList := in.RoleIdList
 	// check if all roles valid, "" resresents normal user
 	for _, roleID := range roleIDList {
-		roleInfo := pbapi.RoleInfoMap[roleID]
+		roleInfo := apicommon.RoleInfoMap[roleID]
 		if roleInfo == nil || roleInfo.RoleType != types.PlatformLevel {
 			logger.Errorf("invalid role id %d provided for updating user %v global roles",
 				roleID, in.UserId)
@@ -547,7 +555,7 @@ func (s *PlatformAuthService) UpdateUserGlobalRole(
 	}
 
 	// permission check: ManageUserRole
-	err = s.authUser(in.GetHeader(), userID, pbapi.PermissionManageUserRole, "manage user roles")
+	err = s.authUser(in.GetHeader(), userID, apicommon.PermissionManageUserRole, "manage user roles")
 	if err != nil {
 		return nil, err
 	}
@@ -576,8 +584,12 @@ func (s *PlatformAuthService) DeleteUser(
 		return nil, errors.NewRPCError(codes.PermissionDenied, "build-in admin cannot be deleted.")
 	}
 
+	if internalapi.IsServiceUser(in.UserId, "") {
+		return nil, errors.NewRPCError(codes.PermissionDenied, "build-in service user cannot be deleted")
+	}
+
 	// permission check: DeleteUser
-	err = s.authUser(in.GetHeader(), userID, pbapi.PermissionDeleteUser, "delete user")
+	err = s.authUser(in.GetHeader(), userID, apicommon.PermissionDeleteUser, "delete user")
 	if err != nil {
 		return nil, err
 	}
@@ -586,7 +598,7 @@ func (s *PlatformAuthService) DeleteUser(
 	isOwner, err = internalapipm.HasOwnerOfOrgUnit(s.db, []int64{in.UserId},
 		internalapipm.OrgUnit{
 			Type: types.PlatformLevel,
-			ID:   pbapi.GetPlatformID(),
+			ID:   apicommon.GetPlatformID(),
 		}, true)
 	if err != nil {
 		return nil, errors.NewRPCErrorf(codes.FailOnDBOperations,
@@ -621,8 +633,12 @@ func (s *PlatformAuthService) BlockUser(
 		return nil, err
 	}
 
+	if internalapi.IsServiceUser(in.UserId, "") {
+		return nil, errors.NewRPCError(codes.PermissionDenied, "build-in service user cannot be blocked")
+	}
+
 	// permission check: PermissionModifyUser
-	err = s.authUser(in.GetHeader(), userID, pbapi.PermissionModifyUser, "block user")
+	err = s.authUser(in.GetHeader(), userID, apicommon.PermissionModifyUser, "block user")
 	if err != nil {
 		return nil, err
 	}
@@ -651,7 +667,7 @@ func (s *PlatformAuthService) UnBlockUser(
 		return nil, err
 	}
 	// permission check: PermissionModifyUser
-	err = s.authUser(in.GetHeader(), userID, pbapi.PermissionModifyUser, "block user")
+	err = s.authUser(in.GetHeader(), userID, apicommon.PermissionModifyUser, "block user")
 	if err != nil {
 		return nil, err
 	}

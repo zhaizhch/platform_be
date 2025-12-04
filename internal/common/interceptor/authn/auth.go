@@ -5,6 +5,7 @@ import (
 	"context"
 	"strings"
 
+	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
@@ -80,7 +81,9 @@ func UnaryServerInterceptor(authFunc AuthFunc) grpc.UnaryServerInterceptor {
 		ctx = types.SetAuthInfo(ctx, user.AuthInfo)
 		// set user to request.header.user
 		header.User = &common.User{Id: user.ID, Username: user.Username}
-
+		if user.Username == api.ServiceTokenUserName {
+			header.User.IsServiceUser = true
+		}
 		resp, err = handler(ctx, req)
 		{
 			err := grpc.SendHeader(ctx, metadata.Pairs("token", user.NewToken))

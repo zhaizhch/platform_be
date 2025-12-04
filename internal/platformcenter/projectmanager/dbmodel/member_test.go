@@ -49,6 +49,16 @@ var testMembers map[string]*api.MemberInfo
 func (s *OrgMemberSuite) InitTestData() {
 	db := s.DB()
 
+	guest := &iamapi.User{
+		BaseModelIntID: types.BaseModelIntID{
+			ID: 100,
+		},
+		Username:    "guest",
+		DisplayName: "guest",
+		Email:       "guest@test.com",
+	}
+	db.Create(&guest)
+
 	testOrganizations = []*api.Organization{
 		{
 			BaseModel: types.BaseModel{
@@ -135,7 +145,7 @@ func (s *OrgMemberSuite) InitTestData() {
 			BaseModel: types.BaseModel{
 				CreatedAt: time.Now().Add(time.Second),
 			},
-			UserID:   2,
+			UserID:   100,
 			PeerType: types.OrganizationLevel,
 			PeerID:   testOrganizations[0].ID,
 		},
@@ -180,8 +190,8 @@ func (s *OrgMemberSuite) InitTestData() {
 			DisplayName: "admin",
 			Email:       "admin@test.com",
 		},
-		2: {
-			ID:          2,
+		100: {
+			ID:          100,
 			Username:    "guest",
 			DisplayName: "guest",
 			Email:       "guest@test.com",
@@ -207,8 +217,8 @@ func (s *OrgMemberSuite) InitTestData() {
 				commonapi.RoleIDMap[commonapi.ProjectRoleAnalyst],
 			},
 		},
-		"2," + testOrganizations[0].ID.String(): {
-			SimplifiedUserInfo: *testUsers[2],
+		"100," + testOrganizations[0].ID.String(): {
+			SimplifiedUserInfo: *testUsers[100],
 			RoleIDs:            []int64{commonapi.RoleIDMap[commonapi.OrganizationRoleUser]},
 		},
 	}
@@ -236,7 +246,7 @@ func (s *OrgMemberSuite) TestMember() {
 		},
 
 		{
-			userID: 2,
+			userID: 100,
 			expectedOrgIDList: map[string]bool{
 				testOrganizations[0].ID.String(): true,
 			},
@@ -281,7 +291,7 @@ func (s *OrgMemberSuite) TestQueryMember() {
 			orgUnitID:   testOrganizations[0].ID,
 			queryParams: &api.MemberQuery{},
 			expectedMember: []*api.MemberInfo{
-				testMembers["2,"+testOrganizations[0].ID.String()],
+				testMembers["100,"+testOrganizations[0].ID.String()],
 				testMembers["1,"+testOrganizations[0].ID.String()],
 			},
 			expectedTotal: 2,
@@ -324,7 +334,7 @@ func (s *OrgMemberSuite) TestQueryMember() {
 				},
 			},
 			expectedMember: []*api.MemberInfo{
-				testMembers["2,"+testOrganizations[0].ID.String()],
+				testMembers["100,"+testOrganizations[0].ID.String()],
 			},
 			expectedTotal: 2,
 		},

@@ -1,0 +1,15 @@
+name: PlatformctlTool
+kind: platformctl-cli
+meta:
+commands:
+  start:
+    cmds:
+      - ./bin/platformctl
+    subcmds:
+      - init
+    flags:
+      config-path: configs/**/[^.]*.yaml
+      new-password: Letmein123
+      token-valid-period: 1D
+localfvt:
+  scope: case

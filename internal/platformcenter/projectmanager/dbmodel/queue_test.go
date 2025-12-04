@@ -127,7 +127,7 @@ func (s *QueueTestSuite) InitTestData() {
 				CreatedAt: time.Now().Add(time.Second * 3),
 			},
 			Name:        "Test-queue-4",
-			Creator:     2,
+			Creator:     1,
 			Description: "处于deleting状态的Test-queue-4",
 			Status:      "deleting",
 			ProjectID:   testProjects[1].ID,
@@ -175,8 +175,8 @@ func (s *QueueTestSuite) InitTestData() {
 		testQueues[3].ID.String(): {
 			Creator: authmanager.UserSimplifiedInfo{
 				UserId:      testQueues[3].Creator,
-				DisplayName: "guest",
-				Email:       "guest@test.com",
+				DisplayName: "admin",
+				Email:       "admin@test.com",
 			},
 			ProjectID:        testProjects[1].ID.String(),
 			ProjectName:      testProjects[1].Name,

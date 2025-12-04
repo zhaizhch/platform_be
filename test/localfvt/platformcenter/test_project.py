@@ -215,7 +215,7 @@ class TestProjectManager:
         assert res_body.member_roles_list[0].role_list[0].name == "OrganizationAdmin"
 
         # 新增组织成员
-        status, res_body = add_member_in_orgunit(ctx,header_user1,"organization",organizationID,2,[4,5],0,0)
+        status, res_body = add_member_in_orgunit(ctx,header_user1,"organization",organizationID,100,[4,5],0,0)
         assert status == 200
         print(f"新增组织成员成功: {res_body}")
 
@@ -223,7 +223,7 @@ class TestProjectManager:
         assert status == 200
         print(f"查询新增后的组织成员成功: {res_body}")
         assert len(res_body.member_roles_list) == 2
-        assert res_body.member_roles_list[0].user_info.user_id == '2'
+        assert res_body.member_roles_list[0].user_info.user_id == '100'
         assert len(res_body.member_roles_list[0].role_list) == 2
         assert res_body.member_roles_list[0].role_list[0].name in ["OrganizationNormalUser","OrganizationReportingAnalyst"]
         assert res_body.member_roles_list[0].role_list[1].name in ["OrganizationNormalUser","OrganizationReportingAnalyst"]
@@ -246,7 +246,7 @@ class TestProjectManager:
         print("修改组织负责人")
         modify_organization_body = {
             "description":"这是一个长度为500的描述-中aB3._-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
-            "owner_id":2
+            "owner_id":100,
         }
         status, _, res_body = client.post(f"/api/v2/org-units/organizations/{organizationID}", body=modify_organization_body, headers=header_admin)
         assert status == 200
@@ -254,7 +254,7 @@ class TestProjectManager:
         assert status == 200
         print(f"查询新的组织负责人具有组织管理员角色: {res_body}")
         assert len(res_body.member_roles_list) == 1
-        assert res_body.member_roles_list[0].user_info.user_id == '2'
+        assert res_body.member_roles_list[0].user_info.user_id == '100'
         assert len(res_body.member_roles_list[0].role_list) == 2
         assert res_body.member_roles_list[0].role_list[0].name in ["OrganizationAdmin","OrganizationReportingAnalyst"]
         assert res_body.member_roles_list[0].role_list[1].name in ["OrganizationAdmin","OrganizationReportingAnalyst"]
@@ -275,7 +275,7 @@ class TestProjectManager:
         assert res_body.member_roles_list[0].role_list[0].name == "ProjectAdmin"
 
         # 新增项目成员
-        status, res_body = add_member_in_orgunit(ctx,header_user1,"project",projectID,2,[6],5,2)
+        status, res_body = add_member_in_orgunit(ctx,header_user1,"project",projectID,100,[6],5,2)
         assert status == 200
         print(f"新增组织成员成功: {res_body}")
 
@@ -283,7 +283,7 @@ class TestProjectManager:
         assert status == 200
         print(f"查询新增后的项目成员成功: {res_body}")
         assert len(res_body.member_roles_list) == 2
-        assert res_body.member_roles_list[0].user_info.user_id == '2'
+        assert res_body.member_roles_list[0].user_info.user_id == '100'
         assert len(res_body.member_roles_list[0].role_list) == 1
         assert res_body.member_roles_list[0].role_list[0].name == "ProjectAdmin"
 
@@ -292,7 +292,7 @@ class TestProjectManager:
            "operation": "modify",
            "member_roles_list": [
                 {
-                   "user_id": 2,
+                   "user_id": 100,
                    "role_id_list": [7,8],
                    "development_quota": 6,
                    "asset_quota": 4
@@ -305,7 +305,7 @@ class TestProjectManager:
         assert status == 200
         print(f"查询修改后的项目成员成功: {res_body}")
         assert len(res_body.member_roles_list) == 2
-        assert res_body.member_roles_list[0].user_info.user_id == '2'
+        assert res_body.member_roles_list[0].user_info.user_id == '100'
         assert len(res_body.member_roles_list[0].role_list) == 2
         assert res_body.member_roles_list[0].role_list[0].name in ["ProjectNormalUser","ProjectReportingAnalyst"]
         assert res_body.member_roles_list[0].role_list[1].name in ["ProjectNormalUser","ProjectReportingAnalyst"]
@@ -326,7 +326,7 @@ class TestProjectManager:
                     "user_id":3
                 },
                 {
-                    "user_id":2,
+                    "user_id":100,
                     "is_privileged_user": True
                 }
              ]
@@ -339,7 +339,7 @@ class TestProjectManager:
         assert status == 200
         print(f"查询新增后的队列成员成功: {res_body}")
         assert len(res_body.member_list) == 2
-        assert res_body.member_list[0].user_info.user_id == '2'
+        assert res_body.member_list[0].user_info.user_id == '100'
         assert res_body.member_list[0].is_privileged_user == True
         assert res_body.member_list[1].user_info.user_id == '3'
 
@@ -348,7 +348,7 @@ class TestProjectManager:
             "operation":"modify",
             "member_list":[
                 {
-                    "user_id":2,
+                    "user_id":100,
                     "is_privileged_user": False
                 }
              ]
@@ -361,7 +361,7 @@ class TestProjectManager:
         assert status == 200
         print(f"查询修改后的队列成员成功: {res_body}")
         assert len(res_body.member_list) == 2
-        assert res_body.member_list[0].user_info.user_id == '2'
+        assert res_body.member_list[0].user_info.user_id == '100'
         assert not hasattr(res_body.member_list[0], 'is_privileged_user')
 
 
@@ -444,12 +444,12 @@ class TestProjectManager:
         organizationID = create_simple_organization(ctx, header_admin,"test-empty-org1",1,1,0,1,0)
 
         # 新增组织成员
-        status, res_body = add_member_in_orgunit(ctx,header_admin,"organization",organizationID,2,[4],0,0)
+        status, res_body = add_member_in_orgunit(ctx,header_admin,"organization",organizationID,100,[4],0,0)
         assert status == 200
         print(f"新增组织成员成功: {res_body}")
 
         # 删除组织成员
-        status, res_body = rm_member_in_orgunit(ctx,header_admin,"organization",organizationID,2,True)
+        status, res_body = rm_member_in_orgunit(ctx,header_admin,"organization",organizationID,100,True)
         assert status == 200
         print(f"删除组织成员成功: {res_body}")
 
@@ -461,13 +461,13 @@ class TestProjectManager:
         assert status == 200
         print(f"验证空组织中成员删除后查询成员类型的保留存储成功 {res_body}")
 
-        status, res_body = add_member_in_orgunit(ctx,header_admin,"organization",organizationID,2,[4],0,0)
+        status, res_body = add_member_in_orgunit(ctx,header_admin,"organization",organizationID,100,[4],0,0)
         assert status == 400
         print(f"验证存储未被删除时，再次添加成员失败: {res_body}")
-        status, _, res_body = client.delete(f"/api/v2/storage-kept/member?id=2&organization_id={organizationID}",
+        status, _, res_body = client.delete(f"/api/v2/storage-kept/member?id=100&organization_id={organizationID}",
         headers=header_admin)
         assert status == 200
-        status, res_body = add_member_in_orgunit(ctx,header_admin,"organization",organizationID,2,[4],0,0)
+        status, res_body = add_member_in_orgunit(ctx,header_admin,"organization",organizationID,100,[4],0,0)
         assert status == 200
         print(f"存储被删除后，再次添加成员成功： {res_body}")
 
@@ -557,6 +557,21 @@ class TestProjectManager:
         queueID="9c0d1e2f-3a4b-4567-c8d9-e0f1a2b3c4d5"
         validate_member_deleted_in_queue(ctx,header_admin,projectID_B,queueID,"testuser-9")
 
+        print("✅验证用户删除后，可再次添加同名用户")
+        create_user_body = {
+            "user_name": "testuser-9",
+            "display_name": "测试用户9",
+            "password": "dGVzdHVzZXItMjE=",
+            "email": "testuser-9@test.com",
+            "role_ids": [11],
+        }
+        status, _, res_body = client.post(
+            "/api/v2/iam/users",
+            body=create_user_body,
+            headers=header_admin,
+        )
+        assert status == 200
+
         print("✅验证当用户在组织中有多个角色时，查询用户所在组织列表")
         organizationID="a1b2c3d4-e5f6-4890-abcd-ef1234567890"
         status, res_body = add_member_in_orgunit(ctx,header_admin,"organization",organizationID,10,[3,4],0,0)
@@ -565,6 +580,13 @@ class TestProjectManager:
         status, _, res_body = client.get(f"/api/v2/projects/me", headers=header_user8)
         assert status == 200
         assert res_body.page.total=='2'
+
+        # 验证不可将service user添加到组织中
+        organizationID = "a1b2c3d4-e5f6-4890-abcd-ef1234567890"
+        status, res_body = add_member_in_orgunit(ctx,header_admin,"organization",organizationID,2,[4],0,0)
+        assert status == 400
+        print("✅验证不可将service user添加到组织中成功")
+
 
 
     @pytest.mark.smoke
@@ -911,7 +933,7 @@ class TestProjectManager:
         for item in res_body.role_user_list:
             assert item.role_name in ['平台管理员','平台用户']
             role_user_counts[item.role_name] = len(item.user_display_names)
-        assert role_user_counts.get("平台管理员") == 1
+        assert role_user_counts.get("平台管理员") == 2
         assert role_user_counts.get("平台用户") == 11
 
         status, _, res_body = client.get(f"/api/v2/users/scoped?scope_type=organization&scope_id=a1b2c3d4-e5f6-4890-abcd-ef1234567890", headers=header_admin)

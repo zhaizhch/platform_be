@@ -19,6 +19,7 @@ message Trace {
 message User {
   int64 id = 1; //
   string username = 2; // 用户别名，一般用于个人存储的挂载（例如/home/${username}）
+  bool is_service_user = 3;
 }
 
 // 用户所处的组织/项目信息，指定项目id时，组织id可以不指定

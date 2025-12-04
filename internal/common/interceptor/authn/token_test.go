@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"gitlab.bjuci.io/platform-be/internal/common/auth"
+	"gitlab.bjuci.io/platform-be/internal/common/codes"
+	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	iamapi "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
 	pbapi "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
@@ -35,38 +37,34 @@ func (suite *AuthMiddlewareTestSuite) TestAuth() {
 
 	adminBase64Str := base64.StdEncoding.EncodeToString([]byte("admin:admin"))
 	adminJWTStr, _, _ := auth.GetJWT(1, "admin", 0)
-	guestBase64Str := base64.StdEncoding.EncodeToString([]byte("guest:Letmein123"))
-	guestJWTStr, _, _ := auth.GetJWT(2, "guest", 0)
 
 	tests := []struct {
-		name     string
-		userName string
-		userID   int64
-		token    string
+		name      string
+		userName  string
+		userID    int64
+		token     string
+		expectErr *codes.ErrorCode
 	}{
 		{
-			name:     "test admin basic token",
-			userName: "admin",
-			userID:   int64(1),
-			token:    "Basic " + adminBase64Str,
+			name:      "test admin basic token",
+			userName:  "admin",
+			userID:    int64(1),
+			token:     "Basic " + adminBase64Str,
+			expectErr: nil,
 		},
 		{
-			name:     "test admin bearer token",
-			userName: "admin",
-			userID:   int64(1),
-			token:    "Bearer " + adminJWTStr,
+			name:      "test admin bearer token",
+			userName:  "admin",
+			userID:    int64(1),
+			token:     "Bearer " + adminJWTStr,
+			expectErr: nil,
 		},
 		{
-			name:     "test guest basic token",
-			userName: "guest",
-			userID:   int64(2),
-			token:    "Basic " + guestBase64Str,
-		},
-		{
-			name:     "test guest bearer token",
-			userName: "guest",
-			userID:   int64(2),
-			token:    "Bearer " + guestJWTStr,
+			name:      "test service-user basic token",
+			userName:  "service-user",
+			userID:    int64(2),
+			token:     "Basic " + base64.StdEncoding.EncodeToString([]byte("service-user:cY8pZR2qKx9NfB3mD7tV")),
+			expectErr: &codes.InvalidBasicToken,
 		},
 	}
 
@@ -74,9 +72,13 @@ func (suite *AuthMiddlewareTestSuite) TestAuth() {
 		user, err := ValidateAuth(types.CheckTokenInfo{
 			Token: tt.token,
 		})
-		suite.Nil(err)
-		suite.Assert().Equal(tt.userName, user.Username)
-		suite.Assert().Equal(tt.userID, user.ID)
+		if tt.expectErr == nil {
+			suite.Nil(err)
+			suite.Assert().Equal(tt.userName, user.Username)
+			suite.Assert().Equal(tt.userID, user.ID)
+		} else {
+			suite.Assert().Equal(tt.expectErr, errors.ErrorCode(err))
+		}
 	}
 }
 

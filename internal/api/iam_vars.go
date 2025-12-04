@@ -5,7 +5,15 @@ import pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/authmanag
 const (
 	// AdminUsername is the username of the platform admin user
 	AdminUsername = "admin"
+	// ServiceTokenUserName is the username bind with service token
+	ServiceTokenUserName = "service-user"
 )
+
+// BuildInUserIDMap map of build-in username to id
+var BuildInUserIDMap = map[string]int64{
+	AdminUsername:        1,
+	ServiceTokenUserName: 2,
+}
 
 // PlatformRole is the role of the platform
 type PlatformRole int
