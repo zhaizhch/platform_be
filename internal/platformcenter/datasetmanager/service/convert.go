@@ -79,7 +79,7 @@ func convertPreprocessJobToProto(jobWithNames *business.PreprocessJobWithNames) 
 	result := &pb.PreprocessJob{
 		PreprocessJobListItem: listItem,
 		QueueId:               job.QueueID.String(), // 使用新的 QueueID 字段
-		JobStatus:             job.JobStatus,
+		JobStatus:             types.StatusToString(job.JobStatus),
 		PreprocessMsg:         job.PreprocessMsg,
 		Category:              job.Category.ToProtobuf(), // 使用枚举类型转换
 		Format:                job.Format.ToProtobuf(),   // 使用枚举类型转换

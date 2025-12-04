@@ -15,7 +15,6 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/auth"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/job"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/repo"
-	pathutils "gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/utils"
 	projectAPI "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/internalapi"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
@@ -32,10 +31,15 @@ type preprocessJobManager struct {
 	versionSourceRepo repo.DatasetVersionSourceRepoInterface
 	datasetRepo       repo.DatasetRepoInterface
 	jobClient         pbjm.JobManagerServiceClient
+	versionManager    DatasetVersionManager
 }
 
 // NewPreprocessJobManager 创建预处理任务管理业务实例
-func NewPreprocessJobManager(db *gorm.DB, jobClient pbjm.JobManagerServiceClient) PreprocessJobManager {
+func NewPreprocessJobManager(
+	db *gorm.DB,
+	jobClient pbjm.JobManagerServiceClient,
+	versionManager DatasetVersionManager,
+) PreprocessJobManager {
 	return &preprocessJobManager{
 		db:                db,
 		preprocessRepo:    repo.NewPreprocessJobRepository(),
@@ -43,6 +47,7 @@ func NewPreprocessJobManager(db *gorm.DB, jobClient pbjm.JobManagerServiceClient
 		versionSourceRepo: repo.NewDatasetVersionSourceRepository(),
 		datasetRepo:       repo.NewDatasetRepository(),
 		jobClient:         jobClient,
+		versionManager:    versionManager,
 	}
 }
 
@@ -69,7 +74,10 @@ func (pm *preprocessJobManager) CreatePreprocessJobWithVersion(
 	inputSizeBytes := pm.calculateInputSizeBytes(req, originalVersion)
 
 	// 3. 准备K8s作业参数
-	jobParams := pm.prepareK8sJobParams(ctx, req, originalDataset, originalVersion, inputSizeBytes)
+	jobParams, err := pm.prepareK8sJobParams(ctx, header, req, originalDataset, originalVersion, inputSizeBytes)
+	if err != nil {
+		return nil, err
+	}
 
 	// 4. 构建K8s作业对象
 	jobItem, buildErr := BuildPreprocessK8sJob(ctx, jobParams.K8sJobCtx)
@@ -121,11 +129,12 @@ type K8sJobParams struct {
 // prepareK8sJobParams prepares all parameters needed for K8s job creation
 func (pm *preprocessJobManager) prepareK8sJobParams(
 	ctx context.Context,
+	header *pbcommon.Header,
 	req *PreprocessJobCreationRequest,
 	originalDataset *DatasetDetailResult,
 	originalVersion *api.DatasetVersion,
 	inputSizeBytes int64,
-) *K8sJobParams {
+) (*K8sJobParams, error) {
 	sourceID := types.NewUUID()
 	preprocessJobID := types.NewUUID()
 	newVersionID := types.NewUUID()
@@ -133,17 +142,21 @@ func (pm *preprocessJobManager) prepareK8sJobParams(
 	// 获取输入路径（预处理前版本的存储路径）
 	inputPath := originalVersion.StoragePath
 
-	// 生成目标存储路径
-	outputPath := pathutils.GenerateTargetStoragePath(sourceID)
-
-	// 生成软链接路径
-	softLinkPath := pathutils.GenerateSoftLinkPath(
-		req.OrgID,
-		req.ProjID,
-		req.UserID,
+	// 调用VersionManager创建数据目录
+	createDirResp, err := pm.versionManager.CreateDataDirectories(
+		ctx,
+		header,
 		req.OriginalDatasetID,
-		req.OriginalVersionID,
+		newVersionID,
+		sourceID,
+		originalDataset.Dataset.OwnerType,
 	)
+	if err != nil {
+		return nil, err
+	}
+
+	outputPath := createDirResp.StoragePath
+	softLinkPath := createDirResp.SoftLinkPath
 
 	// Build the K8s job context
 	k8sJobCtx := &PreprocessK8sJobCreationContext{
@@ -198,7 +211,7 @@ func (pm *preprocessJobManager) prepareK8sJobParams(
 		CreationContext: creationContext,
 		PreprocessJobID: preprocessJobID,
 		NewVersionID:    newVersionID,
-	}
+	}, nil
 }
 
 // getOriginalDatasetAndVersion 获取原始数据集和版本信息
@@ -400,6 +413,7 @@ func (pm *preprocessJobManager) createPreprocessJobInTransaction(
 		Format:             api.DatasetFormat(ptx.OriginalDataset.Dataset.Format),
 		Purpose:            string(ptx.OriginalDataset.Dataset.Purpose),
 		Status:             types.Init, // 初始状态为Init
+		JobStatus:          types.Init, // 初始状态为Init
 		ComputingQuotaItem: computingQuotaBytes,
 		QueueID:            queueID,
 		InputSizeBytes:     ptx.InputSizeBytes, // Use the correct inputSizeBytes value

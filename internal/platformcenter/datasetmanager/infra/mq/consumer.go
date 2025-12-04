@@ -19,17 +19,19 @@ type Consumer struct {
 	mqClient  mq.PlatformMQ
 	handler   PreprocessJobMsgHandler
 	queueName string
+	topic     string
 	ctx       context.Context
 	cancel    context.CancelFunc
 }
 
 // NewConsumer 创建MQ消费者
-func NewConsumer(mqClient mq.PlatformMQ, handler PreprocessJobMsgHandler, queueName string) *Consumer {
+func NewConsumer(mqClient mq.PlatformMQ, handler PreprocessJobMsgHandler, queueName, topic string) *Consumer {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Consumer{
 		mqClient:  mqClient,
 		handler:   handler,
 		queueName: queueName,
+		topic:     topic,
 		ctx:       ctx,
 		cancel:    cancel,
 	}
@@ -37,8 +39,18 @@ func NewConsumer(mqClient mq.PlatformMQ, handler PreprocessJobMsgHandler, queueN
 
 // Start 启动MQ消费者
 func (c *Consumer) Start() error {
-	zap.S().Infof("Starting MQ consumer for queue: %s", c.queueName)
-	return c.mqClient.Consume(c.queueName, c.messageHandler)
+	zap.S().Infof("Starting MQ consumer for queue: %s with topic: %s", c.queueName, c.topic)
+
+	// 设置消费选项，与训练服务保持一致
+	options := &mq.ConsumptionOptions{
+		Mode:          mq.SerialMode,
+		Concurrency:   1,
+		PrefetchCount: 1,
+		MaxRetries:    3,
+		RetryDelay:    1000,
+	}
+
+	return c.mqClient.ConsumeTopic(c.queueName, c.topic, c.messageHandler, options)
 }
 
 // Stop 停止MQ消费者
@@ -59,8 +71,9 @@ func RegisterPreprocessJobConsumer(
 	queueName string,
 	mqClient mq.PlatformMQ,
 	handler PreprocessJobMsgHandler,
+	topic string,
 ) (*Consumer, error) {
-	consumer := NewConsumer(mqClient, handler, queueName)
+	consumer := NewConsumer(mqClient, handler, queueName, topic)
 	err := consumer.Start()
 	if err != nil {
 		return nil, err

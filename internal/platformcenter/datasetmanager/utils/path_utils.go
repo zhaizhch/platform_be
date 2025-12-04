@@ -6,6 +6,7 @@ package utils
 
 import (
 	"fmt"
+	"path"
 
 	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -14,7 +15,7 @@ import (
 
 // GenerateTargetStoragePath generates a target storage path
 func GenerateTargetStoragePath(targetSourceID types.UUID) string {
-	return fmt.Sprintf("%s/%s/%s", constants.PlatformAssetsRoot, constants.DatasetsPath, targetSourceID)
+	return fmt.Sprintf("%s/%s", constants.DatasetsPath, targetSourceID)
 }
 
 // GenerateSoftLinkPath generates a soft link path
@@ -25,9 +26,22 @@ func GenerateSoftLinkPath(
 	datasetID types.UUID,
 	versionID types.UUID,
 ) string {
-	return fmt.Sprintf("%s/%s/%s/%d/%s/%s",
+	var orgIDStr, projectIDStr string
+	if orgID != (types.UUID{}) {
+		orgIDStr = orgID.String()
+	}
+	if projectID != (types.UUID{}) {
+		projectIDStr = projectID.String()
+	}
+
+	return path.Join(
 		constants.DatasetsTargetsPath,
-		orgID, projectID, userID, datasetID, versionID)
+		orgIDStr,
+		projectIDStr,
+		fmt.Sprintf("%d", userID),
+		datasetID.String(),
+		versionID.String(),
+	)
 }
 
 // ConstructFullStoragePath formats storage path with sharefs prefix

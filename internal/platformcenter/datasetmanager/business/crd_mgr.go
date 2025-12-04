@@ -4,13 +4,21 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"sync"
 
+	"gitlab.bjuci.io/platform-be/internal/common/config"
+	"gitlab.bjuci.io/platform-be/internal/common/env"
+	"gitlab.bjuci.io/platform-be/internal/common/hierarchy"
 	"gitlab.bjuci.io/platform-be/internal/common/runtime"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/common/util"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/utils"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
 	batchv1 "k8s.io/api/batch/v1"
+	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/yaml"
 )
 
@@ -50,7 +58,7 @@ func BuildPreprocessK8sJob(
 	}
 
 	// 调试：打印生成的YAML内容
-	log.Debugf("Generated job YAML content:\n%s", string(jobBytes))
+	log.Debugf("Generated basic job YAML content:\n%s", string(jobBytes))
 
 	// 将YAML转换为JSON
 	jsonBytes, err := yaml.YAMLToJSON(jobBytes)
@@ -65,33 +73,205 @@ func BuildPreprocessK8sJob(
 		return nil, fmt.Errorf("failed to unmarshal job: %w", err)
 	}
 
-	return &job, nil
-}
+	// 设置Namespace
+	job.Namespace = env.GetNamespace()
 
-// getCPUCountFromRequest 从请求中获取CPU核数
-func getCPUCountFromRequest(computingQuota *pbcommon.ComputingQuotaItem) int {
-	// 从请求中解析CPU核数，如果未指定则默认为1
-	if computingQuota != nil && computingQuota.ComputingResourceSpec != nil {
-		// 获取CPU核心数
-		CpuCores := int(computingQuota.ComputingResourceSpec.CpuCores) //nolint:revive // protobuf field name
-		if CpuCores > 0 {
-			return CpuCores
+	// 设置Volcano Queue Annotation
+	if job.Spec.Template.Annotations == nil {
+		job.Spec.Template.Annotations = make(map[string]string)
+	}
+	if jobCtx.QueueID.String() != "" {
+		job.Spec.Template.Annotations[types.QueueNameAnnotation] = jobCtx.QueueID.String()
+	}
+
+	// 设置PriorityClassName
+	var priority string
+	var machineModel string
+	if jobCtx.ComputingQuota != nil {
+		priority = jobCtx.ComputingQuota.Priority
+		if jobCtx.ComputingQuota.ComputingResourceSpec != nil {
+			machineModel = jobCtx.ComputingQuota.ComputingResourceSpec.MachineModel
+		}
+	}
+	job.Spec.Template.Spec.PriorityClassName = types.GetPriorityClassName(priority)
+	if job.Spec.Template.Spec.Priority == nil {
+		if p, ok := types.PriorityClassRepo[job.Spec.Template.Spec.PriorityClassName]; ok {
+			job.Spec.Template.Spec.Priority = &p
 		}
 	}
 
-	// 默认返回1核
-	return 1
+	// 设置Affinity
+	addNodeAffinity(&job, machineModel)
+
+	// 设置Volumes和Mounts
+	if job.Spec.Template.Spec.Volumes == nil {
+		job.Spec.Template.Spec.Volumes = make([]corev1.Volume, 0)
+	}
+	if len(job.Spec.Template.Spec.Containers) > 0 {
+		if job.Spec.Template.Spec.Containers[0].VolumeMounts == nil {
+			job.Spec.Template.Spec.Containers[0].VolumeMounts = make([]corev1.VolumeMount, 0)
+		}
+	}
+
+	// 定义需要挂载的路径
+	type pathInfo struct {
+		path            string
+		fullStoragePath string
+		name            string
+		mountPath       string
+		readOnly        bool
+		hostPathType    corev1.HostPathType
+	}
+
+	cfg := config.GetConfig()
+	sep := string(filepath.Separator)
+	paths := []pathInfo{}
+
+	if jobCtx.InputPath != "" {
+		paths = append(paths, pathInfo{
+			path:            jobCtx.InputPath,
+			fullStoragePath: utils.ConstructFullStoragePath(jobCtx.InputPath, &cfg.Common),
+			name:            "dataset-" + jobCtx.OriginalVersionID.String(),
+			mountPath:       filepath.Join(sep, hierarchy.WORKSPACE, hierarchy.JobDatasetsPath, jobCtx.OriginalVersionID.String()),
+			readOnly:        true,
+			hostPathType:    corev1.HostPathDirectory,
+		})
+	}
+
+	if jobCtx.OutputPath != "" {
+		paths = append(paths, pathInfo{
+			path:            jobCtx.OutputPath,
+			fullStoragePath: utils.ConstructFullStoragePath(jobCtx.OutputPath, &cfg.Common),
+			name:            "output-" + jobCtx.PreprocessJobID.String(),
+			mountPath:       filepath.Join(sep, hierarchy.WORKSPACE, "output", jobCtx.PreprocessJobID.String()),
+			readOnly:        false,
+			hostPathType:    corev1.HostPathDirectoryOrCreate,
+		})
+	}
+
+	for _, p := range paths {
+		protocolName, claimName, subPath, err := util.ParseStorageURI(p.fullStoragePath)
+		if err != nil {
+			log.Errorf("Failed to parse storage URI %s: %v", p.fullStoragePath, err)
+			return nil, fmt.Errorf("failed to parse storage URI: %w", err)
+		}
+
+		hpt := p.hostPathType
+		volume, mount := addVolumeAndMount(&volumeMountConfig{
+			name:         p.name,
+			mountPath:    p.mountPath,
+			subPath:      subPath,
+			protocol:     protocolName,
+			claimName:    claimName,
+			hostPath:     subPath,
+			readOnly:     p.readOnly,
+			hostPathType: &hpt,
+		})
+
+		job.Spec.Template.Spec.Volumes = append(job.Spec.Template.Spec.Volumes, *volume)
+		if len(job.Spec.Template.Spec.Containers) > 0 {
+			job.Spec.Template.Spec.Containers[0].VolumeMounts = append(job.Spec.Template.Spec.Containers[0].VolumeMounts, *mount)
+		}
+	}
+
+	// 调试：打印最终构建的Job对象
+	if finalJobBytes, err := yaml.Marshal(job); err == nil {
+		log.Debugf("Final constructed Job object:\n%s", string(finalJobBytes))
+	}
+
+	return &job, nil
+}
+
+// addNodeAffinity 添加节点硬亲和性到Job规格
+func addNodeAffinity(job *batchv1.Job, machineModel string) {
+	cfg := config.GetConfig()
+	if cfg == nil || !cfg.Common.NodeAffinity.Enabled {
+		return
+	}
+
+	labels := make(map[string]string)
+	if cfg.Common.NodeAffinity.Labels != nil {
+		for k, v := range cfg.Common.NodeAffinity.Labels {
+			labels[k] = v
+		}
+	}
+
+	if machineModel != "" {
+		labels[types.MachineModelLabel] = machineModel
+	}
+
+	if len(labels) == 0 {
+		return
+	}
+
+	if job.Spec.Template.Spec.Affinity == nil {
+		job.Spec.Template.Spec.Affinity = &corev1.Affinity{}
+	}
+	if job.Spec.Template.Spec.Affinity.NodeAffinity == nil {
+		job.Spec.Template.Spec.Affinity.NodeAffinity = &corev1.NodeAffinity{}
+	}
+
+	matchExpressions := make([]corev1.NodeSelectorRequirement, 0, len(labels))
+	for key, value := range labels {
+		matchExpressions = append(matchExpressions, corev1.NodeSelectorRequirement{
+			Key:      key,
+			Operator: corev1.NodeSelectorOpIn,
+			Values:   []string{value},
+		})
+	}
+
+	job.Spec.Template.Spec.Affinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution = &corev1.NodeSelector{
+		NodeSelectorTerms: []corev1.NodeSelectorTerm{
+			{
+				MatchExpressions: matchExpressions,
+			},
+		},
+	}
+}
+
+// getCPUAndMemoryFromRequest 从请求中获取CPU核数和内存大小
+func getCPUAndMemoryFromRequest(computingQuota *pbcommon.ComputingQuotaItem) (int, int) {
+	// 默认值
+	cpuCores := 1
+	memoryGB := 1
+
+	if computingQuota != nil && computingQuota.ComputingResourceSpec != nil {
+		// 获取CPU核心数
+		if cores := int(computingQuota.ComputingResourceSpec.CpuCores); cores > 0 {
+			cpuCores = cores
+		}
+		// 获取内存大小 (MiB -> GB)
+		if memMiB := int(computingQuota.ComputingResourceSpec.HostMemMib); memMiB > 0 {
+			memoryGB = memMiB / 1024
+			if memoryGB < 1 {
+				memoryGB = 1
+			}
+		} else {
+			// 如果没有指定内存，默认每核1GB
+			memoryGB = cpuCores
+		}
+	}
+
+	return cpuCores, memoryGB
 }
 
 // buildPreprocessJobParams 构建预处理任务的参数
 func buildPreprocessJobParams(
 	cTxc *PreprocessK8sJobCreationContext,
 ) map[string]any {
-	// 从请求中获取CPU核数
-	CpuCores := getCPUCountFromRequest(cTxc.ComputingQuota) //nolint:revive // protobuf field name
+	// 从请求中获取CPU核数和内存
+	CpuCores, memoryGB := getCPUAndMemoryFromRequest(cTxc.ComputingQuota) //nolint:revive // protobuf field name
 
-	// 计算内存（基于CPU核数，每核1GB）
-	memoryGB := CpuCores
+	sep := string(filepath.Separator)
+	inputMountPath := ""
+	if cTxc.InputPath != "" {
+		inputMountPath = filepath.Join(sep, hierarchy.WORKSPACE, hierarchy.JobDatasetsPath, cTxc.OriginalVersionID.String())
+	}
+
+	outputMountPath := ""
+	if cTxc.OutputPath != "" {
+		outputMountPath = filepath.Join(sep, hierarchy.WORKSPACE, "output", cTxc.PreprocessJobID.String())
+	}
 
 	// 构建参数映射
 	params := map[string]any{
@@ -101,8 +281,8 @@ func buildPreprocessJobParams(
 		"user_id":         fmt.Sprintf("%d", cTxc.UserID),
 		"dataset_id":      cTxc.OriginalDatasetID.String(),
 		"version_id":      cTxc.OriginalVersionID.String(),
-		"input_path":      cTxc.InputPath,
-		"output_path":     cTxc.OutputPath,
+		"input_path":      inputMountPath,
+		"output_path":     outputMountPath,
 		"soft_link_path":  cTxc.SoftLinkPath,
 		"format":          string(cTxc.OriginalDataset.Dataset.Format),
 		"category":        string(cTxc.OriginalDataset.Dataset.Category),
@@ -112,4 +292,54 @@ func buildPreprocessJobParams(
 	}
 
 	return params
+}
+
+// volumeMountConfig 包含创建卷和挂载点所需的信息
+type volumeMountConfig struct {
+	name         string
+	mountPath    string
+	subPath      string
+	protocol     string
+	claimName    string
+	hostPath     string
+	readOnly     bool
+	hostPathType *corev1.HostPathType
+}
+
+// addVolumeAndMount 根据配置添加卷和挂载点
+func addVolumeAndMount(config *volumeMountConfig,
+) (*corev1.Volume, *corev1.VolumeMount) {
+	volume, mount := corev1.Volume{}, corev1.VolumeMount{}
+	if config.protocol == types.StorageProtocolPVC {
+		volume = corev1.Volume{
+			Name: config.name,
+			VolumeSource: corev1.VolumeSource{
+				PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{
+					ClaimName: config.claimName,
+				},
+			},
+		}
+		mount = corev1.VolumeMount{
+			Name:      config.name,
+			MountPath: config.mountPath,
+			ReadOnly:  config.readOnly,
+		}
+	} else if config.protocol == types.StorageProtocolHostPath {
+		volume = corev1.Volume{
+			Name: config.name,
+			VolumeSource: corev1.VolumeSource{
+				HostPath: &corev1.HostPathVolumeSource{
+					Path: config.hostPath,
+					Type: config.hostPathType,
+				},
+			},
+		}
+		mount = corev1.VolumeMount{
+			Name:      config.name,
+			MountPath: config.mountPath,
+			ReadOnly:  config.readOnly,
+		}
+	}
+
+	return &volume, &mount
 }

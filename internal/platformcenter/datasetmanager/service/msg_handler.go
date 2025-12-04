@@ -2,31 +2,32 @@ package service
 
 import (
 	"context"
-	"encoding/json"
+	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/check"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	"google.golang.org/protobuf/proto"
 )
 
 // HandlePreprocessJobMessage 实现PreprocessJobMsgHandler接口，处理MQ消息
 func (s *DatasetManagerService) HandlePreprocessJobMessage(ctx context.Context, msg []byte) error {
 	log := trace.GetLogger(ctx)
 	// 解析消息
-	var message struct {
-		WorkloadID string `json:"workload_id"`
-		Status     int32  `json:"workload_status"`
-	}
+	event := &pbcommon.JobEvent{}
 
-	if err := json.Unmarshal(msg, &message); err != nil {
+	if err := proto.Unmarshal(msg, event); err != nil {
 		log.Errorf("Failed to unmarshal MQ message: %v", err)
 		return err
 	}
 
+	log.Infof("Received preprocess MQ message: %+v", event)
+	jobStatus := event.GetJobState()
+
 	// 从数据库查询预处理任务
-	jobID, err := types.ParseUUID(message.WorkloadID)
+	jobID, err := types.ParseUUID(event.GetWorkloadId())
 	if err != nil {
 		log.Errorf("Failed to parse workload_id as UUID: %v", err)
 		return err
@@ -50,14 +51,26 @@ func (s *DatasetManagerService) HandlePreprocessJobMessage(ctx context.Context, 
 	}
 
 	// 只有消息体中的状态大于数据库中的状态才进行更新
-	if types.State(message.Status) <= preprocessJob.Status {
+	if types.State(jobStatus) <= preprocessJob.Status {
 		log.Infof("Message status %d is not greater than current status %d for preprocess job %s, skipping update",
-			message.Status, preprocessJob.Status, jobID.String())
+			jobStatus, preprocessJob.Status, jobID.String())
 		return nil
 	}
 
 	// 更新预处理任务状态
-	preprocessJob.Status = types.State(message.Status)
+	preprocessJob.Status = types.State(jobStatus)
+	preprocessJob.JobStatus = types.State(jobStatus)
+
+	// Update timestamps
+	current := time.Now()
+	if preprocessJob.Status == types.Running {
+		preprocessJob.StartedAt = &current
+	} else if preprocessJob.Status == types.Succeed ||
+		preprocessJob.Status == types.Failed ||
+		preprocessJob.Status == types.Cancelled {
+		preprocessJob.CompletedAt = &current
+	}
+
 	// 通过jobMgr更新任务而不是直接调用repo
 	if err := s.preprocessJobManager.UpdatePreprocessJob(ctx, preprocessJob); err != nil {
 		log.Errorf("Failed to update preprocess job %s: %v", jobID.String(), err)
@@ -73,6 +86,10 @@ func (s *DatasetManagerService) HandlePreprocessJobMessage(ctx context.Context, 
 				Id: preprocessJob.CreatorID,
 			},
 		}
+
+		// Inject trace info into context for permission checks
+		ctx = trace.SetTraceInfo(ctx, jobID.String(), preprocessJob.CreatorID)
+
 		version, err := s.versionManager.GetVersion(ctx, header, preprocessJob.DatasetID, preprocessJob.TargetVersionID)
 		if err != nil {
 			log.Errorf("Failed to get version %s for preprocess job %s: %v",
@@ -97,7 +114,7 @@ func (s *DatasetManagerService) HandlePreprocessJobMessage(ctx context.Context, 
 	}
 
 	log.Infof("Successfully updated preprocess job %s status from %d to %d",
-		jobID.String(), preprocessJob.Status, message.Status)
+		jobID.String(), preprocessJob.Status, jobStatus)
 
 	return nil
 }

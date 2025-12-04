@@ -115,9 +115,7 @@ func (r *PreprocessJobRepository) List(
 
 // Update 更新预处理任务
 func (r *PreprocessJobRepository) Update(ctx context.Context, tx *gorm.DB, task *api.PreprocessJob) error {
-	// TODO: 实现更新预处理任务逻辑
-	_, _, _ = ctx, tx, task
-	return nil
+	return tx.WithContext(ctx).Save(task).Error
 }
 
 // Delete 删除预处理任务

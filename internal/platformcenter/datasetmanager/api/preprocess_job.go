@@ -32,7 +32,7 @@ type PreprocessJob struct {
 
 	// Status and lifecycle
 	Status        types.State `json:"status"         gorm:"type:smallint;not null"`
-	JobStatus     string      `json:"job_status"     gorm:"size:50"`
+	JobStatus     types.State `json:"job_status"     gorm:"type:smallint"`
 	PreprocessMsg string      `json:"preprocess_msg" gorm:"size:255"`
 	StartedAt     *time.Time  `json:"started_at"     gorm:"type:timestamp with time zone"`
 	CompletedAt   *time.Time  `json:"completed_at"   gorm:"type:timestamp with time zone"`

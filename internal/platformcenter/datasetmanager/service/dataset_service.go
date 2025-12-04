@@ -3,11 +3,13 @@ package service
 import (
 	"fmt"
 	"strconv"
+	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/components"
 	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/grpcdial"
 	"gitlab.bjuci.io/platform-be/internal/common/interceptor/timeout"
+	mqutil "gitlab.bjuci.io/platform-be/internal/common/mq"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/business"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/workerclient"
@@ -94,7 +96,7 @@ func NewDatasetManagerService(
 	workerclient.InitializeProvider(fakeWorkerClient, workerEndpoint)
 
 	versionManager := business.NewVersionManager(comp.GetDB(), quotaClient, ticketClient, jobClient)
-	preprocessJobManager := business.NewPreprocessJobManager(comp.GetDB(), jobClient)
+	preprocessJobManager := business.NewPreprocessJobManager(comp.GetDB(), jobClient, versionManager)
 
 	svc := &DatasetManagerService{
 		datasetManager:       business.NewDatasetManager(comp.GetDB(), versionManager, quotaClient, jobClient),
@@ -109,16 +111,26 @@ func NewDatasetManagerService(
 
 	// 启动MQ消费者（如果MQ组件可用）
 	if comp.GetMQ() != nil {
+		mqConf := config.GetConfig().RabbitMQ
 		// 启动一个goroutine来异步启动MQ消费者
 		go func() {
-			// 使用预处理任务队列名
-			consumer, err := mq.RegisterPreprocessJobConsumer("preprocess_job_queue", comp.GetMQ(), svc)
-			if err != nil {
-				zap.S().Errorf("Failed to start MQ consumer for preprocess jobs: %v", err)
-			} else {
-				svc.mqConsumer = consumer
-				zap.S().Infof("Successfully started MQ consumer for preprocess jobs")
+			// 持续重试直到连接成功
+			var consumer *mq.Consumer
+			var err error
+			retryInterval := time.Duration(mqConf.RetryTimes) * time.Second
+
+			for {
+				// 使用预处理任务队列名
+				consumer, err = mq.RegisterPreprocessJobConsumer("preprocess_job_queue", comp.GetMQ(), svc, mqutil.RoutingKeyJobManagerDatasetPreprocess)
+				if err == nil {
+					break
+				}
+				zap.S().Errorf("Failed to start MQ consumer for preprocess jobs: %v. Retrying in %v...", err, retryInterval)
+				time.Sleep(retryInterval)
 			}
+
+			svc.mqConsumer = consumer
+			zap.S().Infof("Successfully started MQ consumer for preprocess jobs on queue: %s", "preprocess_job_queue")
 		}()
 	}
 
