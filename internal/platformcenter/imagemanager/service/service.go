@@ -1139,7 +1139,7 @@ func (h *Service) GetImageFQIN(
 		"image_id", imageID.String(),
 		"fqin", fullFqin,
 	)
-	return &proto.GetImageFQINResponse{Fqin: fullFqin}, nil
+	return &proto.GetImageFQINResponse{Fqin: fullFqin, Type: utils.ToProtoImageType(image.Type)}, nil
 }
 
 // CleanupImages 执行批量镜像清理操作

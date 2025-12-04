@@ -3717,6 +3717,9 @@ func TestServiceGetImageFQIN(t *testing.T) {
 		if resp.GetFqin() == "" {
 			t.Fatal("expected non-empty FQIN")
 		}
+		if resp.GetType() != utils.ImageTypeCustom {
+			t.Errorf("expected type %s, got %s", utils.ImageTypeCustom, resp.GetType())
+		}
 	})
 
 	t.Run("not found", func(t *testing.T) {
