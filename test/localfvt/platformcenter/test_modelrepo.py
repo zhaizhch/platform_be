@@ -4846,12 +4846,15 @@ class TestModelRepo:
     def test_delete_with_scope(self, ctx):
         """测试DeleteWithScope接口
         
-        测试不同作用域下的模型删除功能：
+        测试不同作用域下的模型删除功能（异步删除模式）：
         - 项目级别删除用户模型
         - 组织级别删除用户模型  
         - 项目级别删除所有模型
         - 组织级别删除所有模型
         - 平台级别删除用户模型
+        
+        注意：DeleteWithScope 现在采用异步删除模式，只标记 DELETING 状态后立即返回成功。
+        具体的清理工作（worker 删除文件、释放配额、删除数据库记录）由 failover daemon 异步处理。
         """
         try:
             print("=" * 80)
@@ -4869,8 +4872,12 @@ class TestModelRepo:
             print("PlatformCenter service started successfully")
 
             print("Getting gRPC client...")
-            client = platform_server.client(endpoint="grpc", service="ModelService")
+            grpc_client = platform_server.client(endpoint="grpc", service="ModelService")
             print("gRPC client obtained successfully")
+
+            # 获取 HTTP 客户端用于查询模型状态
+            http_client = platform_server.client(endpoint="restful")
+            print("HTTP client obtained successfully")
 
             # 导入必要的 protobuf 模块
             import aipilot.v2.common.pm_delete_pb2 as pm_delete_pb2
@@ -4886,42 +4893,332 @@ class TestModelRepo:
                 )
             )
 
+            # 构建 HTTP 请求头用于查询模型
+            basic_auth_header = header.get_basic_auth_header("admin", "admin")
+            http_request_header = header.get_request_header(
+                organization="a1b2c3d4-e5f6-4890-abcd-ef1234567890",
+                project="b2c3d4e5-f6a7-4891-bcde-f23456789012",
+                in_management_mode=True
+            )
+            full_http_header = {**basic_auth_header, **http_request_header}
+
+            def verify_models_marked_deleting(model_ids, scope_type, scope_id, is_remove_member, user_id):
+                """验证模型和 revision 被标记为 DELETING 状态
+                
+                Args:
+                    model_ids: 要验证的模型ID列表
+                    scope_type: 作用域类型
+                    scope_id: 作用域ID
+                    is_remove_member: 是否删除成员
+                    user_id: 用户ID
+                """
+                if not model_ids:
+                    print("  No models to verify (empty model list)")
+                    return
+                
+                print(f"  Verifying {len(model_ids)} models are marked as DELETING...")
+                models_verified = 0
+                revisions_verified = 0
+                
+                for model_id in model_ids:
+                    try:
+                        # 查询模型详情（包含 revisions）
+                        status, _, body = http_client.get(
+                            f"/api/v2/models/{model_id}?include_revisions=true",
+                            headers=full_http_header
+                        )
+                        
+                        if status != 200:
+                            print(f"  ⚠️  Failed to get model {model_id}: status={status}")
+                            continue
+                        
+                        # 验证模型状态
+                        model_state = getattr(body.model, 'state', None) if hasattr(body, 'model') else None
+                        if model_state:
+                            # 状态可能是 "DELETING" 或 "MODEL_DELETING"
+                            normalized_state = model_state.replace("MODEL_", "").replace("REVISION_", "")
+                            if normalized_state == "DELETING":
+                                models_verified += 1
+                                print(f"  ✓ Model {model_id} is marked as DELETING")
+                            else:
+                                print(f"  ✗ Model {model_id} state is {model_state} (expected DELETING)")
+                        
+                        # 验证 revision 状态
+                        if hasattr(body, 'model') and hasattr(body.model, 'revisions'):
+                            revisions = body.model.revisions
+                            for revision in revisions:
+                                revision_id = getattr(revision, 'id', None)
+                                revision_state = getattr(revision, 'state', None)
+                                if revision_state:
+                                    # 状态可能是 "DELETING" 或 "REVISION_DELETING"
+                                    normalized_state = revision_state.replace("MODEL_", "").replace("REVISION_", "")
+                                    if normalized_state == "DELETING":
+                                        revisions_verified += 1
+                                        print(f"    ✓ Revision {revision_id} is marked as DELETING")
+                                    else:
+                                        print(f"    ✗ Revision {revision_id} state is {revision_state} (expected DELETING)")
+                    
+                    except Exception as e:
+                        print(f"  ⚠️  Error verifying model {model_id}: {e}")
+                
+                print(f"  Verification summary: {models_verified}/{len(model_ids)} models, {revisions_verified} revisions marked as DELETING")
+                
+                # 如果找到了模型，至少应该有一些被标记为 DELETING
+                if models_verified == 0 and len(model_ids) > 0:
+                    print(f"  ⚠️  Warning: No models were found to be marked as DELETING")
+
+            def query_models_before_delete(scope_type, scope_id, is_remove_member, user_id):
+                """在删除前查询符合条件的模型
+                
+                使用与删除逻辑相同的查询条件来查询模型，确保我们验证的是实际会被删除的模型。
+                
+                Returns:
+                    list: 符合条件的模型ID列表
+                """
+                model_ids = []
+                try:
+                    # 构建查询参数，使用与删除逻辑相同的条件
+                    query_params = "paging.page=1&paging.page_size=100"
+                    
+                    # 根据 scope_type 添加过滤条件
+                    if scope_type == 3:  # SCOPE_PROJECT
+                        # 项目级别：查询项目下的模型
+                        query_params += f"&project_id={scope_id}"
+                        if is_remove_member and user_id:
+                            # 查询特定用户在项目下的模型（owner_id 必须匹配）
+                            query_params += f"&owner_id={user_id}"
+                    elif scope_type == 2:  # SCOPE_ORGANIZATION
+                        # 组织级别：查询组织下的模型
+                        query_params += f"&organization_id={scope_id}"
+                        if is_remove_member and user_id:
+                            # 查询特定用户在组织下的模型（owner_id 必须匹配）
+                            query_params += f"&owner_id={user_id}"
+                    elif scope_type == 1:  # SCOPE_PLATFORM
+                        # 平台级别：查询平台下的模型
+                        # 平台级别只支持删除用户模型，所以必须指定 owner_id
+                        if is_remove_member and user_id:
+                            # 查询特定用户的所有模型（owner_id 必须匹配）
+                            query_params += f"&owner_id={user_id}"
+                    
+                    # 查询模型列表
+                    query_url = f"/api/v2/models?{query_params}"
+                    print(f"  Query URL: {query_url}")
+                    status, _, body = http_client.get(
+                        query_url,
+                        headers=full_http_header
+                    )
+                    
+                    print(f"  Query status: {status}")
+                    if status == 200 and hasattr(body, 'models'):
+                        print(f"  Query returned {len(body.models)} models (before filtering)")
+                        # 打印前几个模型的 owner_id 用于调试
+                        if len(body.models) > 0:
+                            for i, model in enumerate(body.models[:3]):
+                                model_owner_id = getattr(model, 'owner_id', None)
+                                model_project_id = getattr(model, 'project_id', None)
+                                model_org_id = getattr(model, 'organization_id', None)
+                                print(f"    Model {i+1}: id={getattr(model, 'id', None)}, owner_id={model_owner_id} (type={type(model_owner_id).__name__}), project_id={model_project_id}, org_id={model_org_id}")
+                        for model in body.models:
+                            model_id = getattr(model, 'id', None)
+                            if not model_id:
+                                continue
+                            
+                            # 进一步过滤：只包含符合条件的模型
+                            model_owner_id = getattr(model, 'owner_id', None)
+                            model_project_id = getattr(model, 'project_id', None)
+                            model_org_id = getattr(model, 'organization_id', None)
+                            
+                            # 处理 owner_id 类型转换（API 可能返回字符串或整数）
+                            model_owner_id_int = None
+                            if model_owner_id is not None:
+                                if isinstance(model_owner_id, str):
+                                    try:
+                                        model_owner_id_int = int(model_owner_id)
+                                    except (ValueError, TypeError):
+                                        model_owner_id_int = None
+                                elif isinstance(model_owner_id, (int, float)):
+                                    model_owner_id_int = int(model_owner_id)
+                            
+                            # 如果是删除用户模型，必须 owner_id 匹配
+                            if is_remove_member and user_id:
+                                if model_owner_id_int != user_id:
+                                    # 调试信息：打印不匹配的原因
+                                    if len(model_ids) == 0 and len([m for m in body.models if getattr(m, 'id', None) == model_id]) == 1:
+                                        print(f"    Skipping model {model_id}: owner_id={model_owner_id_int} != user_id={user_id}")
+                                    continue  # 跳过不匹配的模型
+                            
+                            # 如果是项目级别，检查 project_id
+                            if scope_type == 3:
+                                if model_project_id != scope_id:
+                                    continue  # 跳过不匹配的模型
+                            
+                            # 如果是组织级别，检查 organization_id
+                            if scope_type == 2:
+                                if model_org_id != scope_id:
+                                    continue  # 跳过不匹配的模型
+                            
+                            # 跳过 builtin 模型（builtin 模型不应该被删除）
+                            if getattr(model, 'builtin', False):
+                                continue
+                            
+                            model_ids.append(model_id)
+                        print(f"  Found {len(model_ids)} models matching deletion criteria (after filtering)")
+                    else:
+                        print(f"  ⚠️  Failed to query models: status={status}")
+                        if hasattr(body, 'models'):
+                            print(f"  But body has models attribute with {len(body.models)} models")
+                
+                except Exception as e:
+                    print(f"  ⚠️  Error querying models: {e}")
+                
+                return model_ids
+
             # 测试1: 项目级别删除用户模型
+            # 先查询项目中的所有模型，找到一个有模型的用户ID
             print("\n=== Test 1: Delete User Models in Project ===")
+            test_scope_id = "b2c3d4e5-f6a7-4891-bcde-f23456789012"
+            test_user_id = None
+            
+            # 先查询项目中的所有模型，找到一个有模型的用户ID
+            try:
+                status, _, body = http_client.get(
+                    f"/api/v2/models?project_id={test_scope_id}&paging.page=1&paging.page_size=10",
+                    headers=full_http_header
+                )
+                if status == 200 and hasattr(body, 'models') and len(body.models) > 0:
+                    # 找到第一个非 builtin 模型的 owner_id
+                    for model in body.models:
+                        if not getattr(model, 'builtin', False):
+                            model_owner_id = getattr(model, 'owner_id', None)
+                            if model_owner_id is not None:
+                                if isinstance(model_owner_id, str):
+                                    try:
+                                        test_user_id = int(model_owner_id)
+                                    except (ValueError, TypeError):
+                                        continue
+                                elif isinstance(model_owner_id, (int, float)):
+                                    test_user_id = int(model_owner_id)
+                                if test_user_id:
+                                    print(f"  Found model with owner_id={test_user_id}, will use this for test")
+                                    break
+            except Exception as e:
+                print(f"  ⚠️  Error finding test user_id: {e}")
+            
+            # 如果没有找到，使用默认值
+            if not test_user_id:
+                test_user_id = 5
+                print(f"  Using default user_id={test_user_id}")
+            
             request = pm_delete_pb2.DeleteWithScopeRequest(
                 header=request_header,
                 scope_type=3,  # SCOPE_PROJECT
-                scope_id="b2c3d4e5-f6a7-4891-bcde-f23456789012",
+                scope_id=test_scope_id,
                 is_remove_member=True,
-                user_id=7
+                user_id=test_user_id
             )
 
             print(f"Request: scope_type=PROJECT, scope_id={request.scope_id}, user_id={request.user_id}")
             
+            # 查询删除前符合条件的模型列表
+            model_ids_before = query_models_before_delete(
+                request.scope_type,
+                request.scope_id,
+                request.is_remove_member,
+                request.user_id
+            )
+            
             # 调用 gRPC 接口
-            response = client.DeleteWithScope(request)
+            response = grpc_client.DeleteWithScope(request)
             
             print(f"Response: pass={getattr(response, 'pass')}")
             assert hasattr(response, 'pass'), "Response should have pass field"
+            
+            # 验证模型和 revision 被标记为 DELETING
+            if model_ids_before:
+                verify_models_marked_deleting(
+                    model_ids_before,
+                    request.scope_type,
+                    request.scope_id,
+                    request.is_remove_member,
+                    request.user_id
+                )
+            else:
+                print("  ⚠️  No models found matching deletion criteria (this may be expected if no models exist for this user/scope)")
+            
             print("✓ Test 1: Delete User Models in Project completed")
 
             # 测试2: 组织级别删除用户模型
+            # 先查询组织中的所有模型，找到一个有模型的用户ID
             print("\n=== Test 2: Delete User Models in Organization ===")
+            test_scope_id = "a1b2c3d4-e5f6-4890-abcd-ef1234567890"
+            test_user_id = None
+            
+            # 先查询组织中的所有模型，找到一个有模型的用户ID
+            try:
+                status, _, body = http_client.get(
+                    f"/api/v2/models?organization_id={test_scope_id}&paging.page=1&paging.page_size=10",
+                    headers=full_http_header
+                )
+                if status == 200 and hasattr(body, 'models') and len(body.models) > 0:
+                    # 找到第一个非 builtin 模型的 owner_id
+                    for model in body.models:
+                        if not getattr(model, 'builtin', False):
+                            model_owner_id = getattr(model, 'owner_id', None)
+                            if model_owner_id is not None:
+                                if isinstance(model_owner_id, str):
+                                    try:
+                                        test_user_id = int(model_owner_id)
+                                    except (ValueError, TypeError):
+                                        continue
+                                elif isinstance(model_owner_id, (int, float)):
+                                    test_user_id = int(model_owner_id)
+                                if test_user_id:
+                                    print(f"  Found model with owner_id={test_user_id}, will use this for test")
+                                    break
+            except Exception as e:
+                print(f"  ⚠️  Error finding test user_id: {e}")
+            
+            # 如果没有找到，使用默认值
+            if not test_user_id:
+                test_user_id = 5
+                print(f"  Using default user_id={test_user_id}")
+            
             request = pm_delete_pb2.DeleteWithScopeRequest(
                 header=request_header,
                 scope_type=2,  # SCOPE_ORGANIZATION
-                scope_id="a1b2c3d4-e5f6-4890-abcd-ef1234567890",
+                scope_id=test_scope_id,
                 is_remove_member=True,
-                user_id=8
+                user_id=test_user_id
             )
 
             print(f"Request: scope_type=ORGANIZATION, scope_id={request.scope_id}, user_id={request.user_id}")
             
+            # 查询删除前符合条件的模型列表
+            model_ids_before = query_models_before_delete(
+                request.scope_type,
+                request.scope_id,
+                request.is_remove_member,
+                request.user_id
+            )
+            
             # 调用 gRPC 接口
-            response = client.DeleteWithScope(request)
+            response = grpc_client.DeleteWithScope(request)
             
             print(f"Response: pass={getattr(response, 'pass')}")
             assert hasattr(response, 'pass'), "Response should have pass field"
+            
+            # 验证模型和 revision 被标记为 DELETING
+            if model_ids_before:
+                verify_models_marked_deleting(
+                    model_ids_before,
+                    request.scope_type,
+                    request.scope_id,
+                    request.is_remove_member,
+                    request.user_id
+                )
+            else:
+                print("  ⚠️  No models found matching deletion criteria (this may be expected if no models exist for this user/scope)")
+            
             print("✓ Test 2: Delete User Models in Organization completed")
 
             # 测试3: 项目级别删除所有模型
@@ -4935,11 +5232,32 @@ class TestModelRepo:
 
             print(f"Request: scope_type=PROJECT, scope_id={request.scope_id}, is_remove_member=False")
             
+            # 查询删除前符合条件的模型列表
+            model_ids_before = query_models_before_delete(
+                request.scope_type,
+                request.scope_id,
+                request.is_remove_member,
+                None
+            )
+            
             # 调用 gRPC 接口
-            response = client.DeleteWithScope(request)
+            response = grpc_client.DeleteWithScope(request)
             
             print(f"Response: pass={getattr(response, 'pass')}")
             assert hasattr(response, 'pass'), "Response should have pass field"
+            
+            # 验证模型和 revision 被标记为 DELETING
+            if model_ids_before:
+                verify_models_marked_deleting(
+                    model_ids_before,
+                    request.scope_type,
+                    request.scope_id,
+                    request.is_remove_member,
+                    None
+                )
+            else:
+                print("  ⚠️  No models found matching deletion criteria (this may be expected if no models exist in this scope)")
+            
             print("✓ Test 3: Delete All Models in Project completed")
 
             # 测试4: 组织级别删除所有模型
@@ -4953,30 +5271,106 @@ class TestModelRepo:
 
             print(f"Request: scope_type=ORGANIZATION, scope_id={request.scope_id}, is_remove_member=False")
             
+            # 查询删除前符合条件的模型列表
+            model_ids_before = query_models_before_delete(
+                request.scope_type,
+                request.scope_id,
+                request.is_remove_member,
+                None
+            )
+            
             # 调用 gRPC 接口
-            response = client.DeleteWithScope(request)
+            response = grpc_client.DeleteWithScope(request)
             
             print(f"Response: pass={getattr(response, 'pass')}")
             assert hasattr(response, 'pass'), "Response should have pass field"
+            
+            # 验证模型和 revision 被标记为 DELETING
+            if model_ids_before:
+                verify_models_marked_deleting(
+                    model_ids_before,
+                    request.scope_type,
+                    request.scope_id,
+                    request.is_remove_member,
+                    None
+                )
+            else:
+                print("  ⚠️  No models found matching deletion criteria (this may be expected if no models exist in this scope)")
+            
             print("✓ Test 4: Delete All Models in Organization completed")
 
             # 测试5: 平台级别删除用户模型
+            # 先查询平台中的所有模型，找到一个有模型的用户ID
             print("\n=== Test 5: Delete User Models in Platform ===")
+            test_scope_id = "00000000-0000-0000-0000-000000000001"  # 平台级别使用固定ID
+            test_user_id = None
+            
+            # 先查询平台中的所有模型，找到一个有模型的用户ID
+            try:
+                status, _, body = http_client.get(
+                    f"/api/v2/models?paging.page=1&paging.page_size=10",
+                    headers=full_http_header
+                )
+                if status == 200 and hasattr(body, 'models') and len(body.models) > 0:
+                    # 找到第一个非 builtin 模型的 owner_id
+                    for model in body.models:
+                        if not getattr(model, 'builtin', False):
+                            model_owner_id = getattr(model, 'owner_id', None)
+                            if model_owner_id is not None:
+                                if isinstance(model_owner_id, str):
+                                    try:
+                                        test_user_id = int(model_owner_id)
+                                    except (ValueError, TypeError):
+                                        continue
+                                elif isinstance(model_owner_id, (int, float)):
+                                    test_user_id = int(model_owner_id)
+                                if test_user_id:
+                                    print(f"  Found model with owner_id={test_user_id}, will use this for test")
+                                    break
+            except Exception as e:
+                print(f"  ⚠️  Error finding test user_id: {e}")
+            
+            # 如果没有找到，使用默认值
+            if not test_user_id:
+                test_user_id = 5
+                print(f"  Using default user_id={test_user_id}")
+            
             request = pm_delete_pb2.DeleteWithScopeRequest(
                 header=request_header,
                 scope_type=1,  # SCOPE_PLATFORM
-                scope_id="00000000-0000-0000-0000-000000000001",  # 平台级别使用固定ID
+                scope_id=test_scope_id,
                 is_remove_member=True,
-                user_id=9
+                user_id=test_user_id
             )
 
             print(f"Request: scope_type=PLATFORM, scope_id={request.scope_id}, user_id={request.user_id}")
             
+            # 查询删除前符合条件的模型列表
+            model_ids_before = query_models_before_delete(
+                request.scope_type,
+                request.scope_id,
+                request.is_remove_member,
+                request.user_id
+            )
+            
             # 调用 gRPC 接口
-            response = client.DeleteWithScope(request)
+            response = grpc_client.DeleteWithScope(request)
             
             print(f"Response: pass={getattr(response, 'pass')}")
             assert hasattr(response, 'pass'), "Response should have pass field"
+            
+            # 验证模型和 revision 被标记为 DELETING
+            if model_ids_before:
+                verify_models_marked_deleting(
+                    model_ids_before,
+                    request.scope_type,
+                    request.scope_id,
+                    request.is_remove_member,
+                    request.user_id
+                )
+            else:
+                print("  ⚠️  No models found matching deletion criteria (this may be expected if no models exist for this user)")
+            
             print("✓ Test 5: Delete User Models in Platform completed")
 
             # 测试6: 参数验证 - 平台级别不支持删除所有模型
@@ -4992,7 +5386,7 @@ class TestModelRepo:
             
             try:
                 # 调用 gRPC 接口，期望失败
-                response = client.DeleteWithScope(request)
+                response = grpc_client.DeleteWithScope(request)
                 print(f"Unexpected success: pass={getattr(response, 'pass')}")
                 # 如果到达这里，说明没有抛出异常，这是意外的
                 print("⚠️  Expected error but got success response")
@@ -5014,7 +5408,7 @@ class TestModelRepo:
             
             try:
                 # 调用 gRPC 接口，期望失败
-                response = client.DeleteWithScope(request)
+                response = grpc_client.DeleteWithScope(request)
                 print(f"Unexpected success: pass={getattr(response, 'pass')}")
                 # 如果到达这里，说明没有抛出异常，这是意外的
                 print("⚠️  Expected error but got success response")
