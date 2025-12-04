@@ -58,11 +58,11 @@ func (m *InternalQuotaManager) UpdateStorageQuota(ctx context.Context,
 	publicEntityID := node.GetPublicStorageID(entityID)
 	publicNode := m.storageQuotaCache.GetCapabilityRootNode().FindNodeByID(publicEntityID)
 	if err := m.checkStorageQuota(totalQuota, publicQuota, node.StorageQuota{}, publicEntityID, publicNode); err != nil {
-		return err
+		return errors.NewRPCError(codes.QuotaCheckErr, err.Error())
 	}
 	// 3. update db and cache
 	if err := m.updateStorageQuota(request, capabilityNode, entityID); err != nil {
-		return err
+		return errors.NewRPCError(codes.StorageQuotaDBUpdateErr, err.Error())
 	}
 	return nil
 }
@@ -315,23 +315,22 @@ func (m *InternalQuotaManager) SaveUserStorageQuota(request *pbcenter.UserStorag
 	if parentCapabilityQuota.AssetStorageQuotaGiB < request.AssetStorageQuotaGib {
 		zap.S().Errorf("user's asset storage quota(%v) exceeds parent's available asset storage quota(%v), "+
 			"userID: %s", parentCapabilityQuota.AssetStorageQuotaGiB, request.AssetStorageQuotaGib, userID)
-		return fmt.Errorf(
+		return errors.NewRPCErrorf(codes.QuotaCheckErr,
 			"user's asset storage quota exceeds parent's available asset storage quota, userID: %s", userID)
 	}
 	if parentCapabilityQuota.DevelopmentStorageQuotaGiB < request.DevelopmentStorageQuotaGib {
 		zap.S().Errorf("user's development storage quota(%v) exceeds parent's available development "+
 			"storage quota(%v), userID: %s", parentCapabilityQuota.DevelopmentStorageQuotaGiB,
 			request.DevelopmentStorageQuotaGib, userID)
-		return fmt.Errorf(
-			"user's development storage quota exceeds parent's available development storage quota, "+
-				"userID: %s", userID)
+		return errors.NewRPCErrorf(codes.QuotaCheckErr, "user's development storage quota exceeds parent's "+
+			"available development storage quota, userID: %s", userID)
 	}
 	// 4. check if less than used quota
 	if usedNode != nil {
 		if commonapi.GiBToBytes(request.AssetStorageQuotaGib) < usedNode.GetQuota().AssetStorageUsedBytes {
 			zap.S().Errorf("user's asset storage used(%v) exceeds user's asset storage quota(%v), userID: %s",
 				usedNode.GetQuota().AssetStorageUsedBytes, commonapi.GiBToBytes(request.AssetStorageQuotaGib), userID)
-			return fmt.Errorf(
+			return errors.NewRPCErrorf(codes.QuotaCheckErr,
 				"user's asset storage used exceeds user's asset storage quota, userID: %s, used: %v, quota: %v",
 				userID, usedNode.GetQuota().AssetStorageUsedBytes, commonapi.GiBToBytes(request.AssetStorageQuotaGib))
 		}
@@ -533,7 +532,7 @@ func (m *InternalQuotaManager) GetUserStorageQuota(ctx context.Context,
 	// 如果某个user的存储配额没找到，则直接跳过
 	if userCapabilityStorageNode == nil {
 		logger.Error("user storage quota node not found", zap.String("userNodeID", userNodeID))
-		return nil, errors.NewRPCErrorf(codes.QueryQuotaErr,
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments,
 			"user storage quota node not found, userNodeID: %s", userNodeID)
 	}
 	reply := &pbcenter.GetUserStorageQuotaResponse{
