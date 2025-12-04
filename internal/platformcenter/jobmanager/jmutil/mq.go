@@ -52,6 +52,7 @@ func sendJobEvent(mqClient mq.PlatformMQ, event *commonpb.JobEvent) error {
 		mq.DefaultTopicExchangeName,
 		routingKey,
 		msgBytes,
+		nil,
 	)
 
 	return err

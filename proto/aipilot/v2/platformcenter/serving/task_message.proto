@@ -5,6 +5,7 @@ package aipilot.v2.platformcenter.serving;
 
 import "validate/validate.proto";
 import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
 
 import "aipilot/v2/common/header.proto";
 import "aipilot/v2/common/paging.proto";
@@ -294,4 +295,25 @@ message BatchDeleteServingTaskRequest {
     max_items: 100,
     items: {string: {uuid: true}}
   }]; // 推理任务ID列表，1-100个UUID
+}
+
+// ScaleOperationType 扩缩容操作类型
+enum ScaleOperationType {
+  SCALE_OPERATION_TYPE_UNSPECIFIED = 0;
+  SCALE = 1;        // 扩缩容操作
+  CANCEL_SCALE = 2; // 取消扩缩容操作
+}
+
+// ScaleOperationEvent 扩缩容操作事件，用于非leader节点通过MQ通知leader节点执行扩缩容
+message ScaleOperationEvent {
+  // 操作类型
+  ScaleOperationType operation_type = 1 [(validate.rules).enum = {defined_only: true}];
+  // 推理任务ID
+  string task_id = 2 [(validate.rules).string = {uuid: true}];
+  // 扩缩容需求（仅SCALE操作需要）
+  optional ServingScaleInfo demand = 3;
+  // 请求头信息（用于权限验证和追踪）
+  aipilot.v2.common.Header header = 4 [(validate.rules).message.required = true];
+  // 事件发布时间
+  google.protobuf.Timestamp published_at = 5;
 }

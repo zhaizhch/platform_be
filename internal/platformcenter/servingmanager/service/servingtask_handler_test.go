@@ -402,9 +402,10 @@ func TestCreateServingTask(t *testing.T) {
 	mockTaskMgr := &MockServingTaskUsecase{}
 	mockSvcMgr := &MockInferServiceUsecase{}
 	s := &Service{
-		taskMgr: mockTaskMgr,
-		svcMgr:  mockSvcMgr,
-		client:  client.NewFakeExternalClient(),
+		taskMgr:  mockTaskMgr,
+		svcMgr:   mockSvcMgr,
+		client:   client.NewFakeExternalClient(),
+		isLeader: true, // Set as leader to avoid MQ publishing in tests
 	}
 
 	t.Run("Success", func(t *testing.T) {
@@ -502,9 +503,10 @@ func TestListServingTask(t *testing.T) {
 	mockTaskMgr := &MockServingTaskUsecase{}
 	mockSvcMgr := &MockInferServiceUsecase{}
 	s := &Service{
-		taskMgr: mockTaskMgr,
-		svcMgr:  mockSvcMgr,
-		client:  client.NewFakeExternalClient(),
+		taskMgr:  mockTaskMgr,
+		svcMgr:   mockSvcMgr,
+		client:   client.NewFakeExternalClient(),
+		isLeader: true, // Set as leader to avoid MQ publishing in tests
 	}
 
 	t.Run("Success", func(t *testing.T) {
@@ -582,9 +584,10 @@ func TestGetServingTask(t *testing.T) {
 	mockTaskMgr := &MockServingTaskUsecase{}
 	mockSvcMgr := &MockInferServiceUsecase{}
 	s := &Service{
-		taskMgr: mockTaskMgr,
-		svcMgr:  mockSvcMgr,
-		client:  client.NewFakeExternalClient(),
+		taskMgr:  mockTaskMgr,
+		svcMgr:   mockSvcMgr,
+		client:   client.NewFakeExternalClient(),
+		isLeader: true, // Set as leader to avoid MQ publishing in tests
 	}
 
 	t.Run("Success", func(t *testing.T) {
@@ -687,9 +690,10 @@ func TestDeleteServingTask(t *testing.T) {
 	mockTaskMgr := &MockServingTaskUsecase{}
 	mockSvcMgr := &MockInferServiceUsecase{}
 	s := &Service{
-		taskMgr: mockTaskMgr,
-		svcMgr:  mockSvcMgr,
-		client:  client.NewFakeExternalClient(),
+		taskMgr:  mockTaskMgr,
+		svcMgr:   mockSvcMgr,
+		client:   client.NewFakeExternalClient(),
+		isLeader: true, // Set as leader to avoid MQ publishing in tests
 	}
 
 	t.Run("Success", func(t *testing.T) {
@@ -799,9 +803,10 @@ func TestUpdateServingTask(t *testing.T) {
 	mockTaskMgr := &MockServingTaskUsecase{}
 	mockSvcMgr := &MockInferServiceUsecase{}
 	s := &Service{
-		taskMgr: mockTaskMgr,
-		svcMgr:  mockSvcMgr,
-		client:  client.NewFakeExternalClient(),
+		taskMgr:  mockTaskMgr,
+		svcMgr:   mockSvcMgr,
+		client:   client.NewFakeExternalClient(),
+		isLeader: true, // Set as leader to avoid MQ publishing in tests
 	}
 
 	t.Run("Success", func(t *testing.T) {
@@ -938,9 +943,10 @@ func TestPublishServingTask(t *testing.T) {
 	mockTaskMgr := &MockServingTaskUsecase{}
 	mockSvcMgr := &MockInferServiceUsecase{}
 	s := &Service{
-		taskMgr: mockTaskMgr,
-		svcMgr:  mockSvcMgr,
-		client:  client.NewFakeExternalClient(),
+		taskMgr:  mockTaskMgr,
+		svcMgr:   mockSvcMgr,
+		client:   client.NewFakeExternalClient(),
+		isLeader: true, // Set as leader to avoid MQ publishing in tests
 	}
 
 	t.Run("Success", func(t *testing.T) {
@@ -1152,9 +1158,10 @@ func TestScaleServingTask(t *testing.T) {
 	mockTaskMgr := &MockServingTaskUsecase{}
 	mockSvcMgr := &MockInferServiceUsecase{}
 	s := &Service{
-		taskMgr: mockTaskMgr,
-		svcMgr:  mockSvcMgr,
-		client:  client.NewFakeExternalClient(),
+		taskMgr:  mockTaskMgr,
+		svcMgr:   mockSvcMgr,
+		client:   client.NewFakeExternalClient(),
+		isLeader: true, // Set as leader to avoid MQ publishing in tests
 	}
 
 	t.Run("Success", func(t *testing.T) {
@@ -1195,6 +1202,7 @@ func TestScaleServingTask(t *testing.T) {
 		}
 
 		mockTaskMgr.On("GetServingTaskPO", mock.Anything, taskID).Return(mockTaskPO, nil)
+		mockTaskMgr.On("UpdateTaskStateToScaling", mock.Anything, mock.Anything, false).Return(nil)
 		mockTaskMgr.On("ScaleServingTask", mock.Anything, mock.Anything).Return(nil)
 
 		resp, err := s.ScaleServingTask(context.Background(), req)
@@ -1283,9 +1291,10 @@ func TestCancelScaleServingTask(t *testing.T) {
 	mockTaskMgr := &MockServingTaskUsecase{}
 	mockSvcMgr := &MockInferServiceUsecase{}
 	s := &Service{
-		taskMgr: mockTaskMgr,
-		svcMgr:  mockSvcMgr,
-		client:  client.NewFakeExternalClient(),
+		taskMgr:  mockTaskMgr,
+		svcMgr:   mockSvcMgr,
+		client:   client.NewFakeExternalClient(),
+		isLeader: true, // Set as leader to avoid MQ publishing in tests
 	}
 
 	t.Run("Success", func(t *testing.T) {
@@ -1326,6 +1335,7 @@ func TestCancelScaleServingTask(t *testing.T) {
 		}
 
 		mockTaskMgr.On("GetServingTaskPO", mock.Anything, taskID).Return(mockTaskPO, nil)
+		mockTaskMgr.On("UpdateTaskStateToScaling", mock.Anything, mock.Anything, true).Return(nil)
 		mockTaskMgr.On("CancelScaleServingTask", mock.Anything, mock.Anything).Return(nil)
 
 		resp, err := s.CancelScaleServingTask(context.Background(), req)
@@ -1408,9 +1418,10 @@ func TestStartServingTask(t *testing.T) {
 	mockTaskMgr := &MockServingTaskUsecase{}
 	mockSvcMgr := &MockInferServiceUsecase{}
 	s := &Service{
-		taskMgr: mockTaskMgr,
-		svcMgr:  mockSvcMgr,
-		client:  client.NewFakeExternalClient(),
+		taskMgr:  mockTaskMgr,
+		svcMgr:   mockSvcMgr,
+		client:   client.NewFakeExternalClient(),
+		isLeader: true, // Set as leader to avoid MQ publishing in tests
 	}
 
 	t.Run("Success", func(t *testing.T) {
@@ -1578,9 +1589,10 @@ func TestStopServingTask(t *testing.T) {
 	mockTaskMgr := &MockServingTaskUsecase{}
 	mockSvcMgr := &MockInferServiceUsecase{}
 	s := &Service{
-		taskMgr: mockTaskMgr,
-		svcMgr:  mockSvcMgr,
-		client:  client.NewFakeExternalClient(),
+		taskMgr:  mockTaskMgr,
+		svcMgr:   mockSvcMgr,
+		client:   client.NewFakeExternalClient(),
+		isLeader: true, // Set as leader to avoid MQ publishing in tests
 	}
 
 	t.Run("Success", func(t *testing.T) {

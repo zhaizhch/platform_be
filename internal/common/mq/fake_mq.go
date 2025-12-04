@@ -44,7 +44,7 @@ type FakeExchange struct {
 type FakeConsumer struct {
 	QueueName   string
 	RoutingKey  string
-	Handler     func([]byte) error
+	Handler     MessageHandler
 	Options     *ConsumptionOptions
 	IsRunning   bool
 	StopChan    chan struct{}
@@ -94,7 +94,7 @@ func InitFakeMQ(config *struct {
 }
 
 // Publish 发布消息
-func (f *FakeMQ) Publish(exchange, routingKey string, message []byte) error {
+func (f *FakeMQ) Publish(exchange, routingKey string, message []byte, headers map[string]interface{}) error {
 	f.closeMu.Lock()
 	if f.isClosed {
 		f.closeMu.Unlock()
@@ -110,7 +110,7 @@ func (f *FakeMQ) Publish(exchange, routingKey string, message []byte) error {
 		Exchange:   exchange,
 		RoutingKey: routingKey,
 		Body:       message,
-		Headers:    make(map[string]interface{}),
+		Headers:    headers,
 		Timestamp:  time.Now(),
 	}
 
@@ -138,7 +138,7 @@ func (f *FakeMQ) Publish(exchange, routingKey string, message []byte) error {
 // ConsumeTopic 主题消费
 func (f *FakeMQ) ConsumeTopic(
 	queueName, routingKey string,
-	handler func([]byte) error,
+	handler MessageHandler,
 	options ...*ConsumptionOptions,
 ) error {
 	f.mu.Lock()
@@ -201,7 +201,7 @@ func (f *FakeMQ) ConsumeTopic(
 }
 
 // Consume 消费消息
-func (f *FakeMQ) Consume(queueName string, handler func([]byte) error, options ...*ConsumptionOptions) error {
+func (f *FakeMQ) Consume(queueName string, handler MessageHandler, options ...*ConsumptionOptions) error {
 	return f.ConsumeTopic(queueName, "*", handler, options...)
 }
 
@@ -368,9 +368,17 @@ func (f *FakeMQ) runParallelConsumer(consumer *FakeConsumer, consumerTag string)
 }
 
 // processMessage 处理消息
-func (f *FakeMQ) processMessage(msg *FakeMessage, handler func([]byte) error, options *ConsumptionOptions) {
+func (f *FakeMQ) processMessage(msg *FakeMessage, handler MessageHandler, options *ConsumptionOptions) {
+	// 转换headers格式
+	headers := make(map[string]interface{})
+	if msg.Headers != nil {
+		for k, v := range msg.Headers {
+			headers[k] = v
+		}
+	}
+
 	// 处理消息
-	err := handler(msg.Body)
+	err := handler(msg.Body, headers)
 	if err == nil {
 		zap.S().Debugf("FakeMQ: Message processed successfully: %s", string(msg.Body))
 		return

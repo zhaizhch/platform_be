@@ -283,7 +283,7 @@ training.*.request - 订阅所有训练相关的请求消息
 # - 订阅所有消息（不推荐，除非特殊场景）
 
 */
-func (r *RabbitMQ) Publish(exchange, routingKey string, message []byte) error {
+func (r *RabbitMQ) Publish(exchange, routingKey string, message []byte, headers map[string]interface{}) error {
 	var lastErr error
 	for i := 0; i < r.maxRetries; i++ {
 		if i > 0 {
@@ -297,7 +297,7 @@ func (r *RabbitMQ) Publish(exchange, routingKey string, message []byte) error {
 			}
 		}
 
-		err := r.PublishMessage(exchange, routingKey, message)
+		err := r.publishMessage(exchange, routingKey, message, headers)
 		if err == nil {
 			return nil
 		}
@@ -306,8 +306,8 @@ func (r *RabbitMQ) Publish(exchange, routingKey string, message []byte) error {
 	return fmt.Errorf("after %d retries, last error: %w", r.maxRetries, lastErr)
 }
 
-// PublishMessage 发布消息到 RabbitMQ
-func (r *RabbitMQ) PublishMessage(exchange, routingKey string, message []byte) error {
+// publishMessage 发布消息到 RabbitMQ
+func (r *RabbitMQ) publishMessage(exchange, routingKey string, message []byte, headers map[string]interface{}) error {
 	if r.IsClosed() {
 		return fmt.Errorf("consume failed: mq is closed")
 	}
@@ -321,6 +321,7 @@ func (r *RabbitMQ) PublishMessage(exchange, routingKey string, message []byte) e
 			DeliveryMode: amqp.Persistent,
 			ContentType:  "application/x-protobuf",
 			Body:         message,
+			Headers:      headers,
 		})
 	if err != nil {
 		return fmt.Errorf("failed to publish message: %w", err)
@@ -332,7 +333,7 @@ func (r *RabbitMQ) PublishMessage(exchange, routingKey string, message []byte) e
 // ConsumeTopic 声明队列、绑定到Topic Exchange并开始消费
 func (r *RabbitMQ) ConsumeTopic(
 	queueName, routingKey string,
-	handler func([]byte) error,
+	handler mq.MessageHandler,
 	options ...*mq.ConsumptionOptions,
 ) error {
 	var opts *mq.ConsumptionOptions
@@ -347,7 +348,7 @@ func (r *RabbitMQ) ConsumeTopic(
 // consumeTopicWithOptions 使用自定义选项声明队列、绑定到Topic Exchange并开始消费（内部方法）
 func (r *RabbitMQ) consumeTopicWithOptions(
 	queueName, routingKey string,
-	handler func([]byte) error,
+	handler mq.MessageHandler,
 	options *mq.ConsumptionOptions,
 ) error {
 	if r.IsClosed() {
@@ -418,7 +419,7 @@ func (r *RabbitMQ) BindQueue(queueName, routingKey string) error {
 }
 
 // Consume 从 RabbitMQ 消费消息
-func (r *RabbitMQ) Consume(queueName string, handler func([]byte) error, options ...*mq.ConsumptionOptions) error {
+func (r *RabbitMQ) Consume(queueName string, handler mq.MessageHandler, options ...*mq.ConsumptionOptions) error {
 	var opts *mq.ConsumptionOptions
 	if len(options) > 0 && options[0] != nil {
 		opts = options[0]
@@ -469,9 +470,11 @@ multiProcessOptions := &mq.ConsumptionOptions{
 }
 err := mq.ConsumeWithOptions("queue", handler, multiProcessOptions)
 */
+
+// consumeWithOptions 使用自定义选项从 RabbitMQ 消费消息（支持headers）
 func (r *RabbitMQ) consumeWithOptions(
 	queueName string,
-	handler func([]byte) error,
+	handler mq.MessageHandler,
 	options *mq.ConsumptionOptions,
 ) error {
 	if r.IsClosed() {
@@ -575,7 +578,7 @@ skipQosSetup:
 // startSerialConsumer 启动串行消费者
 func (r *RabbitMQ) startSerialConsumer(
 	messages <-chan amqp.Delivery,
-	handler func([]byte) error,
+	handler mq.MessageHandler,
 	consumerTag string,
 	stopChan chan struct{},
 	options *mq.ConsumptionOptions,
@@ -603,7 +606,7 @@ func (r *RabbitMQ) startSerialConsumer(
 // startParallelConsumer 启动并行消费者
 func (r *RabbitMQ) startParallelConsumer(
 	messages <-chan amqp.Delivery,
-	handler func([]byte) error,
+	handler mq.MessageHandler,
 	consumerTag string,
 	stopChan chan struct{},
 	options *mq.ConsumptionOptions,
@@ -637,8 +640,8 @@ func (r *RabbitMQ) startParallelConsumer(
 	}
 }
 
-// processMessage 处理单条消息
-func (r *RabbitMQ) processMessage(msg *amqp.Delivery, handler func([]byte) error, options *mq.ConsumptionOptions) {
+// processMessage 处理单条消息（支持headers）
+func (r *RabbitMQ) processMessage(msg *amqp.Delivery, handler mq.MessageHandler, options *mq.ConsumptionOptions) {
 	// 在处理消息前检查连接状态
 	if err := r.checkConnectionHealth(); err != nil {
 		zap.S().Errorf("RabbitMQ connection is not healthy before processing message: %v", err)
@@ -656,8 +659,16 @@ func (r *RabbitMQ) processMessage(msg *amqp.Delivery, handler func([]byte) error
 		}
 	}
 
+	// 转换headers格式
+	headers := make(map[string]interface{})
+	if msg.Headers != nil {
+		for k, v := range msg.Headers {
+			headers[k] = v
+		}
+	}
+
 	// 处理消息
-	err := handler(msg.Body)
+	err := handler(msg.Body, headers)
 	if err == nil {
 		// 处理成功，发送 ACK
 		if ackErr := msg.Ack(false); ackErr != nil {

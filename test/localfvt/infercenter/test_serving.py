@@ -856,14 +856,17 @@ class TestServingManager:
         status, _, result = client.get(f"/api/v2/onlineinference/{existing_task_id}", headers=headers)
         assert status == 200, f"查询在线推理任务失败: {result}"
         assert result.task.state == 5, f"扩容在线推理任务失败: {result}"
-        assert result.task.ongoing_status == 1, f"扩容在线推理任务失败: {result}"
+        assert result.task.ongoing_status == 2, f"扩容在线推理任务失败: {result}"
         assert result.task.desired_replicas == 2, f"扩容在线推理任务失败: {result}"
 
-        # 手动修改数据库，将任务状态设置为已部署（4）并添加运行时实例
+        # 手动修改数据库，将任务状态设置为scaling(5)和sending(2)，并设置last_replicas
         db = ctx.pgsql_database("PlatformPgsqlDB")
 
-        # 创建运行时实例记录
-        db.execute(f"UPDATE infer_serving SET ongoing_status = 2 WHERE id = '{existing_task_id}'", False)
+        # 设置状态为scaling+sending，并设置last_replicas为之前的副本配置（1个副本）
+        db.execute(
+            f"UPDATE infer_serving SET state = 5, ongoing_status = 2, last_replicas = '{{\"replicas\": 1}}' WHERE id = '{existing_task_id}'",
+            False
+        )
 
         # 取消扩容在线推理任务
         status, _, result = client.post(f"/api/v2/onlineinference/{existing_task_id}/cancel_scale", headers=headers)
@@ -871,7 +874,8 @@ class TestServingManager:
 
         status, _, result = client.get(f"/api/v2/onlineinference/{existing_task_id}",headers=headers)
         assert status == 200, f"查询在线推理任务失败: {result}"
-        assert result.task.state == 4 or result.task.state == 5, f"扩容在线推理任务失败: {result}"
+        assert result.task.state == 5, f"扩容在线推理任务失败: {result}"
+        assert result.task.ongoing_status == 2, f"扩容在线推理任务失败: {result}"
         assert result.task.desired_replicas == 1, f"扩容在线推理任务失败: {result}"
 
     @pytest.mark.smoke

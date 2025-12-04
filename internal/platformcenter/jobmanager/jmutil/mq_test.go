@@ -72,7 +72,8 @@ func TestNotifyJobStateAsync(t *testing.T) {
 	assertF := func(event *commonpb.JobEvent) bool {
 		return *event.JobState == commonpb.JobState_STARTING
 	}
-	testMQ.Consume("", func(b []byte) error {
+	testMQ.Consume("", func(b []byte, headers map[string]interface{}) error {
+		_ = headers
 		consumeTestJobMsg(t, b, assertF)
 		_ = testMQ.Close()
 		return nil
@@ -86,7 +87,8 @@ func TestNotifyJobState(t *testing.T) {
 	assertF := func(event *commonpb.JobEvent) bool {
 		return *event.JobState == commonpb.JobState_STARTING
 	}
-	testMQ.Consume("", func(b []byte) error {
+	testMQ.Consume("", func(b []byte, headers map[string]interface{}) error {
+		_ = headers
 		consumeTestJobMsg(t, b, assertF)
 		return nil
 	})
@@ -105,7 +107,8 @@ func consumeTestJobMsg(t *testing.T, msg []byte, assertF func(event *commonpb.Jo
 func TestNotifyJobReplicasAsync(t *testing.T) {
 	testMQ := setupMQ()
 	NotifyJobReplicasAsync(testMQ, oneJobWithStatus())
-	testMQ.Consume("", func(b []byte) error {
+	testMQ.Consume("", func(b []byte, headers map[string]interface{}) error {
+		_ = headers
 		consumeTestJobMsg(t, b, assertJobReplicas)
 		_ = testMQ.Close()
 		return nil
@@ -125,7 +128,8 @@ func TestNotifyJobReplicas(t *testing.T) {
 	testMQ := setupMQ()
 	defer testMQ.Close()
 
-	testMQ.Consume("", func(b []byte) error {
+	testMQ.Consume("", func(b []byte, headers map[string]interface{}) error {
+		_ = headers
 		consumeTestJobMsg(t, b, assertJobReplicas)
 		return nil
 	})

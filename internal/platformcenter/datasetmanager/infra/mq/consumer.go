@@ -49,7 +49,7 @@ func (c *Consumer) Stop() error {
 }
 
 // messageHandler 内部消息处理函数
-func (c *Consumer) messageHandler(msg []byte) error {
+func (c *Consumer) messageHandler(msg []byte, _ map[string]interface{}) error {
 	// 调用注入的handler处理消息
 	return c.handler.HandlePreprocessJobMessage(c.ctx, msg)
 }

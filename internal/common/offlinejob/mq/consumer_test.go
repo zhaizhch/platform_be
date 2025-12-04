@@ -16,17 +16,19 @@ type MockPlatformMQ struct {
 	mock.Mock
 }
 
-func (m *MockPlatformMQ) Publish(exchange, routingKey string, message []byte) error {
-	args := m.Called(exchange, routingKey, message)
+func (m *MockPlatformMQ) Publish(exchange, routingKey string, message []byte, headers map[string]interface{}) error {
+	args := m.Called(exchange, routingKey, message, headers)
 	return args.Error(0)
 }
 
-func (m *MockPlatformMQ) Consume(queueName string, handler func([]byte) error, options ...*mq.ConsumptionOptions) error {
+func (m *MockPlatformMQ) Consume(queueName string, handler mq.MessageHandler, options ...*mq.ConsumptionOptions) error {
 	args := m.Called(queueName, handler, options)
 	return args.Error(0)
 }
 
-func (m *MockPlatformMQ) ConsumeTopic(queueName, routingKey string, handler func([]byte) error, options ...*mq.ConsumptionOptions) error {
+func (m *MockPlatformMQ) ConsumeTopic(queueName, routingKey string,
+	handler mq.MessageHandler, options ...*mq.ConsumptionOptions,
+) error {
 	args := m.Called(queueName, routingKey, handler, options)
 	return args.Error(0)
 }
@@ -88,7 +90,7 @@ func TestRegisterTrainTaskConsumer_Success(t *testing.T) {
 	topic := "test_topic"
 
 	// 设置mock期望
-	mockMQ.On("ConsumeTopic", queueName, topic, mock.AnythingOfType("func([]uint8) error"), mock.Anything).Return(nil)
+	mockMQ.On("ConsumeTopic", queueName, topic, mock.AnythingOfType("mq.MessageHandler"), mock.Anything).Return(nil)
 
 	consumer, err := RegisterTrainTaskConsumer(queueName, mockMQ, mockHandler, topic)
 
@@ -105,7 +107,8 @@ func TestRegisterTrainTaskConsumer_Error(t *testing.T) {
 	expectedErr := errors.New("consume error")
 
 	// 设置mock期望
-	mockMQ.On("ConsumeTopic", queueName, topic, mock.AnythingOfType("func([]uint8) error"), mock.Anything).Return(expectedErr)
+	mockMQ.On("ConsumeTopic", queueName, topic,
+		mock.AnythingOfType("mq.MessageHandler"), mock.Anything).Return(expectedErr)
 
 	consumer, err := RegisterTrainTaskConsumer(queueName, mockMQ, mockHandler, topic)
 
@@ -139,7 +142,7 @@ func TestConsumer_messageHandler(t *testing.T) {
 	mockHandler.On("HandleJobManagerMessage", mock.Anything, testMsg).Return(nil)
 
 	consumer := NewConsumer(mockMQ, mockHandler, queueName, topic)
-	err := consumer.messageHandler(testMsg)
+	err := consumer.messageHandler(testMsg, make(map[string]interface{}))
 
 	assert.NoError(t, err)
 	mockHandler.AssertExpectations(t)
@@ -157,7 +160,7 @@ func TestConsumer_messageHandler_Error(t *testing.T) {
 	mockHandler.On("HandleJobManagerMessage", mock.Anything, testMsg).Return(expectedErr)
 
 	consumer := NewConsumer(mockMQ, mockHandler, queueName, topic)
-	err := consumer.messageHandler(testMsg)
+	err := consumer.messageHandler(testMsg, make(map[string]interface{}))
 
 	assert.Error(t, err)
 	assert.Equal(t, expectedErr, err)

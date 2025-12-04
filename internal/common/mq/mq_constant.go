@@ -12,4 +12,12 @@ const (
 	RoutingKeyJobManagerOfflineInfer = "JobManager.BatchJob.OfflineInfer"
 	// RoutingKeyJobManagerDatasetPreprocess 是JM发送的数据集预处理的消息RoutingKey
 	RoutingKeyJobManagerDatasetPreprocess = "JobManager.BatchJob.DatasetPreprocess"
+	// RoutingKeyServingManagerScaleOperation 是ServingManager内部扩缩容操作的消息RoutingKey
+	// 用于非leader节点通知leader节点执行扩缩容操作
+	RoutingKeyServingManagerScaleOperation = "ServingManager.ScaleOperation"
+
+	// HeaderKeyMessageType MQ消息类型header键，用于标识消息的proto类型
+	HeaderKeyMessageType = "x-message-type"
+	// MessageTypeServingOperation 在线推理内部通信用的消息类型
+	MessageTypeServingOperation = "ServingOperation"
 )

@@ -7,12 +7,17 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
+	commonmq "gitlab.bjuci.io/platform-be/internal/common/mq"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/infra/fsm"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/usecase"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/serving"
+
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 // CreateServingTask 处理创建推理任务的请求。
@@ -435,7 +440,7 @@ func (s *Service) ScaleServingTask(
 		)
 	}
 
-	// 4. 构建扩缩容参数
+	// 4. 构建扩缩容参数（用于验证和更新状态）
 	err = buildServingTaskScaleParams(req, _task, false)
 	if err != nil {
 		return nil, errors.NewRPCError(
@@ -444,7 +449,62 @@ func (s *Service) ScaleServingTask(
 		)
 	}
 
-	// 5. 调用业务逻辑层扩缩容指定的在线推理任务
+	// 5. 先更新状态到ongoing_status（入库）
+	logger.Infow("updating task state to scaling before leader check",
+		"task_id", _id,
+	)
+	if err := s.taskMgr.UpdateTaskStateToScaling(ctx, _task, false); err != nil {
+		logger.Errorw("failed to update task state to scaling",
+			"error", err,
+			"task_id", _id,
+		)
+		return nil, handleOperateTaskError(err)
+	}
+
+	// 6. 检查是否为leader节点
+	if !s.isLeader {
+		// 非leader节点：通过MQ通知leader节点执行扩缩容（不更新状态机，因为非主节点没有状态机）
+		logger.Infow("not leader, publishing scale operation to MQ",
+			"task_id", _id,
+		)
+		if err := s.publishScaleOperationEvent(
+			ctx,
+			pb.ScaleOperationType_SCALE,
+			_id,
+			req.Demand,
+			req.Header,
+		); err != nil {
+			logger.Errorw("failed to publish scale operation event",
+				"error", err,
+				"task_id", _id,
+			)
+			return nil, errors.NewRPCErrorf(
+				codes.PublishMQEventFailed,
+				"failed to publish scale operation event: %v",
+				err,
+			)
+		}
+		return &common.SuccessResponse{}, nil
+	}
+
+	// Leader节点：更新内存中的状态机到 scaling+sending，然后执行扩缩容操作（发送JM消息）
+	if !_task.JobID.IsEmpty() {
+		stater := s.getOrCreateServingTaskStater(ctx, _task.JobID, _task.ID)
+		newStateStr := fsm.MapTaskStateToFSMState(
+			api.ServingTaskStateScaling,
+			api.ServingOngoingStatusSending,
+		)
+		stater.SetState(newStateStr)
+		logger.Infow("updated state machine to scaling+sending",
+			"task_id", _id,
+			"job_id", _task.JobID,
+			"new_state", newStateStr,
+		)
+	}
+
+	logger.Infow("leader node, executing scale operation directly",
+		"task_id", _id,
+	)
 	if err := s.taskMgr.ScaleServingTask(ctx, _task); err != nil {
 		return nil, handleOperateTaskError(err)
 	}
@@ -497,15 +557,14 @@ func (s *Service) CancelScaleServingTask(
 		return nil, err
 	}
 
-	// 仅当任务处于 scaling+pending 时允许取消扩缩容
+	// 仅当任务处于 scaling 且 ongoing_status 为 pending 或 sending 时允许取消扩缩容
 	if api.ServingTaskState(_task.State) != api.ServingTaskStateScaling ||
-		api.ServingOngoingStatus(_task.OngoingStatus) != api.ServingOngoingStatusPending {
+		(api.ServingOngoingStatus(_task.OngoingStatus) != api.ServingOngoingStatusPending &&
+			api.ServingOngoingStatus(_task.OngoingStatus) != api.ServingOngoingStatusSending) {
 		// 非可取消扩缩容状态：返回前置条件失败
-		return nil, errors.NewRPCErrorf(
-			codes.ServingTaskOperateStatusConflict,
-			"serving task is in a state that is not allowed to cancel scaling: %v",
-			api.ServingTaskState(_task.State).String(),
-		)
+		return nil, errors.NewRPCErrorf(codes.ServingTaskOperateStatusConflict,
+			"serving task is in a state that is not allowed to cancel scaling: %v, ongoing_status: %v",
+			api.ServingTaskState(_task.State).String(), api.ServingOngoingStatus(_task.OngoingStatus))
 	}
 
 	// 检查LastReplicas是否存在，取消扩缩容需要知道上一次的副本配置
@@ -516,21 +575,57 @@ func (s *Service) CancelScaleServingTask(
 		)
 	}
 
-	// 利用task里的LastReplicas构建扩缩容参数
-	err = buildServingTaskScaleParams(&pb.ScaleServingTaskRequest{Demand: &pb.ServingScaleInfo{
+	// 利用task里的LastReplicas构建扩缩容参数（用于验证和更新状态）
+	lastReplicas := &pb.ServingScaleInfo{
 		Replicas:  _task.LastReplicas.Replicas,
 		PReplicas: _task.LastReplicas.PReplicas,
 		DReplicas: _task.LastReplicas.DReplicas,
-	}}, _task, true)
+	}
+	err = buildServingTaskScaleParams(&pb.ScaleServingTaskRequest{Demand: lastReplicas}, _task, true)
 	if err != nil {
-		return nil, errors.NewRPCError(
-			codes.ScaleFailedByValidation,
-			fmt.Sprintf("failed to build scale parameters: %v", err),
-		)
+		return nil, errors.NewRPCError(codes.ScaleFailedByValidation, "failed to build scale parameters")
 	}
 
-	logger.Infof("starting to cancel scaling serving task: %v", _id)
-	// 4. 调用业务逻辑层取消扩缩容指定的在线推理任务
+	// 先更新状态到ongoing_status（入库）
+	logger.Infow("updating task state to scaling before leader check",
+		"task_id", _id,
+	)
+	if err := s.taskMgr.UpdateTaskStateToScaling(ctx, _task, true); err != nil {
+		logger.Errorw("failed to update task state to scaling", "error", err, "task_id", _id)
+		return nil, handleOperateTaskError(err)
+	}
+
+	// 检查是否为leader节点
+	if !s.isLeader {
+		// 非leader节点：通过MQ通知leader节点执行取消扩缩容（不更新状态机，因为非主节点没有状态机）
+		logger.Infow("not leader, publishing cancel scale operation to MQ", "task_id", _id)
+		if err := s.publishScaleOperationEvent(
+			ctx,
+			pb.ScaleOperationType_CANCEL_SCALE,
+			_id,
+			lastReplicas,
+			req.Header,
+		); err != nil {
+			logger.Errorw("failed to publish cancel scale operation event", "error", err, "task_id", _id)
+			return nil, errors.NewRPCErrorf(codes.PublishMQEventFailed,
+				"failed to publish cancel scale operation event: %v", err)
+		}
+		return &common.SuccessResponse{}, nil
+	}
+
+	// Leader节点：更新内存中的状态机到 scaling+sending，然后执行取消扩缩容操作（发送JM消息）
+	if !_task.JobID.IsEmpty() {
+		stater := s.getOrCreateServingTaskStater(ctx, _task.JobID, _task.ID)
+		newStateStr := fsm.MapTaskStateToFSMState(
+			api.ServingTaskStateScaling,
+			api.ServingOngoingStatusSending,
+		)
+		stater.SetState(newStateStr)
+		logger.Infow("updated state machine to scaling+sending",
+			"task_id", _id, "job_id", _task.JobID, "new_state", newStateStr)
+	}
+
+	logger.Infow("leader node, executing cancel scale operation directly", "task_id", _id)
 	if err := s.taskMgr.CancelScaleServingTask(ctx, _task); err != nil {
 		return nil, handleOperateTaskError(err)
 	}
@@ -1394,4 +1489,65 @@ func (s *Service) BatchDeleteServingTask(
 		SucceededIds: successIDs,
 		Error:        errorResp,
 	}, nil
+}
+
+// publishScaleOperationEvent 发送扩缩容操作事件到MQ，用于非leader节点通知leader节点
+func (s *Service) publishScaleOperationEvent(
+	ctx context.Context,
+	operationType pb.ScaleOperationType,
+	taskID types.UUID,
+	demand *pb.ServingScaleInfo,
+	header *common.Header,
+) error {
+	if s.mqClient == nil {
+		return fmt.Errorf("MQ client is not available")
+	}
+
+	event := &pb.ScaleOperationEvent{
+		OperationType: operationType,
+		TaskId:        taskID.String(),
+		Header:        header,
+		PublishedAt:   timestamppb.Now(),
+	}
+	if demand != nil {
+		event.Demand = &pb.ServingScaleInfo{
+			Replicas:  demand.Replicas,
+			PReplicas: demand.PReplicas,
+			DReplicas: demand.DReplicas,
+		}
+	}
+
+	msg, err := proto.Marshal(event)
+	if err != nil {
+		return fmt.Errorf("failed to marshal scale operation event: %w", err)
+	}
+
+	logger := trace.GetLogger(ctx)
+	logger.Infow("publishing scale operation event to MQ",
+		"operation_type", operationType.String(),
+		"task_id", taskID,
+	)
+
+	headers := make(map[string]interface{})
+	headers[commonmq.HeaderKeyMessageType] = commonmq.MessageTypeServingOperation
+	err = s.mqClient.Publish(
+		commonmq.DefaultTopicExchangeName,
+		commonmq.RoutingKeyServingManagerScaleOperation,
+		msg,
+		headers,
+	)
+	if err != nil {
+		logger.Errorw("failed to publish scale operation event to MQ",
+			"error", err,
+			"operation_type", operationType.String(),
+			"task_id", taskID,
+		)
+		return fmt.Errorf("failed to publish scale operation event: %w", err)
+	}
+
+	logger.Infow("successfully published scale operation event to MQ",
+		"operation_type", operationType.String(),
+		"task_id", taskID,
+	)
+	return nil
 }

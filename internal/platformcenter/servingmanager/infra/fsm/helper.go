@@ -77,45 +77,27 @@ func InferNewStateFromJobStatus(
 	jobState commonpb.JobState,
 	jobStatus *pbjm.JobStatus,
 ) (string, error) {
-	// 如果是初始化情况（currentStateStr为空），直接根据Job状态推断
-	if currentStateStr == "" {
-		return inferStateFromJobOnly(jobState, jobStatus)
+	// 解析当前状态（如果提供）
+	var currentState api.ServingTaskState
+	var currentOngoingStatus api.ServingOngoingStatus
+	if currentStateStr != "" {
+		var err error
+		currentState, currentOngoingStatus, err = DecodeFromStateString(currentStateStr)
+		if err != nil {
+			return "", fmt.Errorf("failed to decode current state: %w", err)
+		}
 	}
 
-	// 解析当前状态
-	currentState, currentOngoingStatus, err := DecodeFromStateString(currentStateStr)
-	if err != nil {
-		return "", fmt.Errorf("failed to decode current state: %w", err)
-	}
-
-	// 考虑当前状态和Job状态的组合
-	return inferStateWithCurrentState(currentState, currentOngoingStatus, jobState, jobStatus)
-}
-
-// inferStateFromJobOnly 仅根据Job状态推断新状态（用于初始化）
-func inferStateFromJobOnly(jobState commonpb.JobState, jobStatus *pbjm.JobStatus) (string, error) {
-	// 使用公共的状态推断逻辑，不传入当前状态
-	return inferStateByJobState(jobState, jobStatus, "")
-}
-
-// inferStateWithCurrentState 考虑当前状态和Job状态的组合推断新状态
-func inferStateWithCurrentState(
-	currentState api.ServingTaskState,
-	currentOngoingStatus api.ServingOngoingStatus,
-	jobState commonpb.JobState,
-	jobStatus *pbjm.JobStatus,
-) (string, error) {
-	// 将当前状态编码为字符串
-	currentStateStr := MapTaskStateToFSMState(currentState, currentOngoingStatus)
-	// 使用公共的状态推断逻辑，传入当前状态
-	return inferStateByJobState(jobState, jobStatus, currentStateStr)
+	// 直接调用核心推断逻辑，避免不必要的编码/解码
+	return inferStateByJobState(jobState, jobStatus, currentState, currentOngoingStatus)
 }
 
 // inferStateByJobState 根据Job状态推断新状态的公共逻辑
 func inferStateByJobState(
 	jobState commonpb.JobState,
 	jobStatus *pbjm.JobStatus,
-	currentStateStr string,
+	currentState api.ServingTaskState,
+	currentOngoingStatus api.ServingOngoingStatus,
 ) (string, error) {
 	var newState api.ServingTaskState
 	var newOngoingStatus api.ServingOngoingStatus
@@ -134,12 +116,9 @@ func inferStateByJobState(
 		newOngoingStatus = api.ServingOngoingStatusInProgress
 
 	case commonpb.JobState_RUNNING:
-		if currentStateStr != "" {
+		// 检查是否有当前状态（通过检查是否为Unspecified来判断）
+		if currentState != api.ServingTaskStateUnspecified {
 			// 有当前状态，使用复杂逻辑处理
-			currentState, currentOngoingStatus, err := DecodeFromStateString(currentStateStr)
-			if err != nil {
-				return "", fmt.Errorf("failed to decode current state: %w", err)
-			}
 			newState, newOngoingStatus = handleRunningState(currentState, currentOngoingStatus, jobStatus)
 		} else {
 			// 没有当前状态，使用简单逻辑处理
@@ -147,7 +126,7 @@ func inferStateByJobState(
 			// 检查是否有扩缩容操作
 			if jobStatus != nil && jobStatus.OngoingScaleOp != nil {
 				newState = api.ServingTaskStateScaling
-				newOngoingStatus = api.ServingOngoingStatusInProgress
+				newOngoingStatus = inferOngoingStatusFromScaleOp(jobStatus.OngoingScaleOp)
 			}
 		}
 
@@ -175,6 +154,19 @@ func inferStateByJobState(
 	return MapTaskStateToFSMState(newState, newOngoingStatus), nil
 }
 
+// inferOngoingStatusFromScaleOp 根据扩缩容操作的状态推断ongoingStatus
+// scheduled = false: 等待调度，返回Pending
+// scheduled = true: 已调度执行中，返回InProgress
+func inferOngoingStatusFromScaleOp(scaleOp *pbjm.JobScaleOperation) api.ServingOngoingStatus {
+	if scaleOp == nil {
+		return api.ServingOngoingStatusUnknown
+	}
+	if !scaleOp.Scheduled {
+		return api.ServingOngoingStatusPending
+	}
+	return api.ServingOngoingStatusInProgress
+}
+
 // handleRunningState 处理RUNNING状态的复杂逻辑
 func handleRunningState(
 	currentState api.ServingTaskState,
@@ -187,7 +179,12 @@ func handleRunningState(
 		return api.ServingTaskStateDeployed, api.ServingOngoingStatusUnknown
 
 	case api.ServingTaskStateScaling:
-		// 从scaling转换到deployed
+		// 如果有jobStatus和OngoingScaleOp，根据OngoingScaleOp判断状态
+		if jobStatus != nil && jobStatus.OngoingScaleOp != nil {
+			ongoingStatus := inferOngoingStatusFromScaleOp(jobStatus.OngoingScaleOp)
+			return api.ServingTaskStateScaling, ongoingStatus
+		}
+		// 没有扩缩容操作，说明已完成，转换到deployed
 		return api.ServingTaskStateDeployed, api.ServingOngoingStatusUnknown
 
 	case api.ServingTaskStateStopping:
@@ -198,7 +195,8 @@ func handleRunningState(
 		// 如果已经是deployed状态，检查是否有扩缩容操作
 		if jobStatus != nil && jobStatus.OngoingScaleOp != nil {
 			// 有扩缩容操作进行中，转换到scaling状态
-			return api.ServingTaskStateScaling, api.ServingOngoingStatusInProgress
+			ongoingStatus := inferOngoingStatusFromScaleOp(jobStatus.OngoingScaleOp)
+			return api.ServingTaskStateScaling, ongoingStatus
 		}
 		// 没有扩缩容操作，保持deployed状态
 		return api.ServingTaskStateDeployed, api.ServingOngoingStatusUnknown
