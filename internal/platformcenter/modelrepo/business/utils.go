@@ -804,16 +804,14 @@ func BuildDownloadModelStoragePath(sourceModelID, sourceVersion string) string {
 	return fmt.Sprintf("%s/%s/%s/%s", mountPoint, objectRoot, sourceModelID, sourceVersion)
 }
 
-// BuildUploadModelStoragePath 构建大文件上传和另存为的模型文件存储路径
+// BuildUploadModelStoragePath 构建大文件上传和另存为的模型文件存储路径（相对路径）
 // 参数:
 //   - objectUUID: 模型版本源ID（由系统生成的UUID）
 //
-// 返回: /public/platform-assets/model_storage/objectUUID
+// 返回: model_storage/objectUUID (相对路径，用于存储到数据库)
 func BuildUploadModelStoragePath(objectUUID types.UUID) string {
-	mountPoint := types.GetAssetsMountPoint()
 	objectRoot := types.ModelSourcesDir
-	// mountPoint 已经包含开头的 /，所以不需要再加 /
-	return fmt.Sprintf("%s/%s/%s", mountPoint, objectRoot, objectUUID.String())
+	return fmt.Sprintf("%s/%s", objectRoot, objectUUID.String())
 }
 
 // ============================================================================

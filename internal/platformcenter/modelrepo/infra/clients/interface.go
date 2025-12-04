@@ -157,6 +157,27 @@ type WorkerClient interface {
 		modelID, revisionID *types.UUID,
 		readmeFilename string,
 	) ([]byte, error)
+
+	// ManualUploadModel 创建手动上传模型版本的目录结构
+	// 用于 manual upload 模式，worker 负责创建：
+	// - file_storage_path: 存储 source 文件的目录（根据 sourceID 生成）
+	// - file_mount_path: 软连接到 source 的目录（从数据库读取 revision.file_mount_path）
+	// 参数:
+	//   - ctx: 上下文
+	//   - header: 请求头信息
+	//   - modelID: 模型ID
+	//   - revisionID: 版本ID
+	//   - sourceID: 源ID（用于生成 storage_path）
+	// 返回:
+	//   - error: 错误信息，如果成功则为nil
+	// 注意：
+	//   - Worker 需要从数据库读取 revision.file_mount_path 和 source.file_storage_path
+	//   - 路径格式由 Platform Center 和 Worker 约定，Worker 不需要返回路径
+	ManualUploadModel(
+		ctx context.Context,
+		header *common.Header,
+		modelID, revisionID, sourceID *types.UUID,
+	) error
 }
 
 // ExternalClient 统一的外部服务客户端接口

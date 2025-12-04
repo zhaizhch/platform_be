@@ -336,7 +336,7 @@ func (b *modelRevisionBusiness) createModelRevision(
 			revisionEntity.ID.String(), modelSize, float64(modelSize)/(1024*1024))
 
 	case types.ImportMethodManualUpload:
-		// ManualUpload 方式使用预估大小，不需要调用 worker
+		// ManualUpload 方式使用预估大小，不需要调用 worker 获取大小
 		if req.Revision.UploadEstimatedSize == nil || *req.Revision.UploadEstimatedSize <= 0 {
 			return nil, errors.NewRPCErrorf(
 				codes.InvalidArguments,
@@ -367,11 +367,18 @@ func (b *modelRevisionBusiness) createModelRevision(
 	revisionEntity.FileMountPath = &mountPath
 	logger.Debugf("Generated FileMountPath: %s", mountPath)
 
-	// 只有 MANUAL_UPLOAD 方式才需要提前创建 source
+	// 只有 MANUAL_UPLOAD 方式才需要提前创建 source（不调用 worker，worker 调用在事务3中）
 	// DOWNLOAD 和 SAVE_AS 方式的 source 会在 worker 中创建
 	if req.Revision.ImportMethod == types.ImportMethodManualUpload {
-		// 创建ModelRevisionSourceEntity
-		sourceEntity, createSourceErr := b.createRevisionSourceFromRequest(ctx, tx, req)
+		// 生成 sourceID
+		sourceID := types.NewUUID()
+
+		// 生成 storagePath（路径格式由 Platform Center 和 Worker 约定）
+		storagePath := BuildUploadModelStoragePath(sourceID)
+
+		// 创建ModelRevisionSourceEntity，使用生成的 storagePath
+		// 注意：此时不调用 worker 创建目录，worker 调用在事务3中执行
+		sourceEntity, createSourceErr := b.createRevisionSourceFromRequest(ctx, tx, req, sourceID, storagePath)
 		if createSourceErr != nil {
 			// MANUAL_UPLOAD 方式下，source 创建失败应该报错
 			return nil, errors.NewRPCErrorf(
@@ -446,7 +453,7 @@ func (b *modelRevisionBusiness) createModelRevision(
 // CreateModelRevision 创建模型版本
 // 对外接口，包含所有步骤（包括模型存在性验证等）
 //
-//nolint:gocyclo,funlen // 复杂度38，语句数69，但逻辑清晰：包含3个独立事务（创建revision、分配配额、启动导入任务），拆分会破坏事务边界和错误处理逻辑
+//nolint:gocyclo,funlen,nestif // 逻辑清晰：包含3个独立事务（创建revision、分配配额、启动导入任务），拆分会破坏事务边界和错误处理逻辑
 func (b *modelRevisionBusiness) CreateModelRevision(
 	ctx context.Context,
 	req *api.CreateModelRevisionRequest,
@@ -620,14 +627,42 @@ func (b *modelRevisionBusiness) CreateModelRevision(
 
 	// ========================================================================
 	// 事务3：启动导入任务
-	// 调用 worker/工单系统 → 更新 revision 状态为 IMPORTING → 更新模型状态
-	// 失败 → 补偿释放配额 + 删除 revision（完整删除）
+	// 调用 worker 创建目录（仅 MANUAL_UPLOAD）→ 调用 worker/工单系统 → 更新 revision 状态为 IMPORTING → 更新模型状态
+	// 失败 → 补偿释放配额 + 删除 revision（完整删除，包括调用 worker 清理目录）
 	// ========================================================================
 	var importResult *ImportMethodResult
+	var workerDirCreated bool // 标记 worker 目录是否已创建（用于失败时清理）
 	transaction3Err := b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// 调用 worker/工单系统（外部服务调用，不在事务内）
-		var callErr error
-		// 获取 source 的 FileStoragePath（仅对 MANUAL_UPLOAD 方式）
+		// 对于 MANUAL_UPLOAD 方式，先调用 worker 创建目录（在创建工单之前）
+		if req.Revision.ImportMethod == types.ImportMethodManualUpload && revisionEntity.SourceID != nil {
+			// Worker 会从数据库读取 revision.file_mount_path 和 source.file_storage_path
+			logger.Infof(
+				"Calling worker to create manual upload directories: revisionID=%s, sourceID=%s (worker will read paths from DB)",
+				revisionEntity.ID.String(),
+				revisionEntity.SourceID.String(),
+			)
+			createDirErr := b.workerClient.ManualUploadModel(
+				ctx,
+				header,
+				&modelUUID,
+				&revisionEntity.ID,
+				revisionEntity.SourceID,
+			)
+			if createDirErr != nil {
+				logger.Errorf("Failed to create revision directories via worker: revisionID=%s, sourceID=%s, error=%v",
+					revisionEntity.ID.String(), revisionEntity.SourceID.String(), createDirErr)
+				return errors.NewRPCErrorf(
+					codes.ModelRepoRevisionManualUploadFailed,
+					"failed to create revision directories via worker: %v",
+					createDirErr,
+				)
+			}
+			workerDirCreated = true // 标记目录已创建
+			logger.Infof("Revision directories created successfully: revisionID=%s, sourceID=%s",
+				revisionEntity.ID.String(), revisionEntity.SourceID.String())
+		}
+
+		// 获取 source 的 FileStoragePath（用于创建工单，仅对 MANUAL_UPLOAD 方式）
 		var sourceFileStoragePath string
 		if req.Revision.ImportMethod == types.ImportMethodManualUpload && revisionEntity.SourceID != nil {
 			// 通过 repo 层获取 source 的 FileStoragePath
@@ -646,6 +681,8 @@ func (b *modelRevisionBusiness) CreateModelRevision(
 			}
 		}
 
+		// 调用 worker/工单系统（外部服务调用，不在事务内）
+		var callErr error
 		importResult, callErr = b.callWorkerOrTicketSystem(
 			ctx,
 			header,
@@ -713,6 +750,25 @@ func (b *modelRevisionBusiness) CreateModelRevision(
 	if transaction3Err != nil {
 		// 事务3失败，需要删除 revision（完整删除）
 		logger.Errorf("Transaction 3 failed (start import task): %v, deleting revision", transaction3Err)
+
+		// 如果 worker 目录已创建，需要先调用 worker 清理目录（仅 MANUAL_UPLOAD 方式）
+		if workerDirCreated && req.Revision.ImportMethod == types.ImportMethodManualUpload {
+			logger.Infof("Cleaning up worker directories after transaction 3 failure: revisionID=%s",
+				revisionEntity.ID.String())
+			if cleanupErr := b.workerClient.DeleteRevision(ctx, header, &modelUUID, &revisionEntity.ID); cleanupErr != nil {
+				logger.Errorw("Failed to cleanup worker directories after transaction 3 failure",
+					"revision_id", revisionEntity.ID.String(),
+					"model_id", modelUUID.String(),
+					"error", cleanupErr)
+				// 记录错误但不中断删除流程，目录清理失败不影响数据库记录删除
+			} else {
+				logger.Infow("Successfully cleaned up worker directories after transaction 3 failure",
+					"revision_id", revisionEntity.ID.String(),
+					"model_id", modelUUID.String())
+			}
+		}
+
+		// 删除数据库记录
 		deleteErr := b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 			return b.deleteRevisionInTransaction(ctx, tx, revisionEntity.ID, modelUUID)
 		})
@@ -2177,6 +2233,7 @@ func (b *modelRevisionBusiness) RedownloadRevision(ctx context.Context, req *api
 // RemanualUpload 重新手动上传
 // 将 revision 的状态改为 IMPORTING，用于重新触发手动上传流程
 // 与 RedownloadRevision 类似，但不调用 worker，而是调用 ticket manager 创建工单
+// 允许从 UNAVAILABLE、ALLOCATED、IMPORTING 状态重新上传
 //
 //nolint:gocyclo,funlen // 函数包含复杂的重新手动上传逻辑，包括状态检查和工单创建，复杂度较高但逻辑清晰
 func (b *modelRevisionBusiness) RemanualUpload(
@@ -2228,17 +2285,12 @@ func (b *modelRevisionBusiness) RemanualUpload(
 		)
 	}
 
-	// 检查版本状态：不能是 AVAILABLE、IMPORTING、DELETING
+	// 检查版本状态：不能是 AVAILABLE、DELETING
+	// 允许 IMPORTING 状态，可以重新创建工单
 	if entity.State == string(types.RevisionStateAvailable) {
 		return nil, errors.NewRPCErrorf(
 			codes.ModelRepoRevisionStateInvalid,
 			"revision is already available, cannot re-upload",
-		)
-	}
-	if entity.State == string(types.RevisionStateImporting) {
-		return nil, errors.NewRPCErrorf(
-			codes.ModelRepoRevisionStateInvalid,
-			"revision is currently importing, cannot re-upload",
 		)
 	}
 	if entity.State == string(types.RevisionStateDeleting) {
@@ -2308,11 +2360,34 @@ func (b *modelRevisionBusiness) RemanualUpload(
 		)
 	}
 
-	// 使用 FileStoragePath（相对路径）转换为协议路径（包含 hostpath 头）
-	filePath := mapper.FormatProtocolPathForAPI(sourceFileStoragePath, mapper.ModelPathTypeStorage)
+	// 检查 FileStoragePath 是否是绝对路径，如果是则先解析为相对路径
+	// BuildUploadModelStoragePath 现在返回相对路径，但为了兼容旧数据，仍需要处理绝对路径的情况
+	relativePath := sourceFileStoragePath
+	if strings.HasPrefix(sourceFileStoragePath, "/") ||
+		strings.Contains(sourceFileStoragePath, types.GetAssetsMountPoint()) {
+		parsedPath, parseErr := mapper.ParsePathFromAPI(sourceFileStoragePath, mapper.ModelPathTypeStorage)
+		if parseErr == nil {
+			relativePath = parsedPath
+			logger.Debugf(
+				"Parsed absolute path to relative path: absolutePath=%s, relativePath=%s",
+				sourceFileStoragePath,
+				relativePath,
+			)
+		} else {
+			logger.Warnf(
+				"Failed to parse FileStoragePath as absolute path, using as-is: path=%s, error=%v",
+				sourceFileStoragePath,
+				parseErr,
+			)
+		}
+	}
+
+	// 使用相对路径转换为协议路径（包含 hostpath 头）
+	filePath := mapper.FormatProtocolPathForAPI(relativePath, mapper.ModelPathTypeStorage)
 	logger.Debugf(
-		"Using source FileStoragePath for ticket: relativePath=%s, protocolPath=%s",
+		"Using source FileStoragePath for ticket: originalPath=%s, relativePath=%s, protocolPath=%s",
 		sourceFileStoragePath,
+		relativePath,
 		filePath,
 	)
 
@@ -2344,10 +2419,45 @@ func (b *modelRevisionBusiness) RemanualUpload(
 		modelUUID.String(), revisionUUID.String(), fileSize, float64(fileSize)/(1024*1024), uploadModelID)
 	comment := "通过重新手动上传方式创建模型版本"
 
-	// 在事务中执行：创建工单 → 更新状态
+	// 在事务中执行：调用 worker 创建目录（如果需要）→ 创建工单 → 更新状态
 	var ticketID string
+	var workerDirCreated bool // 标记 worker 目录是否已创建（用于失败时清理）
 	txErr := b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// 1. 调用 ticket manager 创建工单（外部服务调用，不在事务内）
+		// 1. 调用 worker 创建目录（确保目录存在，幂等操作）
+		// 与 manual upload 创建流程保持一致：在创建工单之前调用 worker
+		if entity.SourceID != nil && !entity.SourceID.IsEmpty() {
+			// Worker 会从数据库读取 revision.file_mount_path 和 source.file_storage_path
+			logger.Infof(
+				"Calling worker to ensure manual upload directories exist: revisionID=%s, sourceID=%s (worker will read paths from DB)",
+				revisionUUID.String(),
+				entity.SourceID.String(),
+			)
+			createDirErr := b.workerClient.ManualUploadModel(
+				ctx,
+				header,
+				&modelUUID,
+				&revisionUUID,
+				entity.SourceID,
+			)
+			if createDirErr != nil {
+				logger.Errorf(
+					"Failed to create/ensure revision directories via worker: revisionID=%s, sourceID=%s, error=%v",
+					revisionUUID.String(),
+					entity.SourceID.String(),
+					createDirErr,
+				)
+				return errors.NewRPCErrorf(
+					codes.ModelRepoRevisionManualUploadFailed,
+					"failed to create/ensure revision directories via worker: %v",
+					createDirErr,
+				)
+			}
+			workerDirCreated = true // 标记目录已创建/确保存在
+			logger.Infof("Revision directories ensured successfully: revisionID=%s, sourceID=%s",
+				revisionUUID.String(), entity.SourceID.String())
+		}
+
+		// 2. 调用 ticket manager 创建工单（外部服务调用，不在事务内）
 		// 注意：虽然代码在事务内，但 ticket manager 调用是外部服务，实际执行在事务外
 		if b.ticketClient == nil {
 			return errors.NewRPCErrorf(
@@ -2381,8 +2491,9 @@ func (b *modelRevisionBusiness) RemanualUpload(
 		logger.Infof("Model import ticket created successfully: revisionID=%s, ticketID=%s",
 			revisionUUID.String(), ticketID)
 
-		// 2. 工单创建成功后，更新 revision 状态为 IMPORTING（使用条件更新，类似 redownload 逻辑）
-		// 允许从 UNAVAILABLE 变为 IMPORTING，只排除 AVAILABLE 和 DELETING
+		// 3. 工单创建成功后，更新 revision 状态为 IMPORTING（使用条件更新，类似 redownload 逻辑）
+		// 允许从 UNAVAILABLE、ALLOCATED、IMPORTING 变为 IMPORTING，只排除 AVAILABLE 和 DELETING
+		// 如果当前状态已经是 IMPORTING，状态更新会被跳过（RowsAffected == 0），但不影响流程继续
 		excludeStates := []types.RevisionState{
 			types.RevisionStateAvailable,
 			types.RevisionStateDeleting,
@@ -2406,17 +2517,27 @@ func (b *modelRevisionBusiness) RemanualUpload(
 		}
 
 		if !updated {
-			// 更新失败（RowsAffected == 0），说明当前状态在排除列表中
+			// 更新失败（RowsAffected == 0），可能是以下情况：
+			// 1. 当前状态在排除列表中（AVAILABLE 或 DELETING）- 需要中断流程
+			// 2. 当前状态已经是 IMPORTING - 这是正常的，继续执行后续流程
+			if entity.State == string(types.RevisionStateAvailable) ||
+				entity.State == string(types.RevisionStateDeleting) {
+				logger.Infof(
+					"Skipping state update: revisionID=%s, attemptedNewState=IMPORTING. Revision is already in excluded state (AVAILABLE or DELETING).",
+					revisionUUID.String(),
+				)
+				// 如果 revision 状态更新被跳过，模型状态更新也应该被跳过
+				logger.Infof(
+					"Skipping model state update: modelID=%s. Model state has already been updated by other process when revision state was set to excluded state.",
+					modelUUID.String(),
+				)
+				return nil
+			}
+			// 如果当前状态已经是 IMPORTING，状态更新被跳过是正常的，继续执行后续流程
 			logger.Infof(
-				"Skipping state update: revisionID=%s, attemptedNewState=IMPORTING. Revision is already in excluded state (AVAILABLE or DELETING).",
+				"State update skipped (already IMPORTING): revisionID=%s, currentState=IMPORTING, newState=IMPORTING. This is normal and the flow continues.",
 				revisionUUID.String(),
 			)
-			// 如果 revision 状态更新被跳过，模型状态更新也应该被跳过
-			logger.Infof(
-				"Skipping model state update: modelID=%s. Model state has already been updated by other process when revision state was set to excluded state.",
-				modelUUID.String(),
-			)
-			return nil
 		}
 
 		logger.Infof(
@@ -2424,7 +2545,7 @@ func (b *modelRevisionBusiness) RemanualUpload(
 			revisionUUID.String(),
 		)
 
-		// 3. 更新模型状态（基于所有版本状态）
+		// 4. 更新模型状态（基于所有版本状态）
 		if updateModelStateErr := b.updateModelStateBasedOnRevisions(ctx, tx, modelUUID); updateModelStateErr != nil {
 			logger.Warnf("Failed to update model state after revision state update: modelID=%s, error=%v",
 				modelUUID.String(), updateModelStateErr)
@@ -2436,6 +2557,22 @@ func (b *modelRevisionBusiness) RemanualUpload(
 	})
 
 	if txErr != nil {
+		// 事务失败，如果 worker 目录已创建，需要清理（虽然 worker 操作是幂等的，但为了保持一致性）
+		if workerDirCreated && entity.SourceID != nil && !entity.SourceID.IsEmpty() {
+			logger.Infof("Cleaning up worker directories after transaction failure: revisionID=%s",
+				revisionUUID.String())
+			if cleanupErr := b.workerClient.DeleteRevision(ctx, header, &modelUUID, &revisionUUID); cleanupErr != nil {
+				logger.Errorw("Failed to cleanup worker directories after transaction failure",
+					"revision_id", revisionUUID.String(),
+					"model_id", modelUUID.String(),
+					"error", cleanupErr)
+				// TODO: 记录到错误恢复机制，后续清理
+			} else {
+				logger.Infow("Successfully cleaned up worker directories after transaction failure",
+					"revision_id", revisionUUID.String(),
+					"model_id", modelUUID.String())
+			}
+		}
 		return nil, txErr
 	}
 
@@ -2614,6 +2751,8 @@ func (b *modelRevisionBusiness) createRevisionSourceFromRequest(
 	ctx context.Context,
 	tx *gorm.DB,
 	req *api.CreateModelRevisionRequest,
+	sourceID types.UUID,
+	storagePath string,
 ) (*domain.ModelRevisionSourceEntity, error) {
 	_ = ctx
 	_ = tx
@@ -2634,16 +2773,22 @@ func (b *modelRevisionBusiness) createRevisionSourceFromRequest(
 		)
 	}
 
+	if storagePath == "" {
+		return nil, errors.NewRPCErrorf(
+			codes.InvalidArguments,
+			"storagePath is required for manual upload",
+		)
+	}
+
 	now := time.Now()
-	sourceID := types.NewUUID()
 	sourceEntity := &domain.ModelRevisionSourceEntity{
 		BaseModel: types.BaseModel{
 			ID:        sourceID,
 			CreatedAt: now,
 			UpdatedAt: now,
 		},
-		// 手动上传方式：使用 BuildUploadModelStoragePath
-		FileStoragePath: BuildUploadModelStoragePath(sourceID),
+		// 手动上传方式：使用 worker 返回的 storagePath
+		FileStoragePath: storagePath,
 		State:           types.RevisionSourceStateCreated,
 		// Files和TotalSize字段已从API中移除，现在由服务端管理
 		// 设置默认值
@@ -3410,7 +3555,7 @@ func (b *modelRevisionBusiness) callWorkerOrTicketSystem(
 		comment := "通过手动上传方式创建模型版本"
 
 		// 构造文件路径：使用 source 的 FileStoragePath（相对路径），转换为协议路径
-		// FileStoragePath 是实际存储文件的路径，必须存在，否则报错
+		// FileStoragePath 是实际存储文件的路径（相对路径），必须存在，否则报错
 		if sourceFileStoragePath == "" {
 			return nil, errors.NewRPCErrorf(
 				codes.ModelRepoRevisionCreateFailed,
@@ -3419,11 +3564,33 @@ func (b *modelRevisionBusiness) callWorkerOrTicketSystem(
 			)
 		}
 
-		// 使用 FileStoragePath（相对路径）转换为协议路径（包含 hostpath 头）
-		filePath := mapper.FormatProtocolPathForAPI(sourceFileStoragePath, mapper.ModelPathTypeStorage)
+		// worker 返回的 FileStoragePath 是绝对路径，需要解析为相对路径
+		relativePath := sourceFileStoragePath
+		if strings.HasPrefix(sourceFileStoragePath, "/") ||
+			strings.Contains(sourceFileStoragePath, types.GetAssetsMountPoint()) {
+			parsedPath, parseErr := mapper.ParsePathFromAPI(sourceFileStoragePath, mapper.ModelPathTypeStorage)
+			if parseErr == nil {
+				relativePath = parsedPath
+				logger.Debugf(
+					"Parsed absolute path to relative path: absolutePath=%s, relativePath=%s",
+					sourceFileStoragePath,
+					relativePath,
+				)
+			} else {
+				logger.Warnf(
+					"Failed to parse FileStoragePath as absolute path, using as-is: path=%s, error=%v",
+					sourceFileStoragePath,
+					parseErr,
+				)
+			}
+		}
+
+		// 使用相对路径转换为协议路径（包含 hostpath 头）
+		filePath := mapper.FormatProtocolPathForAPI(relativePath, mapper.ModelPathTypeStorage)
 		logger.Debugf(
-			"Using source FileStoragePath for ticket: relativePath=%s, protocolPath=%s",
+			"Using source FileStoragePath for ticket: originalPath=%s, relativePath=%s, protocolPath=%s",
 			sourceFileStoragePath,
+			relativePath,
 			filePath,
 		)
 

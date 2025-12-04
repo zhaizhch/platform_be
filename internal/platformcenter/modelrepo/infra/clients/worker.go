@@ -453,3 +453,39 @@ func (c *workerClient) CompleteUpload(
 	)
 	return responseBody, err
 }
+
+// ManualUploadModel 创建手动上传模型版本的目录结构
+// 用于 manual upload 模式，worker 负责创建：
+// - file_storage_path: 存储 source 文件的目录（根据 sourceID 生成）
+// - file_mount_path: 软连接到 source 的目录（从数据库读取 revision.file_mount_path）
+func (c *workerClient) ManualUploadModel(
+	ctx context.Context,
+	header *common.Header,
+	modelID, revisionID, sourceID *types.UUID,
+) error {
+	logger := trace.GetLogger(ctx)
+
+	// 构建请求体（只传递 sourceID，worker 从数据库读取路径）
+	requestBody := map[string]interface{}{
+		"source_id": sourceID.String(),
+	}
+
+	// 构建请求URL
+	requestURL := fmt.Sprintf("%s/internalapi/v2/models/%s/revisions/%s/manual-upload",
+		c.baseURL, modelID.String(), revisionID.String())
+
+	// 使用通用函数执行POST请求
+	successLogMsg := fmt.Sprintf(
+		"Manual upload model directories created successfully: modelID=%s, revisionID=%s, sourceID=%s",
+		modelID.String(),
+		revisionID.String(),
+		sourceID.String(),
+	)
+	if err := c.doPostRequest(ctx, requestURL, requestBody, header, successLogMsg); err != nil {
+		return err
+	}
+
+	logger.Infof("Manual upload model directories created: modelID=%s, revisionID=%s, sourceID=%s (paths read from DB)",
+		modelID.String(), revisionID.String(), sourceID.String())
+	return nil
+}
