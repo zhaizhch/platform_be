@@ -250,7 +250,7 @@ func (s *OrgMemberSuite) TestMember() {
 		}, false)
 		s.Equal(nil, gotErr)
 		s.Equal(len(test.expectedOrgIDList), len(gotOrgList))
-		gotProjList, _, gotErr := pmDB.GetUserLocatedProjects(test.userID, &api.UserInOrgUnitQuery{
+		gotProjList, gotErr := pmDB.GetUserLocatedProjects(test.userID, &api.UserInOrgUnitQuery{
 			Paging: types.NewNoPaging(),
 		}, false)
 		s.Equal(nil, gotErr)
