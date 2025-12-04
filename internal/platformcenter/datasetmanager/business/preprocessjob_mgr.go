@@ -344,7 +344,7 @@ func (pm *preprocessJobManager) createVersionWithID(
 		},
 		DatasetID:      verCtx.Req.OriginalDatasetID,
 		Name:           verCtx.Req.VersionName,
-		Description:    verCtx.OriginalVersion.Description,
+		Description:    &verCtx.Req.Description,
 		InputSizeBytes: verCtx.InputSizeBytes,
 		Status:         types.DatasetVersionStateEmpty, // 新版本初始状态为EMPTY
 		ImportMethod:   types.DatasetImportMethodPreprocess,

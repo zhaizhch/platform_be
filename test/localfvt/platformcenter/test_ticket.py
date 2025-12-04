@@ -498,6 +498,61 @@ class TestTicketManagerList:
             assert ticket.status == "TO_BE_PROCESSED"
         print(f"查询到 {len(res_body.tickets)} 个数据导入类型且待处理的工单")
 
+    @pytest.mark.smoke
+    def test_fix_bug(self, ctx, platform_auth_headers):
+        """创建数据导入工单 - 指定参考工单ID和restart标记"""
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        client = platformcenter.client(endpoint="restful")
+
+        # 首先创建一个基础工单作为参考
+        base_ticket = {
+            "title": "data_import_base_ticket",
+            "description": "Base ticket for reference",
+            "type": "DATA_IMPORT",
+            "comment": "基础数据导入工单",
+            "data_import_info": {
+                "dataset_id": str(uuid.uuid4()),
+                "version_id": str(uuid.uuid4()),
+                "category": "LLM_FT",
+                "format": "ALPACA_FT",
+                "path": "/test/data/base",
+                "size": 512000,
+            },
+        }
+
+        basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
+        headers = header.get_request_header(
+            project="1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7",
+            organization="f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6",
+        )
+        headers.update(basic_auth_header)
+
+        status, _, base_res = client.post(
+            "/api/v2/tickets", body=base_ticket, headers=headers
+        )
+        assert status == 200
+        base_ticket_id = base_res.id
+        print(f"创建基础工单成功 - ID: {base_ticket_id}")
+
+        # 根据title查询工单
+        status, _, list_res = client.get(
+            f"/api/v2/tickets?title={base_ticket['title']}", headers=headers
+        )
+        assert status == 200
+        print("list_res:", list_res)
+        assert list_res.tickets[0].id == base_ticket_id
+        print(f"根据标题查询工单成功，找到工单ID: {list_res.tickets[0].id}")
+
+        # 根据ID查询工单
+        status, _, get_res = client.get(
+            f"/api/v2/tickets?title={base_ticket_id}", headers=headers
+        )
+        assert status == 200
+        assert get_res.tickets[0].id == base_ticket_id
+        print("根据ID查询工单成功，找到工单ID:", get_res.tickets[0].id)
+
 
 class TestTicketManagerGetByID:
     """工单查询详情功能测试用例"""
