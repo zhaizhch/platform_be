@@ -1643,7 +1643,7 @@ func (b *modelBusiness) markRevisionsAsDeleting(ctx context.Context, tx *gorm.DB
 //
 // TODO: 实现 failover daemon 处理 DELETING 状态的资源清理：
 //   - 批量调用 worker 删除文件（停止作业、删除软链接、清理 source）
-//   - 批量释放配额（只释放非 CREATED 状态的版本配额）
+//   - 批量释放配额（只释放占用配额的状态，使用domain.IsQuotaOccupyingState判断）
 //   - 删除数据库记录（删除 revision 和 model 记录）
 //
 // 参数:

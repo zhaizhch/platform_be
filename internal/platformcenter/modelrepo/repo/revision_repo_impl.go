@@ -98,9 +98,9 @@ func (r *modelRevisionRepoImpl) GetModelRevisionByID(
 	}
 
 	var revision domain.ModelRevisionEntity
-	// 将 UUID 转换为字符串，确保 GORM 能正确处理
-	uuidStr := id.String()
-	if err := db.WithContext(ctx).Where("id = ?", uuidStr).First(&revision).Error; err != nil {
+	// 直接使用 UUID 类型查询，GORM 会自动处理（与 applyIDsCondition 保持一致）
+	// 对于 SQLite，GORM 会正确处理 binary(16) 类型的 UUID
+	if err := db.WithContext(ctx).Where("id = ?", *id).First(&revision).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, domain.ErrEntityNotFound
 		}

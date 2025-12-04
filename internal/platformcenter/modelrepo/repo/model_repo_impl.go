@@ -142,9 +142,9 @@ func (r *modelRepoImpl) GetModelByID(ctx context.Context, tx *gorm.DB, id *types
 
 	// 执行数据库查询操作
 	var model domain.ModelEntity
-	// 将 UUID 转换为字符串，确保 GORM 能正确处理
-	uuidStr := id.String()
-	if err := db.WithContext(ctx).Where("id = ?", uuidStr).First(&model).Error; err != nil {
+	// 直接使用 UUID 类型查询，GORM 会自动处理（与 applyIDsCondition 保持一致）
+	// 对于 SQLite，GORM 会正确处理 binary(16) 类型的 UUID
+	if err := db.WithContext(ctx).Where("id = ?", *id).First(&model).Error; err != nil {
 		// 区分记录不存在和其他数据库错误
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, domain.ErrEntityNotFound // 记录不存在，返回明确的错误类型
