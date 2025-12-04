@@ -153,3 +153,16 @@ func (f *fakeWorkerClient) CompleteUpload(
 
 	return responseBody, nil
 }
+
+// ManualUploadModel 在测试环境中模拟创建手动上传模型目录
+func (f *fakeWorkerClient) ManualUploadModel(
+	ctx context.Context,
+	_ *common.Header,
+	modelID, revisionID, sourceID *types.UUID,
+) error {
+	logger := trace.GetLogger(ctx)
+	logger.Debugf("[FAKE] ManualUploadModel called: modelID=%s, revisionID=%s, sourceID=%s (paths read from DB)",
+		modelID.String(), revisionID.String(), sourceID.String())
+	// 模拟成功，不返回路径
+	return nil
+}
