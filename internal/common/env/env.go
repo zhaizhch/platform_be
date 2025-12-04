@@ -4,6 +4,8 @@ package env
 import (
 	"os"
 	"strings"
+
+	"gitlab.bjuci.io/platform-be/internal/common/auth"
 )
 
 // namespace is user working namespace
@@ -26,22 +28,23 @@ func GetServiceToken() string {
 	return ""
 }
 
-// GetServiceTokenWithPrefix 从环境变量获取service token，并添加Basic前缀
-// 如果token已经包含Basic前缀，则直接返回
-// 否则自动添加 "Basic " 前缀
+// GetServiceTokenWithPrefix 从环境变量获取service token，并添加Bearer前缀
+// 如果token已经包含Bearer/Basic 前缀，则直接返回
+// 否则默认添加 "Bearer " 前缀
 func GetServiceTokenWithPrefix() string {
 	token := GetServiceToken()
 	if token == "" {
 		return ""
 	}
 
-	// 如果token已经包含Basic前缀，直接返回
-	if strings.HasPrefix(strings.ToLower(token), "basic ") {
+	// 如果token已经包含Basic / Bearer 前缀，直接返回
+	if strings.HasPrefix(strings.ToLower(token), strings.ToLower(auth.AuthzBearer)+" ") ||
+		strings.HasPrefix(strings.ToLower(token), strings.ToLower(auth.AuthzUserPass)+" ") {
 		return token
 	}
 
-	// 添加Basic前缀
-	return "Basic " + token
+	// 默认添加Bearer前缀
+	return auth.AuthzBearer + " " + token
 }
 
 // GetEnvOrDefault 获取环境变量值，如果不存在则返回默认值

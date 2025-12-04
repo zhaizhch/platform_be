@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -36,6 +37,10 @@ func CheckUserPass(iamSrv service.IAMService, b64UserPass string) (*types.TokenU
 
 	username := splitStrs[0]
 	password := splitStrs[1]
+	if username == api.ServiceTokenUserName {
+		return nil, errors.NewRPCErrorf(codes.InvalidBasicToken, "the user is not allowed")
+	}
+
 	userInfo, authErr := iamSrv.CheckUserPass(username, password)
 	if authErr != nil {
 		zap.S().Errorf("fail to check user and password with error '%v'", authErr)

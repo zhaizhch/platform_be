@@ -38,6 +38,9 @@ class Process:
     def _start_args(self):
         args = []
         args.extend(self._start_cmd["cmds"])
+        if "subcmds" in self._start_cmd:
+            subcmds = self._start_cmd["subcmds"]
+            args.extend(subcmds)
         if "flags" in self._start_cmd:
             flags = self._start_cmd["flags"]
             assert isinstance(flags, dict)
@@ -74,6 +77,7 @@ class Process:
                                          env=self._get_env())
         self._pid = self._process.pid
 
+
     def stop(self, wait_time=0.05):
         """ stop the process """
         if self._process is None:
@@ -104,3 +108,14 @@ class Process:
         assert self._process is not None, "forget to start the process?"
 
         return self._process.pid
+
+    def set_stdout(self, stdout_file):
+        if self._stdout:
+            self._stdout.close()
+        self._stdout = open(stdout_file, mode="w+", encoding="utf-8")
+
+    def update_env(self, new_env):
+        if self._env:
+            self._env.update(new_env)
+        else:
+            self._env = new_env

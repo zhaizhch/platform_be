@@ -177,15 +177,15 @@ class TestCloudStorageManager:
         assert len(getattr(res_body, 'list', [])) == 0, f"len(res_body.list) expect 0, res_body {pretty_print_json(res_body)}, headers {basic_auth_header}"
 
         print(platform_auth_headers)
-        self.create_user(client, platform_auth_headers['guest'])
         self.create_user(client, platform_auth_headers['testuser-1'])
         self.create_user(client, platform_auth_headers['testuser-2'])
         self.create_user(client, platform_auth_headers['testuser-3'])
+        self.create_user(client, platform_auth_headers['testuser-4'])
 
         # 用户名模糊匹配到数据
         status, _, res_body = client.get("/api/v2/cloudstorage/users?user_name=user", headers=basic_auth_header)
         assert status == 200 , f"status {status}, res_body {res_body}, headers {basic_auth_header}"
-        assert len(res_body.list) == 3, f"len(res_body.list) expect 3, res_body {pretty_print_json(res_body)}, headers {basic_auth_header}"
+        assert len(res_body.list) == 4, f"len(res_body.list) expect 4, res_body {pretty_print_json(res_body)}, headers {basic_auth_header}"
 
         # 数据分页
         status, _, res_body = client.get("/api/v2/cloudstorage/users?paging.page=1&paging.page_size=3", headers=basic_auth_header)
@@ -197,7 +197,7 @@ class TestCloudStorageManager:
         status, _, res_body = client.get("/api/v2/cloudstorage/users?user_name=user&paging.page=1&paging.page_size=2", headers=basic_auth_header)
         assert status == 200 , f"status {status}, res_body {res_body}, headers {basic_auth_header}"
         assert len(res_body.list) == 2, f"len(res_body.list) expect 2, res_body {pretty_print_json(res_body)}, headers {basic_auth_header}"
-        assert int(res_body.paging.total) == 3, f"res_body.paging.total expect 3, res_body {pretty_print_json(res_body)}, headers {basic_auth_header}"
+        assert int(res_body.paging.total) == 4, f"res_body.paging.total expect 4, res_body {pretty_print_json(res_body)}, headers {basic_auth_header}"
 
     def create_test_data(self, ctx, test_bucket, test_file, test_data):
         """ cloud-storage Manager external RESTful verify test """

@@ -47,10 +47,10 @@ func TestGetServiceTokenWithPrefix(t *testing.T) {
 		t.Errorf("Expected empty string, got %s", token)
 	}
 
-	// 测试自动添加Basic前缀
+	// 测试自动添加Bearer前缀
 	os.Setenv("SERVICE_TOKEN", "test-token")
 	token = GetServiceTokenWithPrefix()
-	expected := "Basic test-token"
+	expected := "Bearer test-token"
 	if token != expected {
 		t.Errorf("Expected '%s', got %s", expected, token)
 	}
@@ -59,6 +59,14 @@ func TestGetServiceTokenWithPrefix(t *testing.T) {
 	os.Setenv("SERVICE_TOKEN", "Basic existing-token")
 	token = GetServiceTokenWithPrefix()
 	expected = "Basic existing-token"
+	if token != expected {
+		t.Errorf("Expected '%s', got %s", expected, token)
+	}
+
+	// 测试已有Bearer前缀的情况
+	os.Setenv("SERVICE_TOKEN", "Bearer existing-token")
+	token = GetServiceTokenWithPrefix()
+	expected = "Bearer existing-token"
 	if token != expected {
 		t.Errorf("Expected '%s', got %s", expected, token)
 	}
@@ -147,17 +155,17 @@ func TestGetServiceTokenWithPrefixCaseInsensitive(t *testing.T) {
 	// 清理环境变量
 	os.Unsetenv("SERVICE_TOKEN")
 
-	// 测试大小写不敏感的Basic前缀检测
+	// 测试大小写不敏感的Bearer前缀检测
 	testCases := []struct {
 		input    string
 		expected string
 	}{
-		{"basic token", "basic token"},       // 已经有basic前缀，直接返回
-		{"BASIC token", "BASIC token"},       // 已经有BASIC前缀，直接返回
-		{"Basic token", "Basic token"},       // 已经有Basic前缀，直接返回
-		{"bAsIc token", "bAsIc token"},       // 已经有bAsIc前缀，直接返回
-		{"token", "Basic token"},             // 没有basic前缀，添加Basic前缀
-		{"other token", "Basic other token"}, // 没有basic前缀，添加Basic前缀
+		{"bearer token", "bearer token"},      // 已经有bearer前缀，直接返回
+		{"BEARER token", "BEARER token"},      // 已经有BASIC前缀，直接返回
+		{"Bearer token", "Bearer token"},      // 已经有Bearer前缀，直接返回
+		{"BeAreR token", "BeAreR token"},      // 已经有BeAreR前缀，直接返回
+		{"token", "Bearer token"},             // 没有bearer前缀，添加Bearer前缀
+		{"other token", "Bearer other token"}, // 没有bearer前缀，添加Bearer前缀
 	}
 
 	for _, tc := range testCases {

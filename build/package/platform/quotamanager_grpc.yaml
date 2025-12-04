@@ -5,7 +5,7 @@ meta:
     grpc: 7090
     metrics: 9090
   env:
-    SERVICE_TOKEN: "YWRtaW46YWRtaW4="
+    SERVICE_TOKEN: "Basic YWRtaW46YWRtaW4="
 
 exposes:
   grpc:

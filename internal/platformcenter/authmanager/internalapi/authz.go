@@ -59,6 +59,18 @@ var inheritablePermissions = []apicommon.PlatformPermission{
 	apicommon.PermissionViewAnalytics,
 }
 
+// IsServiceUser check if the provided userName or userID is the service token bound user
+func IsServiceUser(userID int64, userName string) bool {
+	if userName == apicommon.ServiceTokenUserName {
+		return true
+	}
+	if userID == apicommon.BuildInUserIDMap[apicommon.ServiceTokenUserName] {
+		return true
+	}
+
+	return false
+}
+
 // VerifyPermissions verify if the user has the specified permissions
 // input params:
 //   - inManagementMode: specify whether check the user's permissions in management mode
@@ -78,6 +90,11 @@ func VerifyPermissions(
 ) (bool, []*LackedPermissionItem, error) {
 	if db == nil || userID <= 0 || len(verifyPermissionList) == 0 {
 		return false, nil, fmt.Errorf("bad parameter, the db / userID / permissionList cannot be nil or empty")
+	}
+
+	//  service token bound user
+	if IsServiceUser(userID, "") {
+		return true, nil, nil
 	}
 
 	lackedItems := make([]*LackedPermissionItem, 0, len(verifyPermissionList))

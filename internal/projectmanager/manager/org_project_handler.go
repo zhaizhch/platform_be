@@ -12,6 +12,7 @@ import (
 	errorrpc "gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	internaliam "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/projectmanager/dbmodel"
@@ -331,6 +332,12 @@ func (m *PMCManager) AddMembers(ctx context.Context, request *pbcenter.ManageMem
 	containUserErr := false
 	// add members one by one and record the failed users
 	for _, member := range request.MemberRolesList {
+		if internaliam.IsServiceUser(member.UserId, "") {
+			failedUserIDs = append(failedUserIDs, member.UserId)
+			logger.Errorf("service user cannot be added into orgunit")
+			containUserErr = true
+			continue
+		}
 		// check if the user has kept storage
 		noKeptStorage, err := m.validateNoKeptStorage(orgUnitType, orgUnitID, member.UserId, logger)
 		if err != nil || !noKeptStorage {
@@ -342,7 +349,7 @@ func (m *PMCManager) AddMembers(ctx context.Context, request *pbcenter.ManageMem
 		}
 
 		addMemberParam.UserID = member.UserId
-		if err := m.pmcDBModel.AddMember(orgUnitType, orgUnitID, member, addMemberParam); err != nil {
+		if err = m.pmcDBModel.AddMember(orgUnitType, orgUnitID, member, addMemberParam); err != nil {
 			logger.Errorf("failed to add user %d into %s %v with roles %v: %s",
 				member.UserId, orgUnitType, orgUnitID, member.RoleIdList, err)
 			failedUserIDs = append(failedUserIDs, member.UserId)

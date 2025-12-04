@@ -1,4 +1,4 @@
-package authn
+package auth
 
 // Header supported Authorization types
 const (

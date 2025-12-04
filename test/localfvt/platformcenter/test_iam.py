@@ -90,7 +90,7 @@ class TestIam:
         print(f"✅ 查询全部用户列表：")
         status, _, res_body = client.get("/api/v2/iam/users", headers=header_admin)
         assert status == 200
-        assert int(res_body.page.total) == 14
+        assert int(res_body.page.total) == 15
         print(f"查询成功!")
 
         print(f"✅ 查询用户名包含testuser的用户：")
@@ -271,7 +271,7 @@ class TestIam:
         print(f"guest用户无权限查询包含testuser用户列表！")
 
         print(f"✅ guest用户查询自身详细信息：")
-        user_id_guest = "2"
+        user_id_guest = "100"
         status, _, res_body = client.get(
             f"/api/v2/iam/users/{user_id_guest}",
             headers=header_guest,
@@ -280,7 +280,7 @@ class TestIam:
         print(f"查询成功！")
 
         print(f"✅ guest用户更新自身详细信息display_name,phone和password：")
-        user_id_guest = "2"
+        user_id_guest = "100"
         update_user_body = {
             "user_name": "guest",
             "display_name": "guest-updated",
