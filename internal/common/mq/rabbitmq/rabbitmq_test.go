@@ -88,22 +88,6 @@ func TestRabbitMQClose(t *testing.T) {
 	assert.NoError(t, err)
 }
 
-// TestRabbitMQReconnect 测试重连
-func TestRabbitMQReconnect(t *testing.T) {
-	rmq := &RabbitMQ{
-		uri:        "amqp://test",
-		isClosed:   true,
-		maxRetries: 3,
-	}
-
-	// 测试重连（需要真实的 RabbitMQ 服务器）
-	t.Skip("Skipping test that requires RabbitMQ server")
-
-	err := rmq.Reconnect()
-	// 在没有服务器的情况下会失败
-	assert.Error(t, err)
-}
-
 // TestRabbitMQPublish 测试发布消息
 func TestRabbitMQPublish(t *testing.T) {
 	// 这个测试需要真实的 RabbitMQ 连接
@@ -314,6 +298,28 @@ func TestMQConstants(t *testing.T) {
 	assert.Equal(t, "JobManager.Training", mq.RoutingKeyJobManagerTraining)
 	assert.Equal(t, "JobManager.BatchJob.OfflineInfer", mq.RoutingKeyJobManagerOfflineInfer)
 	assert.Equal(t, "JobManager.BatchJob.DatasetPreprocess", mq.RoutingKeyJobManagerDatasetPreprocess)
+}
+
+// TestSimpleReconnect 测试 simpleReconnect 方法
+func TestSimpleReconnect(t *testing.T) {
+	// 创建一个模拟的 RabbitMQ 实例用于测试
+	rmq := &RabbitMQ{
+		uri:          "amqp://test:test@localhost:5672/test",
+		isClosed:     false,
+		maxRetries:   3,
+		consumers:    make(map[string]chan struct{}),
+		exchangeName: mq.DefaultTopicExchangeName,
+	}
+
+	// 测试重连方法不会导致 panic
+	// 由于我们没有真实的 RabbitMQ 服务器，这里主要是测试方法是否能正常执行
+	assert.NotPanics(t, func() {
+		err := rmq.Reconnect()
+		assert.Error(t, err)
+	})
+
+	// 验证重连后状态
+	assert.True(t, rmq.isClosed) // 由于连接失败，应该标记为已关闭
 }
 
 // TestConsumptionModes 测试消费模式

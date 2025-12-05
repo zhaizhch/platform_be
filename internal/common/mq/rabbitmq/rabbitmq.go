@@ -77,81 +77,93 @@ func InitRabbitMQ(config *internalConfig.RabbitMQ) (*RabbitMQ, error) {
 	}
 
 	// 监听连接关闭事件
-	go monitorConnection(conn, config.Uri, rmq)
+	go monitorConnection(conn, rmq)
 	return rmq, nil
 }
 
 // monitorConnection 监听连接关闭事件并尝试重连
-func monitorConnection(conn *amqp.Connection, uri string, rmq *RabbitMQ) {
+func monitorConnection(conn *amqp.Connection, rmq *RabbitMQ) {
 	closeChan := make(chan *amqp.Error)
 	conn.NotifyClose(closeChan)
 
-	err := <-closeChan
-	zap.S().Infof("RabbitMQ connection closed: %v", err)
-	// 触发自动重连逻辑
 	for {
-		newConn, err := amqp.DialConfig(uri, amqp.Config{
-			Heartbeat: 10 * time.Second, // 心跳间隔
-			Locale:    "en_US",
-			Dial:      amqp.DefaultDial(30 * time.Second), // 连接超时
-		})
-		if err == nil {
-			zap.S().Infof("RabbitMQ connection reestablished")
-
-			// 更新RabbitMQ实例的连接和channel
-			rmq.mu.Lock()
-			rmq.conn = newConn
-			if rmq.channel != nil {
-				// 关闭旧channel（如果还未关闭）
-				_ = rmq.channel.Close()
+		select {
+		case err := <-closeChan:
+			zap.S().Infof("RabbitMQ connection closed: %v", err)
+			// 简单重连机制
+			if err := rmq.Reconnect(); err != nil {
+				zap.S().Errorf("Failed to reconnect to RabbitMQ: %v", err)
 			}
-			// 创建新channel
-			newChannel, chErr := newConn.Channel()
-			if chErr == nil {
-				rmq.channel = newChannel
-				// 重新声明Topic Exchange
-				_ = rmq.channel.ExchangeDeclare(
-					rmq.exchangeName, // name
-					"topic",          // type
-					true,             // durable
-					false,            // auto-deleted
-					false,            // internal
-					false,            // no-wait
-					nil,              // arguments
-				)
+			return
+		case <-time.After(time.Minute):
+			// 定期检查连接状态
+			if err := rmq.checkConnectionHealth(); err != nil {
+				zap.S().Warnf("RabbitMQ connection health check failed: %v", err)
+				if err := rmq.Reconnect(); err != nil {
+					zap.S().Errorf("Failed to reconnect to RabbitMQ: %v", err)
+				}
+				return
 			}
-			rmq.mu.Unlock()
-
-			go monitorConnection(newConn, uri, rmq) // 重新开始监听新连接
-			break
 		}
-		zap.S().Infof("Failed to reconnect: %v, retrying in 5 seconds...", err)
-		time.Sleep(5 * time.Second)
 	}
 }
 
-// Reconnect 重连逻辑
+// checkConnectionHealth 检查连接和channel的健康状态
+func (r *RabbitMQ) checkConnectionHealth() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if r.isClosed {
+		return fmt.Errorf("connection is marked as closed")
+	}
+
+	if r.conn == nil {
+		return fmt.Errorf("connection is nil")
+	}
+
+	if r.channel == nil {
+		return fmt.Errorf("channel is nil")
+	}
+
+	// 检查连接是否已关闭
+	if r.conn.IsClosed() {
+		return fmt.Errorf("connection is closed")
+	}
+
+	return nil
+}
+
+// Reconnect 简单重连机制
 func (r *RabbitMQ) Reconnect() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	if !r.isClosed {
-		return nil
+	zap.S().Infof("Attempting to reconnect to RabbitMQ...")
+
+	// 关闭旧连接
+	if r.conn != nil && !r.conn.IsClosed() {
+		_ = r.conn.Close()
 	}
 
+	// 重新连接
 	conn, err := amqp.DialConfig(r.uri, amqp.Config{
 		Heartbeat: 10 * time.Second,
 		Locale:    "en_US",
 		Dial:      amqp.DefaultDial(30 * time.Second),
 	})
 	if err != nil {
+		zap.S().Errorf("Failed to reconnect to RabbitMQ: %v", err)
+		r.isClosed = true
 		return fmt.Errorf("failed to reconnect to RabbitMQ: %w", err)
 	}
 
+	// 创建新channel
 	channel, err := conn.Channel()
 	if err != nil {
+		zap.S().Errorf("Failed to create channel after reconnect: %v", err)
 		_ = conn.Close()
-		return fmt.Errorf("failed to open RabbitMQ channel: %w", err)
+		r.isClosed = true
+		return fmt.Errorf("failed to create channel after reconnect: %w", err)
 	}
 
 	// 重新声明Topic Exchange
@@ -165,18 +177,22 @@ func (r *RabbitMQ) Reconnect() error {
 		nil,            // arguments
 	)
 	if err != nil {
-		_ = conn.Close()
+		zap.S().Errorf("Failed to declare topic exchange after reconnect: %v", err)
 		_ = channel.Close()
-		return fmt.Errorf("failed to declare topic exchange: %w", err)
+		_ = conn.Close()
+		r.isClosed = true
+		return fmt.Errorf("failed to declare topic exchange after reconnect: %w", err)
 	}
 
+	// 更新连接和channel
 	r.conn = conn
 	r.channel = channel
 	r.isClosed = false
 
 	// 重启监控
-	go monitorConnection(conn, r.uri, r)
+	go monitorConnection(conn, r)
 
+	zap.S().Infof("Successfully reconnected to RabbitMQ")
 	return nil
 }
 
@@ -277,8 +293,7 @@ func (r *RabbitMQ) Publish(exchange, routingKey string, message []byte) error {
 		// 检查连接状态
 		if r.IsClosed() {
 			if err := r.Reconnect(); err != nil {
-				lastErr = err
-				continue
+				zap.S().Errorf("Failed to reconnect in Publish: %v", err)
 			}
 		}
 
@@ -624,6 +639,15 @@ func (r *RabbitMQ) startParallelConsumer(
 
 // processMessage 处理单条消息
 func (r *RabbitMQ) processMessage(msg *amqp.Delivery, handler func([]byte) error, options *mq.ConsumptionOptions) {
+	// 在处理消息前检查连接状态
+	if err := r.checkConnectionHealth(); err != nil {
+		zap.S().Errorf("RabbitMQ connection is not healthy before processing message: %v", err)
+		// 尝试快速重连
+		if err := r.Reconnect(); err != nil {
+			zap.S().Errorf("Failed to reconnect in ConsumeWithOptions: %v", err)
+		}
+	}
+
 	// 获取重试次数
 	var retryCount int
 	if msg.Headers != nil {
