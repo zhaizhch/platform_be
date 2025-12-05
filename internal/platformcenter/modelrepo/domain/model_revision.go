@@ -107,8 +107,8 @@ type ModelRevisionEntity struct {
 	State string `json:"state"        gorm:"column:state;not null;size:50;check:state IN ('CREATED', 'IMPORTING', 'AVAILABLE', 'ALLOCATED', 'UNAVAILABLE', 'DELETING')"` // 版本状态，限定枚举值
 
 	// 导入相关字段
-	ImportMethod string      `json:"import_method" gorm:"column:import_method;not null;size:50;check:import_method IN ('DOWNLOAD', 'MANUAL_UPLOAD', 'SAVE_AS')"` // 导入方式，限定枚举值
-	SourceID     *types.UUID `json:"source_id"     gorm:"column:source_id;type:uuid"`                                                                            // 版本源ID，可选，外键
+	ImportMethod string      `json:"import_method" gorm:"column:import_method;not null;size:50;check:import_method IN ('DOWNLOAD', 'MANUAL_UPLOAD', 'SAVE_AS', 'SHARE')"` // 导入方式，限定枚举值
+	SourceID     *types.UUID `json:"source_id"     gorm:"column:source_id;type:uuid"`                                                                                     // 版本源ID，可选，外键
 
 	// 路径相关字段
 	FileMountPath     *string `json:"file_mount_path"     gorm:"column:file_mount_path;size:255"`     // 文件挂载路径，可选，最大255字符

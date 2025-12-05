@@ -996,6 +996,55 @@ func getQuotaOwnerInfoFromModelEntity(
 	}
 }
 
+// getQuotaOwnerInfoFromShareScope 根据分享范围和 scopeID 获取配额管理的拥有者信息
+// 用于分享模型时确定目标区域的配额拥有者
+//
+// 参数:
+//   - shareScope: 分享范围（PlatformLevel/OrganizationLevel/ProjectLevel）
+//   - scopeID: 范围ID（对于组织级和项目级分享，必须提供）
+//
+// 返回:
+//   - ownerType: 拥有者类型
+//   - ownerID: 拥有者ID字符串
+//   - projectID: 项目ID字符串（用于用户级模型，分享场景下通常为空）
+//   - error: 查询失败时的错误信息
+func getQuotaOwnerInfoFromShareScope(
+	shareScope string,
+	scopeID *string,
+) (types.OwnerType, string, string, error) {
+	switch shareScope {
+	case types.PlatformLevel:
+		// 平台级：使用平台ID
+		return types.OwnerTypePlatform, interapi.GetPlatformID().String(), "", nil
+	case types.OrganizationLevel:
+		// 组织级：使用组织ID
+		if scopeID == nil || *scopeID == "" {
+			return types.OwnerTypePlatform, "", "", commonerrors.NewRPCErrorf(
+				codes.InvalidArguments,
+				"scope_id is required for organization share",
+			)
+		}
+		return types.OwnerTypeOrganization, *scopeID, "", nil
+	case types.ProjectLevel:
+		// 项目级：使用项目ID
+		if scopeID == nil || *scopeID == "" {
+			return types.OwnerTypePlatform, "", "", commonerrors.NewRPCErrorf(
+				codes.InvalidArguments,
+				"scope_id is required for project share",
+			)
+		}
+		// 对于项目级别，projectID 与 ownerID 相同（都是项目ID）
+		return types.OwnerTypeProject, *scopeID, *scopeID, nil
+	default:
+		// 未知类型，报错
+		return types.OwnerTypePlatform, "", "", commonerrors.NewRPCErrorf(
+			codes.InvalidArguments,
+			"unsupported share scope: %s",
+			shareScope,
+		)
+	}
+}
+
 // ============================================================================
 // Save As 处理逻辑说明
 // ============================================================================

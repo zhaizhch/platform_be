@@ -94,6 +94,8 @@ const (
 	ImportMethodManualUpload ImportMethod = "MANUAL_UPLOAD"
 	// ImportMethodSaveAs 另存为导入方式
 	ImportMethodSaveAs ImportMethod = "SAVE_AS"
+	// ImportMethodShare 分享导入方式
+	ImportMethodShare ImportMethod = "SHARE"
 )
 
 // RevisionState 版本状态枚举
