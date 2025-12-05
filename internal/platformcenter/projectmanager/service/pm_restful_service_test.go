@@ -105,6 +105,13 @@ func getHeaderOfUser(userID int64, userName string) *common.Header {
 	}
 }
 
+func getHeaderOfUserWithOrgIDs(userID int64, userName string, orgID string, projID string) *common.Header {
+	header := getHeaderOfUser(userID, userName)
+	header.Context.OrganizationId = orgID
+	header.Context.ProjectId = projID
+	return header
+}
+
 func (s *RestSvcTestSuite) CreateTestOrganization() {
 	organizations := []*api.Organization{
 		{
@@ -878,9 +885,19 @@ func (s *RestSvcTestSuite) TestGetMembers() {
 				OrgUnitType: api.OrgUnitTypeOrganizations,
 				OrgUnitId:   s.origOrgIDs[0].String(),
 			},
-			expectErrCode:   nil,
-			expectResultNum: 1,
+			expectErrCode: &codes.PermissionDenied,
 		},
+		{
+			request: &pb.GetMembersRequest{
+				Header: getHeaderOfUserWithOrgIDs(6, "testuser-4", s.origOrgIDs[0].String(),
+					s.origProjectIDs[1].String()),
+				OrgUnitType: api.OrgUnitTypeOrganizations,
+				OrgUnitId:   s.origOrgIDs[0].String(),
+			},
+			expectErrCode:   nil,
+			expectResultNum: 3,
+		},
+
 		{
 			request: &pb.GetMembersRequest{
 				Header:      getHeaderOfUser(6, "testuser-4"),
@@ -888,8 +905,7 @@ func (s *RestSvcTestSuite) TestGetMembers() {
 				OrgUnitId:   s.origOrgIDs[0].String(),
 				Name:        "testuser-3",
 			},
-			expectErrCode:   nil,
-			expectResultNum: 0,
+			expectErrCode: &codes.PermissionDenied,
 		},
 		{
 			request: &pb.GetMembersRequest{
@@ -898,8 +914,7 @@ func (s *RestSvcTestSuite) TestGetMembers() {
 				OrgUnitId:   s.origOrgIDs[0].String(),
 				Name:        "testuser",
 			},
-			expectErrCode:   nil,
-			expectResultNum: 1,
+			expectErrCode: &codes.PermissionDenied,
 		},
 		{
 			request: &pb.GetMembersRequest{
@@ -925,8 +940,8 @@ func (s *RestSvcTestSuite) TestGetMembers() {
 				OrgUnitType: api.OrgUnitTypeProjects,
 				OrgUnitId:   s.origProjectIDs[0].String(),
 			},
-			expectErrCode:   nil,
-			expectResultNum: 1,
+			expectErrCode:   &codes.PermissionDenied,
+			expectResultNum: 0,
 		},
 		{
 			request: &pb.GetMembersRequest{
@@ -959,7 +974,6 @@ func (s *RestSvcTestSuite) TestGetMembers() {
 	}
 
 	for _, test := range tests {
-
 		gotReply, gotErr := s.pmSrv.GetMembers(context.Background(), test.request)
 		s.Equal(test.expectErrCode, errors.ErrorCode(gotErr))
 		if test.expectErrCode == nil {
@@ -990,8 +1004,8 @@ func (s *RestSvcTestSuite) TestGetQueueMembers() {
 				ProjectId: s.origProjectIDs[0].String(),
 				QueueId:   s.origQueueDs[0].String(),
 			},
-			expectErrCode:   nil,
-			expectResultNum: 1,
+			expectErrCode:   &codes.PermissionDenied,
+			expectResultNum: 0,
 		},
 		{
 			request: &pb.GetQueueMembersRequest{
@@ -1040,7 +1054,6 @@ func (s *RestSvcTestSuite) TestGetQueueMembers() {
 			expectResultNum:   0,
 		},
 	}
-
 	for _, test := range tests {
 		if test.nonManagementMode {
 			test.request.Header.Context.InManagementMode = false

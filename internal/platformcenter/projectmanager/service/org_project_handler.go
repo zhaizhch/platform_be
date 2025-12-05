@@ -199,13 +199,15 @@ func (s *PlatformPMService) GetMembers(ctx context.Context, request *pb.GetMembe
 	}
 
 	// do permission check
-	onlyAllowCurrentUser, err := getMembersPermissionCheck(
+	err := getMembersPermissionCheck(
 		s.pmDBModel.GetDB(), logger, &memberPermCheckReq{
 			userID: userID,
 			orgUnit: &internalapi.OrgUnit{
 				Type: orgUnitType,
 				ID:   orgUnitID,
 			},
+			locatedOrgID:     types.MustParseUUIDContainEmptyStr(request.Header.GetContext().GetOrganizationId()),
+			locatedProjID:    types.MustParseUUIDContainEmptyStr(request.Header.GetContext().GetProjectId()),
 			inManagementMode: inManagementMode,
 		})
 	if err != nil {
@@ -236,9 +238,6 @@ func (s *PlatformPMService) GetMembers(ctx context.Context, request *pb.GetMembe
 	queryParams := &api.MemberQuery{
 		Paging:   types.NewPagingFromRequest(request.Page),
 		UserName: request.Name,
-	}
-	if onlyAllowCurrentUser {
-		queryParams.UserID = userID
 	}
 	memberInfoList, total, err := s.pmDBModel.GetMemberList(orgUnitType, orgUnitID, queryParams)
 	if err != nil {
