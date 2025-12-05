@@ -42,7 +42,7 @@ func (t *UserRepo) List(ctx context.Context, db *gorm.DB, params *UserQueryParam
 	}
 
 	if params.IDs != nil {
-		db = db.Where("id IN (?)", params.IDs)
+		db = db.Where("uid IN (?)", params.IDs)
 	}
 
 	// 统计总数
