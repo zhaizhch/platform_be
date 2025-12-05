@@ -38,9 +38,12 @@ type ServingTaskUsecase interface {
 	DeleteScopedServingTask(ctx context.Context, scopeType int32, scopeID string) error
 	// UpdateServingTask 更新指定ID的推理任务
 	UpdateServingTask(ctx context.Context, id types.UUID, update *api.ServingTaskPO) error
-	// ScaleServingTask 对指定ID的推理任务进行扩缩容
+	// UpdateTaskStateToScaling 更新任务状态为扩缩容中（仅更新状态，不发送JM）
+	// 用于在handler层先更新状态到ongoing_status，然后再判断leader
+	UpdateTaskStateToScaling(ctx context.Context, task *api.ServingTaskPO, cancel bool) error
+	// ScaleServingTask 对指定ID的推理任务进行扩缩容（仅发送JM，状态已在handler层更新）
 	ScaleServingTask(ctx context.Context, task *api.ServingTaskPO) error
-	// CancelScaleServingTask 取消指定ID推理任务的扩缩容操作
+	// CancelScaleServingTask 取消指定ID推理任务的扩缩容操作（仅发送JM，状态已在handler层更新）
 	CancelScaleServingTask(ctx context.Context, task *api.ServingTaskPO) error
 	// StartServingTask 启动指定的推理任务
 	StartServingTask(ctx context.Context, task *api.ServingTaskPO) error

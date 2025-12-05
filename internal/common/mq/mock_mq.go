@@ -9,6 +9,7 @@ type TestMessage struct {
 	Exchange   string
 	RoutingKey string
 	Body       []byte
+	Headers    map[string]interface{}
 }
 
 // MockPlatformMQ 使用 testify/mock 的 PlatformMQ 实现
@@ -17,13 +18,13 @@ type MockPlatformMQ struct {
 }
 
 // Publish 发布消息
-func (m *MockPlatformMQ) Publish(exchange, routingKey string, message []byte) error {
-	args := m.Called(exchange, routingKey, message)
+func (m *MockPlatformMQ) Publish(exchange, routingKey string, message []byte, headers map[string]interface{}) error {
+	args := m.Called(exchange, routingKey, message, headers)
 	return args.Error(0)
 }
 
 // Consume 消费消息
-func (m *MockPlatformMQ) Consume(queueName string, handler func([]byte) error, options ...*ConsumptionOptions) error {
+func (m *MockPlatformMQ) Consume(queueName string, handler MessageHandler, options ...*ConsumptionOptions) error {
 	args := m.Called(queueName, handler, options)
 	return args.Error(0)
 }
@@ -31,7 +32,7 @@ func (m *MockPlatformMQ) Consume(queueName string, handler func([]byte) error, o
 // ConsumeTopic 主题消费
 func (m *MockPlatformMQ) ConsumeTopic(
 	queueName, routingKey string,
-	handler func([]byte) error,
+	handler MessageHandler,
 	options ...*ConsumptionOptions,
 ) error {
 	args := m.Called(queueName, routingKey, handler, options)

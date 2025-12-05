@@ -747,7 +747,7 @@ func (s *Service) startMessageQueueDaemon() {
 	)
 
 	// 将消息推入内部队列，并等待执行结果后再返回，保证ACK与执行状态一致
-	handler := func(msg []byte) error {
+	handler := func(msg []byte, _ map[string]interface{}) error {
 		defer func() {
 			if r := recover(); r != nil {
 				zap.S().Errorf("panic recovered in message handler: %v", r)

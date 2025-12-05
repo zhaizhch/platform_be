@@ -264,7 +264,7 @@ func TestErrorHandling(t *testing.T) {
 			name: "publish to closed connection",
 			operation: func() error {
 				rmq := &RabbitMQ{isClosed: true, maxRetries: 1}
-				return rmq.Publish("test.exchange", "test.key", []byte("test"))
+				return rmq.Publish("test.exchange", "test.key", []byte("test"), nil)
 			},
 			expectError: true,
 		},
@@ -272,7 +272,7 @@ func TestErrorHandling(t *testing.T) {
 			name: "consume from closed connection",
 			operation: func() error {
 				rmq := &RabbitMQ{isClosed: true}
-				return rmq.Consume("test-queue", func([]byte) error { return nil })
+				return rmq.Consume("test-queue", func([]byte, map[string]interface{}) error { return nil })
 			},
 			expectError: true,
 		},

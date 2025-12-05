@@ -537,6 +537,7 @@ func SendMessage(mqClient mq.PlatformMQ, message []byte) error {
 		"",
 		"image_queue",
 		message,
+		nil,
 	)
 	if err != nil {
 		return fmt.Errorf("failed to publish message: %w", err)

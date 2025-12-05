@@ -88,16 +88,20 @@ func (opts *ConsumptionOptions) optimizeSerialPrefetchCount() {
 	}
 }
 
+// MessageHandler 消息处理函数类型，接收消息体和headers
+type MessageHandler func(msg []byte, headers map[string]interface{}) error
+
 // PlatformMQ 定义MQ的基本接口
 type PlatformMQ interface {
 	// Publish 发送消息
-	Publish(exchange, routingKey string, message []byte) error
+	Publish(exchange, routingKey string, message []byte, headers map[string]interface{}) error
 	// Consume 监听消息并重试
 	// options 为 nil 时使用默认选项（串行消费）
-	Consume(queueName string, handler func([]byte) error, options ...*ConsumptionOptions) error
+	Consume(queueName string, handler MessageHandler, options ...*ConsumptionOptions) error
 	// ConsumeTopic 声明队列、绑定到Topic Exchange并开始消费
+	// handler 接收消息体和headers，headers可能为nil
 	// options 为 nil 时使用默认选项（串行消费）
-	ConsumeTopic(queueName, routingKey string, handler func([]byte) error, options ...*ConsumptionOptions) error
+	ConsumeTopic(queueName, routingKey string, handler MessageHandler, options ...*ConsumptionOptions) error
 	// Close 关闭MQ连接
 	Close() error
 	// Reconnect 重连MQ

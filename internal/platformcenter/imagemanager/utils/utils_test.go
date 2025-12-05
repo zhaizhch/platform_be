@@ -19,19 +19,21 @@ type fakeMQ struct {
 	lastExchange string
 	lastRouting  string
 	lastMessage  []byte
+	lastHeaders  map[string]interface{}
 }
 
-func (f *fakeMQ) Publish(exchange, routingKey string, message []byte) error {
+func (f *fakeMQ) Publish(exchange, routingKey string, message []byte, headers map[string]interface{}) error {
 	if f.fail {
 		return errors.New("publish fail")
 	}
 	f.lastExchange = exchange
 	f.lastRouting = routingKey
 	f.lastMessage = message
+	f.lastHeaders = headers
 	return nil
 }
-func (f *fakeMQ) Consume(string, func([]byte) error, ...*mq.ConsumptionOptions) error { return nil }
-func (f *fakeMQ) ConsumeTopic(string, string, func([]byte) error, ...*mq.ConsumptionOptions) error {
+func (f *fakeMQ) Consume(string, mq.MessageHandler, ...*mq.ConsumptionOptions) error { return nil }
+func (f *fakeMQ) ConsumeTopic(string, string, mq.MessageHandler, ...*mq.ConsumptionOptions) error {
 	return nil
 }
 func (f *fakeMQ) Close() error                   { return nil }

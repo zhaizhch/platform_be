@@ -20,7 +20,7 @@ type TestMQ struct {
 type TestConsumer struct {
 	QueueName   string
 	RoutingKey  string
-	Handler     func([]byte) error
+	Handler     MessageHandler
 	Options     *ConsumptionOptions
 	IsRunning   bool
 	StopChan    chan struct{}
@@ -37,7 +37,7 @@ func NewTestMQ() *TestMQ {
 }
 
 // Publish 发布消息
-func (t *TestMQ) Publish(exchange, routingKey string, message []byte) error {
+func (t *TestMQ) Publish(exchange, routingKey string, message []byte, headers map[string]interface{}) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
@@ -49,6 +49,7 @@ func (t *TestMQ) Publish(exchange, routingKey string, message []byte) error {
 		Exchange:   exchange,
 		RoutingKey: routingKey,
 		Body:       message,
+		Headers:    headers,
 	})
 
 	// 模拟消息路由到匹配的消费者
@@ -66,14 +67,14 @@ func (t *TestMQ) Publish(exchange, routingKey string, message []byte) error {
 }
 
 // Consume 消费消息
-func (t *TestMQ) Consume(queueName string, handler func([]byte) error, options ...*ConsumptionOptions) error {
+func (t *TestMQ) Consume(queueName string, handler MessageHandler, options ...*ConsumptionOptions) error {
 	return t.ConsumeTopic(queueName, "", handler, options...)
 }
 
 // ConsumeTopic 主题消费
 func (t *TestMQ) ConsumeTopic(
 	queueName, routingKey string,
-	handler func([]byte) error,
+	handler MessageHandler,
 	options ...*ConsumptionOptions,
 ) error {
 	t.mu.Lock()
@@ -214,10 +215,11 @@ func (t *TestMQ) runParallelConsumer(consumer *TestConsumer, consumerTag string)
 }
 
 // processMessage 处理消息
-func (t *TestMQ) processMessage(msg []byte, handler func([]byte) error, options *ConsumptionOptions) {
+func (t *TestMQ) processMessage(msg []byte, handler MessageHandler, options *ConsumptionOptions) {
 	_ = options
-	// 模拟消息处理
-	err := handler(msg)
+	// 模拟消息处理，headers 为 nil（TestMQ 主要用于测试）
+	headers := make(map[string]interface{})
+	err := handler(msg, headers)
 	if err != nil {
 		zap.S().Errorf("Message processing failed: %v", err)
 	}

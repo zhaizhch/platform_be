@@ -213,9 +213,9 @@ func (s *stubInternalService) HandleOperation(_ context.Context, opType internal
 }
 
 type stubMQ struct {
-	publishFn      func(string, string, []byte) error
-	consumeFn      func(string, func([]byte) error, ...*mq.ConsumptionOptions) error
-	consumeTopicFn func(string, string, func([]byte) error, ...*mq.ConsumptionOptions) error
+	publishFn      func(string, string, []byte, map[string]interface{}) error
+	consumeFn      func(string, mq.MessageHandler, ...*mq.ConsumptionOptions) error
+	consumeTopicFn func(string, string, mq.MessageHandler, ...*mq.ConsumptionOptions) error
 	closeFn        func() error
 	reconnectFn    func() error
 	isClosedFn     func() bool
@@ -224,21 +224,21 @@ type stubMQ struct {
 	closeCalls     int32
 }
 
-func (s *stubMQ) Publish(exchange, routingKey string, message []byte) error {
+func (s *stubMQ) Publish(exchange, routingKey string, message []byte, headers map[string]interface{}) error {
 	if s.publishFn != nil {
-		return s.publishFn(exchange, routingKey, message)
+		return s.publishFn(exchange, routingKey, message, headers)
 	}
 	return nil
 }
 
-func (s *stubMQ) Consume(queueName string, handler func([]byte) error, options ...*mq.ConsumptionOptions) error {
+func (s *stubMQ) Consume(queueName string, handler mq.MessageHandler, options ...*mq.ConsumptionOptions) error {
 	if s.consumeFn != nil {
 		return s.consumeFn(queueName, handler, options...)
 	}
 	return nil
 }
 
-func (s *stubMQ) ConsumeTopic(queueName, routingKey string, handler func([]byte) error, options ...*mq.ConsumptionOptions) error {
+func (s *stubMQ) ConsumeTopic(queueName, routingKey string, handler mq.MessageHandler, options ...*mq.ConsumptionOptions) error {
 	if s.consumeTopicFn != nil {
 		return s.consumeTopicFn(queueName, routingKey, handler, options...)
 	}
@@ -514,9 +514,9 @@ func TestNewServiceSuccess(t *testing.T) {
 
 	var consumeCalls int32
 	mq := &stubMQ{
-		consumeFn: func(_ string, handler func([]byte) error, _ ...*mq.ConsumptionOptions) error {
+		consumeFn: func(_ string, handler mq.MessageHandler, _ ...*mq.ConsumptionOptions) error {
 			atomic.AddInt32(&consumeCalls, 1)
-			return handler([]byte(`{"operation_type":"import","operation_id":"id","trace_id":"trace"}`))
+			return handler([]byte(`{"operation_type":"import","operation_id":"id","trace_id":"trace"}`), nil)
 		},
 	}
 
@@ -557,13 +557,13 @@ func TestStartMessageQueueDaemon(t *testing.T) {
 		internal := &stubInternalService{}
 		var consumeCalls int32
 		mq := &stubMQ{
-			consumeFn: func(_ string, handler func([]byte) error, opts ...*mq.ConsumptionOptions) error {
+			consumeFn: func(_ string, handler mq.MessageHandler, opts ...*mq.ConsumptionOptions) error {
 				require.Len(t, opts, 1)
 				require.Equal(t, mq.ParallelMode, opts[0].Mode)
 				require.Equal(t, 2, opts[0].Concurrency)
 				require.GreaterOrEqual(t, opts[0].PrefetchCount, 2)
 				atomic.AddInt32(&consumeCalls, 1)
-				return handler([]byte(`{"operation_type":"import","operation_id":"` + types.NewUUID().String() + `","trace_id":"trace"}`))
+				return handler([]byte(`{"operation_type":"import","operation_id":"`+types.NewUUID().String()+`","trace_id":"trace"}`), nil)
 			},
 		}
 		svc := &Service{
@@ -596,7 +596,7 @@ func TestStartMessageQueueDaemon(t *testing.T) {
 	t.Run("consume error", func(t *testing.T) {
 		var attempts int32
 		mq := &stubMQ{
-			consumeFn: func(_ string, _ func([]byte) error, opts ...*mq.ConsumptionOptions) error {
+			consumeFn: func(_ string, _ mq.MessageHandler, opts ...*mq.ConsumptionOptions) error {
 				require.Len(t, opts, 1)
 				require.Equal(t, mq.ParallelMode, opts[0].Mode)
 				require.Equal(t, defaultMaxParallelTasks, opts[0].Concurrency)
@@ -637,7 +637,7 @@ func TestStartMessageQueueDaemon(t *testing.T) {
 		svc := &Service{
 			internalService: &stubInternalService{},
 			mqClient: &stubMQ{
-				consumeFn: func(string, func([]byte) error, ...*mq.ConsumptionOptions) error {
+				consumeFn: func(string, mq.MessageHandler, ...*mq.ConsumptionOptions) error {
 					t.Fatalf("consume should not be called when stopCh is closed")
 					return nil
 				},
@@ -651,11 +651,11 @@ func TestStartMessageQueueDaemon(t *testing.T) {
 	t.Run("handler panic recovered", func(t *testing.T) {
 		internal := &stubInternalService{panicOnHandle: true}
 		mq := &stubMQ{
-			consumeFn: func(_ string, handler func([]byte) error, opts ...*mq.ConsumptionOptions) error {
+			consumeFn: func(_ string, handler mq.MessageHandler, opts ...*mq.ConsumptionOptions) error {
 				require.Len(t, opts, 1)
 				require.Equal(t, mq.ParallelMode, opts[0].Mode)
 				require.Equal(t, 1, opts[0].Concurrency)
-				return handler([]byte(`{"operation_type":"import","operation_id":"` + types.NewUUID().String() + `","trace_id":"trace"}`))
+				return handler([]byte(`{"operation_type":"import","operation_id":"`+types.NewUUID().String()+`","trace_id":"trace"}`), nil)
 			},
 		}
 		svc := &Service{
@@ -687,7 +687,7 @@ func TestStartMessageQueueDaemon(t *testing.T) {
 		svc := &Service{
 			internalService: &stubInternalService{},
 			mqClient: &stubMQ{
-				consumeFn: func(_ string, _ func([]byte) error, opts ...*mq.ConsumptionOptions) error {
+				consumeFn: func(_ string, _ mq.MessageHandler, opts ...*mq.ConsumptionOptions) error {
 					require.Len(t, opts, 1)
 					require.Equal(t, mq.ParallelMode, opts[0].Mode)
 					require.Equal(t, defaultMaxParallelTasks, opts[0].Concurrency)

@@ -40,12 +40,12 @@ func TestFakeMQPublish(t *testing.T) {
 	defer fmq.Close()
 
 	// 测试正常发布
-	err := fmq.Publish("platform.topic", "test.key", []byte("test message"))
+	err := fmq.Publish("platform.topic", "test.key", []byte("test message"), nil)
 	require.NoError(t, err)
 
 	// 测试关闭后发布
 	fmq.Close()
-	err = fmq.Publish("platform.topic", "test.key", []byte("test message"))
+	err = fmq.Publish("platform.topic", "test.key", []byte("test message"), nil)
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "mq is closed")
 }
@@ -61,7 +61,8 @@ func TestFakeMQConsumeTopic(t *testing.T) {
 	var processedMessages []string
 	var mu sync.Mutex
 
-	handler := func(msg []byte) error {
+	handler := func(msg []byte, headers map[string]interface{}) error {
+		_, _ = msg, headers
 		mu.Lock()
 		processedMessages = append(processedMessages, string(msg))
 		mu.Unlock()
@@ -80,7 +81,7 @@ func TestFakeMQConsumeTopic(t *testing.T) {
 	// 发送消息
 	testMessages := []string{"msg1", "msg2", "msg3"}
 	for _, msg := range testMessages {
-		err := fmq.Publish(DefaultTopicExchangeName, "test.status.key", []byte(msg))
+		err := fmq.Publish(DefaultTopicExchangeName, "test.status.key", []byte(msg), nil)
 		require.NoError(t, err)
 	}
 
@@ -106,7 +107,8 @@ func TestFakeMQConsume(t *testing.T) {
 	var processedMessages []string
 	var mu sync.Mutex
 
-	handler := func(msg []byte) error {
+	handler := func(msg []byte, headers map[string]interface{}) error {
+		_, _ = msg, headers
 		mu.Lock()
 		processedMessages = append(processedMessages, string(msg))
 		mu.Unlock()
@@ -118,7 +120,7 @@ func TestFakeMQConsume(t *testing.T) {
 	require.NoError(t, err)
 
 	// 发送消息
-	err = fmq.Publish(DefaultTopicExchangeName, "any.key", []byte("test message"))
+	err = fmq.Publish(DefaultTopicExchangeName, "any.key", []byte("test message"), nil)
 	require.NoError(t, err)
 
 	// 等待消息处理
@@ -196,7 +198,7 @@ func TestFakeMQCancel(t *testing.T) {
 	queueName := "test-queue"
 	routingKey := "test.*.key"
 
-	handler := func(_ []byte) error {
+	handler := func(_ []byte, _ map[string]interface{}) error {
 		return nil
 	}
 
@@ -251,12 +253,12 @@ func TestFakeMQMessageRetry(t *testing.T) {
 	var processedCount int
 	var mu sync.Mutex
 
-	handler := func(msg []byte) error {
+	handler := func(msg []byte, headers map[string]interface{}) error {
 		mu.Lock()
 		processedCount++
 		mu.Unlock()
 
-		_ = msg
+		_, _ = msg, headers
 		// 模拟处理失败
 		return fmt.Errorf("processing failed")
 	}
@@ -273,7 +275,7 @@ func TestFakeMQMessageRetry(t *testing.T) {
 	require.NoError(t, err)
 
 	// 发送消息
-	err = fmq.Publish(DefaultTopicExchangeName, "test.status.key", []byte("test message"))
+	err = fmq.Publish(DefaultTopicExchangeName, "test.status.key", []byte("test message"), nil)
 	require.NoError(t, err)
 
 	// 等待重试处理
@@ -296,7 +298,8 @@ func TestFakeMQParallelConsumption(t *testing.T) {
 	var processedMessages []string
 	var mu sync.Mutex
 
-	handler := func(msg []byte) error {
+	handler := func(msg []byte, headers map[string]interface{}) error {
+		_, _ = msg, headers
 		mu.Lock()
 		processedMessages = append(processedMessages, string(msg))
 		mu.Unlock()
@@ -322,7 +325,7 @@ func TestFakeMQParallelConsumption(t *testing.T) {
 	// 发送多条消息
 	for i := 0; i < 10; i++ {
 		msg := fmt.Sprintf("message_%d", i)
-		err := fmq.Publish(DefaultTopicExchangeName, "test.status.key", []byte(msg))
+		err := fmq.Publish(DefaultTopicExchangeName, "test.status.key", []byte(msg), nil)
 		require.NoError(t, err)
 	}
 
@@ -348,7 +351,7 @@ func TestFakeMQHelperMethods(t *testing.T) {
 	require.NoError(t, err)
 
 	// 发送消息
-	err = fmq.Publish(DefaultTopicExchangeName, "test.status.key", []byte("test message"))
+	err = fmq.Publish(DefaultTopicExchangeName, "test.status.key", []byte("test message"), nil)
 	require.NoError(t, err)
 
 	// 测试GetQueueMessages
@@ -376,7 +379,7 @@ func BenchmarkFakeMQPublish(b *testing.B) {
 
 	for i := 0; i < b.N; i++ {
 		msg := fmt.Sprintf("message_%d", i)
-		_ = fmq.Publish(DefaultTopicExchangeName, "test.key", []byte(msg))
+		_ = fmq.Publish(DefaultTopicExchangeName, "test.key", []byte(msg), nil)
 	}
 }
 
@@ -385,8 +388,8 @@ func BenchmarkFakeMQConsume(b *testing.B) {
 	fmq := NewFakeMQ()
 	defer fmq.Close()
 
-	handler := func(msg []byte) error {
-		_ = msg
+	handler := func(msg []byte, headers map[string]interface{}) error {
+		_, _ = msg, headers
 		return nil
 	}
 
@@ -397,6 +400,6 @@ func BenchmarkFakeMQConsume(b *testing.B) {
 
 	for i := 0; i < b.N; i++ {
 		msg := fmt.Sprintf("message_%d", i)
-		_ = fmq.Publish(DefaultTopicExchangeName, "bench.serial.test", []byte(msg))
+		_ = fmq.Publish(DefaultTopicExchangeName, "bench.serial.test", []byte(msg), nil)
 	}
 }

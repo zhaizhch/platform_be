@@ -910,7 +910,7 @@ func (s *servingTaskMgr) UpdateServingTask(ctx context.Context, id types.UUID, u
 
 // scaleServingTask 对指定ID的推理任务进行扩缩容
 // 目前JM的scale接口需要调用方生成完整的CR对象（包括辅助对象，如service等与scale无关的对象）
-func (s *servingTaskMgr) scaleServingTask(
+func (s *servingTaskMgr) scaleServingTaskToJM(
 	ctx context.Context,
 	header *commonpb.Header,
 	task *api.ServingTaskPO,
@@ -962,13 +962,8 @@ func (s *servingTaskMgr) ScaleServingTask(ctx context.Context, task *api.Serving
 			"p_replicas", task.LastReplicas.PReplicas, "d_replicas", task.LastReplicas.DReplicas)
 	}
 
-	// 更新任务状态 (FIXME: 先入库再发JM消息)
-	if err := s.updateTaskStateToScaling(ctx, task, false); err != nil {
-		logger.Errorf("failed to update task state when scaling: %v", err)
-		return err
-	}
-
-	if err := s.scaleServingTask(ctx, header, task); err != nil {
+	// 状态已在handler层更新，这里直接发送JM消息
+	if err := s.scaleServingTaskToJM(ctx, header, task); err != nil {
 		logger.Errorf("failed to scale serving task: %v", err)
 		return api.NewErrJMRejected(err)
 	}
@@ -993,13 +988,8 @@ func (s *servingTaskMgr) CancelScaleServingTask(
 	logger := trace.GetLogger(ctx).With(zap.String("task_id", task.ID.String()))
 	logger.Infof("starting to cancel serving task scaling")
 
-	// 更新任务状态 (FIXME: 先入库再发JM消息)
-	if err := s.updateTaskStateToScaling(ctx, task, true); err != nil {
-		logger.Errorf("failed to update task state when scaling: %v", err)
-		return err
-	}
-
-	if err := s.scaleServingTask(ctx, header, task); err != nil {
+	// 状态已在handler层更新，这里直接发送JM消息
+	if err := s.scaleServingTaskToJM(ctx, header, task); err != nil {
 		logger.Errorf("failed to scale serving task: %v", err)
 		return api.NewErrJMRejected(err)
 	}
@@ -1251,8 +1241,9 @@ func (s *servingTaskMgr) updateTaskStateToDeploying(
 	return updatedTask, nil
 }
 
-// updateTaskStateToScaling 更新任务状态为扩缩容中
-func (s *servingTaskMgr) updateTaskStateToScaling(
+// UpdateTaskStateToScaling 更新任务状态为扩缩容中（仅更新状态，不发送JM）
+// 用于在handler层先更新状态到ongoing_status，然后再判断leader
+func (s *servingTaskMgr) UpdateTaskStateToScaling(
 	ctx context.Context,
 	task *api.ServingTaskPO,
 	cancel bool,

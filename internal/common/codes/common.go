@@ -61,4 +61,11 @@ var (
 		"BadProjectOrOrganizationID",
 		codes.InvalidArgument,
 		http.StatusBadRequest)
+	// PublishMQEventFailed failed to publish event to MQ
+	PublishMQEventFailed = Factory.RegisterCode(
+		"990014",
+		"PublishMQEventFailed",
+		codes.Internal,
+		http.StatusInternalServerError,
+	)
 )

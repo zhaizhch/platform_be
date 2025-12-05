@@ -266,22 +266,24 @@ func (f *fakeInternalService) CreateImageFromShare(newImage *models.Image, label
 }
 
 type fakeMQ struct {
-	mu         sync.Mutex
-	messages   [][]byte
-	publishErr error
-	isClosed   bool
+	mu          sync.Mutex
+	messages    [][]byte
+	lastHeaders map[string]interface{}
+	publishErr  error
+	isClosed    bool
 }
 
-func (f *fakeMQ) Publish(_, _ string, message []byte) error {
+func (f *fakeMQ) Publish(_, _ string, message []byte, headers map[string]interface{}) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.messages = append(f.messages, append([]byte(nil), message...))
+	f.lastHeaders = headers
 	return f.publishErr
 }
 
-func (f *fakeMQ) Consume(string, func([]byte) error, ...*mq.ConsumptionOptions) error { return nil }
+func (f *fakeMQ) Consume(string, mq.MessageHandler, ...*mq.ConsumptionOptions) error { return nil }
 
-func (f *fakeMQ) ConsumeTopic(string, string, func([]byte) error, ...*mq.ConsumptionOptions) error {
+func (f *fakeMQ) ConsumeTopic(string, string, mq.MessageHandler, ...*mq.ConsumptionOptions) error {
 	return nil
 }
 

@@ -303,13 +303,27 @@ func TestInferNewStateFromJobStatus(t *testing.T) {
 			expectError:     false,
 		},
 		{
-			name:            "empty current state - RUNNING with scale op",
+			name:            "empty current state - RUNNING with scale op (scheduled)",
 			currentStateStr: "",
 			jobState:        commonpb.JobState_RUNNING,
 			jobStatus: &pbjm.JobStatus{
-				OngoingScaleOp: &pbjm.JobScaleOperation{},
+				OngoingScaleOp: &pbjm.JobScaleOperation{
+					Scheduled: true,
+				},
 			},
 			expected:    "scaling:3",
+			expectError: false,
+		},
+		{
+			name:            "empty current state - RUNNING with scale op (not scheduled)",
+			currentStateStr: "",
+			jobState:        commonpb.JobState_RUNNING,
+			jobStatus: &pbjm.JobStatus{
+				OngoingScaleOp: &pbjm.JobScaleOperation{
+					Scheduled: false,
+				},
+			},
+			expected:    "scaling:2",
 			expectError: false,
 		},
 		{
@@ -369,13 +383,27 @@ func TestInferNewStateFromJobStatus(t *testing.T) {
 			expectError:     false,
 		},
 		{
-			name:            "from deployed to RUNNING with scale op",
+			name:            "from deployed to RUNNING with scale op (scheduled)",
 			currentStateStr: "deployed",
 			jobState:        commonpb.JobState_RUNNING,
 			jobStatus: &pbjm.JobStatus{
-				OngoingScaleOp: &pbjm.JobScaleOperation{},
+				OngoingScaleOp: &pbjm.JobScaleOperation{
+					Scheduled: true,
+				},
 			},
 			expected:    "scaling:3",
+			expectError: false,
+		},
+		{
+			name:            "from deployed to RUNNING with scale op (not scheduled)",
+			currentStateStr: "deployed",
+			jobState:        commonpb.JobState_RUNNING,
+			jobStatus: &pbjm.JobStatus{
+				OngoingScaleOp: &pbjm.JobScaleOperation{
+					Scheduled: false,
+				},
+			},
+			expected:    "scaling:2",
 			expectError: false,
 		},
 		{
@@ -468,14 +496,40 @@ func TestHandleRunningState(t *testing.T) {
 			expectedOngoing: api.ServingOngoingStatusUnknown,
 		},
 		{
-			name:           "from deployed to scaling with scale op",
+			name:           "from deployed to scaling with scale op (scheduled)",
 			currentState:   api.ServingTaskStateDeployed,
 			currentOngoing: api.ServingOngoingStatusUnknown,
 			jobStatus: &pbjm.JobStatus{
-				OngoingScaleOp: &pbjm.JobScaleOperation{},
+				OngoingScaleOp: &pbjm.JobScaleOperation{
+					Scheduled: true,
+				},
 			},
 			expectedState:   api.ServingTaskStateScaling,
 			expectedOngoing: api.ServingOngoingStatusInProgress,
+		},
+		{
+			name:           "from scaling to scaling with scale op (scheduled)",
+			currentState:   api.ServingTaskStateScaling,
+			currentOngoing: api.ServingOngoingStatusPending,
+			jobStatus: &pbjm.JobStatus{
+				OngoingScaleOp: &pbjm.JobScaleOperation{
+					Scheduled: true,
+				},
+			},
+			expectedState:   api.ServingTaskStateScaling,
+			expectedOngoing: api.ServingOngoingStatusInProgress,
+		},
+		{
+			name:           "from scaling to scaling with scale op (not scheduled)",
+			currentState:   api.ServingTaskStateScaling,
+			currentOngoing: api.ServingOngoingStatusInProgress,
+			jobStatus: &pbjm.JobStatus{
+				OngoingScaleOp: &pbjm.JobScaleOperation{
+					Scheduled: false,
+				},
+			},
+			expectedState:   api.ServingTaskStateScaling,
+			expectedOngoing: api.ServingOngoingStatusPending,
 		},
 		{
 			name:            "unknown current state - keep state",
@@ -521,7 +575,8 @@ func TestInferStateFromJobOnly(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result, err := inferStateFromJobOnly(tt.jobState, tt.jobStatus)
+			// 测试空状态字符串的情况（初始化场景）
+			result, err := InferNewStateFromJobStatus("", tt.jobState, tt.jobStatus)
 			if tt.expectError {
 				assert.Error(t, err)
 			} else {
@@ -563,7 +618,9 @@ func TestInferStateWithCurrentState(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result, err := inferStateWithCurrentState(tt.currentState, tt.currentOngoing, tt.jobState, tt.jobStatus)
+			// 将状态编码为字符串，然后通过 InferNewStateFromJobStatus 测试
+			currentStateStr := MapTaskStateToFSMState(tt.currentState, tt.currentOngoing)
+			result, err := InferNewStateFromJobStatus(currentStateStr, tt.jobState, tt.jobStatus)
 			if tt.expectError {
 				assert.Error(t, err)
 			} else {
@@ -623,7 +680,18 @@ func TestInferStateByJobState(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result, err := inferStateByJobState(tt.jobState, tt.jobStatus, tt.currentStateStr)
+			// 解析当前状态字符串（如果提供）
+			var currentState api.ServingTaskState
+			var currentOngoingStatus api.ServingOngoingStatus
+			if tt.currentStateStr != "" {
+				var err error
+				currentState, currentOngoingStatus, err = DecodeFromStateString(tt.currentStateStr)
+				if err != nil {
+					t.Fatalf("failed to decode current state: %v", err)
+				}
+			}
+
+			result, err := inferStateByJobState(tt.jobState, tt.jobStatus, currentState, currentOngoingStatus)
 			if tt.expectError {
 				assert.Error(t, err)
 			} else {

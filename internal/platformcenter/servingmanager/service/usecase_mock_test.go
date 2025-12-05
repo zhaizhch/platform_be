@@ -98,6 +98,15 @@ func (m *MockServingTaskUsecase) UpdateServingTask(ctx context.Context, id types
 	return args.Error(0)
 }
 
+func (m *MockServingTaskUsecase) UpdateTaskStateToScaling(
+	ctx context.Context,
+	task *api.ServingTaskPO,
+	cancel bool,
+) error {
+	args := m.Called(ctx, task, cancel)
+	return args.Error(0)
+}
+
 func (m *MockServingTaskUsecase) ScaleServingTask(
 	ctx context.Context,
 	task *api.ServingTaskPO,

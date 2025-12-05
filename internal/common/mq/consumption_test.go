@@ -23,14 +23,14 @@ func TestSerialConsumption(t *testing.T) {
 	var processedMessages []string
 	var mu sync.Mutex
 
-	handler := func(msg []byte) error {
+	handler := func(msg []byte, headers map[string]interface{}) error {
 		mu.Lock()
 		processedMessages = append(processedMessages, string(msg))
 		mu.Unlock()
 
 		// 模拟处理时间
 		time.Sleep(10 * time.Millisecond)
-
+		_ = headers
 		if string(msg) == "error" {
 			return fmt.Errorf("processing failed")
 		}
@@ -45,7 +45,7 @@ func TestSerialConsumption(t *testing.T) {
 	// 发送测试消息
 	testMessages := []string{"msg1", "msg2", "error", "msg3"}
 	for _, msg := range testMessages {
-		err := mq.Publish("platform.topic", "order.status.update", []byte(msg))
+		err := mq.Publish("platform.topic", "order.status.update", []byte(msg), nil)
 		require.NoError(t, err)
 	}
 
@@ -82,13 +82,14 @@ func TestParallelConsumption(t *testing.T) {
 	var processedMessages []string
 	var mu sync.Mutex
 
-	handler := func(msg []byte) error {
+	handler := func(msg []byte, headers map[string]interface{}) error {
 		mu.Lock()
 		processedMessages = append(processedMessages, string(msg))
 		mu.Unlock()
 
 		// 模拟处理时间
 		time.Sleep(50 * time.Millisecond)
+		_ = headers
 		return nil
 	}
 
@@ -108,7 +109,7 @@ func TestParallelConsumption(t *testing.T) {
 	// 发送测试消息
 	testMessages := []string{"msg1", "msg2", "msg3", "msg4", "msg5"}
 	for _, msg := range testMessages {
-		err := mq.Publish("platform.topic", "notification.email.send", []byte(msg))
+		err := mq.Publish("platform.topic", "notification.email.send", []byte(msg), nil)
 		require.NoError(t, err)
 	}
 
@@ -136,7 +137,7 @@ func TestHighConcurrencyConsumption(t *testing.T) {
 	var processedCount int32
 	var mu sync.Mutex
 
-	handler := func(msg []byte) error {
+	handler := func(msg []byte, headers map[string]interface{}) error {
 		mu.Lock()
 		processedCount++
 		mu.Unlock()
@@ -144,6 +145,7 @@ func TestHighConcurrencyConsumption(t *testing.T) {
 		_ = msg
 		// 模拟CPU密集型处理
 		time.Sleep(10 * time.Millisecond)
+		_ = headers
 		return nil
 	}
 
@@ -163,7 +165,7 @@ func TestHighConcurrencyConsumption(t *testing.T) {
 	// 发送大量测试消息
 	for i := 0; i < 50; i++ {
 		msg := fmt.Sprintf("image_%d", i)
-		err := mq.Publish("platform.topic", "image.resize.process", []byte(msg))
+		err := mq.Publish("platform.topic", "image.resize.process", []byte(msg), nil)
 		require.NoError(t, err)
 	}
 
@@ -186,22 +188,22 @@ func TestMixedConsumptionPatterns(t *testing.T) {
 	var mu sync.Mutex
 
 	// 关键业务逻辑处理器
-	criticalHandler := func(msg []byte) error {
+	criticalHandler := func(msg []byte, headers map[string]interface{}) error {
 		mu.Lock()
 		criticalMessages = append(criticalMessages, string(msg))
 		mu.Unlock()
 
-		_ = msg
+		_, _ = msg, headers
 		return nil
 	}
 
 	// 后台任务处理器
-	backgroundHandler := func(msg []byte) error {
+	backgroundHandler := func(msg []byte, headers map[string]interface{}) error {
 		mu.Lock()
 		backgroundMessages = append(backgroundMessages, string(msg))
 		mu.Unlock()
 
-		_ = msg
+		_, _ = msg, headers
 		return nil
 	}
 
@@ -230,14 +232,14 @@ func TestMixedConsumptionPatterns(t *testing.T) {
 	// 发送关键业务消息
 	criticalTestMessages := []string{"payment1", "payment2", "payment3"}
 	for _, msg := range criticalTestMessages {
-		err := mq.Publish("platform.topic", "payment.credit.process", []byte(msg))
+		err := mq.Publish("platform.topic", "payment.credit.process", []byte(msg), nil)
 		require.NoError(t, err)
 	}
 
 	// 发送后台任务消息
 	backgroundTestMessages := []string{"log1", "log2", "log3", "log4"}
 	for _, msg := range backgroundTestMessages {
-		err := mq.Publish("platform.topic", "log.error.process", []byte(msg))
+		err := mq.Publish("platform.topic", "log.error.process", []byte(msg), nil)
 		require.NoError(t, err)
 	}
 
@@ -268,11 +270,11 @@ func TestConsumerWithContext(t *testing.T) {
 	var processedMessages []string
 	var mu sync.Mutex
 
-	handler := func(msg []byte) error {
+	handler := func(msg []byte, headers map[string]interface{}) error {
+		_, _ = msg, headers
 		// 检查上下文是否已取消
 		select {
 		case <-ctx.Done():
-			_ = msg
 			return ctx.Err()
 		default:
 		}
@@ -301,7 +303,7 @@ func TestConsumerWithContext(t *testing.T) {
 	// 发送测试消息
 	testMessages := []string{"task1", "task2", "task3"}
 	for _, msg := range testMessages {
-		err := mq.Publish("platform.topic", "task.background.execute", []byte(msg))
+		err := mq.Publish("platform.topic", "task.background.execute", []byte(msg), nil)
 		require.NoError(t, err)
 	}
 
@@ -354,8 +356,8 @@ func TestConsumptionOptions(t *testing.T) {
 			mq := NewTestMQ()
 			defer mq.Close()
 
-			handler := func(msg []byte) error {
-				_ = msg
+			handler := func(msg []byte, headers map[string]interface{}) error {
+				_, _ = msg, headers
 				return nil
 			}
 
@@ -375,8 +377,10 @@ func TestMQConnection(t *testing.T) {
 	// 初始状态应该是未关闭的
 	assert.False(t, mq.IsClosed())
 
+	headers := make(map[string]interface{})
+	headers["test"] = "test"
 	// 测试发布消息
-	err := mq.Publish("test.exchange", "test.key", []byte("test message"))
+	err := mq.Publish("test.exchange", "test.key", []byte("test message"), headers)
 	require.NoError(t, err)
 
 	// 关闭连接
@@ -387,7 +391,7 @@ func TestMQConnection(t *testing.T) {
 	assert.True(t, mq.IsClosed())
 
 	// 关闭后发布消息应该失败
-	err = mq.Publish("test.exchange", "test.key", []byte("test message"))
+	err = mq.Publish("test.exchange", "test.key", []byte("test message"), headers)
 	assert.Error(t, err)
 
 	// 重连
@@ -398,7 +402,7 @@ func TestMQConnection(t *testing.T) {
 	assert.False(t, mq.IsClosed())
 
 	// 重连后发布消息应该成功
-	err = mq.Publish("test.exchange", "test.key", []byte("test message"))
+	err = mq.Publish("test.exchange", "test.key", []byte("test message"), headers)
 	require.NoError(t, err)
 }
 
@@ -432,20 +436,20 @@ func TestRoutingKeyMatching(t *testing.T) {
 func TestMockMode(t *testing.T) {
 	mq := NewMockPlatformMQ()
 
-	handler := func(msg []byte) error {
-		_ = msg
+	handler := func(msg []byte, headers map[string]interface{}) error {
+		_, _ = msg, headers
 		return nil
 	}
 
 	// 设置mock期望
-	mq.On("Publish", "test.exchange", "test.key", []byte("test message")).Return(nil)
-	mq.On("ConsumeTopic", "test-queue", "test.*.key", mock.AnythingOfType("func([]uint8) error"), mock.AnythingOfType("[]*mq.ConsumptionOptions")).Return(nil)
+	mq.On("Publish", "test.exchange", "test.key", []byte("test message"), mock.Anything).Return(nil)
+	mq.On("ConsumeTopic", "test-queue", "test.*.key", mock.AnythingOfType("mq.MessageHandler"), mock.AnythingOfType("[]*mq.ConsumptionOptions")).Return(nil)
 	mq.On("BindQueue", "test-queue", "test.*.key").Return(nil)
 	mq.On("Close").Return(nil)
 	mq.On("Reconnect").Return(nil)
 
 	// 在Mock模式下，所有操作都应该成功
-	err := mq.Publish("test.exchange", "test.key", []byte("test message"))
+	err := mq.Publish("test.exchange", "test.key", []byte("test message"), nil)
 	require.NoError(t, err)
 
 	err = mq.ConsumeTopic("test-queue", "test.*.key", handler)
@@ -481,9 +485,9 @@ func BenchmarkSerialConsumption(b *testing.B) {
 	mq := NewTestMQ()
 	defer mq.Close()
 
-	handler := func(msg []byte) error {
+	handler := func(msg []byte, headers map[string]interface{}) error {
 		// 模拟轻量级处理
-		_ = msg
+		_, _ = msg, headers
 		return nil
 	}
 
@@ -494,7 +498,7 @@ func BenchmarkSerialConsumption(b *testing.B) {
 
 	for i := 0; i < b.N; i++ {
 		msg := fmt.Sprintf("message_%d", i)
-		err := mq.Publish("platform.topic", "bench.serial.test", []byte(msg))
+		err := mq.Publish("platform.topic", "bench.serial.test", []byte(msg), nil)
 		require.NoError(b, err)
 	}
 }
@@ -504,9 +508,9 @@ func BenchmarkParallelConsumption(b *testing.B) {
 	mq := NewTestMQ()
 	defer mq.Close()
 
-	handler := func(msg []byte) error {
+	handler := func(msg []byte, headers map[string]interface{}) error {
 		// 模拟轻量级处理
-		_ = msg
+		_, _ = msg, headers
 		return nil
 	}
 
@@ -523,7 +527,7 @@ func BenchmarkParallelConsumption(b *testing.B) {
 
 	for i := 0; i < b.N; i++ {
 		msg := fmt.Sprintf("message_%d", i)
-		err := mq.Publish("platform.topic", "bench.parallel.test", []byte(msg))
+		err := mq.Publish("platform.topic", "bench.parallel.test", []byte(msg), nil)
 		require.NoError(b, err)
 	}
 }

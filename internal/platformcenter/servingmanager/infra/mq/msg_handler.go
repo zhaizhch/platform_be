@@ -15,7 +15,7 @@ import (
 
 // ServingTaskMsgHandler 消息处理器接口
 type ServingTaskMsgHandler interface {
-	HandleServingTaskMessage(ctx context.Context, msg []byte) error
+	HandleServingTaskMessage(ctx context.Context, msg []byte, headers map[string]interface{}) error
 }
 
 // Consumer MQ消费者管理器
@@ -73,6 +73,7 @@ func (c *Consumer) Start() error {
 	// 优化预取数量
 	options.OptimizePrefetchCount()
 
+	// 绑定第一个routing key（来自JM的消息）
 	err := c.mqClient.ConsumeTopic(
 		c.queueName,
 		mq.RoutingKeyJobManagerInfer,
@@ -83,8 +84,29 @@ func (c *Consumer) Start() error {
 		return err
 	}
 
+	// 额外绑定第二个routing key（来自非leader节点的扩缩容操作消息）
+	// 使用BindQueue来绑定，因为队列已经通过ConsumeTopic创建和绑定了第一个routing key
+	err = c.mqClient.BindQueue(
+		c.queueName,
+		mq.RoutingKeyServingManagerScaleOperation,
+	)
+	if err != nil {
+		zap.S().Warnw("Failed to bind additional routing key for scale operation, but consumer is still running",
+			"queue", c.queueName,
+			"routing_key", mq.RoutingKeyServingManagerScaleOperation,
+			"error", err,
+		)
+		// 不返回错误，因为主要的消费者已经启动成功
+	} else {
+		zap.S().Infow("Successfully bound additional routing key for scale operation",
+			"queue", c.queueName,
+			"routing_key", mq.RoutingKeyServingManagerScaleOperation,
+		)
+	}
+
 	c.isRunning = true
-	zap.S().Infof("MQ consumer started for queue: %s with %d workers", c.queueName, c.workerNum)
+	zap.S().Infof("MQ consumer started for queue: %s with %d workers, listening to %s and %s",
+		c.queueName, c.workerNum, mq.RoutingKeyJobManagerInfer, mq.RoutingKeyServingManagerScaleOperation)
 	return nil
 }
 
@@ -111,8 +133,8 @@ func (c *Consumer) IsRunning() bool {
 	return c.isRunning
 }
 
-// messageHandler 内部消息处理函数
-func (c *Consumer) messageHandler(msg []byte) error {
+// messageHandler 内部消息处理函数（支持headers）
+func (c *Consumer) messageHandler(msg []byte, headers map[string]interface{}) error {
 	// 检查上下文是否已取消
 	select {
 	case <-c.ctx.Done():
@@ -140,7 +162,7 @@ func (c *Consumer) messageHandler(msg []byte) error {
 				done <- fmt.Errorf("message handler panic: %v", r)
 			}
 		}()
-		done <- c.handler.HandleServingTaskMessage(ctx, msg)
+		done <- c.handler.HandleServingTaskMessage(ctx, msg, headers)
 	}()
 
 	// 等待处理完成或超时

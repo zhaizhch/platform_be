@@ -132,7 +132,11 @@ func (j *JobManager) CompleteJob(ctx context.Context, job *domain.Job, jobFailed
 // ScaleJob implements JobManagerInterface.
 func (j *JobManager) ScaleJob(ctx context.Context, job *domain.Job, newSpec *domain.JobSpec) error {
 	op := domain.NewOperation(&domain.OperationSpec{Type: domain.OperationTypeScale, JobSpec: *newSpec}, job)
-	return j.insertOperationSimply(ctx, job, op)
+	if err := j.insertOperationSimply(ctx, job, op); err != nil {
+		return err
+	}
+	jmutil.NotifyJobStateAsync(j.MQ, job)
+	return nil
 }
 
 // CreateJob implements JobManagerInterface.
