@@ -373,6 +373,11 @@ func (r *TrainServiceRepo) applyFilters(query *gorm.DB, param *api.TrainServiceQ
 		query = query.Where("user_id = ?", param.BaseQueryParams.UserID)
 	}
 
+	// 过滤不为空的OrganizationID
+	if !param.BaseQueryParams.OrganizationID.IsEmpty() {
+		query = query.Where("organization_id = ?", param.BaseQueryParams.OrganizationID)
+	}
+
 	// 只有当JobType不为空时才应用job_type过滤条件
 	if param.BaseQueryParams.JobType != "" {
 		query = query.Where("job_type = ?", param.BaseQueryParams.JobType)

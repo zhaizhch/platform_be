@@ -53,6 +53,12 @@ type BatchRuntimeConfig struct {
 	Priority string `json:"priority,omitempty"`
 	// 专家模式
 	ExpertMode bool `json:"expert_mode"`
+	// 数据输入类型
+	InputDataType string `json:"input_data_type"`
+	// 系统提示
+	SystemPrompt string `json:"system_prompt"`
+	// 用户提示
+	UserPrompt string `json:"user_prompt"`
 }
 
 // Value 实现 driver.Valuer 接口，用于将 BatchRuntimeConfig 序列化为 JSON 存储到数据库

@@ -45,13 +45,28 @@ class TestBatchJobService:
                 '{}', '{}', {}, '{}', {}, {}
             )
             """.format(
-                job_id, current_time, current_time, current_time, current_time,
-                self.user_id, self.project_id, self.organization, 'test_batch_job', 'Test batch job description', 'infer_offline',
+                job_id, 
+                current_time, 
+                current_time, 
+                current_time, 
+                current_time,
+                self.user_id, 
+                self.project_id, 
+                self.organization, 
+                'test_batch_job', 
+                'Test batch job description', 
+                'infer_offline',
                 '[{"id": "dataset2", "name": "deleted_dataset", "rev": "v1"}]',
                 '{"id": "dataset2", "name": "model", "rev": "v1"}',
                 '{"id": "test_image_id"}',
-                '{"expert_mode": true, "envs": {"key": "value"}, "queue_id": "' + self.queue_id + '"}',
-                '{"worker": {"computing_resource_spec": {"machine_model": "A100-2", "accelerator_count": 1, "cpu_cores": 2, "host_mem_mib": 4096}, "replica": 1, "priority": "high"}}',
+                '{"expert_mode": true, "system_prompt":"what is it", "user_prompt":"what is it", '
+                '"input_data_type":"text", "envs": {"key":"value"}, "queue_id": "' + self.queue_id +'"}',
+                '{"worker": {"computing_resource_spec": {'
+                    '"machine_model": "A100-2", '
+                    '"accelerator_count": 1, '
+                    '"cpu_cores": 2, '
+                    '"host_mem_mib": 4096'
+                '}, "replica": 1, "priority": "high"}}',
                 '{}',
                 1,
                 '\'{"result": "success"}\'',
@@ -106,6 +121,9 @@ class TestBatchJobService:
         assert res_body.job_name == "test_batch_job"
         assert res_body.description == "Test batch job description"
         assert res_body.status == "Pending"
+        assert res_body.system_prompt == "what is it"
+        assert res_body.user_prompt == "what is it"
+        assert res_body.input_data_type == "text"
 
         # Try to get deleted batch job detail - should return 404
         status, _, res_body = client.get("/api/v2/batch-jobs/{}".format(deleted_job_id), headers=headers)
@@ -522,14 +540,14 @@ class TestBatchJobService:
         assert status == 400
 
         # Test 5: Query with status filter
-        status, _, res_body = client.get("/api/v2/batch-jobs?paging.page=1&paging.page_size=10&status=Running&job_type=infer_offline", headers=headers)
+        status, _, res_body = client.get("/api/v2/batch-jobs?paging.page=1&paging.page_size=10&status=5&job_type=infer_offline", headers=headers)
         print("List batch jobs with status filter result: status={}, body={}".format(status, res_body))
         assert status == 200
         assert len(res_body.job_list) == 1
-        assert res_body.job_list[0].status == "Running"
+        assert res_body.job_list[0].status == "Canceling"
 
         # Test 6: Query with multiple status filters
-        status, _, res_body = client.get("/api/v2/batch-jobs?paging.page=1&paging.page_size=10&status=Pending&status=Running&job_type=infer_offline", headers=headers)
+        status, _, res_body = client.get("/api/v2/batch-jobs?paging.page=1&paging.page_size=10&status=1&status=4&job_type=infer_offline", headers=headers)
         print("List batch jobs with multiple status filters result: status={}, body={}".format(status, res_body))
         assert status == 200
         assert len(res_body.job_list) == 2
