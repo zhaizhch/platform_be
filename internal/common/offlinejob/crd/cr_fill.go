@@ -420,11 +420,11 @@ func BuildOutputLocation(header *pbcommon.Header,
 	commonConfig := config.GetConfig().Common
 	path := fmt.Sprintf("%s://", commonConfig.SharefsMethod) +
 		filepath.Join(Sep,
-			commonConfig.SharefsRoot+
-				hierarchy.GenerateDirectoryPath(quotaapi.StorageQuotaTypeDevelopment,
-					header.GetContext().GetOrganizationId(),
-					header.GetContext().GetProjectId(),
-					header.GetUser().GetId()),
+			commonConfig.SharefsRoot, hierarchy.DEVELOPMENT,
+			hierarchy.GenerateDirectoryPath(quotaapi.StorageQuotaTypeDevelopment,
+				header.GetContext().GetOrganizationId(),
+				header.GetContext().GetProjectId(),
+				header.GetUser().GetId()),
 			workloadID, hierarchy.JobResultPath)
 
 	return path

@@ -4,6 +4,7 @@ package handler
 import (
 	"context"
 	"slices"
+	"strconv"
 
 	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/check"
@@ -249,6 +250,9 @@ func (h *BatchHandler) convertToPBBatchJobDetail(ctx context.Context,
 		QueueName:        otherNamesMap[job.RuntimeConfig.QueueID.String()].Name,
 		Priority:         job.RuntimeConfig.Priority,
 		TrainCodeConfig:  codeConfig,
+		SystemPrompt:     job.RuntimeConfig.SystemPrompt,
+		UserPrompt:       job.RuntimeConfig.UserPrompt,
+		InputDataType:    job.RuntimeConfig.InputDataType,
 	}, nil
 }
 
@@ -359,6 +363,7 @@ func (h *BatchHandler) convertToPBBatchJobList(
 		Status:         types.StatusToString(types.State(job.Status)),
 		QueueId:        job.RuntimeConfig.QueueID.String(),
 		Priority:       job.RuntimeConfig.Priority,
+		Location:       job.RunResult.Location,
 		DatasetsConfig: func() []*pbcommon.ResourceIdentifier {
 			if len(job.DatasetsConfig) > 0 {
 				datasets := make([]*pbcommon.ResourceIdentifier, 0, len(job.DatasetsConfig))
@@ -447,7 +452,9 @@ func (h *BatchHandler) buildListBatchJobsParams(
 	if len(req.GetStatus()) > 0 {
 		states := make([]int, 0, len(req.GetStatus()))
 		for _, status := range req.GetStatus() {
-			states = append(states, int(types.ParseState(status)))
+			if state, err := strconv.Atoi(status); err == nil {
+				states = append(states, state)
+			}
 		}
 		params.States = states
 	}
@@ -568,10 +575,13 @@ func buildEntityFromRequest(req *pb.CreateBatchJobRequest, jobID types.UUID) *en
 	// 处理RuntimeConfig字段
 	if req.GetRuntimeConfig() != nil {
 		result.RuntimeConfig = entity.BatchRuntimeConfig{
-			Envs:       req.GetRuntimeConfig().GetEnvs(),
-			QueueID:    types.MustParseUUIDContainEmptyStr(req.GetRuntimeConfig().GetQueueId()),
-			Priority:   req.GetRuntimeConfig().GetPriority(),
-			ExpertMode: req.GetIsExpertMode(),
+			Envs:          req.GetRuntimeConfig().GetEnvs(),
+			QueueID:       types.MustParseUUIDContainEmptyStr(req.GetRuntimeConfig().GetQueueId()),
+			Priority:      req.GetRuntimeConfig().GetPriority(),
+			ExpertMode:    req.GetIsExpertMode(),
+			InputDataType: req.GetInputDataType(),
+			SystemPrompt:  req.GetSystemPrompt(),
+			UserPrompt:    req.GetUserPrompt(),
 		}
 	}
 

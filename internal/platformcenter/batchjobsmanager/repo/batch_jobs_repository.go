@@ -349,6 +349,11 @@ func (r *batchJobsRepo) applyFilters(query *gorm.DB, param *api.BaseQueryParams)
 		query = query.Where("project_id IN ?", param.ProjectList)
 	}
 
+	// OrganizationID 组织ID查询
+	if !param.OrganizationID.IsEmpty() {
+		query = query.Where("organization_id = ?", param.OrganizationID)
+	}
+
 	if !param.IsAdmin {
 		// 非管理员模式，添加用户过滤条件
 		query = query.Where("user_id = ?", param.UserID)

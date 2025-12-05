@@ -301,9 +301,10 @@ func TestBuildOutputLocation(t *testing.T) {
 		// 调用BuildOutputLocation函数
 		result := BuildOutputLocation(header, workloadID)
 		// 验证结果
-		expectedPath := fmt.Sprintf("%s:///%s%s/%s/%d/%s/%s",
+		expectedPath := fmt.Sprintf("%s:///%s%s%s/%s/%d/%s/%s",
 			config.GetConfig().Common.SharefsMethod,
 			config.GetConfig().Common.SharefsRoot,
+			"development/",
 			header.GetContext().GetOrganizationId(),
 			header.GetContext().GetProjectId(),
 			header.GetUser().GetId(),

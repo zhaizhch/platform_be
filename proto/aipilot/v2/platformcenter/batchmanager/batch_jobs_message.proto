@@ -134,6 +134,15 @@ message BatchJobDetailResponse {
 
   // 代码相关
   aipilot.v2.common.TrainCodeConfig train_code_config = 26;
+
+  // 系统提示 低代码使用
+  string system_prompt = 27 ;
+
+  // 用户提示 低代码使用
+  string user_prompt = 28 ;
+
+  // 输入数据类型
+  string input_data_type = 29 ;
 }
 
 // BatchJobDetailRequest 获取批处理任务详情请求
@@ -236,6 +245,9 @@ message BatchJobListResponse {
 
   // 训练作业所使用的训练和测试数据集配置
   repeated aipilot.v2.common.ResourceIdentifier datasets_config = 18;
+
+  // 数据存储路径
+  string location = 19;
 }
 
 // DealBatchJobRequest 通过ID删除/取消单个批处理任务请求

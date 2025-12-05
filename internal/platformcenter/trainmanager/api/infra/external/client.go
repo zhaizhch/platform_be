@@ -159,7 +159,7 @@ func buildFinetuneJobSpecAndMeta(req *pb.CreateFinetunesTaskRequest,
 
 	jobMeta := &pbjob.JobMeta{
 		Id:             trainEntity.TrainID.String(),
-		WorkloadType:   pbcommon.WorkloadType_TRAINING,
+		WorkloadType:   pbcommon.WorkloadType_TRAINING_FT,
 		WorkloadId:     trainEntity.TrainID.String(),
 		Priority:       req.GetRuntimeConfig().GetPriority(),
 		OwnerId:        trainEntity.UserID,
