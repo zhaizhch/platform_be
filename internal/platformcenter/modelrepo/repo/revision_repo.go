@@ -49,6 +49,26 @@ type ModelRevisionRepo interface {
 		id *types.UUID,
 	) (*domain.ModelRevisionEntity, error)
 
+	// GetModelRevisionByIDForShare 根据ID获取模型版本并加共享锁（SELECT FOR SHARE）
+	// 用于在事务中读取 revision 时加共享锁，防止并发修改但允许并发读取
+	// 锁顺序说明：
+	// - 与 worker 的锁顺序一致：先 FOR SHARE 锁 revision，再 FOR UPDATE 锁 model
+	// - 用于读取 revision 状态，不修改 revision
+	//
+	// 参数:
+	//   - ctx: 上下文
+	//   - tx: 数据库事务实例（必须在事务中调用）
+	//   - id: 版本的UUID
+	//
+	// 返回:
+	//   - *domain.ModelRevisionEntity: 查询到的版本实体，如果不存在则返回错误
+	//   - error: 查询失败时的错误信息
+	GetModelRevisionByIDForShare(
+		ctx context.Context,
+		tx *gorm.DB,
+		id *types.UUID,
+	) (*domain.ModelRevisionEntity, error)
+
 	// GetModelRevisionByNameAndModelID 根据模型ID和版本名称获取模型版本
 	// 用于验证版本名称在模型内部的唯一性
 	// 参数:
@@ -352,6 +372,21 @@ type ModelRevisionRepo interface {
 	//   - []string: 版本状态列表
 	//   - error: 查询失败时的错误信息
 	GetModelRevisionStates(
+		ctx context.Context,
+		tx *gorm.DB,
+		modelID types.UUID,
+	) ([]string, error)
+
+	// GetModelRevisionStatesForShare 获取模型的所有版本状态并加共享锁（SELECT FOR SHARE）
+	// 用于在事务中读取 revision 状态时加共享锁，防止并发修改
+	// 参数:
+	//   - ctx: 上下文
+	//   - tx: 数据库事务实例（必须在事务中调用）
+	//   - modelID: 模型ID
+	// 返回:
+	//   - []string: 版本状态列表
+	//   - error: 查询失败时的错误信息
+	GetModelRevisionStatesForShare(
 		ctx context.Context,
 		tx *gorm.DB,
 		modelID types.UUID,

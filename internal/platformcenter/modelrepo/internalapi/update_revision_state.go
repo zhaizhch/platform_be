@@ -94,22 +94,30 @@ func UpdateRevisionState(
 			nil, // jobClient，这里不需要
 		)
 
-		// 1. 验证revision是否存在
-		revisionEntity, err := revisionRepo.GetModelRevisionByID(ctx, tx, &req.RevisionID)
+		// 1. 验证revision是否存在并加共享锁（SELECT FOR SHARE）
+		// 锁顺序说明：
+		// - 与 worker 的锁顺序一致：先 FOR SHARE 锁 revision，再 FOR UPDATE 锁 model
+		// - 这里使用 FOR SHARE 锁读取 revision 状态，不修改 revision
+		// - 后续 UPDATE 语句会自动对 revision 加排他锁
+		// - 然后调用 UpdateModelStateBasedOnRevisions，它内部会：
+		//   * 先 FOR SHARE 锁所有 revisions（读取状态）
+		//   * 再 FOR UPDATE 锁 model（更新状态）
+		// - 这个顺序与 worker 一致，避免死锁
+		revisionEntity, err := revisionRepo.GetModelRevisionByIDForShare(ctx, tx, &req.RevisionID)
 		if err != nil {
 			// 检查是否是"未找到"错误
 			if errors.Is(err, domain.ErrEntityNotFound) {
 				return fmt.Errorf("revision not found: %s", req.RevisionID.String())
 			}
-			return fmt.Errorf("failed to get revision: %w", err)
+			return fmt.Errorf("failed to get revision for share: %w", err)
 		}
 
-		// 防御性检查：虽然 GetModelRevisionByID 在未找到时返回错误，但为了安全起见仍然检查
+		// 防御性检查：虽然 GetModelRevisionByIDForShare 在未找到时返回错误，但为了安全起见仍然检查
 		if revisionEntity == nil {
 			return fmt.Errorf("revision not found: %s (entity is nil)", req.RevisionID.String())
 		}
 
-		// 记录旧状态
+		// 2. 记录旧状态（此时 revision 已被共享锁锁定，状态不会改变）
 		oldState = types.RevisionState(revisionEntity.State)
 
 		// 验证旧状态是否合法（防御性编程，虽然从数据库读取的应该是合法的）
@@ -134,7 +142,7 @@ func UpdateRevisionState(
 			return nil
 		}
 
-		// 2. 使用状态机验证状态转换是否合法
+		// 5. 使用状态机验证状态转换是否合法
 		// 如果验证失败，提供详细的错误信息，包括允许的转换列表
 		if err := domain.ValidateRevisionStateTransition(oldState, req.State); err != nil {
 			// 获取允许的转换列表，用于提供更详细的错误信息
@@ -153,7 +161,7 @@ func UpdateRevisionState(
 		logger.Debugf("State transition validated: revisionID=%s, from=%s, to=%s",
 			req.RevisionID.String(), oldState, req.State)
 
-		// 3. 更新revision状态
+		// 6. 更新revision状态（UPDATE 语句会自动对 revision 加排他锁，可以安全更新）
 		// 使用 UpdateRevisionState 方法而不是 UpdateModelRevision，避免 Save 方法的外键约束问题
 		// UpdateRevisionState 使用 UPDATE 语句，不会触发外键约束检查
 		if err := revisionRepo.UpdateRevisionState(ctx, tx, req.RevisionID, req.State); err != nil {
@@ -172,7 +180,7 @@ func UpdateRevisionState(
 		logger.Infof("Updated revision state: revisionID=%s, oldState=%s, newState=%s",
 			req.RevisionID.String(), oldState, req.State)
 
-		// 4. 获取revision对应的model及其全部revision，根据revision状态聚合更新model状态
+		// 3. 获取revision对应的model及其全部revision，根据revision状态聚合更新model状态
 		// 使用business层的UpdateModelStateBasedOnRevisions方法
 		err = revisionBusiness.UpdateModelStateBasedOnRevisions(ctx, tx, updatedEntity.ModelID)
 		if err != nil {

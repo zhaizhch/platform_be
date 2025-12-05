@@ -12,6 +12,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // modelRepoImpl 模型数据访问实现 - Repository层实现
@@ -150,6 +151,43 @@ func (r *modelRepoImpl) GetModelByID(ctx context.Context, tx *gorm.DB, id *types
 			return nil, domain.ErrEntityNotFound // 记录不存在，返回明确的错误类型
 		}
 		return nil, fmt.Errorf("failed to get model by id: %w", err)
+	}
+
+	return &model, nil
+}
+
+// GetModelByIDForUpdate 根据ID获取模型并加行级锁（SELECT FOR UPDATE）
+// 用于在事务中锁定 model 行，防止并发更新导致的竞态条件
+// 参数:
+//   - ctx: 上下文
+//   - tx: 数据库事务实例（必须在事务中调用）
+//   - id: 模型的UUID
+//
+// 返回:
+//   - *domain.ModelEntity: 查询到的模型实体，如果不存在则返回错误
+//   - error: 查询失败时的错误信息
+func (r *modelRepoImpl) GetModelByIDForUpdate(
+	ctx context.Context,
+	tx *gorm.DB,
+	id *types.UUID,
+) (*domain.ModelEntity, error) {
+	if id == nil {
+		return nil, fmt.Errorf("%w: model id is nil", domain.ErrEntityNil)
+	}
+
+	if tx == nil {
+		return nil, fmt.Errorf("%w: transaction is required for SELECT FOR UPDATE", domain.ErrInvalidParameter)
+	}
+
+	var model domain.ModelEntity
+	// 使用 SELECT FOR UPDATE 显式加行级排他锁
+	// 直接使用 UUID 类型查询，GORM 会自动处理（与 GetModelByID 保持一致）
+	// 对于 SQLite，GORM 会正确处理 binary(16) 类型的 UUID
+	if err := tx.WithContext(ctx).Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", *id).First(&model).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, domain.ErrEntityNotFound
+		}
+		return nil, fmt.Errorf("failed to get model by id for update: %w", err)
 	}
 
 	return &model, nil

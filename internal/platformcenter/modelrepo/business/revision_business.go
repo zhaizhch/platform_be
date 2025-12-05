@@ -3339,6 +3339,14 @@ func (b *modelRevisionBusiness) GetDB() *gorm.DB {
 // 4. 如果没有AVAILABLE、IMPORTED和IMPORTING，模型有任何版本是UNAVAILABLE → 模型状态应该是UNAVAILABLE
 // 5. 如果模型所有版本都是DELETING → 模型状态应该是DELETING
 //
+// 并发安全:
+// - 锁顺序：先锁 revisions（SELECT FOR SHARE），再锁 model（SELECT FOR UPDATE）
+// - 这与 worker 的锁顺序一致，避免死锁：
+//   - Worker: 先 FOR SHARE 锁 revision，再 FOR UPDATE 锁 model
+//   - Modelrepo server: 先 FOR SHARE 锁 revisions，再 FOR UPDATE 锁 model
+//
+// - FOR SHARE 锁允许并发读取但防止并发修改，适合只读场景
+//
 // 参数:
 //   - ctx: 上下文
 //   - tx: 数据库事务
@@ -3353,10 +3361,22 @@ func (b *modelRevisionBusiness) UpdateModelStateBasedOnRevisions(
 	tx *gorm.DB,
 	modelID types.UUID,
 ) error {
-	// 通过repo层获取模型的所有版本状态
-	revisionStates, err := b.revisionRepo.GetModelRevisionStates(ctx, tx, modelID)
+	// 1. 先锁定 revisions（SELECT FOR SHARE），读取所有 revision 状态
+	// 锁顺序：先锁 revisions（FOR SHARE），再锁 model（FOR UPDATE）
+	// 这与 worker 的锁顺序一致，避免死锁：
+	// - Worker: 先 FOR SHARE 锁 revision，再 FOR UPDATE 锁 model
+	// - Modelrepo server: 先 FOR SHARE 锁 revisions，再 FOR UPDATE 锁 model
+	// 使用 FOR SHARE 锁允许并发读取但防止并发修改，适合只读场景
+	revisionStates, err := b.revisionRepo.GetModelRevisionStatesForShare(ctx, tx, modelID)
 	if err != nil {
 		return fmt.Errorf("failed to get revision states: %w", err)
+	}
+
+	// 2. 再锁定 model（SELECT FOR UPDATE），准备更新 model 状态
+	// 锁顺序必须与 worker 一致，避免死锁
+	_, err = b.modelRepo.GetModelByIDForUpdate(ctx, tx, &modelID)
+	if err != nil {
+		return fmt.Errorf("failed to lock model for update: %w", err)
 	}
 
 	// 如果没有版本，保持模型当前状态不变
