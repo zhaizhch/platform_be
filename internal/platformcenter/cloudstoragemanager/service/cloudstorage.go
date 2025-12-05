@@ -169,6 +169,7 @@ func (s *CloudStorageManagerService) newGetUserResponse(userRepo *domain.UserRep
 			if err != nil {
 				return nil, err
 			}
+
 			res.Cookie = cookie
 			res.RedirectUrl = s.consoleURL
 		}
@@ -190,6 +191,7 @@ func (s *CloudStorageManagerService) newCreateUserResponse(useRepo *domain.UserR
 			if err != nil {
 				return nil, err
 			}
+
 			res.Cookie = cookie
 			res.RedirectUrl = s.consoleURL
 		}

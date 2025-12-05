@@ -194,13 +194,26 @@ func (t *Service) GetLoginCookie(user, passwd string) (string, error) {
 			consoleLoginURL, resp.StatusCode, string(respbody))
 	}
 
-	if resp.Header.Get("set-cookie") == "" {
+	cookie := resp.Header.Get("set-cookie")
+	if cookie == "" {
 		return "", fmt.Errorf(
 			"http get to consoleLoginUrl: [%s], set-cookie is empty, statusCode %v",
 			consoleLoginURL, resp.StatusCode)
 	}
 
-	return resp.Header.Get("set-cookie"), nil
+	originCookie, err := http.ParseSetCookie(cookie)
+	if err != nil {
+		return "", fmt.Errorf("invalid cookie from minio:[%s] err[%w]", cookie, err)
+	}
+
+	return (&http.Cookie{
+		Name:     originCookie.Name,
+		Value:    originCookie.Value,
+		Path:     "/",
+		Secure:   true,
+		HttpOnly: true,
+		SameSite: http.SameSiteNoneMode,
+	}).String(), nil
 }
 
 // GetBucketUsageInfo 批量获取数据桶的使用信息
