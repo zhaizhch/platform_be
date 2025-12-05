@@ -668,6 +668,7 @@ func buildInferenceServiceByOpenaiQueryParams(
 		params.CreatorID = req.Header.User.Id
 	}
 
+	setModelTypes(params, req.ModelType)
 	setOwnerTypes(params, req.OwnerType)
 	if len(req.HealthStatus) > 0 {
 		params.HealthStatuses = convertToServingHealthStatuses(req.HealthStatus)

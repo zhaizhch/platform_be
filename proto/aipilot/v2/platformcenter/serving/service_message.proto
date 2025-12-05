@@ -101,6 +101,10 @@ message ListInferenceServiceByOpenaiRequest {
   }]; // 归属类型列表，必须设置平台、组织、项目、个人
   string model_id = 16 [(validate.rules).string = {max_len: 128}]; // 服务的模型名称(模糊匹配)
   bool details_mode = 17; // 详情模式
+  repeated aipilot.v2.platformcenter.modelrepo.ModelType model_type = 18 [(validate.rules).repeated = {
+    items: {enum: {defined_only: true, in: [1, 2, 3, 4]}},
+    ignore_empty: true
+  }]; // 模型类型列表，支持LLM，EMBEDDING，RERANK，MLLM
 }
 
 // ListInferenceServiceByOpenaiResponse 模型列表响应
