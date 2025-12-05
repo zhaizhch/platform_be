@@ -29,6 +29,23 @@ type FileInfo struct {
 	ModifiedAt string `json:"modified_at" binding:"required"` // 修改时间必填
 }
 
+// ValidateRevisionState 验证版本状态是否合法
+// 这是一个通用的验证函数，可以在多个地方复用
+func ValidateRevisionState(state types.RevisionState) bool {
+	switch state {
+	case types.RevisionStateCreated,
+		types.RevisionStateAllocated,
+		types.RevisionStateImporting,
+		types.RevisionStateImported,
+		types.RevisionStateAvailable,
+		types.RevisionStateUnavailable,
+		types.RevisionStateDeleting:
+		return true
+	default:
+		return false
+	}
+}
+
 // ValidateModelRevisionEntity 验证模型版本实体
 func ValidateModelRevisionEntity(entity *ModelRevisionEntity) error {
 	if entity == nil {

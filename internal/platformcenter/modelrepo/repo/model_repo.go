@@ -38,6 +38,17 @@ type ModelRepo interface {
 	//   - error: 查询失败时的错误信息
 	GetModelByID(ctx context.Context, tx *gorm.DB, id *types.UUID) (*domain.ModelEntity, error)
 
+	// GetModelByIDForUpdate 根据ID获取模型并加行级锁（SELECT FOR UPDATE）
+	// 用于在事务中锁定 model 行，防止并发更新导致的竞态条件
+	// 参数:
+	//   - ctx: 上下文
+	//   - tx: 数据库事务实例（必须在事务中调用）
+	//   - id: 模型的UUID
+	// 返回:
+	//   - *domain.ModelEntity: 查询到的模型实体，如果不存在则返回错误
+	//   - error: 查询失败时的错误信息
+	GetModelByIDForUpdate(ctx context.Context, tx *gorm.DB, id *types.UUID) (*domain.ModelEntity, error)
+
 	// UpdateModel 更新模型
 	// 更新数据库中已存在的模型记录
 	// 参数:

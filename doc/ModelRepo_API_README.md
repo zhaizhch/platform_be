@@ -79,6 +79,7 @@ enum ModelState {
   CREATED = 1;      // 已创建
   ALLOCATED = 2;    // 已分配（存储配额扣减后）
   IMPORTING = 3;    // 导入中
+  IMPORTED = 7;     // 已导入（上传完成，介于导入中和可用之间）
   AVAILABLE = 4;    // 可用
   UNAVAILABLE = 5;  // 不可用
   DELETING = 6;     // 正在删除
@@ -89,6 +90,7 @@ enum ModelState {
 - `CREATED`：模型已创建，但尚未分配存储配额
 - `ALLOCATED`：模型已分配存储配额，但尚未开始导入
 - `IMPORTING`：模型正在导入中，文件下载或复制进行中
+- `IMPORTED`：模型已导入（上传完成），介于导入中和可用之间，通过工单创建模型时，管理员上传完成后通过完成接口设置此状态
 - `AVAILABLE`：模型可用，可以正常使用
 - `UNAVAILABLE`：模型不可用，可能存在错误或文件损坏
 - `DELETING`：模型正在删除中，已标记删除但配额尚未释放
@@ -123,6 +125,7 @@ enum RevisionState {
   REVISION_CREATED = 1;      // 已创建
   REVISION_ALLOCATED = 2;    // 已分配（存储配额扣减后）
   REVISION_IMPORTING = 3;    // 导入中
+  REVISION_IMPORTED = 7;     // 已导入（上传完成，介于导入中和可用之间）
   REVISION_AVAILABLE = 4;    // 可用
   REVISION_UNAVAILABLE = 5;  // 不可用
   REVISION_DELETING = 6;     // 正在删除
@@ -133,6 +136,7 @@ enum RevisionState {
 - `REVISION_CREATED`：版本已创建，但尚未分配存储配额
 - `REVISION_ALLOCATED`：版本已分配存储配额，但尚未开始导入
 - `REVISION_IMPORTING`：版本正在导入中，文件下载或复制进行中
+- `REVISION_IMPORTED`：版本已导入（上传完成），介于导入中和可用之间，通过工单创建模型时，管理员上传完成后通过完成接口设置此状态
 - `REVISION_AVAILABLE`：版本可用，可以正常使用
 - `REVISION_UNAVAILABLE`：版本不可用，可能存在错误或文件损坏
 - `REVISION_DELETING`：版本正在删除中，已标记删除但配额尚未释放

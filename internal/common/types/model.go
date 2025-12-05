@@ -60,6 +60,8 @@ const (
 	ModelStateCreated ModelState = "CREATED"
 	// ModelStateImporting 模型正在导入中
 	ModelStateImporting ModelState = "IMPORTING"
+	// ModelStateImported 模型已导入状态（上传完成，介于导入中和可用之间）
+	ModelStateImported ModelState = "IMPORTED"
 	// ModelStateAvailable 模型可用状态
 	ModelStateAvailable ModelState = "AVAILABLE"
 	// ModelStateAllocated 模型已分配状态（存储配额扣减后）
@@ -108,6 +110,8 @@ const (
 	RevisionStateCreated RevisionState = "CREATED"
 	// RevisionStateImporting 导入中状态
 	RevisionStateImporting RevisionState = "IMPORTING"
+	// RevisionStateImported 已导入状态（上传完成，介于导入中和可用之间）
+	RevisionStateImported RevisionState = "IMPORTED"
 	// RevisionStateAvailable 可用状态
 	RevisionStateAvailable RevisionState = "AVAILABLE"
 	// RevisionStateUnavailable 不可用状态

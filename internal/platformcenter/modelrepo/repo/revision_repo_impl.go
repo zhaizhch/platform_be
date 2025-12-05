@@ -11,6 +11,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // modelRevisionRepoImpl 模型版本数据访问实现
@@ -98,13 +99,56 @@ func (r *modelRevisionRepoImpl) GetModelRevisionByID(
 	}
 
 	var revision domain.ModelRevisionEntity
-	// 将 UUID 转换为字符串，确保 GORM 能正确处理
-	uuidStr := id.String()
-	if err := db.WithContext(ctx).Where("id = ?", uuidStr).First(&revision).Error; err != nil {
+	// 直接使用 UUID 类型查询，GORM 会自动处理（与 applyIDsCondition 保持一致）
+	// 对于 SQLite，GORM 会正确处理 binary(16) 类型的 UUID
+	if err := db.WithContext(ctx).Where("id = ?", *id).First(&revision).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, domain.ErrEntityNotFound
 		}
 		return nil, fmt.Errorf("failed to get revision by id: %w", err)
+	}
+
+	return &revision, nil
+}
+
+// GetModelRevisionByIDForShare 根据ID获取模型版本并加共享锁（SELECT FOR SHARE）
+// 用于在事务中读取 revision 时加共享锁，防止并发修改但允许并发读取
+// 锁顺序说明：
+// - 与 worker 的锁顺序一致：先 FOR SHARE 锁 revision，再 FOR UPDATE 锁 model
+// - 用于读取 revision 状态，不修改 revision
+//
+// 参数:
+//   - ctx: 上下文
+//   - tx: 数据库事务实例（必须在事务中调用）
+//   - id: 版本的UUID
+//
+// 返回:
+//   - *domain.ModelRevisionEntity: 查询到的版本实体，如果不存在则返回错误
+//   - error: 查询失败时的错误信息
+func (r *modelRevisionRepoImpl) GetModelRevisionByIDForShare(
+	ctx context.Context,
+	tx *gorm.DB,
+	id *types.UUID,
+) (*domain.ModelRevisionEntity, error) {
+	if id == nil {
+		return nil, fmt.Errorf("%w: revision id is nil", domain.ErrInvalidParameter)
+	}
+
+	if tx == nil {
+		return nil, fmt.Errorf("%w: transaction is required for SELECT FOR SHARE", domain.ErrInvalidParameter)
+	}
+
+	var revision domain.ModelRevisionEntity
+	// 使用 SELECT FOR SHARE 加共享锁，允许并发读取但防止并发修改
+	// 注意：必须在事务中调用，否则 SELECT FOR SHARE 无效
+	if err := tx.WithContext(ctx).
+		Clauses(clause.Locking{Strength: "SHARE"}).
+		Where("id = ?", *id).
+		First(&revision).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, domain.ErrEntityNotFound
+		}
+		return nil, fmt.Errorf("failed to get revision by id for share: %w", err)
 	}
 
 	return &revision, nil
@@ -740,6 +784,39 @@ func (r *modelRevisionRepoImpl) GetModelRevisionStates(
 		Pluck("state", &revisionStates).Error
 	if err != nil {
 		return nil, fmt.Errorf("failed to get revision states: %w", err)
+	}
+
+	return revisionStates, nil
+}
+
+// GetModelRevisionStatesForShare 获取模型的所有版本状态并加共享锁（SELECT FOR SHARE）
+// 用于在事务中读取 revision 状态时加共享锁，防止并发修改
+// 参数:
+//   - ctx: 上下文
+//   - tx: 数据库事务实例（必须在事务中调用）
+//   - modelID: 模型ID
+//
+// 返回:
+//   - []string: 版本状态列表
+//   - error: 查询失败时的错误信息
+func (r *modelRevisionRepoImpl) GetModelRevisionStatesForShare(
+	ctx context.Context,
+	tx *gorm.DB,
+	modelID types.UUID,
+) ([]string, error) {
+	if tx == nil {
+		return nil, fmt.Errorf("%w: transaction is required for SELECT FOR SHARE", domain.ErrInvalidParameter)
+	}
+
+	var revisionStates []string
+	// 使用 SELECT FOR SHARE 加共享锁，允许并发读取但防止并发修改
+	err := tx.WithContext(ctx).
+		Model(&domain.ModelRevisionEntity{}).
+		Clauses(clause.Locking{Strength: "SHARE"}).
+		Where("model_id = ? AND state != ?", modelID, types.RevisionStateDeleting).
+		Pluck("state", &revisionStates).Error
+	if err != nil {
+		return nil, fmt.Errorf("failed to get revision states for share: %w", err)
 	}
 
 	return revisionStates, nil

@@ -515,7 +515,7 @@ func (b *modelRevisionBusiness) createModelRevision(
 	// 新创建的 revision 状态为 CREATED，模型状态也会相应更新
 	// revision 创建和模型状态更新是强关联的，必须保证原子性
 	// 如果模型状态更新失败，会回滚整个事务，避免数据不一致
-	if updateModelStateErr := b.updateModelStateBasedOnRevisions(ctx, tx, modelUUID); updateModelStateErr != nil {
+	if updateModelStateErr := b.UpdateModelStateBasedOnRevisions(ctx, tx, modelUUID); updateModelStateErr != nil {
 		logger.Errorf("Failed to update model state after revision creation: modelID=%s, revisionID=%s, error=%v",
 			modelUUID.String(), revisionEntity.ID.String(), updateModelStateErr)
 		return nil, errors.NewRPCErrorf(
@@ -1307,7 +1307,7 @@ func (b *modelRevisionBusiness) DeleteModelRevision(ctx context.Context, id stri
 					updateStateErr,
 				)
 			}
-			return b.updateModelStateBasedOnRevisions(ctx, tx, model.ID)
+			return b.UpdateModelStateBasedOnRevisions(ctx, tx, model.ID)
 		})
 
 		if txErr1 != nil {
@@ -1341,14 +1341,14 @@ func (b *modelRevisionBusiness) DeleteModelRevision(ctx context.Context, id stri
 			"model_id", model.ID.String())
 	}
 
-	// ========== 步骤2：释放配额（非 CREATED 状态） ==========
+	// ========== 步骤2：释放配额（占用配额的状态） ==========
 	// 注意：此步骤不涉及数据库事务，只是外部服务调用（quota manager）
 	var shouldDeleteModel bool
 
-	// 2.1: 释放配额（事务外，仅非 CREATED 状态）
+	// 2.1: 释放配额（事务外，仅占用配额的状态）
 	// 注意：释放配额是幂等操作，重复释放是安全的
 	// 如果配额释放失败，会中断流程，状态停留在 DELETING，由错误处理机制后续清理
-	if originalState != types.RevisionStateCreated {
+	if domain.IsQuotaOccupyingState(originalState) {
 		logger.Infow("DeleteModelRevision: Step 2 - Releasing quota",
 			"revision_id", id,
 			"revision_state", originalState,
@@ -1373,7 +1373,7 @@ func (b *modelRevisionBusiness) DeleteModelRevision(ctx context.Context, id stri
 			"model_id", model.ID.String(),
 			"total_size", revision.TotalSize)
 	} else {
-		logger.Debugw("DeleteModelRevision: Skipping quota release for CREATED state",
+		logger.Debugw("DeleteModelRevision: Skipping quota release for non-quota-occupying state",
 			"revision_id", id,
 			"revision_state", originalState)
 	}
@@ -1431,7 +1431,7 @@ func (b *modelRevisionBusiness) DeleteModelRevision(ctx context.Context, id stri
 		}
 
 		// 3.1.4: 更新模型状态（基于剩余 revision）
-		if updateModelStateErr := b.updateModelStateBasedOnRevisions(ctx, tx, model.ID); updateModelStateErr != nil {
+		if updateModelStateErr := b.UpdateModelStateBasedOnRevisions(ctx, tx, model.ID); updateModelStateErr != nil {
 			logger.Warnw("DeleteModelRevision: Failed to update model state after revision deletion",
 				"revision_id", id,
 				"model_id", model.ID.String(),
@@ -1567,7 +1567,7 @@ func (b *modelRevisionBusiness) deleteRevisionInTransaction(
 	logger.Infof("Revision deleted successfully: revisionID=%s", revisionID.String())
 
 	// 4. 更新模型状态（基于剩余 revision）
-	if updateModelStateErr := b.updateModelStateBasedOnRevisions(ctx, tx, modelID); updateModelStateErr != nil {
+	if updateModelStateErr := b.UpdateModelStateBasedOnRevisions(ctx, tx, modelID); updateModelStateErr != nil {
 		logger.Warnf("Failed to update model state after revision deletion: modelID=%s, error=%v",
 			modelID.String(), updateModelStateErr)
 		// 不中断流程，模型状态更新失败不应该影响 revision 删除
@@ -2741,7 +2741,7 @@ func (b *modelRevisionBusiness) RemanualUpload(
 		)
 
 		// 4. 更新模型状态（基于所有版本状态）
-		if updateModelStateErr := b.updateModelStateBasedOnRevisions(ctx, tx, modelUUID); updateModelStateErr != nil {
+		if updateModelStateErr := b.UpdateModelStateBasedOnRevisions(ctx, tx, modelUUID); updateModelStateErr != nil {
 			logger.Warnf("Failed to update model state after revision state update: modelID=%s, error=%v",
 				modelUUID.String(), updateModelStateErr)
 			// 不中断流程，模型状态更新失败不应该影响版本状态更新
@@ -3166,16 +3166,13 @@ func (b *modelRevisionBusiness) BatchGetModelRevisionQuotaUsages(
 	conditions := make(map[string]interface{})
 
 	// 添加状态过滤条件：只查询已分配配额的版本
-	// 包括 AVAILABLE、IMPORTING、ALLOCATED、UNAVAILABLE 和 DELETING 状态的版本
-	// 注意：CREATED 状态不包含在内，因为 CREATED 状态表示刚创建但尚未分配存储配额
-	// UNAVAILABLE 状态也需要包含，因为可能是从 AVAILABLE 状态转换而来，配额尚未释放
-	conditions["states"] = []string{
-		string(types.RevisionStateAvailable),
-		string(types.RevisionStateImporting),
-		string(types.RevisionStateAllocated),
-		string(types.RevisionStateUnavailable),
-		string(types.RevisionStateDeleting),
+	// 使用domain层的函数获取占用配额的状态列表
+	quotaOccupyingStates := domain.GetQuotaOccupyingStates()
+	stateStrings := make([]string, len(quotaOccupyingStates))
+	for i, state := range quotaOccupyingStates {
+		stateStrings[i] = string(state)
 	}
+	conditions["states"] = stateStrings
 
 	// 调用Repository层查询配额占用情况
 	quotaUsages, err := b.revisionRepo.BatchGetModelRevisionQuotaUsages(ctx, b.db, conditions)
@@ -3331,14 +3328,24 @@ func (b *modelRevisionBusiness) GetDB() *gorm.DB {
 	return b.db
 }
 
-// updateModelStateBasedOnRevisions 根据模型的所有版本状态更新模型状态
+// UpdateModelStateBasedOnRevisions 根据模型的所有版本状态更新模型状态
 // 这个函数实现了版本状态和模型状态的关系逻辑
+// 这是一个公开方法，供internalapi等模块调用
 //
 // 状态关系规则:
 // 1. 如果模型有任何一个版本是AVAILABLE → 模型状态应该是AVAILABLE
-// 2. 如果没有AVAILABLE，模型有任何一个版本是IMPORTING → 模型状态应该是IMPORTING
-// 3. 如果没有AVAILABLE和IMPORTING，模型有任何版本是UNAVAILABLE → 模型状态应该是UNAVAILABLE
-// 4. 如果模型所有版本都是DELETING → 模型状态应该是DELETING
+// 2. 如果没有AVAILABLE，模型有任何一个版本是IMPORTED → 模型状态应该是IMPORTED
+// 3. 如果没有AVAILABLE和IMPORTED，模型有任何一个版本是IMPORTING → 模型状态应该是IMPORTING
+// 4. 如果没有AVAILABLE、IMPORTED和IMPORTING，模型有任何版本是UNAVAILABLE → 模型状态应该是UNAVAILABLE
+// 5. 如果模型所有版本都是DELETING → 模型状态应该是DELETING
+//
+// 并发安全:
+// - 锁顺序：先锁 revisions（SELECT FOR SHARE），再锁 model（SELECT FOR UPDATE）
+// - 这与 worker 的锁顺序一致，避免死锁：
+//   - Worker: 先 FOR SHARE 锁 revision，再 FOR UPDATE 锁 model
+//   - Modelrepo server: 先 FOR SHARE 锁 revisions，再 FOR UPDATE 锁 model
+//
+// - FOR SHARE 锁允许并发读取但防止并发修改，适合只读场景
 //
 // 参数:
 //   - ctx: 上下文
@@ -3349,15 +3356,27 @@ func (b *modelRevisionBusiness) GetDB() *gorm.DB {
 //   - error: 更新失败时的错误信息
 //
 //nolint:gocyclo,nestif // 函数复杂度较高，但状态判断逻辑需要多个条件分支，逻辑清晰
-func (b *modelRevisionBusiness) updateModelStateBasedOnRevisions(
+func (b *modelRevisionBusiness) UpdateModelStateBasedOnRevisions(
 	ctx context.Context,
 	tx *gorm.DB,
 	modelID types.UUID,
 ) error {
-	// 通过repo层获取模型的所有版本状态
-	revisionStates, err := b.revisionRepo.GetModelRevisionStates(ctx, tx, modelID)
+	// 1. 先锁定 revisions（SELECT FOR SHARE），读取所有 revision 状态
+	// 锁顺序：先锁 revisions（FOR SHARE），再锁 model（FOR UPDATE）
+	// 这与 worker 的锁顺序一致，避免死锁：
+	// - Worker: 先 FOR SHARE 锁 revision，再 FOR UPDATE 锁 model
+	// - Modelrepo server: 先 FOR SHARE 锁 revisions，再 FOR UPDATE 锁 model
+	// 使用 FOR SHARE 锁允许并发读取但防止并发修改，适合只读场景
+	revisionStates, err := b.revisionRepo.GetModelRevisionStatesForShare(ctx, tx, modelID)
 	if err != nil {
 		return fmt.Errorf("failed to get revision states: %w", err)
+	}
+
+	// 2. 再锁定 model（SELECT FOR UPDATE），准备更新 model 状态
+	// 锁顺序必须与 worker 一致，避免死锁
+	_, err = b.modelRepo.GetModelByIDForUpdate(ctx, tx, &modelID)
+	if err != nil {
+		return fmt.Errorf("failed to lock model for update: %w", err)
 	}
 
 	// 如果没有版本，保持模型当前状态不变
@@ -3371,6 +3390,7 @@ func (b *modelRevisionBusiness) updateModelStateBasedOnRevisions(
 
 	// 统计各种状态的版本数量
 	hasAvailable := false
+	hasImported := false
 	hasImporting := false
 	hasUnavailable := false
 	hasAllocated := false
@@ -3388,6 +3408,8 @@ func (b *modelRevisionBusiness) updateModelStateBasedOnRevisions(
 			hasAllocated = true
 		case string(types.RevisionStateImporting):
 			hasImporting = true
+		case string(types.RevisionStateImported):
+			hasImported = true
 		case string(types.RevisionStateAvailable):
 			hasAvailable = true
 		case string(types.RevisionStateUnavailable):
@@ -3415,13 +3437,17 @@ func (b *modelRevisionBusiness) updateModelStateBasedOnRevisions(
 
 	// 按优先级确定模型状态（从高到低）：
 	// 1. AVAILABLE - 最高优先级，表示有可用版本
-	// 2. IMPORTING - 第二优先级，因为 IMPORTING 状态都是在 ALLOCATED 之后的
-	// 3. ALLOCATED - 第三优先级，表示已分配配额但尚未开始导入
-	// 4. CREATED - 第四优先级，比 UNAVAILABLE 高，表示刚创建但尚未分配配额
-	// 5. UNAVAILABLE - 第五优先级，表示不可用状态
-	// 6. DELETING - 最低优先级，只有当所有版本都是 DELETING 时才使用
+	// 2. IMPORTED - 第二优先级，表示上传完成但尚未可用
+	// 3. IMPORTING - 第三优先级，因为 IMPORTING 状态都是在 ALLOCATED 之后的
+	// 4. ALLOCATED - 第四优先级，表示已分配配额但尚未开始导入
+	// 5. CREATED - 第五优先级，比 UNAVAILABLE 高，表示刚创建但尚未分配配额
+	// 6. UNAVAILABLE - 第六优先级，表示不可用状态
+	// 7. DELETING - 最低优先级，只有当所有版本都是 DELETING 时才使用
 	if hasAvailable {
 		newModelState = types.ModelStateAvailable
+	} else if hasImported {
+		// IMPORTED 优先级高于 IMPORTING，表示上传已完成
+		newModelState = types.ModelStateImported
 	} else if hasImporting {
 		// IMPORTING 优先级高于 ALLOCATED，因为 IMPORTING 状态都是在 ALLOCATED 之后的
 		newModelState = types.ModelStateImporting
@@ -3438,8 +3464,8 @@ func (b *modelRevisionBusiness) updateModelStateBasedOnRevisions(
 	} else {
 		// 如果所有条件都不满足，说明数据异常，应该报错而不是设置为 UNAVAILABLE（会占用配额）
 		return fmt.Errorf(
-			"cannot determine model state for model %s: no valid revision states found (revision states: %v, hasAvailable=%v, hasImporting=%v, hasAllocated=%v, hasCreated=%v, hasUnavailable=%v, hasDeleting=%v, deletingCount=%d, totalCount=%d)",
-			modelID, revisionStates, hasAvailable, hasImporting, hasAllocated, hasCreated, hasUnavailable, hasDeleting, deletingCount, totalCount,
+			"cannot determine model state for model %s: no valid revision states found (revision states: %v, hasAvailable=%v, hasImported=%v, hasImporting=%v, hasAllocated=%v, hasCreated=%v, hasUnavailable=%v, hasDeleting=%v, deletingCount=%d, totalCount=%d)",
+			modelID, revisionStates, hasAvailable, hasImported, hasImporting, hasAllocated, hasCreated, hasUnavailable, hasDeleting, deletingCount, totalCount,
 		)
 	}
 
@@ -4015,7 +4041,7 @@ func (b *modelRevisionBusiness) updateRevisionStateInTx(
 	}
 
 	// 2. 更新模型状态（基于所有版本状态）
-	if updateModelStateErr := b.updateModelStateBasedOnRevisions(ctx, tx, modelID); updateModelStateErr != nil {
+	if updateModelStateErr := b.UpdateModelStateBasedOnRevisions(ctx, tx, modelID); updateModelStateErr != nil {
 		logger.Warnf("Failed to update model state after revision state update: modelID=%s, error=%v",
 			modelID.String(), updateModelStateErr)
 		// 不中断流程，模型状态更新失败不应该影响版本状态更新

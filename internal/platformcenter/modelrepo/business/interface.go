@@ -140,6 +140,10 @@ type ModelRevisionBusiness interface {
 		req *api.BatchPreCheckRevisionInfoRequest,
 	) (*api.BatchPreCheckRevisionInfoResponse, error)
 
+	// UpdateModelStateBasedOnRevisions 根据版本状态聚合更新模型状态
+	// 这是一个公开方法，供internalapi等模块调用
+	UpdateModelStateBasedOnRevisions(ctx context.Context, tx *gorm.DB, modelID types.UUID) error
+
 	// GetDB 获取数据库连接
 	GetDB() *gorm.DB
 }

@@ -5,7 +5,6 @@ package internalapi
 import (
 	"context"
 
-	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/repo"
 
@@ -35,18 +34,13 @@ func BatchGetModelRevisionQuotaUsages(
 	revisionRepo := repo.NewModelRevisionRepo(db)
 
 	// 构建查询条件
-	// 只查询已分配配额的版本状态
-	// 包括 AVAILABLE、IMPORTING、ALLOCATED、UNAVAILABLE 和 DELETING 状态的版本
-	// 注意：CREATED 状态不包含在内，因为 CREATED 状态表示刚创建但尚未分配存储配额
-	// UNAVAILABLE 状态需要包含，因为是从 IMPORTING 状态转换而来，配额尚未释放
+	quotaOccupyingStates := domain.GetQuotaOccupyingStates()
+	stateStrings := make([]string, len(quotaOccupyingStates))
+	for i, state := range quotaOccupyingStates {
+		stateStrings[i] = string(state)
+	}
 	conditions := map[string]interface{}{
-		"states": []string{
-			string(types.RevisionStateAvailable),
-			string(types.RevisionStateImporting),
-			string(types.RevisionStateAllocated),
-			string(types.RevisionStateUnavailable),
-			string(types.RevisionStateDeleting),
-		},
+		"states": stateStrings,
 	}
 
 	// 调用 repo 层方法

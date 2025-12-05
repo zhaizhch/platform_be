@@ -37,9 +37,10 @@ enum ModelState {
   CREATED = 1;      // 已创建
   ALLOCATED = 2;    // 已分配（存储配额扣减后）
   IMPORTING = 3;    // 导入中
-  AVAILABLE = 4;    // 可用
-  UNAVAILABLE = 5;  // 不可用
-  DELETING = 6;     // 正在删除
+  IMPORTED = 4;     // 已导入（上传完成，介于导入中和可用之间）
+  AVAILABLE = 5;    // 可用
+  UNAVAILABLE = 6;  // 不可用
+  DELETING = 7;     // 正在删除
 }
 
 // 模型来源网站
@@ -74,9 +75,10 @@ enum RevisionState {
   REVISION_CREATED = 1;      // 已创建
   REVISION_ALLOCATED = 2;    // 已分配（存储配额扣减后）
   REVISION_IMPORTING = 3;    // 导入中
-  REVISION_AVAILABLE = 4;    // 可用
-  REVISION_UNAVAILABLE = 5;  // 不可用
-  REVISION_DELETING = 6;     // 正在删除
+  REVISION_IMPORTED = 4;     // 已导入（上传完成，介于导入中和可用之间）
+  REVISION_AVAILABLE = 5;    // 可用
+  REVISION_UNAVAILABLE = 6;  // 不可用
+  REVISION_DELETING = 7;     // 正在删除
 }
 
 // 版本源状态
@@ -134,7 +136,6 @@ message Model {
   repeated string frameworks = 19; // 支持的框架列表
   string description = 20 [(validate.rules).string = {max_len: 1000}]; // 模型描述
   string readme = 21 [(validate.rules).string = {min_len: 1}]; // 模型文档， readme 不再限制上限
-  repeated string tags = 30 [(validate.rules).repeated = {max_items: 20, items: {string: {max_len: 100}}}]; // 模型标签列表，最多20个，每个最大100字符
   ModelState state = 22 [(google.api.field_behavior) = OUTPUT_ONLY]; // 模型状态
   google.protobuf.Timestamp created_at = 23 [(google.api.field_behavior) = OUTPUT_ONLY]; // 创建时间
   google.protobuf.Timestamp updated_at = 24 [(google.api.field_behavior) = OUTPUT_ONLY]; // 更新时间
@@ -143,6 +144,7 @@ message Model {
   ModelSpecs specs = 27; // 模型规格信息
   google.protobuf.Struct extra_info = 28 [(validate.rules).message = {skip: true}]; // 扩展元数据（可选）
   repeated ModelRevision revisions = 29 [(google.api.field_behavior) = OUTPUT_ONLY]; // 模型版本列表（仅当请求包含版本时返回）
+  repeated string tags = 30 [(validate.rules).repeated = {max_items: 20, items: {string: {max_len: 100}}}]; // 模型标签列表，最多20个，每个最大100字符
 }
 
 // 模型版本源信息
@@ -192,14 +194,14 @@ message ModelInfo {
   Usage usage = 3 [(validate.rules).enum = {defined_only: true, not_in: [0]}]; // 模型用途
   Language language = 4 [(validate.rules).enum = {defined_only: true, not_in: [0]}]; // 支持的语言
   // cluster_id、organization_id、project_id由服务端从context中获取，不接受客户端输入
-  repeated string frameworks = 8; // 支持的框架列表
-  string description = 9 [(validate.rules).string = {max_len: 1000}]; // 模型描述
-  optional string readme = 10 [(validate.rules).string = {min_len: 1}]; // 模型文档（可选）
-  repeated string tags = 15 [(validate.rules).repeated = {max_items: 20, items: {string: {max_len: 100}}}]; // 模型标签列表（可选），最多20个，每个最大100字符
-  SourceWebsite source_website = 11; // 模型来源
-  string source_model_id = 12 [(validate.rules).string = {max_len: 100, ignore_empty: true, pattern: "^[a-zA-Z0-9_-]+/[a-zA-Z0-9._-]+$"}]; // 外部平台模型ID
-  ModelSpecs specs = 13; // 模型规格信息
-  google.protobuf.Struct extra_info = 14 [(validate.rules).message = {skip: true}]; // 扩展元数据（可选）
+  repeated string frameworks = 5; // 支持的框架列表
+  string description = 6 [(validate.rules).string = {max_len: 1000}]; // 模型描述
+  optional string readme = 7 [(validate.rules).string = {min_len: 1}]; // 模型文档（可选）
+  repeated string tags = 8 [(validate.rules).repeated = {max_items: 20, items: {string: {max_len: 100}}}]; // 模型标签列表（可选），最多20个，每个最大100字符
+  SourceWebsite source_website = 9; // 模型来源
+  string source_model_id = 10 [(validate.rules).string = {max_len: 100, ignore_empty: true, pattern: "^[a-zA-Z0-9_-]+/[a-zA-Z0-9._-]+$"}]; // 外部平台模型ID
+  ModelSpecs specs = 11; // 模型规格信息
+  google.protobuf.Struct extra_info = 12 [(validate.rules).message = {skip: true}]; // 扩展元数据（可选）
 }
 
 // 分享模型时的简化模型信息
@@ -219,13 +221,13 @@ message RevisionInfo {
   // files字段由服务端管理，不接受客户端输入
   // total_size字段由服务端计算，不接受客户端输入
   // file_mount_path字段由服务端自动生成，不接受客户端输入
-  google.protobuf.Struct extra_info = 7 [(validate.rules).message = {skip: true}]; // 扩展元数据（可选）
+  google.protobuf.Struct extra_info = 5 [(validate.rules).message = {skip: true}]; // 扩展元数据（可选）
   
   // 版本源信息
-  optional string source_version = 8 [(validate.rules).string = {max_len: 100, pattern: "^[a-zA-Z0-9._-]+$"}]; // 源版本标识符，Download创建（可选）
-  string saveas_storage_path = 9 [(validate.rules).string = {max_len: 500, ignore_empty: true, pattern: "^(/[a-zA-Z0-9/._-]+|hostpath:///[a-zA-Z0-9/._-]+(:[a-zA-Z0-9/._-]+)?|pvc://[a-z0-9]([a-z0-9]+(-[a-z0-9]+)*)?(:[a-zA-Z0-9/._-]+)?)$"}]; // 源存储路径，SaveAs创建，支持 local、hostpath、pvc 格式
-  optional int64 upload_estimated_size = 10 [(validate.rules).int64 = {gt: 0}]; // 手动上传预估大小（字节），仅Manual Upload时使用
-  optional string upload_model_id = 11 [(validate.rules).string = {max_len: 100, pattern: "^[a-zA-Z0-9_-]+/[a-zA-Z0-9._-]+$"}]; // 手动上传模型ID，格式为xx/xx，仅Manual Upload时使用
+  optional string source_version = 6 [(validate.rules).string = {max_len: 100, pattern: "^[a-zA-Z0-9._-]+$"}]; // 源版本标识符，Download创建（可选）
+  string saveas_storage_path = 7 [(validate.rules).string = {max_len: 500, ignore_empty: true, pattern: "^(/[a-zA-Z0-9/._-]+|hostpath:///[a-zA-Z0-9/._-]+(:[a-zA-Z0-9/._-]+)?|pvc://[a-z0-9]([a-z0-9]+(-[a-z0-9]+)*)?(:[a-zA-Z0-9/._-]+)?)$"}]; // 源存储路径，SaveAs创建，支持 local、hostpath、pvc 格式
+  optional int64 upload_estimated_size = 8 [(validate.rules).int64 = {gt: 0}]; // 手动上传预估大小（字节），仅Manual Upload时使用
+  optional string upload_model_id = 9 [(validate.rules).string = {max_len: 100, pattern: "^[a-zA-Z0-9_-]+/[a-zA-Z0-9._-]+$"}]; // 手动上传模型ID，格式为xx/xx，仅Manual Upload时使用
 }
 
 // 更新模型信息（所有字段可选）
@@ -235,10 +237,10 @@ message UpdateModelInfo {
   optional Language language = 3; // 支持的语言（可选）
   repeated string frameworks = 4; // 支持的框架列表
   optional string description = 5 [(validate.rules).string = {max_len: 1000}]; // 模型描述
-  repeated string tags = 9 [(validate.rules).repeated = {max_items: 20, items: {string: {max_len: 100}}}]; // 模型标签列表（可选），最多20个，每个最大100字符
   // string readme = 6 [(validate.rules).string = {min_len: 1, ignore_empty: true}]; // 模型文档, 改由update readme接口单独更新
   ModelSpecs specs = 7; // 模型规格信息
   google.protobuf.Struct extra_info = 8 [(validate.rules).message = {skip: true}]; // 扩展元数据（可选）
+  repeated string tags = 9 [(validate.rules).repeated = {max_items: 20, items: {string: {max_len: 100}}}]; // 模型标签列表（可选），最多20个，每个最大100字符
 }
 
 
