@@ -9,6 +9,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	datasetservice "gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/service"
+	modelinternalapi "gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/internalapi"
 	projectAPI "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/infra/dmclient"
@@ -907,6 +908,8 @@ func (b *ticketBusiness) handleCompleteModelOperation(
 }
 
 // handleCancelOrFailOperation handles cancel or acceptance fail operations with version status checking
+//
+//nolint:gocyclo // logic is clear, do not optimize complexity
 func (b *ticketBusiness) handleCancelOrFailOperation(
 	ctx context.Context,
 	header *pbcommon.Header,
@@ -976,7 +979,7 @@ func (b *ticketBusiness) handleCancelOrFailOperation(
 			state := modelResponse.Revision.State
 
 			// Check if model revision is in importing state
-			if state == pbmodel.RevisionState_REVISION_IMPORTING {
+			if state != pbmodel.RevisionState_REVISION_IMPORTED {
 				return NewErrValidation("model_revision_state",
 					fmt.Sprintf("model revision is in %s state, cannot cancel or reject", state.String()))
 			}
@@ -984,6 +987,21 @@ func (b *ticketBusiness) handleCancelOrFailOperation(
 			// Log the model info for debugging
 			logger.Infof("Model info retrieved - ID: %s, Revision: %s, State: %s",
 				modelResponse.Revision.ModelId, modelResponse.Revision.Id, state.String())
+
+			// If action is acceptance fail, update revision state to importing
+			if req.Action == TicketActionAcceptanceFail {
+				// Call internal API to update revision state
+				updateReq := &modelinternalapi.UpdateRevisionStateRequest{
+					RevisionID: versionUUID,
+					State:      types.RevisionStateImporting,
+				}
+
+				_, err := modelinternalapi.UpdateRevisionState(ctx, b.db, updateReq)
+				if err != nil {
+					return fmt.Errorf("failed to update revision state to importing: %w", err)
+				}
+				logger.Infof("Updated revision %s state to IMPORTING after acceptance fail", versionUUID.String())
+			}
 		}
 
 	default:
@@ -1250,8 +1268,22 @@ func (b *ticketBusiness) triggerSyncVersionComplete(
 
 	case api.TicketTypeModelImport:
 		// Call model service to complete version synchronously
-		logger.Infof("[FAKE] Calling model service for version %s completion", versionID)
-		return nil // Fake success
+		logger.Infof("Calling model service for version %s completion", versionID)
+
+		// Parse the version ID
+		versionUUID := types.MustParseUUID(versionID)
+
+		// Call internal API to update revision state
+		req := &modelinternalapi.UpdateRevisionStateRequest{
+			RevisionID: versionUUID,
+			State:      types.RevisionStateAvailable,
+		}
+
+		_, err := modelinternalapi.UpdateRevisionState(ctx, b.db, req)
+		if err != nil {
+			return fmt.Errorf("failed to update revision state: %w", err)
+		}
+		return nil
 
 	default:
 		// Should not reach here based on caller logic
@@ -1480,14 +1512,6 @@ func (b *ticketBusiness) validateModelRevisionState(
 ) error {
 	if checkType == versionCheckTypeTicketCreation {
 		switch state {
-		case pbmodel.RevisionState_REVISION_IMPORTING:
-			return NewErrValidation(
-				"model_revision_state",
-				fmt.Sprintf(
-					"cannot create restart ticket for revision in %s state, please wait for processing to complete",
-					state.String(),
-				),
-			)
 		case pbmodel.RevisionState_REVISION_AVAILABLE:
 			return NewErrValidation(
 				"model_revision_state",
@@ -1503,13 +1527,16 @@ func (b *ticketBusiness) validateModelRevisionState(
 	}
 
 	if checkType == versionCheckTypeAcceptancePass {
-		return NewErrValidation(
-			"model_revision_state",
-			fmt.Sprintf(
-				"model revision status must be ALLOCATED for acceptance pass, current status: %s",
-				state.String(),
-			),
-		)
+		if state != pbmodel.RevisionState_REVISION_IMPORTED {
+			return NewErrValidation(
+				"model_revision_state",
+				fmt.Sprintf(
+					"model revision status must be IMPORTED for acceptance pass, current status: %s",
+					state.String(),
+				),
+			)
+		}
+		return nil
 	}
 
 	return NewErrValidation(

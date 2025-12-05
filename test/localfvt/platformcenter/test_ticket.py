@@ -1152,5 +1152,111 @@ class TestTicketManagerStats:
         }
 
         status, _, res_body = client.post("/api/v2/tickets", body=ref_ticket, headers=headers)
-        #  无法重启工单
-        assert status == 400
+        assert status == 200
+
+    @pytest.mark.smoke
+    def test_model_import_acceptance_workflow(self, ctx, platform_auth_headers):
+        """测试模型导入工单验收流程：
+        1. 构造数据：IMPORTED状态的模型版本 + TO_BE_ACCEPTED状态的工单
+        2. 验证工单详情包含模型和版本详情
+        3. 验收通过 -> 检查模型版本状态变为 AVAILABLE
+        4. 验收不通过 -> 检查模型版本状态变为 IMPORTING
+        """
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+        client = platformcenter.client(endpoint="restful")
+        db = ctx.pgsql_database("PlatformPgsqlDB")
+
+        # 准备基础数据
+        project_id = "1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
+        org_id = "f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
+        creator_id = 9  # testuser-7
+
+        # 场景1: 验收通过
+        model_id_1 = str(uuid.uuid4())
+        revision_id_1 = str(uuid.uuid4())
+        ticket_id_1 = str(uuid.uuid4())
+
+        # 插入模型 (IMPORTED state = 4)
+        # 注意：cluster_id 是必填字段，需要提供有效的 UUID
+        cluster_id = "00000000-0000-0000-0000-000000000001"
+        db.execute(f"""
+            INSERT INTO models (id, name, type, usage, language, creator_id, owner_id, owner_type, state, created_at, updated_at, extra_info, frameworks, tags, cluster_id, readme, project_id, organization_id)
+            VALUES ('{model_id_1}', 'test-model-accept-pass', 'LLM', 'CHAT', 'EN', {creator_id}, {creator_id}, 1, 'IMPORTED', NOW(), NOW(), '{{}}', '[]', '[]', '{cluster_id}', '# Test Model', '{project_id}', '{org_id}')
+        """, fetch=False)
+
+        # 插入版本 (IMPORTED state = 4)
+        db.execute(f"""
+            INSERT INTO model_revisions (id, model_id, name, state, import_method, created_at, updated_at, extra_info, files, readme)
+            VALUES ('{revision_id_1}', '{model_id_1}', 'v1.0', 'IMPORTED', 'MANUAL_UPLOAD', NOW(), NOW(), '{{}}', '{{}}', '# Test Revision')
+        """, fetch=False)
+
+        # 插入工单 (TO_BE_ACCEPTED state = 3, MODEL_IMPORT type = 2)
+        extra_info_1 = f'{{"model_id": "{model_id_1}", "version_id": "{revision_id_1}", "path": "/tmp", "size": 100}}'
+        db.execute(f"""
+            INSERT INTO ticket (id, title, type, status, creator_id, organization_id, project_id, extra_info, created_at, updated_at)
+            VALUES ('{ticket_id_1}', 'Ticket for Acceptance Pass', 'MODEL_IMPORT', 'TO_BE_ACCEPTED', {creator_id}, '{org_id}', '{project_id}', '{extra_info_1}', NOW(), NOW())
+        """, fetch=False)
+
+        # 验证工单详情
+        headers = {
+            **platform_auth_headers["testuser-7"],
+            "Content-Type": "application/json",
+            "Organization-ID": org_id,
+            "Project-ID": project_id,
+        }
+
+        status, _, ticket_detail = client.get(f"/api/v2/tickets/{ticket_id_1}", headers=headers)
+        assert status == 200
+        assert ticket_detail.model_import_info.model_details.id == model_id_1
+        assert ticket_detail.model_import_info.revision_details.id == revision_id_1
+        print("工单详情验证成功：包含模型和版本详情")
+
+        # 执行验收通过
+        status, _, _ = client.put(f"/api/v2/tickets/{ticket_id_1}",
+                                 body={"action": "ACCEPTANCE_PASS", "comment": "Pass"},
+                                 headers=headers)
+        assert status == 200
+
+        # 检查版本状态变为 AVAILABLE (5)
+        status, _, revision_detail = client.get(f"/api/v2/models/{model_id_1}/revisions/{revision_id_1}", headers=headers)
+        assert status == 200
+        assert revision_detail.revision.state == "REVISION_AVAILABLE"
+        print("验收通过验证成功：版本状态变为 REVISION_AVAILABLE")
+
+        # 场景2: 验收不通过
+        model_id_2 = str(uuid.uuid4())
+        revision_id_2 = str(uuid.uuid4())
+        ticket_id_2 = str(uuid.uuid4())
+
+        # 插入模型 (IMPORTED state = 4)
+        # 注意：cluster_id 是必填字段，需要提供有效的 UUID
+        db.execute(f"""
+            INSERT INTO models (id, name, type, usage, language, creator_id, owner_id, owner_type, state, created_at, updated_at, extra_info, frameworks, tags, cluster_id, readme, project_id, organization_id)
+            VALUES ('{model_id_2}', 'test-model-accept-fail', 'LLM', 'CHAT', 'EN', {creator_id}, {creator_id}, 1, 'IMPORTED', NOW(), NOW(), '{{}}', '[]', '[]', '{cluster_id}', '# Test Model', '{project_id}', '{org_id}')
+        """, fetch=False)
+
+        # 插入版本 (IMPORTED state = 4)
+        db.execute(f"""
+            INSERT INTO model_revisions (id, model_id, name, state, import_method, created_at, updated_at, extra_info, files, readme)
+            VALUES ('{revision_id_2}', '{model_id_2}', 'v1.0', 'IMPORTED', 'MANUAL_UPLOAD', NOW(), NOW(), '{{}}', '{{}}', '# Test Revision')
+        """, fetch=False)
+
+        # 插入工单 (TO_BE_ACCEPTED state = 3)
+        extra_info_2 = f'{{"model_id": "{model_id_2}", "version_id": "{revision_id_2}", "path": "/tmp", "size": 100}}'
+        db.execute(f"""
+            INSERT INTO ticket (id, title, type, status, creator_id, organization_id, project_id, extra_info, created_at, updated_at)
+            VALUES ('{ticket_id_2}', 'Ticket for Acceptance Fail', 'MODEL_IMPORT', 'TO_BE_ACCEPTED', {creator_id}, '{org_id}', '{project_id}', '{extra_info_2}', NOW(), NOW())
+        """, fetch=False)
+
+        # 执行验收不通过 (REJECT)
+        status, _, _ = client.put(f"/api/v2/tickets/{ticket_id_2}",
+                                 body={"action": "ACCEPTANCE_FAIL", "comment": "Fail"},
+                                 headers=headers)
+        assert status == 200
+
+        # 检查版本状态变为 IMPORTING (3)
+        status, _, revision_detail = client.get(f"/api/v2/models/{model_id_2}/revisions/{revision_id_2}", headers=headers)
+        assert status == 200
+        assert revision_detail.revision.state == "REVISION_IMPORTING"
+        print("验收不通过验证成功：版本状态变为 REVISION_IMPORTING")

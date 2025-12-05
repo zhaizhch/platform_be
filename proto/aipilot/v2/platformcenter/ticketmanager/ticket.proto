@@ -10,6 +10,7 @@ import "google/protobuf/struct.proto";
 import "aipilot/v2/common/header.proto";
 import "aipilot/v2/common/paging.proto";
 import "aipilot/v2/common/response.proto";
+import "aipilot/v2/platformcenter/modelrepo/types.proto";
 
 
 service TicketManagerService {
@@ -138,6 +139,10 @@ message ModelImportResponseInfo {
 
   // Recommend command
   string recommend_command = 6;      // Recommend command for the admin
+
+  // Full model details
+  aipilot.v2.platformcenter.modelrepo.Model model_details = 7; // Full model details
+  aipilot.v2.platformcenter.modelrepo.ModelRevision revision_details = 8; // Full revision details
 }
 
 // Simplified model import info for list response
