@@ -799,6 +799,9 @@ func (m *PMCManager) validateBeforeAddMember(
 	parentOrgUnit *internalapi.OrgUnit,
 	userID int64,
 ) (containUserErr bool, err error) {
+	if orgUnit.Type != types.OrganizationLevel && parentOrgUnit == nil {
+		return false, fmt.Errorf("unexpected error: the parent of %s %v is nil", orgUnit.Type, orgUnit.ID)
+	}
 	if orgUnit.Type != types.OrganizationLevel {
 		// check if the user is not a pure analyst in parent level
 		var rolesSatisfy bool
