@@ -103,7 +103,8 @@ func checkListModelPermissionBasedOnLocation(
 	}
 }
 
-// buildScopeConditions 根据权限检查结果拼装scope conditions
+// buildScopeConditions 根据权限检查结果拼装scope conditions（仅用于非管理模式）
+// 管理模式请直接调用 buildManagementModeScopeConditions
 func buildScopeConditions(
 	ctx context.Context,
 	location types.Location,
@@ -113,12 +114,7 @@ func buildScopeConditions(
 	db *gorm.DB,
 	authClient clients.AuthClient,
 ) (*types.ScopeConditions, error) {
-	// 管理模式：通过 ResolveAdminScope 构建
-	if inManagementMode {
-		return buildManagementModeScopeConditions(ctx, location, userID, orgID, projectID, authClient)
-	}
-
-	// 非管理模式：使用原有逻辑
+	// 非管理模式：根据 Location 构建 scope conditions
 	switch location {
 	case types.ProjectLevel:
 		// 项目级别：构建项目级别的scope conditions
@@ -138,14 +134,10 @@ func buildScopeConditions(
 }
 
 // buildManagementModeScopeConditions 在管理模式下构建 scope conditions
-// 使用 ResolveAdminScope 获取管理员范围
-//
-//nolint:gocyclo // 函数包含复杂的权限检查逻辑，需要处理多种 location 类型和权限场景
+// 直接通过 ResolveAdminScope 获取所有有管理权限的组织和项目，不依赖 Location
 func buildManagementModeScopeConditions(
 	ctx context.Context,
-	location types.Location,
 	userID int64,
-	orgID, projectID types.UUID,
 	authClient clients.AuthClient,
 ) (*types.ScopeConditions, error) {
 	if authClient == nil {
@@ -158,77 +150,46 @@ func buildManagementModeScopeConditions(
 		return nil, fmt.Errorf("failed to resolve admin scope: %w", err)
 	}
 
-	result := &types.ScopeConditions{
-		IncludePlatform:   false, // 默认不包含平台级，根据情况调整
+	mScopeConditions := &types.ScopeConditions{
+		IncludePlatform:   false, // 默认不包含平台级，只有平台管理员才包含
 		VisibleOrgIDs:     []string{},
 		VisibleProjectIDs: []string{},
-		OwnerID:           nil, // 管理模式不限制 owner
+		OwnerID:           nil,  // 管理模式不限制 owner
+		InManagementMode:  true, // 标记为管理模式
 	}
 
-	switch location {
-	case types.ProjectLevel:
-		// 项目级别：只包含当前项目
-		if !projectID.IsEmpty() {
-			if adminScope == nil || !adminScope.HasProject(projectID) {
-				// 用户没有该项目的管理权限，返回空范围
-				return result, nil
-			}
-			result.VisibleProjectIDs = append(result.VisibleProjectIDs, projectID.String())
-		}
-		// 添加当前组织ID（用于组织共享模型）
-		if !orgID.IsEmpty() {
-			result.VisibleOrgIDs = append(result.VisibleOrgIDs, orgID.String())
-		}
-		result.IncludePlatform = true // 项目级别包含平台级模型
-
-	case types.OrganizationLevel:
-		// 组织级别：包含组织及其下用户有管理权限的项目
-		if !orgID.IsEmpty() {
-			if adminScope == nil || !adminScope.HasOrganization(orgID) {
-				// 用户没有该组织的管理权限，返回空范围
-				return result, nil
-			}
-			result.VisibleOrgIDs = append(result.VisibleOrgIDs, orgID.String())
-			// 获取组织下用户有管理权限的项目
-			if projects := adminScope.ProjectsForOrg(orgID); len(projects) > 0 {
-				for _, pid := range projects {
-					result.VisibleProjectIDs = append(result.VisibleProjectIDs, pid.String())
-				}
-			}
-		}
-		result.IncludePlatform = true // 组织级别包含平台级模型
-
-	case types.PlatformLevel:
-		// 平台级别：包含所有用户有管理权限的组织和项目
-		isGlobalAdmin, err := authClient.IsPlatformAdmin(ctx, userID)
-		if err != nil {
-			return nil, fmt.Errorf("failed to check platform admin: %w", err)
-		}
-		if isGlobalAdmin {
-			result.IncludePlatform = true // 平台管理员可以查看平台级模型
-		}
-		if adminScope != nil {
-			// 添加所有用户有管理权限的组织
-			if orgIDs := adminScope.OrganizationIDs(); len(orgIDs) > 0 {
-				for _, oid := range orgIDs {
-					result.VisibleOrgIDs = append(result.VisibleOrgIDs, oid.String())
-				}
-			}
-			// 添加所有用户有管理权限的项目
-			if projectIDs := adminScope.ProjectIDs(); len(projectIDs) > 0 {
-				for _, pid := range projectIDs {
-					result.VisibleProjectIDs = append(result.VisibleProjectIDs, pid.String())
-				}
-			}
-		}
-		result.IncludePlatform = true // 平台级别包含平台级模型
-
-	default:
-		return nil, fmt.Errorf("unknown location: %s", location)
+	// 检查是否是平台管理员
+	isGlobalAdmin, err := authClient.IsPlatformAdmin(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to check platform admin: %w", err)
+	}
+	if isGlobalAdmin {
+		mScopeConditions.IncludePlatform = true // 平台管理员可以查看平台级模型
 	}
 
-	trace.GetLogger(ctx).Infof("Management mode scope result: %+v, location=%s", result, location)
-	return result, nil
+	// 直接获取所有有管理权限的组织和项目
+	if adminScope != nil {
+		// 添加所有用户有管理权限的组织
+		if orgIDs := adminScope.OrganizationIDs(); len(orgIDs) > 0 {
+			for _, oid := range orgIDs {
+				mScopeConditions.VisibleOrgIDs = append(mScopeConditions.VisibleOrgIDs, oid.String())
+			}
+		}
+		// 添加所有用户有管理权限的项目
+		if projectIDs := adminScope.ProjectIDs(); len(projectIDs) > 0 {
+			for _, pid := range projectIDs {
+				mScopeConditions.VisibleProjectIDs = append(mScopeConditions.VisibleProjectIDs, pid.String())
+			}
+		}
+	}
+
+	// 注意：管理模式下的所有私人模型（包括管理员自己和其他用户）都只显示在有管理权限的项目中
+	// 这通过 applyScopeConditions 中的查询逻辑实现：
+	// - 如果 InManagementMode = true（管理模式），只查询 project_id 在 VisibleProjectIDs 中的私人模型
+	// - 不使用 organization_id 条件，因为组织下可能有非可管理项目
+
+	trace.GetLogger(ctx).Infof("Management mode scope result: %+v", mScopeConditions)
+	return mScopeConditions, nil
 }
 
 // buildProjectScopeConditions 构建项目级别的scope conditions
@@ -244,6 +205,7 @@ func buildProjectScopeConditions(
 		VisibleOrgIDs:     []string{},
 		VisibleProjectIDs: []string{},
 		OwnerID:           nil,
+		InManagementMode:  false,
 	}
 
 	// 项目级别可见范围：
@@ -287,6 +249,7 @@ func buildOrganizationScopeConditions(
 		VisibleOrgIDs:     []string{},
 		VisibleProjectIDs: []string{},
 		OwnerID:           nil,
+		InManagementMode:  false,
 	}
 
 	// 获取组织下的所有项目ID
@@ -380,6 +343,7 @@ func buildPlatformScopeConditions(
 		VisibleOrgIDs:     []string{},
 		VisibleProjectIDs: []string{},
 		OwnerID:           nil,
+		InManagementMode:  false,
 	}
 	_ = ctx
 
@@ -526,7 +490,8 @@ func buildManagementModeStatisticsScopeConditions(
 		IncludePlatform:   false, // 统计不包含平台级模型
 		VisibleOrgIDs:     []string{},
 		VisibleProjectIDs: []string{},
-		OwnerID:           nil, // 管理模式不限制 owner
+		OwnerID:           nil,  // 管理模式不限制 owner
+		InManagementMode:  true, // 标记为管理模式
 	}
 
 	switch location {
@@ -599,6 +564,7 @@ func buildProjectStatisticsScopeConditions(
 		VisibleOrgIDs:     []string{},
 		VisibleProjectIDs: []string{},
 		OwnerID:           nil,
+		InManagementMode:  false,
 	}
 
 	// 项目级别统计范围：
@@ -640,6 +606,7 @@ func buildOrganizationStatisticsScopeConditions(
 		VisibleOrgIDs:     []string{},
 		VisibleProjectIDs: []string{},
 		OwnerID:           nil,
+		InManagementMode:  false,
 	}
 
 	// 获取组织下的所有项目ID
@@ -690,6 +657,7 @@ func buildPlatformStatisticsScopeConditions(
 		VisibleOrgIDs:     []string{},
 		VisibleProjectIDs: []string{},
 		OwnerID:           nil,
+		InManagementMode:  false,
 	}
 
 	// 平台级别权限检查

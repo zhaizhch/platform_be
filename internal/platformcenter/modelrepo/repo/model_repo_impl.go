@@ -744,51 +744,122 @@ func (r *modelRepoImpl) applyScopeConditions(
 
 	trace.GetLogger(ctx).Debugw("Applying scope conditions", "scope", scope)
 	trace.GetLogger(ctx).
-		Infof("Scope conditions details: IncludePlatform=%v, VisibleOrgIDs=%v, VisibleProjectIDs=%v, OwnerID=%v",
-			scope.IncludePlatform, scope.VisibleOrgIDs, scope.VisibleProjectIDs, scope.OwnerID)
+		Infof("Scope conditions details: IncludePlatform=%v, VisibleOrgIDs=%v, VisibleProjectIDs=%v, OwnerID=%v, InManagementMode=%v",
+			scope.IncludePlatform, scope.VisibleOrgIDs, scope.VisibleProjectIDs, scope.OwnerID, scope.InManagementMode)
 
-	// 构建不同的查询条件
+	// 根据是否为管理模式，调用不同的处理函数
+	if scope.InManagementMode {
+		return r.applyManagementModeScopeConditions(ctx, query, scope)
+	}
+	return r.applyNormalModeScopeConditions(ctx, query, scope)
+}
+
+// applyManagementModeScopeConditions 应用管理模式下的可见范围条件
+// 管理模式特点：
+// 1. 私人模型只显示在有管理权限的项目中（通过 VisibleProjectIDs 过滤）
+// 2. 不使用 organization_id 来过滤私人模型，因为组织下可能有非可管理项目
+func (r *modelRepoImpl) applyManagementModeScopeConditions(
+	ctx context.Context,
+	query *gorm.DB,
+	scope *types.ScopeConditions,
+) *gorm.DB {
 	var conditions []string
 	var args []interface{}
 
-	// 1. 平台级共享模型查询条件 (queryPlatform)
+	// 1. 平台级共享模型查询条件
 	if scope.IncludePlatform {
-		// 平台级模型：ownertype为平台级共享，且organization_id和project_id都为空
 		conditions = append(conditions, "(owner_type = ? AND organization_id IS NULL AND project_id IS NULL)")
 		args = append(args, int32(types.OwnerTypePlatform))
 	}
 
-	// 2. 组织级共享模型查询条件 (queryOrganization)
+	// 2. 组织级共享模型查询条件
+	// 如果有VisibleOrgIDs，则添加org id符合条件的org level的共享模型
 	if len(scope.VisibleOrgIDs) > 0 {
-		// 组织级模型：ownertype为组织共享，且organization_id在可见列表中
 		conditions = append(conditions, "(owner_type = ? AND organization_id IN ?)")
 		args = append(args, int32(types.OwnerTypeOrganization), scope.VisibleOrgIDs)
 	}
 
-	// 3. 项目级共享模型查询条件 (queryProject)
+	// 3. 项目级共享模型和私人模型查询条件
+	// 如果有VisibleProjectIDs，则添加project id符合条件的project level和私人模型
 	if len(scope.VisibleProjectIDs) > 0 {
-		// 项目级模型：ownertype为项目共享，且project_id在可见列表中
-		conditions = append(conditions, "(owner_type = ? AND project_id IN ?)")
-		args = append(args, int32(types.OwnerTypeProject), scope.VisibleProjectIDs)
+		var projectConditions []string
+		var projectArgs []interface{}
+
+		// 3.1 项目级共享模型
+		projectConditions = append(projectConditions, "(owner_type = ? AND project_id IN ?)")
+		projectArgs = append(projectArgs, int32(types.OwnerTypeProject), scope.VisibleProjectIDs)
+
+		// 3.2 私人模型：所有用户的私人模型都只显示在有管理权限的项目中
+		projectConditions = append(projectConditions, "(owner_type = ? AND project_id IN ?)")
+		projectArgs = append(projectArgs, int32(types.OwnerTypeUser), scope.VisibleProjectIDs)
+
+		// 合并项目级条件（项目共享模型 OR 私人模型）
+		projectCondition := "(" + strings.Join(projectConditions, " OR ") + ")"
+		conditions = append(conditions, projectCondition)
+		args = append(args, projectArgs...)
 	}
 
-	// 4. 私人模型查询条件 (queryPersonal)
-	// 只有当有可见的项目或组织时，才添加私人模型查询条件
-	if len(scope.VisibleProjectIDs) > 0 || len(scope.VisibleOrgIDs) > 0 {
-		personalCondition := "(owner_type = ?"
-		personalArgs := []interface{}{int32(types.OwnerTypeUser)}
+	// 应用查询条件
+	return r.applyConditionsToQuery(ctx, query, conditions, args)
+}
 
-		// 添加项目ID条件
-		if len(scope.VisibleProjectIDs) > 0 {
-			personalCondition += " AND project_id IN ?"
-			personalArgs = append(personalArgs, scope.VisibleProjectIDs)
+// applyNormalModeScopeConditions 应用非管理模式下的可见范围条件
+// 非管理模式特点：
+// 1. 私人模型可以通过 VisibleProjectIDs 或 VisibleOrgIDs 过滤
+// 2. 可能有 OwnerID 限制（只显示当前用户的模型）
+func (r *modelRepoImpl) applyNormalModeScopeConditions(
+	ctx context.Context,
+	query *gorm.DB,
+	scope *types.ScopeConditions,
+) *gorm.DB {
+	var conditions []string
+	var args []interface{}
+
+	// 1. 平台级共享模型查询条件
+	if scope.IncludePlatform {
+		conditions = append(conditions, "(owner_type = ? AND organization_id IS NULL AND project_id IS NULL)")
+		args = append(args, int32(types.OwnerTypePlatform))
+	}
+
+	// 2. 组织级共享模型查询条件
+	// 如果有VisibleOrgIDs，则添加org id符合条件的org level的共享模型
+	if len(scope.VisibleOrgIDs) > 0 {
+		conditions = append(conditions, "(owner_type = ? AND organization_id IN ?)")
+		args = append(args, int32(types.OwnerTypeOrganization), scope.VisibleOrgIDs)
+	}
+
+	// 3. 项目级共享模型和私人模型查询条件
+	// 如果有VisibleProjectIDs，则添加project id符合条件的project level和私人模型
+	if len(scope.VisibleProjectIDs) > 0 {
+		var projectConditions []string
+		var projectArgs []interface{}
+
+		// 3.1 项目级共享模型
+		projectConditions = append(projectConditions, "(owner_type = ? AND project_id IN ?)")
+		projectArgs = append(projectArgs, int32(types.OwnerTypeProject), scope.VisibleProjectIDs)
+
+		// 3.2 私人模型：显示在可见项目中的私人模型（可能有owner限制）
+		personalCondition := "(owner_type = ? AND project_id IN ?"
+		personalArgs := []interface{}{int32(types.OwnerTypeUser), scope.VisibleProjectIDs}
+
+		// 如果有OwnerID限制，添加owner_id条件
+		if scope.OwnerID != nil {
+			personalCondition += " AND owner_id = ?"
+			personalArgs = append(personalArgs, *scope.OwnerID)
 		}
 
-		// 添加组织ID条件
-		if len(scope.VisibleOrgIDs) > 0 {
-			personalCondition += " AND organization_id IN ?"
-			personalArgs = append(personalArgs, scope.VisibleOrgIDs)
-		}
+		personalCondition += ")"
+		projectConditions = append(projectConditions, personalCondition)
+		projectArgs = append(projectArgs, personalArgs...)
+
+		// 合并项目级条件（项目共享模型 OR 私人模型）
+		projectCondition := "(" + strings.Join(projectConditions, " OR ") + ")"
+		conditions = append(conditions, projectCondition)
+		args = append(args, projectArgs...)
+	} else if len(scope.VisibleOrgIDs) > 0 {
+		// 如果没有VisibleProjectIDs但有VisibleOrgIDs，可以显示组织下的私人模型
+		personalCondition := "(owner_type = ? AND organization_id IN ?"
+		personalArgs := []interface{}{int32(types.OwnerTypeUser), scope.VisibleOrgIDs}
 
 		// 如果有OwnerID限制，添加owner_id条件
 		if scope.OwnerID != nil {
@@ -801,7 +872,17 @@ func (r *modelRepoImpl) applyScopeConditions(
 		args = append(args, personalArgs...)
 	}
 
-	// 如果有任何条件，使用OR连接所有条件
+	// 应用查询条件
+	return r.applyConditionsToQuery(ctx, query, conditions, args)
+}
+
+// applyConditionsToQuery 将条件应用到查询中
+func (r *modelRepoImpl) applyConditionsToQuery(
+	ctx context.Context,
+	query *gorm.DB,
+	conditions []string,
+	args []interface{},
+) *gorm.DB {
 	if len(conditions) > 0 {
 		whereClause := "(" + strings.Join(conditions, " OR ") + ")"
 		trace.GetLogger(ctx).Infof("Final scope conditions: %s, args: %v", whereClause, args)
@@ -810,7 +891,6 @@ func (r *modelRepoImpl) applyScopeConditions(
 		trace.GetLogger(ctx).Warnw("No scope conditions applied - this may cause issues")
 		// 不要返回nil，而是返回原始query，让后续的filter conditions处理
 	}
-
 	return query
 }
 
