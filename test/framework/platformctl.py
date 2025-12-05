@@ -7,7 +7,7 @@ from . import process
 from . import instance
 from . import expose as exp
 
-class PlatformctlCLI(instance.Instance, instance.Startable):
+class PlatformctlCLI(instance.Instance):
     """ The platformctl CLI instance """
 
     def __init__(self, inst_meta, ctx):
