@@ -16,6 +16,7 @@ import (
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	qmpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
+	set "github.com/deckarep/golang-set/v2"
 	"github.com/pkg/errors"
 	"go.uber.org/zap"
 	"k8s.io/apimachinery/pkg/util/wait"
@@ -92,8 +93,13 @@ func (sch *scheduler) Run(stopCh <-chan struct{}) {
 }
 
 func (sch *scheduler) mainLoop() {
-	// 获取每个queue的top 1 op
-	ops := sch.pickQueueTops()
+	sch.sched(domain.PriorityHigh, nil)
+	sch.sched(domain.PriorityMedium, nil)
+	sch.sched(domain.PriorityLow, nil)
+}
+
+func (sch *scheduler) sched(priority domain.JobPriority, filterQueues set.Set[types.QueueID]) {
+	ops := sch.pickOps(priority, filterQueues)
 	if len(ops) == 0 {
 		return
 	}
@@ -101,35 +107,11 @@ func (sch *scheduler) mainLoop() {
 	// 按op所属队列的属性排序
 	sch.sortOps(ops)
 
-	// 记一下op的jobID，用于反查
-	m := make(map[types.JobID]*operation)
-	for _, op := range ops {
-		m[op.job.ID] = op
-	}
+	passedQueues := sch.schedOps(ops)
 
-	detailList := make([]*pbcommon.JobQuotaRequestDetail, len(ops))
-	for i, op := range ops {
-		detailList[i] = convert.JobQuotaRequest(&op.op.Spec.JobQuotaRequestDetail)
-	}
-	resp, err := sch.qmClient.PutJobQuota(context.Background(), &qmpb.JobQuotaRequest{
-		JobQuotaDetailList: detailList,
-	})
-	if err != nil {
-		zap.S().Errorf("scheduler.PutJobQuota failed: %v", err)
-		return
-	}
-	for _, item := range resp.Items {
-		jobID, err := types.ParseUUID(item.JobId)
-		if err != nil {
-			zap.S().Errorf("scheduler.ParseUUID %s failed: %v", item.JobId, err)
-			continue
-		}
-		op, ok := m[jobID]
-		if !ok {
-			zap.S().Errorf("scheduler.m[jobID] %s failed: jobID not found", jobID)
-			continue
-		}
-		sch.handleQuotaResp(op, item.Result) // 目前item.Message对jm没有用
+	// 若存在调度成功的队列，继续对这些队列进行调度
+	if passedQueues.Cardinality() > 0 {
+		sch.sched(priority, passedQueues)
 	}
 }
 
@@ -156,30 +138,78 @@ func (sch *scheduler) sortOps(ops []*operation) {
 	})
 }
 
-func (sch *scheduler) handleQuotaResp(op *operation, result qmpb.Result) {
+// schedOps 对操作列表进行调度
+// 返回值passedQueues中的queue，表示该队列的下一个操作需要立即进行调度
+func (sch *scheduler) schedOps(ops []*operation) (passedQueues set.Set[types.QueueID]) {
+	passedQueues = set.NewSet[types.QueueID]()
+
+	// 记一下op的jobID，用于反查
+	m := make(map[types.JobID]*operation)
+	for _, op := range ops {
+		m[op.job.ID] = op
+	}
+
+	detailList := make([]*pbcommon.JobQuotaRequestDetail, len(ops))
+	for i, op := range ops {
+		detailList[i] = convert.JobQuotaRequest(&op.op.Spec.JobQuotaRequestDetail)
+	}
+	resp, err := sch.qmClient.PutJobQuota(context.Background(), &qmpb.JobQuotaRequest{
+		JobQuotaDetailList: detailList,
+	})
+	if err != nil {
+		zap.S().Errorf("scheduler.PutJobQuota failed: %v", err)
+		return passedQueues
+	}
+	for _, item := range resp.Items {
+		jobID, err := types.ParseUUID(item.JobId)
+		if err != nil {
+			zap.S().Errorf("scheduler.ParseUUID %s failed: %v", item.JobId, err)
+			continue
+		}
+		op, ok := m[jobID]
+		if !ok {
+			zap.S().Errorf("scheduler.m[jobID] %s failed: jobID not found", jobID)
+			continue
+		}
+		passed := sch.handleQuotaResp(op, item.Result) // 目前item.Message对jm没有用
+		if passed {
+			passedQueues.Add(op.queue.id)
+		}
+	}
+
+	return passedQueues
+}
+
+func (sch *scheduler) handleQuotaResp(op *operation, result qmpb.Result) (pass bool) {
 	switch result {
 	case qmpb.Result_FAILED:
 		zap.S().Infof("scheduler.PutJobQuota denied for %s", op.op)
 	case qmpb.Result_PRECHECK_FAILED:
 		op.pendingForever = true
+		pass = true
 		zap.S().Infof("scheduler.PutJobQuota preCheck failed for %s", op.op)
 	case qmpb.Result_SUCCESS:
 		op.op.Status.PassSched = true
 		op.op.Requeue()
 		op.done()
+		pass = true
 	}
+	return pass
 }
 
-func (sch *scheduler) pickQueueTops() []*operation {
+func (sch *scheduler) pickOps(priority domain.JobPriority, filterQueues set.Set[types.QueueID]) []*operation {
 	sch.lock.Lock()
 	defer sch.lock.Unlock()
 
 	ops := []*operation{}
 	for _, q := range sch.queueMap {
-		op := q.pickTop()
-		if op != nil {
-			ops = append(ops, op)
+		if filterQueues != nil {
+			// 过滤一下
+			if !filterQueues.Contains(q.id) {
+				continue
+			}
 		}
+		ops = append(ops, q.pickQueueOps(priority)...)
 	}
 
 	return ops
@@ -299,26 +329,53 @@ func newQueue(id types.UUID, q *api.QueueInfo) *queue {
 	return queue
 }
 
-func (q *queue) pickTop() *operation {
-	// 按优先级高中低的顺序遍历list
-	for _, p := range orderedPriorities {
-		l := q.listMap[p]
-
-		// 遍历
-		for cur := l.Front(); cur != nil; {
-			op := cur.Value.(*operation)
-			cur = cur.Next() // 先执行本行，否则会被op.done()影响
-
-			// 废弃的op直接出列
-			if op.op.Status.Phase == domain.OperationPhaseObsolete {
-				op.done()
-				continue
+func (q *queue) pickQueueOps(priority domain.JobPriority) (ops []*operation) {
+	switch priority {
+	case domain.PriorityHigh:
+		highOps := q.pickListOps(q.listMap[domain.PriorityHigh], func(op *operation) (picked bool, continued bool) {
+			if op.op.IsCompleteOp() {
+				return true, true
 			}
-			// 当op不是永久pending时，返回；若是，跳过
-			if !op.pendingForever {
-				return op
-			}
+			return true, false
+		})
+		return highOps
+	case domain.PriorityMedium:
+		mediumOps := q.pickListOps(q.listMap[domain.PriorityMedium], func(_ *operation) (picked bool, continued bool) {
+			return true, false
+		})
+		return mediumOps
+	case domain.PriorityLow:
+		lowOps := q.pickListOps(q.listMap[domain.PriorityLow], func(_ *operation) (picked bool, continued bool) {
+			return true, false
+		})
+		return lowOps
+	default:
+		panic("unsupported job priority")
+	}
+}
+
+func (q *queue) pickListOps(l *list.List, f func(op *operation) (picked, continued bool)) (ops []*operation) {
+	for cur := l.Front(); cur != nil; {
+		op := cur.Value.(*operation)
+		cur = cur.Next() // 先执行本行，否则会被op.done()影响
+
+		// 废弃的op直接出列
+		if op.op.Status.Phase == domain.OperationPhaseObsolete {
+			op.done()
+			continue
+		}
+		// 当op是永久pending时，跳过
+		if op.pendingForever {
+			continue
+		}
+		picked, continued := f(op)
+		if picked {
+			ops = append(ops, op)
+		}
+		if !continued {
+			break
 		}
 	}
-	return nil
+
+	return ops
 }
