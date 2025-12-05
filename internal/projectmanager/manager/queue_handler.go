@@ -167,7 +167,18 @@ func (m *PMCManager) AddQueueMembers(ctx context.Context, request *pbcenter.Mana
 
 	failedUserIDs := make([]int64, 0, len(request.MemberList))
 	containUserErr := false
+	orgUnit := &internalapi.OrgUnit{
+		Type: types.QueueLevel,
+		ID:   queueID,
+	}
 	for _, member := range request.MemberList {
+		containUserErr, err = m.validateBeforeAddMember(orgUnit, addMemberParam.AncestorOrgUnits[0], member.UserId)
+		if err != nil {
+			logger.Errorf("failed to validate before add member: %v", err)
+			failedUserIDs = append(failedUserIDs, member.UserId)
+			continue
+		}
+
 		// convert to role name based on the user is privileged or not
 		roleID := apicommon.RoleIDMap[apicommon.QueueUser]
 		if member.IsPrivilegedUser {
@@ -195,30 +206,8 @@ func (m *PMCManager) AddQueueMembers(ctx context.Context, request *pbcenter.Mana
 	}
 
 	if len(failedUserIDs) > 0 {
-		// failed to add some queue members
-		if len(failedUserIDs) != len(request.MemberList) {
-			if containUserErr {
-				return nil, errorrpc.NewRPCError(
-					codes.FailAddSomeMembers,
-					fmt.Sprintf(
-						"failed to add following users %v: some user(s) already exist in the queue with different roles,"+
-							"or users are not active in project or organization.",
-						failedUserIDs,
-					),
-				)
-			}
-			return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
-				fmt.Sprintf("failed to add following users %v due to failed DB operation",
-					failedUserIDs))
-		}
-		// failed to add all queue members
-		if containUserErr {
-			return nil, errorrpc.NewRPCError(codes.FailAddAllMembers,
-				"failed to add all users: some user(s) already exist in the queue with different roles,"+
-					"or users are not active in project or organization.")
-		}
-		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
-			"failed to add all users due to failed DB operation")
+		return nil, generateErrorForBatchUserOperations(len(request.MemberList), failedUserIDs, containUserErr,
+			apicommon.AddMemberOperation)
 	}
 	return &pbcommon.SuccessResponse{}, nil
 }
@@ -259,28 +248,8 @@ func (m *PMCManager) RemoveQueueMembers(ctx context.Context, request *pbcenter.M
 		}
 	}
 	if len(failedUserIDs) > 0 {
-		// failed to remove some queue members
-		if len(failedUserIDs) != len(request.MemberList) {
-			if containUserErr {
-				return nil, errorrpc.NewRPCError(
-					codes.FailRemoveSomeMembers,
-					fmt.Sprintf(
-						"failed to remove following users %v: some user(s) does not exist in the queue or cannot be removed",
-						failedUserIDs,
-					),
-				)
-			}
-			return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
-				fmt.Sprintf("failed to remove following users %v due to failed DB operation",
-					failedUserIDs))
-		}
-		// failed to remove all queue members
-		if containUserErr {
-			return nil, errorrpc.NewRPCError(codes.FailRemoveAllMembers,
-				"failed to remove all users: some or all user(s) does not exist in the queue or cannot be removed")
-		}
-		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
-			"failed to remove all users due to failed DB operation")
+		return nil, generateErrorForBatchUserOperations(len(request.MemberList), failedUserIDs, containUserErr,
+			apicommon.RemoveMemberOperation)
 	}
 
 	return &pbcommon.SuccessResponse{}, nil

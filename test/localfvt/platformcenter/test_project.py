@@ -588,6 +588,14 @@ class TestProjectManager:
         print("✅验证不可将service user添加到组织中成功")
 
 
+        print("✅验证当用户在上层组织中仅有报表分析员角色时，不能够添加到项目中")
+        organizationID="a1b2c3d4-e5f6-4890-abcd-ef1234567890"
+        status, res_body = add_member_in_orgunit(ctx,header_admin,"organization",organizationID,11,[5],0,0)
+        assert status == 200
+        projectID="b2c3d4e5-f6a7-4891-bcde-f23456789012"
+        status, res_body = add_member_in_orgunit(ctx,header_admin,"project",projectID,11,[7],0,0)
+        assert status==400
+
 
     @pytest.mark.smoke
     def test_pm_failover(self, ctx, platform_auth_headers):
