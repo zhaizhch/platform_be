@@ -43,10 +43,11 @@ spec:
       annotations:
         ray.io/overwrite-container-cmd: "true"
     spec:
-      rayVersion: "2.48.0"
+      rayVersion: "2.51.1"
       headGroupSpec:
         rayStartParams:
           dashboard-host: "0.0.0.0"
+          block: "false"
         template:
           metadata:
             labels:
@@ -68,14 +69,8 @@ spec:
             containers:
               - name: ray-head
                 image: {{.runtime_image}}
-                command: ["/bin/bash", "-c"]
-                args:
-                  - >
-                    ulimit -n 65536;
-                    $KUBERAY_GEN_RAY_START_CMD &
-
-                    sh -c "$KUBERAY_GEN_WAIT_FOR_RAY_NODES_CMDS";
-                    /opt/uci/ai-platform/launcher/dlserv.sh
+                command: ["/bin/bash", "-lc", "--"]
+                args: ["ulimit -n 65536; $KUBERAY_GEN_RAY_START_CMD; /opt/uci/ai-platform/launcher/dlserv.sh"]
                 env:
                   - name: GLOO_SOCKET_IFNAME
                     value: eth0
