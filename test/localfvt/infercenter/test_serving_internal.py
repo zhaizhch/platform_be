@@ -335,7 +335,7 @@ class TestServingInternalManager:
         )
         response = rpc_client.ListInferenceServiceByOpenai(request)
         assert type(response).__name__ == 'ListInferenceServiceByOpenaiResponse', str(response)
-        assert len(response.data) == 1, f"管理员查询推理服务列表失败: {response}"
+        assert len(response.data) == 1, f"查询推理服务列表失败: {response}"
 
         # 简略模式去重，按组织查看，
         org_headers = get_request_header(organization=organization)
@@ -351,7 +351,7 @@ class TestServingInternalManager:
         )
         response = rpc_client.ListInferenceServiceByOpenai(request)
         assert type(response).__name__ == 'ListInferenceServiceByOpenaiResponse', str(response)
-        assert len(response.data) == 1, f"管理员查询推理服务列表失败: {response}"
+        assert len(response.data) == 1, f"查询推理服务列表失败: {response}"
 
         # 详情模式不去重，返回全部数据，按组织查看
         org_headers = get_request_header(organization=organization)
@@ -368,7 +368,48 @@ class TestServingInternalManager:
         )
         response = rpc_client.ListInferenceServiceByOpenai(request)
         assert type(response).__name__ == 'ListInferenceServiceByOpenaiResponse', str(response)
-        assert len(response.data) == 2, f"管理员查询推理服务列表失败: {response}"
+        assert len(response.data) == 2, f"查询推理服务列表失败: {response}"
+
+        # 按照平台查看
+        request = serving_pb2.ListInferenceServiceByOpenaiRequest(
+            header=header_pb2.Header(
+                token=platform_auth_headers["testuser-5"]['Authorization'],
+                user=header_pb2.User(id=7),
+            ),
+            details_mode=True,
+        )
+        response = rpc_client.ListInferenceServiceByOpenai(request)
+        assert type(response).__name__ == 'ListInferenceServiceByOpenaiResponse', str(response)
+        assert len(response.data) == 3, f"查询推理服务列表失败: {request}\n{response}"
+        assert response.data[0].model != None, f"查询推理服务列表失败: {request}\n{response}"
+        assert response.data[1].model != None, f"查询推理服务列表失败: {request}\n{response}"
+        assert response.data[2].model != None, f"查询推理服务列表失败: {request}\n{response}"
+
+        # 按照平台查看LLM
+        request = serving_pb2.ListInferenceServiceByOpenaiRequest(
+            header=header_pb2.Header(
+                token=platform_auth_headers["testuser-5"]['Authorization'],
+                user=header_pb2.User(id=7),
+            ),
+            details_mode=True,
+            model_type=[1],
+        )
+        response = rpc_client.ListInferenceServiceByOpenai(request)
+        assert type(response).__name__ == 'ListInferenceServiceByOpenaiResponse', str(response)
+        assert len(response.data) == 3, f"查询推理服务列表失败: {request}\n{response}"
+
+        # 按照平台查看EMBEDDING
+        request = serving_pb2.ListInferenceServiceByOpenaiRequest(
+            header=header_pb2.Header(
+                token=platform_auth_headers["testuser-5"]['Authorization'],
+                user=header_pb2.User(id=7),
+            ),
+            details_mode=True,
+            model_type=[2],
+        )
+        response = rpc_client.ListInferenceServiceByOpenai(request)
+        assert type(response).__name__ == 'ListInferenceServiceByOpenaiResponse', str(response)
+        assert len(response.data) == 0, f"查询推理服务列表失败: {request}\n{response}"
 
     @pytest.mark.smoke
     def test_listinferenceservicebyopenai_management(self, ctx, platform_auth_headers, precreated_orgs_and_projects, serving_test_task_template):
@@ -499,8 +540,88 @@ class TestServingInternalManager:
         assert type(response).__name__ == 'ListInferenceServiceByOpenaiResponse', str(response)
         assert len(response.data) == 1, f"管理员查询推理服务列表失败: {request}\n{response}"
         assert response.data[0].model != None, f"管理员查询推理服务列表失败: {request}\n{response}"
-        print(request)
-        print(response)
+
+        # 按照平台查看LLM
+        request = serving_pb2.ListInferenceServiceByOpenaiRequest(
+            header=header_pb2.Header(
+                token=platform_auth_headers["testuser-5"]['Authorization'],
+                user=header_pb2.User(id=7),
+                context=header_pb2.Context(
+                    in_management_mode=True,
+                ),
+            ),
+            details_mode=True,
+            model_type=[1],
+        )
+        response = rpc_client.ListInferenceServiceByOpenai(request)
+        assert type(response).__name__ == 'ListInferenceServiceByOpenaiResponse', str(response)
+        assert len(response.data) == 1, f"管理员查询推理服务列表失败: {request}\n{response}"
+        assert response.data[0].model != None, f"管理员查询推理服务列表失败: {request}\n{response}"
+
+        # 按照平台查看EMBEDDING
+        request = serving_pb2.ListInferenceServiceByOpenaiRequest(
+            header=header_pb2.Header(
+                token=platform_auth_headers["testuser-5"]['Authorization'],
+                user=header_pb2.User(id=7),
+                context=header_pb2.Context(
+                    in_management_mode=True,
+                ),
+            ),
+            details_mode=True,
+            model_type=[2],
+        )
+        response = rpc_client.ListInferenceServiceByOpenai(request)
+        assert type(response).__name__ == 'ListInferenceServiceByOpenaiResponse', str(response)
+        assert len(response.data) == 0, f"管理员查询推理服务列表失败: {request}\n{response}"
+
+        # 管理员按照平台查看
+        request = serving_pb2.ListInferenceServiceByOpenaiRequest(
+            header=header_pb2.Header(
+                token=platform_auth_headers["admin"]['Authorization'],
+                user=header_pb2.User(id=7),
+                context=header_pb2.Context(
+                    in_management_mode=True,
+                ),
+            ),
+            details_mode=True,
+        )
+        response = rpc_client.ListInferenceServiceByOpenai(request)
+        assert type(response).__name__ == 'ListInferenceServiceByOpenaiResponse', str(response)
+        assert len(response.data) == 3, f"管理员查询推理服务列表失败: {request}\n{response}"
+        assert response.data[0].model != None, f"管理员查询推理服务列表失败: {request}\n{response}"
+
+        # 管理员按照平台查看LLM
+        request = serving_pb2.ListInferenceServiceByOpenaiRequest(
+            header=header_pb2.Header(
+                token=platform_auth_headers["admin"]['Authorization'],
+                user=header_pb2.User(id=7),
+                context=header_pb2.Context(
+                    in_management_mode=True,
+                ),
+            ),
+            details_mode=True,
+            model_type=[1],
+        )
+        response = rpc_client.ListInferenceServiceByOpenai(request)
+        assert type(response).__name__ == 'ListInferenceServiceByOpenaiResponse', str(response)
+        assert len(response.data) == 3, f"管理员查询推理服务列表失败: {request}\n{response}"
+        assert response.data[0].model != None, f"管理员查询推理服务列表失败: {request}\n{response}"
+
+        # 管理员按照平台查看EMBEDDING
+        request = serving_pb2.ListInferenceServiceByOpenaiRequest(
+            header=header_pb2.Header(
+                token=platform_auth_headers["admin"]['Authorization'],
+                user=header_pb2.User(id=7),
+                context=header_pb2.Context(
+                    in_management_mode=True,
+                ),
+            ),
+            details_mode=True,
+            model_type=[2],
+        )
+        response = rpc_client.ListInferenceServiceByOpenai(request)
+        assert type(response).__name__ == 'ListInferenceServiceByOpenaiResponse', str(response)
+        assert len(response.data) == 0, f"管理员查询推理服务列表失败: {request}\n{response}"
 
     @pytest.mark.smoke
     def test_infer_service_permission_verify(self, ctx, platform_auth_headers, precreated_orgs_and_projects, serving_test_task_template):
