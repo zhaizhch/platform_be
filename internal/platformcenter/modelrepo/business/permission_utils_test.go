@@ -1397,9 +1397,6 @@ func TestBuildManagementModeScopeConditions(t *testing.T) {
 
 	tests := []struct {
 		name               string
-		location           types.Location
-		orgID              types.UUID
-		projectID          types.UUID
 		adminScope         *mockAdminScope
 		resolveAdminErr    error
 		isPlatformAdmin    bool
@@ -1409,77 +1406,7 @@ func TestBuildManagementModeScopeConditions(t *testing.T) {
 		expectedErrorMsg   string
 	}{
 		{
-			name:      "项目级别_有项目管理员权限_应该包含项目和平台级",
-			location:  types.ProjectLevel,
-			orgID:     orgID,
-			projectID: projectID,
-			adminScope: func() *mockAdminScope {
-				scope := newMockAdminScope()
-				scope.projectIDs[projectID] = struct{}{}
-				return scope
-			}(),
-			expectedScope: &types.ScopeConditions{
-				IncludePlatform:   true,
-				VisibleOrgIDs:     []string{orgID.String()},
-				VisibleProjectIDs: []string{projectID.String()},
-				OwnerID:           nil,
-			},
-			expectedError: false,
-		},
-		{
-			name:       "项目级别_没有项目管理员权限_应该返回空范围",
-			location:   types.ProjectLevel,
-			orgID:      orgID,
-			projectID:  projectID,
-			adminScope: newMockAdminScope(), // 没有项目权限
-			expectedScope: &types.ScopeConditions{
-				IncludePlatform:   false,
-				VisibleOrgIDs:     []string{},
-				VisibleProjectIDs: []string{},
-				OwnerID:           nil,
-			},
-			expectedError: false,
-		},
-		{
-			name:      "组织级别_有组织管理员权限_应该包含组织和其下项目",
-			location:  types.OrganizationLevel,
-			orgID:     orgID,
-			projectID: types.UUID{},
-			adminScope: func() *mockAdminScope {
-				scope := newMockAdminScope()
-				scope.organizationIDs[orgID] = struct{}{}
-				scope.projectsByOrg[orgID] = []types.UUID{projectID, projectID2}
-				scope.projectIDs[projectID] = struct{}{}
-				scope.projectIDs[projectID2] = struct{}{}
-				return scope
-			}(),
-			expectedScope: &types.ScopeConditions{
-				IncludePlatform:   true,
-				VisibleOrgIDs:     []string{orgID.String()},
-				VisibleProjectIDs: []string{projectID.String(), projectID2.String()},
-				OwnerID:           nil,
-			},
-			expectedError: false,
-		},
-		{
-			name:       "组织级别_没有组织管理员权限_应该返回空范围",
-			location:   types.OrganizationLevel,
-			orgID:      orgID,
-			projectID:  types.UUID{},
-			adminScope: newMockAdminScope(), // 没有组织权限
-			expectedScope: &types.ScopeConditions{
-				IncludePlatform:   false,
-				VisibleOrgIDs:     []string{},
-				VisibleProjectIDs: []string{},
-				OwnerID:           nil,
-			},
-			expectedError: false,
-		},
-		{
-			name:      "平台级别_是平台管理员_应该包含平台级和所有管理范围",
-			location:  types.PlatformLevel,
-			orgID:     types.UUID{},
-			projectID: types.UUID{},
+			name: "有管理权限的组织和项目_是平台管理员_应该包含平台级和所有管理范围",
 			adminScope: func() *mockAdminScope {
 				scope := newMockAdminScope()
 				scope.organizationIDs[orgID] = struct{}{}
@@ -1494,14 +1421,12 @@ func TestBuildManagementModeScopeConditions(t *testing.T) {
 				VisibleOrgIDs:     []string{orgID.String(), orgID2.String()},
 				VisibleProjectIDs: []string{projectID.String(), projectID2.String()},
 				OwnerID:           nil,
+				InManagementMode:  true,
 			},
 			expectedError: false,
 		},
 		{
-			name:      "平台级别_不是平台管理员_应该只包含管理范围",
-			location:  types.PlatformLevel,
-			orgID:     types.UUID{},
-			projectID: types.UUID{},
+			name: "有管理权限的组织和项目_不是平台管理员_应该只包含管理范围不包含平台级",
 			adminScope: func() *mockAdminScope {
 				scope := newMockAdminScope()
 				scope.organizationIDs[orgID] = struct{}{}
@@ -1510,18 +1435,28 @@ func TestBuildManagementModeScopeConditions(t *testing.T) {
 			}(),
 			isPlatformAdmin: false,
 			expectedScope: &types.ScopeConditions{
-				IncludePlatform:   true, // 平台级别默认包含平台级
+				IncludePlatform:   false,
 				VisibleOrgIDs:     []string{orgID.String()},
 				VisibleProjectIDs: []string{projectID.String()},
 				OwnerID:           nil,
+				InManagementMode:  true,
 			},
 			expectedError: false,
 		},
 		{
-			name:               "平台级别_检查平台管理员权限失败_应该返回错误",
-			location:           types.PlatformLevel,
-			orgID:              types.UUID{},
-			projectID:          types.UUID{},
+			name:       "没有管理权限_应该返回空范围",
+			adminScope: newMockAdminScope(), // 没有管理权限
+			expectedScope: &types.ScopeConditions{
+				IncludePlatform:   false,
+				VisibleOrgIDs:     []string{},
+				VisibleProjectIDs: []string{},
+				OwnerID:           nil,
+				InManagementMode:  true,
+			},
+			expectedError: false,
+		},
+		{
+			name:               "检查平台管理员权限失败_应该返回错误",
 			adminScope:         newMockAdminScope(),
 			isPlatformAdminErr: commonerrors.NewRPCErrorf(codes.FailOnDBOperations, "database error"),
 			expectedError:      true,
@@ -1529,9 +1464,6 @@ func TestBuildManagementModeScopeConditions(t *testing.T) {
 		},
 		{
 			name:             "ResolveAdminScope失败_应该返回错误",
-			location:         types.ProjectLevel,
-			orgID:            orgID,
-			projectID:        projectID,
 			adminScope:       nil,
 			resolveAdminErr:  commonerrors.NewRPCErrorf(codes.FailOnDBOperations, "database error"),
 			expectedError:    true,
@@ -1539,21 +1471,9 @@ func TestBuildManagementModeScopeConditions(t *testing.T) {
 		},
 		{
 			name:             "authClient为nil_应该返回错误",
-			location:         types.ProjectLevel,
-			orgID:            orgID,
-			projectID:        projectID,
 			adminScope:       nil,
 			expectedError:    true,
 			expectedErrorMsg: "auth client is not configured",
-		},
-		{
-			name:             "未知的Location_应该返回错误",
-			location:         types.Location("unknown"),
-			orgID:            orgID,
-			projectID:        projectID,
-			adminScope:       newMockAdminScope(),
-			expectedError:    true,
-			expectedErrorMsg: "unknown location",
 		},
 	}
 
@@ -1571,10 +1491,7 @@ func TestBuildManagementModeScopeConditions(t *testing.T) {
 
 			result, err := buildManagementModeScopeConditions(
 				ctx,
-				tt.location,
 				userID,
-				tt.orgID,
-				tt.projectID,
 				authClient,
 			)
 

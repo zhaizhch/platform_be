@@ -1083,14 +1083,22 @@ func (b *modelBusiness) ListModels(ctx context.Context, req *api.ListModelsReque
 		inManagementMode = header.Context.GetInManagementMode()
 	}
 
-	// 确定当前请求的Location级别
-	location := determineLocation(ctx, orgUUID, projectUUID)
-	trace.GetLogger(ctx).Infof("ListModels: location=%s, inManagementMode=%v, userID=%d, orgID=%s, projectID=%s",
-		location, inManagementMode, userID, orgUUID.String(), projectUUID.String())
+	// 第二步：根据权限检查结果构建scope conditions
+	// 管理模式：直接通过 ResolveAdminScope 获取所有有管理权限的组织和项目，不依赖 Location
+	// 非管理模式：需要确定 Location 级别并进行权限检查
+	var scopeConditions *types.ScopeConditions
+	var err error
+	if inManagementMode {
+		// 管理模式：直接通过权限获取组织和项目，不依赖 Location
+		scopeConditions, err = buildManagementModeScopeConditions(ctx, userID, b.authClient)
+	} else {
+		// 非管理模式：确定 Location 级别并进行权限检查
+		location := determineLocation(ctx, orgUUID, projectUUID)
+		trace.GetLogger(ctx).Infof("ListModels: location=%s, inManagementMode=%v, userID=%d, orgID=%s, projectID=%s",
+			location, inManagementMode, userID, orgUUID.String(), projectUUID.String())
 
-	// 第一步：非管理模式需要提前检查权限
-	if !inManagementMode {
-		err := checkListModelPermissionBasedOnLocation(
+		// 非管理模式需要提前检查权限
+		err = checkListModelPermissionBasedOnLocation(
 			ctx,
 			location,
 			userID,
@@ -1105,20 +1113,19 @@ func (b *modelBusiness) ListModels(ctx context.Context, req *api.ListModelsReque
 				err,
 			)
 		}
-	}
 
-	// 第二步：根据权限检查结果构建scope conditions
-	// 管理模式会通过 buildScopeConditions -> buildManagementModeScopeConditions -> ResolveAdminScope 构建
-	scopeConditions, err := buildScopeConditions(
-		ctx,
-		location,
-		inManagementMode,
-		userID,
-		orgUUID,
-		projectUUID,
-		b.db,
-		b.authClient,
-	)
+		// 构建非管理模式的 scope conditions
+		scopeConditions, err = buildScopeConditions(
+			ctx,
+			location,
+			inManagementMode,
+			userID,
+			orgUUID,
+			projectUUID,
+			b.db,
+			b.authClient,
+		)
+	}
 	if err != nil {
 		return nil, commonerrors.NewRPCErrorf(
 			codes.ModelRepoModelListFailed,

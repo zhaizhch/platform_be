@@ -148,9 +148,10 @@ const (
 // 用于表示用户可见的数据范围，包含平台、组织、项目和所有者信息
 type ScopeConditions struct {
 	IncludePlatform   bool     // 是否包含平台级模型
-	VisibleOrgIDs     []string // 可见的组织ID列表
-	VisibleProjectIDs []string // 可见的项目ID列表
+	VisibleOrgIDs     []string // 可见的(管理模式为可管理的)组织ID列表
+	VisibleProjectIDs []string // 可见的(管理模式为可管理的)项目ID列表
 	OwnerID           *int64   // 所有者ID（非管理模式时使用，管理模式时为nil）
+	InManagementMode  bool     // 是否为管理模式（用于区分管理模式和非管理模式的查询逻辑）
 }
 
 // ============================================================================
