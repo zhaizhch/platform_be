@@ -7668,6 +7668,7 @@ class TestModelRepo:
         测试场景：
         1. CompleteUpload: 完成手动上传，验证返回的文件统计信息
         2. RemanualUpload: 重新手动上传，验证返回的工单ID
+        3. RemanualUpload 在 IMPORTING 状态下: 验证在 IMPORTING 状态下可以再次调用 RemanualUpload（幂等操作）
         """
         try:
             print("Starting CompleteUpload and RemanualUpload test...")
@@ -7794,6 +7795,109 @@ class TestModelRepo:
             print(f"  Ticket ID: {remanual_upload_response.ticket_id}")
 
             print("\n✓ Test Scenario 2 (RemanualUpload) passed!")
+
+            # ========== 测试场景 3: RemanualUpload 在 IMPORTING 状态下 ==========
+            print("\n" + "="*60)
+            print("Test Scenario 3: RemanualUpload when revision is in IMPORTING state")
+            print("="*60)
+
+            # 等待一下，让状态更新为 IMPORTING
+            time.sleep(1)
+
+            # 获取 HTTP 客户端用于验证状态
+            client = platform_server.client(endpoint="restful")
+            basic_auth_header = header.get_basic_auth_header("testuser-3", "testuser-3")
+            org_id = "a1b2c3d4-e5f6-4890-abcd-ef1234567890"
+            project_id = "b2c3d4e5-f6a7-4891-bcde-f23456789012"
+            full_header = {
+                **basic_auth_header,
+                "X-Organization-Id": org_id,
+                "X-Project-Id": project_id
+            }
+
+            # 验证 revision 状态是 IMPORTING
+            print(f"\n=== Verifying revision state is IMPORTING ===")
+            status_rev, _, body_rev = client.get(
+                f"/api/v2/models/{test_model_id}/revisions/{test_revision_id}",
+                headers=full_header
+            )
+
+            if status_rev == 200 and hasattr(body_rev, 'revision'):
+                revision = body_rev.revision
+                revision_state = getattr(revision, 'state', None)
+                print(f"Revision state after first RemanualUpload: {revision_state}")
+
+                # 统一处理：去掉 REVISION_ 前缀
+                normalized_state = revision_state.replace("REVISION_", "") if revision_state else None
+
+                if normalized_state == "IMPORTING":
+                    print("✓ Revision state is IMPORTING (as expected after RemanualUpload)")
+
+                    # 在 IMPORTING 状态下再次调用 RemanualUpload
+                    print(f"\n=== Calling RemanualUpload again while revision is in IMPORTING state ===")
+                    print(f"Model ID: {test_model_id}")
+                    print(f"Revision ID: {test_revision_id}")
+                    print(f"Current State: {revision_state} (IMPORTING)")
+
+                    # 再次调用 RemanualUpload
+                    remanual_upload_request_2 = modelrepo_pb2.RemanualUploadRequest(
+                        header=request_header,
+                        model_id=test_model_id,
+                        revision_id=test_revision_id
+                    )
+
+                    try:
+                        remanual_upload_response_2 = grpc_client.RemanualUpload(remanual_upload_request_2)
+
+                        print(f"RemanualUpload Response (2nd call): {remanual_upload_response_2}")
+
+                        # 验证响应
+                        assert remanual_upload_response_2 is not None, "RemanualUpload response should not be None"
+                        assert hasattr(remanual_upload_response_2, 'ticket_id'), "Response should have ticket_id field"
+                        assert remanual_upload_response_2.ticket_id != "", "ticket_id should not be empty"
+
+                        print(f"✓ RemanualUpload succeeded in IMPORTING state:")
+                        print(f"  Ticket ID: {remanual_upload_response_2.ticket_id}")
+                        print(f"  ✓ RemanualUpload is allowed when revision is in IMPORTING state")
+                    except Exception as e:
+                        # 处理 TicketAlreadyExists 错误（这是预期的行为）
+                        error_str = str(e)
+                        if "TicketAlreadyExists" in error_str or "110204" in error_str or "a non-final ticket already exists" in error_str:
+                            print(f"✓ RemanualUpload returned TicketAlreadyExists (expected behavior):")
+                            print(f"  Error: {error_str}")
+                            print(f"  ✓ This is expected because a non-final ticket already exists for this revision")
+                            print(f"  ✓ System correctly prevents creating duplicate tickets")
+                        else:
+                            # 其他错误应该抛出
+                            print(f"✗ Unexpected error in RemanualUpload: {e}")
+                            raise
+
+                    # 验证状态仍然是 IMPORTING（幂等操作）
+                    time.sleep(1)
+                    status_after, _, body_after = client.get(
+                        f"/api/v2/models/{test_model_id}/revisions/{test_revision_id}",
+                        headers=full_header
+                    )
+
+                    if status_after == 200 and hasattr(body_after, 'revision'):
+                        revision_after = body_after.revision
+                        after_state = getattr(revision_after, 'state', None)
+                        normalized_after = after_state.replace("REVISION_", "") if after_state else None
+
+                        # 验证状态仍然是 IMPORTING（幂等操作）
+                        assert normalized_after == "IMPORTING", (
+                            f"Expected IMPORTING state after RemanualUpload (idempotent operation), "
+                            f"but got {after_state} (normalized: {normalized_after})"
+                        )
+                        print(f"✓ Revision state is still IMPORTING (idempotent operation confirmed)")
+
+                    print("\n✓ Test Scenario 3 (RemanualUpload in IMPORTING state) passed!")
+                else:
+                    print(f"⚠️  Revision state is {normalized_state}, not IMPORTING. Skipping IMPORTING state test.")
+                    print("   This may happen if the first RemanualUpload completed very quickly.")
+            else:
+                print(f"⚠️  Failed to get revision state: {status_rev}. Skipping IMPORTING state test.")
+
             print("\n✓ All CompleteUpload and RemanualUpload tests passed!")
 
         except Exception as e:

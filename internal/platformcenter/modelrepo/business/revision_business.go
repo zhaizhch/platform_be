@@ -2274,7 +2274,8 @@ func (b *modelRevisionBusiness) RedownloadRevision(ctx context.Context, req *api
 		)
 	}
 
-	// 检查版本状态
+	// 检查版本状态：不允许 AVAILABLE、IMPORTING 和 DELETING 状态
+	// redownload 只允许从 UNAVAILABLE 状态重新下载
 	if entity.State == string(types.RevisionStateAvailable) {
 		return errors.NewRPCErrorf(
 			codes.ModelRepoRevisionStateInvalid,
@@ -2329,13 +2330,13 @@ func (b *modelRevisionBusiness) RedownloadRevision(ctx context.Context, req *api
 	}
 
 	// 验证模型状态：模型不能是下载中或删除中
-	if modelEntity.State == string(types.RevisionStateImporting) {
+	if modelEntity.State == string(types.ModelStateImporting) {
 		return errors.NewRPCErrorf(
 			codes.ModelRepoRevisionStateInvalid,
 			"model is currently importing, cannot redownload revision",
 		)
 	}
-	if modelEntity.State == string(types.RevisionStateDeleting) {
+	if modelEntity.State == string(types.ModelStateDeleting) {
 		return errors.NewRPCErrorf(
 			codes.ModelRepoRevisionStateInvalid,
 			"model is currently being deleted, cannot redownload revision",
@@ -2510,13 +2511,8 @@ func (b *modelRevisionBusiness) RemanualUpload(
 		return nil, errors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "failed to get model: %v", getModelErr)
 	}
 
-	// 验证模型状态：模型不能是下载中或删除中
-	if modelEntity.State == string(types.ModelStateImporting) {
-		return nil, errors.NewRPCErrorf(
-			codes.ModelRepoRevisionStateInvalid,
-			"model is currently importing, cannot re-upload revision",
-		)
-	}
+	// 验证模型状态：模型不能是删除中
+	// 允许模型在 IMPORTING 状态时 re-manual-upload，因为版本状态更新逻辑已经处理了幂等性
 	if modelEntity.State == string(types.ModelStateDeleting) {
 		return nil, errors.NewRPCErrorf(
 			codes.ModelRepoRevisionStateInvalid,
