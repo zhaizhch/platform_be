@@ -1673,10 +1673,6 @@ func (dm *datasetManager) DeleteScopedDataset(
 
 	logger.Infof("Found %d datasets to process in scope", len(datasets))
 
-	// Define versionIDs outside the loop
-	var versionIDs []types.UUID
-	var versionsArray []*api.DatasetVersion
-
 	// For each dataset, collect all version IDs and delete them using the version manager
 	for _, dataset := range datasets {
 		// Get all versions for this dataset
@@ -1686,19 +1682,22 @@ func (dm *datasetManager) DeleteScopedDataset(
 			continue // Continue with other datasets
 		}
 
+		if len(versions) == 0 {
+			continue
+		}
+
 		// Collect version IDs
+		var versionIDs []types.UUID
+		var versionsArray []*api.DatasetVersion
 		for _, version := range versions {
 			versionIDs = append(versionIDs, version.ID)
 			versionsArray = append(versionsArray, version)
 		}
-	}
 
-	// If there are versions, delete them using the version manager
-	if len(versionIDs) > 0 {
-		logger.Infof("Deleting %d versions", len(versionIDs))
+		logger.Infof("Deleting %d versions for dataset %s", len(versionIDs), dataset.ID)
 
 		// Update all versions to deleting state in a batch
-		if err := dm.versionManager.UpdateVersionsToDeletingState(ctx, versionIDs); err != nil {
+		if err := dm.versionManager.UpdateVersionsToDeletingState(ctx, dataset.ID, versionIDs); err != nil {
 			return err
 		}
 
@@ -1722,9 +1721,12 @@ func (dm *datasetManager) DeleteScopedDataset(
 		}
 
 		// Log information about what will be deleted
-		logger.Infof("DeleteScopedDataset initiated: %d versions to delete files, %d versions to delete links",
-			len(versionsToDeleteFiles), len(versionsToDeleteLinks))
-
+		logger.Infof(
+			"DeleteScopedDataset initiated for dataset %s: %d versions to delete files, %d versions to delete links",
+			dataset.ID,
+			len(versionsToDeleteFiles),
+			len(versionsToDeleteLinks),
+		)
 	}
 
 	logger.Infof("Successfully deleted datasets by scope")

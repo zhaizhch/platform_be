@@ -548,7 +548,7 @@ func (vm *versionManager) BatchDeleteVersions(
 	}
 
 	// Update all versions to deleting state in a batch
-	if err := vm.UpdateVersionsToDeletingState(ctx, versionIDs); err != nil {
+	if err := vm.UpdateVersionsToDeletingState(ctx, datasetID, versionIDs); err != nil {
 		return nil, err
 	}
 
@@ -755,8 +755,8 @@ func (vm *versionManager) getAndValidateVersions(
 					Message: fmt.Sprintf("version %s SAVE_AS task is not in final state", version.ID.String()),
 				})
 				logger.Warnf("version %s SAVE_AS task is not in final state", version.ID.String())
+				continue
 			}
-			continue
 		}
 
 		versions[i] = version
@@ -768,6 +768,7 @@ func (vm *versionManager) getAndValidateVersions(
 // UpdateVersionsToDeletingState updates all versions to deleting state in a batch
 func (vm *versionManager) UpdateVersionsToDeletingState(
 	ctx context.Context,
+	datasetID types.UUID,
 	versionIDs []types.UUID,
 ) error {
 	logger := trace.GetLogger(ctx)
@@ -779,6 +780,12 @@ func (vm *versionManager) UpdateVersionsToDeletingState(
 			logger.Errorf("Failed to update versions status to deleting: %v", err)
 			return NewErrInternal(fmt.Errorf("failed to update versions status: %w", err))
 		}
+
+		// Check and update dataset status
+		if err := vm.checkAndUpdateDatasetStatus(ctx, tx, datasetID); err != nil {
+			return err
+		}
+
 		logger.Debugf("Successfully updated %d versions to deleting state", len(versionIDs))
 		return nil
 	})
@@ -1026,6 +1033,11 @@ func (vm *versionManager) checkVersionOwnershipAndFinalState(
 		return NewErrPermissionDenied("dataset", datasetID.String())
 	}
 
+	// Check if version is deleting
+	if version.Status == types.DatasetVersionStateDeleting {
+		return NewErrValidation("version_status", fmt.Sprintf("version is deleting: %s", version.Status))
+	}
+
 	// Check if version is already in final state
 	if vm.isVersionInFinalState(version) {
 		return nil
@@ -1261,6 +1273,15 @@ func (vm *versionManager) VersionComplete(
 	complete, err := vm.handleManualUploadVersion(ctx, version, versionID)
 	if complete {
 		return err
+	}
+
+	// Check file size before completion
+	currentSize, err := vm.getVersionSourceFileSize(ctx, header, version.SourceID)
+	if err != nil {
+		return fmt.Errorf("failed to get version source file size: %w", err)
+	}
+	if currentSize == 0 {
+		return NewErrValidation("file_size", "file size is 0, cannot complete version")
 	}
 
 	// Complete version with worker
@@ -1615,6 +1636,14 @@ func (vm *versionManager) CheckUploadPrerequisites(
 	// Verify that the version belongs to the dataset
 	if version.DatasetID != datasetID {
 		return false, NewErrValidation("version", "version does not belong to the specified dataset")
+	}
+
+	// Check version status
+	if version.Status == types.DatasetVersionStateDeleting ||
+		version.Status == types.DatasetVersionStateAvailable ||
+		version.Status == types.DatasetVersionStateCompleteFailed {
+		return false, NewErrValidation("version_status",
+			fmt.Sprintf("cannot upload files to version in %s status", version.Status))
 	}
 
 	currentSize, err := vm.getVersionSourceFileSize(ctx, header, version.SourceID)
@@ -2919,8 +2948,8 @@ func (vm *versionManager) HandleManualCopyTicket(
 	currentTime := time.Now()
 	dateStr := currentTime.Format("20060102")
 
-	// Create ticket title in the format: DATA_IMPORT_{版本名称}_{日期}_SYSTEM
-	ticketTitle := fmt.Sprintf("DATA_IMPORT_%s_%s_SYSTEM", version.Name, dateStr)
+	// Create ticket title using the standardized format
+	ticketTitle := utils.GenerateDataImportTicketTitle(dataset.Name, version.Name, dateStr)
 
 	// Prepare the request struct for CreateDataImportTicket
 	req := &ticketclient.DataImportTicketRequest{
@@ -3272,4 +3301,32 @@ func isHTTP404Error(err error) bool {
 	errMsg := err.Error()
 	// Check if the error message contains "status 404"
 	return strings.Contains(errMsg, "status 404")
+}
+
+// checkAndUpdateDatasetStatus checks if there are any available versions for the dataset
+// If not, it updates the dataset status to unavailable
+func (vm *versionManager) checkAndUpdateDatasetStatus(
+	ctx context.Context,
+	tx *gorm.DB,
+	datasetID types.UUID,
+) error {
+	logger := trace.GetLogger(ctx)
+
+	// Check if there are any available versions left
+	// Lock the rows to prevent concurrent updates
+	count, err := vm.versionRepo.CountAvailableVersionsForUpdate(ctx, tx, datasetID)
+	if err != nil {
+		logger.Errorf("Failed to count available versions: %v", err)
+		return err
+	}
+
+	if count == 0 {
+		logger.Infof("No available versions left for dataset %s, marking as unavailable", datasetID.String())
+		// No available versions left, mark dataset as unavailable
+		if err := vm.datasetRepo.UpdateAvailableAtToNull(ctx, tx, datasetID); err != nil {
+			logger.Errorf("Failed to update dataset status: %v", err)
+			return err
+		}
+	}
+	return nil
 }

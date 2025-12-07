@@ -221,6 +221,7 @@ type DatasetVersionManager interface {
 
 	UpdateVersionsToDeletingState(
 		ctx context.Context,
+		datasetID types.UUID,
 		versionIDs []types.UUID,
 	) error
 
