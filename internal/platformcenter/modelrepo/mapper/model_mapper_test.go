@@ -392,7 +392,12 @@ func TestModelMapper_ConvertSpecsJSON(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			// Create a test entity with specs JSON
+			// 使用 Scan 方法初始化 SpecsJSONB（模拟数据库读取）
+			var specs domain.SpecsJSONB
+			err := specs.Scan([]byte(tt.specsJSON))
+			require.NoError(t, err)
+
+			// Create a test entity with specs (已通过 Scan 解析)
 			entity := &domain.ModelEntity{
 				BaseModel: types.BaseModel{
 					ID:        types.MustParseUUID("550e8400-e29b-41d4-a716-446655440000"),
@@ -401,17 +406,29 @@ func TestModelMapper_ConvertSpecsJSON(t *testing.T) {
 				},
 				Name:  "test-model",
 				Type:  string(types.ModelTypeLLM),
-				Specs: []byte(tt.specsJSON),
+				Specs: specs,
 			}
 
-			// Create API model
-			apiModel := &api.Model{}
-
-			// Test the convertSpecsJSON function
-			err := mapper.convertSpecsJSON(ctx, entity, apiModel)
+			// Test the ToAPI function (现在直接使用已解析的 Specs)
+			apiModel, err := mapper.ToAPI(ctx, entity)
 			require.NoError(t, err)
+			require.NotNil(t, apiModel)
 
 			// Verify specs were parsed correctly
+			if tt.expectedType == "None" {
+				// 空 specs 或零值 specs，apiModel.Specs 应该为 nil
+				if apiModel.Specs == nil {
+					return // 测试通过
+				}
+				// 如果 specs 不为 nil，检查是否为零值
+				if apiModel.Specs.MaxContextLength == 0 &&
+					apiModel.Specs.ModelFamily == "" &&
+					!apiModel.Specs.SupportThinking &&
+					apiModel.Specs.EmbeddingDimensions == 0 &&
+					apiModel.Specs.EmbeddingTokens == 0 {
+					return // 测试通过
+				}
+			}
 			require.NotNil(t, apiModel.Specs)
 
 			switch tt.expectedType {
@@ -462,7 +479,12 @@ func TestModelMapper_ConvertSpecsJSON_Empty(t *testing.T) {
 	mapper := NewModelMapper()
 	ctx := context.Background()
 
-	// Test with empty specs
+	// 测试 Scanner 处理空 specs
+	var specs domain.SpecsJSONB
+	err := specs.Scan([]byte{})
+	require.NoError(t, err)
+
+	// Test with empty specs (已通过 Scanner 解析)
 	entity := &domain.ModelEntity{
 		BaseModel: types.BaseModel{
 			ID:        types.MustParseUUID("550e8400-e29b-41d4-a716-446655440000"),
@@ -471,36 +493,21 @@ func TestModelMapper_ConvertSpecsJSON_Empty(t *testing.T) {
 		},
 		Name:  "test-model",
 		Type:  string(types.ModelTypeLLM),
-		Specs: []byte{}, // Empty specs
+		Specs: specs,
 	}
 
-	apiModel := &api.Model{}
-	err := mapper.convertSpecsJSON(ctx, entity, apiModel)
+	apiModel, err := mapper.ToAPI(ctx, entity)
 	require.NoError(t, err)
 
-	// Should not set specs when empty
+	// Should not set specs when empty (IsZero 返回 true)
 	assert.Nil(t, apiModel.Specs)
 }
 
 // TestModelMapper_ConvertSpecsJSON_InvalidJSON tests the handling of invalid JSON
 func TestModelMapper_ConvertSpecsJSON_InvalidJSON(t *testing.T) {
-	mapper := NewModelMapper()
-	ctx := context.Background()
-
-	// Test with invalid JSON
-	entity := &domain.ModelEntity{
-		BaseModel: types.BaseModel{
-			ID:        types.MustParseUUID("550e8400-e29b-41d4-a716-446655440000"),
-			CreatedAt: time.Now(),
-			UpdatedAt: time.Now(),
-		},
-		Name:  "test-model",
-		Type:  string(types.ModelTypeLLM),
-		Specs: []byte(`{"invalid": json}`), // Invalid JSON
-	}
-
-	apiModel := &api.Model{}
-	err := mapper.convertSpecsJSON(ctx, entity, apiModel)
+	// 测试 Scanner 处理无效 JSON
+	var specs domain.SpecsJSONB
+	err := specs.Scan([]byte(`{"invalid": json}`))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "invalid character")
 }

@@ -72,13 +72,6 @@ func (r *modelRepoImpl) CreateModel(
 
 	// 调试日志：记录创建请求的详细信息
 	trace.GetLogger(ctx).Debugf("CreateModel called with entity: %+v", model)
-	trace.GetLogger(ctx).Debugf("Frameworks JSON: %s", string(model.Frameworks))
-	trace.GetLogger(ctx).Debugf("Specs JSON: %s", string(model.Specs))
-	trace.GetLogger(ctx).Debugf("ExtraInfo JSON: %s", string(model.ExtraInfo))
-	trace.GetLogger(ctx).Debugf("Entity ID: %s", model.ID.String())
-	trace.GetLogger(ctx).Debugf("ClusterID: %v", model.ClusterID)
-	trace.GetLogger(ctx).Debugf("OrganizationID: %v", model.OrganizationID)
-	trace.GetLogger(ctx).Debugf("ProjectID: %v", model.ProjectID)
 
 	// 事务处理：使用传入的事务或默认数据库连接
 	db := tx

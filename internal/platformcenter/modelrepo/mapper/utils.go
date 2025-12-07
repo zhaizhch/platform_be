@@ -124,16 +124,15 @@ func (u *JSONConversionUtils) ConvertJSONToMapSimple(
 ) (map[string]interface{}, error) {
 	logger := trace.GetLogger(ctx)
 
+	// 快速路径：空数据直接返回
 	if len(jsonData) == 0 {
-		logger.Debugf("JSONConversionUtils.ConvertJSONToMapSimple: No %s data found for entity %s", fieldName, entityID)
 		return nil, nil
 	}
 
-	logger.Debugf(
-		"JSONConversionUtils.ConvertJSONToMapSimple: Converting %s from JSON: %s",
-		fieldName,
-		string(jsonData),
-	)
+	// 快速路径：null值
+	if len(jsonData) == 4 && string(jsonData) == "null" {
+		return nil, nil
+	}
 
 	var result map[string]interface{}
 	if err := json.Unmarshal(jsonData, &result); err != nil {
@@ -142,11 +141,6 @@ func (u *JSONConversionUtils) ConvertJSONToMapSimple(
 		return nil, fmt.Errorf("failed to unmarshal %s: %w", fieldName, err)
 	}
 
-	logger.Debugf(
-		"JSONConversionUtils.ConvertJSONToMapSimple: Successfully converted %s with %d entries",
-		fieldName,
-		len(result),
-	)
 	return result, nil
 }
 
@@ -222,17 +216,12 @@ func (u *JSONConversionUtils) ConvertJSONToStringArray(
 
 	// 如果JSON为空，直接返回空数组
 	if len(jsonData) == 0 {
-		logger.Debugf(
-			"JSONConversionUtils.ConvertJSONToStringArray: No %s data found (empty), using empty array",
-			fieldName,
-		)
 		return []string{}, nil
 	}
 
 	// 使用字节比较检查是否为"null"字符串，避免不必要的字符串转换
 	// 只在长度匹配时才进行比较，提高性能
 	if len(jsonData) == len(jsonNullBytes) && bytes.Equal(jsonData, jsonNullBytes) {
-		logger.Debugf("JSONConversionUtils.ConvertJSONToStringArray: %s JSON is null, using empty array", fieldName)
 		return []string{}, nil
 	}
 
@@ -241,8 +230,6 @@ func (u *JSONConversionUtils) ConvertJSONToStringArray(
 	// - [] -> 返回空slice
 	// - ["value1", "value2"] -> 返回包含元素的slice
 	var result []string
-	logger.Debugw("JSONConversionUtils.ConvertJSONToStringArray: Unmarshaling JSON",
-		"field", fieldName, "data", string(jsonData))
 	if err := json.Unmarshal(jsonData, &result); err != nil {
 		logger.Errorw(
 			"JSONConversionUtils.ConvertJSONToStringArray: Failed to unmarshal JSON",
@@ -262,13 +249,6 @@ func (u *JSONConversionUtils) ConvertJSONToStringArray(
 	// 这确保了即使json.Unmarshal成功解析了null，我们也返回空数组而不是nil
 	if result == nil {
 		result = []string{}
-		logger.Debugf(
-			"JSONConversionUtils.ConvertJSONToStringArray: %s unmarshaled as nil, converted to empty array",
-			fieldName,
-		)
-	} else {
-		logger.Debugw("JSONConversionUtils.ConvertJSONToStringArray: Successfully unmarshaled",
-			"field", fieldName, "count", len(result))
 	}
 
 	return result, nil

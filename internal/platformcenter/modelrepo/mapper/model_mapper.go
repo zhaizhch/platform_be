@@ -9,7 +9,6 @@ package mapper
 
 import (
 	"context"
-	"encoding/json"
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
@@ -19,8 +18,6 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
-
-	"gorm.io/datatypes"
 )
 
 // ModelMapper is responsible for model-related data conversion
@@ -50,17 +47,8 @@ func (m *ModelMapper) ToEntity(apiModel *api.Model) (*domain.ModelEntity, error)
 		return nil, nil
 	}
 
-	// 防御性检查：确保jsonUtils不为nil
-	if m.jsonUtils == nil {
-		return nil, errors.NewRPCErrorf(codes.ModelRepoMapperToEntityFailed, "jsonUtils is not initialized")
-	}
-
-	// Convert Frameworks from []string to datatypes.JSON
-	// 注意：ToEntity没有ctx参数，使用context.Background()，但实际使用中应该传入ctx
-	frameworksJSON, err := m.jsonUtils.ConvertStringArrayToJSON(context.Background(), apiModel.Frameworks, "frameworks")
-	if err != nil {
-		return nil, err
-	}
+	// Frameworks, Tags, Specs, ExtraInfo 使用JSONB类型，实现了Valuer接口
+	// 直接赋值，Valuer接口会自动序列化为JSON
 
 	entity := &domain.ModelEntity{
 		Name:        apiModel.Name,
@@ -71,18 +59,11 @@ func (m *ModelMapper) ToEntity(apiModel *api.Model) (*domain.ModelEntity, error)
 		Builtin:     apiModel.Builtin,
 		Recommended: apiModel.Recommended,
 		OwnerID:     apiModel.OwnerID,
-		Frameworks:  frameworksJSON,
+		Frameworks:  domain.FrameworksJSONB(apiModel.Frameworks), // 直接转换，Valuer会自动序列化
 		Readme:      apiModel.Readme,
 		State:       string(apiModel.State),
+		Tags:        domain.TagsJSONB(apiModel.Tags), // 直接转换，Valuer会自动序列化
 	}
-
-	// Convert Tags from []string to datatypes.JSON
-	// 注意：ToEntity没有ctx参数，使用context.Background()，但实际使用中应该传入ctx
-	tagsJSON, err := m.jsonUtils.ConvertStringArrayToJSON(context.Background(), apiModel.Tags, "tags")
-	if err != nil {
-		return nil, err
-	}
-	entity.Tags = tagsJSON
 
 	// Set BaseModel fields
 	if err := m.setBaseModelFields(entity, apiModel); err != nil {
@@ -98,9 +79,7 @@ func (m *ModelMapper) ToEntity(apiModel *api.Model) (*domain.ModelEntity, error)
 	m.setOptionalStringFields(entity, apiModel)
 
 	// Convert complex objects to JSON byte arrays for storage
-	if err := m.setJSONFields(entity, apiModel); err != nil {
-		return nil, err
-	}
+	m.setJSONFields(entity, apiModel)
 
 	return entity, nil
 }
@@ -165,48 +144,23 @@ func (m *ModelMapper) setOptionalStringFields(entity *domain.ModelEntity, apiMod
 }
 
 // setJSONFields sets JSON fields (Specs and ExtraInfo)
-func (m *ModelMapper) setJSONFields(entity *domain.ModelEntity, apiModel *api.Model) error {
+// 使用JSONB类型，Valuer接口会自动序列化
+func (m *ModelMapper) setJSONFields(entity *domain.ModelEntity, apiModel *api.Model) {
 	if apiModel.Specs != nil {
-		specsBytes, err := json.Marshal(apiModel.Specs)
-		if err != nil {
-			return err
+		// 直接转换为SpecsJSONB，Valuer接口会自动序列化
+		entity.Specs = domain.SpecsJSONB{
+			MaxContextLength:    apiModel.Specs.MaxContextLength,
+			ModelFamily:         apiModel.Specs.ModelFamily,
+			SupportThinking:     apiModel.Specs.SupportThinking,
+			EmbeddingDimensions: apiModel.Specs.EmbeddingDimensions,
+			EmbeddingTokens:     apiModel.Specs.EmbeddingTokens,
 		}
-		entity.Specs = specsBytes
 	}
 
 	if apiModel.ExtraInfo != nil {
-		extraBytes, err := json.Marshal(apiModel.ExtraInfo)
-		if err != nil {
-			return err
-		}
-		entity.ExtraInfo = extraBytes
+		// 直接转换为ExtraInfoJSONB，Valuer接口会自动序列化
+		entity.ExtraInfo = domain.ExtraInfoJSONB(apiModel.ExtraInfo)
 	}
-
-	return nil
-}
-
-// convertTagsToJSON 将tags字符串数组转换为JSON格式
-// 使用JSONConversionUtils的公共函数，保持代码一致性
-func convertTagsToJSON(ctx context.Context, jsonUtils *JSONConversionUtils, tags []string) (datatypes.JSON, error) {
-	// 防御性检查：确保jsonUtils不为nil
-	if jsonUtils == nil {
-		return nil, errors.NewRPCErrorf(codes.ModelRepoMapperToEntityFailed, "jsonUtils cannot be nil")
-	}
-	return jsonUtils.ConvertStringArrayToJSON(ctx, tags, "tags")
-}
-
-// convertTagsFromJSON 将JSON格式的tags转换为字符串数组
-// 使用JSONConversionUtils的公共函数，保持代码一致性
-func convertTagsFromJSON(
-	ctx context.Context,
-	jsonUtils *JSONConversionUtils,
-	tagsJSON datatypes.JSON,
-) ([]string, error) {
-	// 防御性检查：确保jsonUtils不为nil
-	if jsonUtils == nil {
-		return nil, errors.NewRPCErrorf(codes.ModelRepoMapperToAPIFailed, "jsonUtils cannot be nil")
-	}
-	return jsonUtils.ConvertJSONToStringArray(ctx, tagsJSON, "tags")
 }
 
 // convertOptionalUUIDFields converts optional UUID fields from entity to API model
@@ -282,75 +236,6 @@ func (m *ModelMapper) convertOptionalStringFields(
 	}
 }
 
-// convertSpecsJSON converts Specs JSON field from entity to API model
-// Parameters:
-//   - ctx: context for logging and tracing
-//   - entity: source domain entity
-//   - apiModel: target API model object
-//
-// Returns:
-//   - error: if JSON unmarshaling fails
-func (m *ModelMapper) convertSpecsJSON(
-	ctx context.Context,
-	entity *domain.ModelEntity,
-	apiModel *api.Model,
-) error {
-	logger := trace.GetLogger(ctx)
-
-	if len(entity.Specs) > 0 {
-		logger.Debugw("Unmarshaling specs JSON", "specs_data", string(entity.Specs))
-
-		// 首先解析为Domain层的ModelSpecs结构
-		var domainSpecs domain.ModelSpecs
-		if err := json.Unmarshal(entity.Specs, &domainSpecs); err != nil {
-			logger.Errorw(
-				"Failed to unmarshal specs JSON to domain structure",
-				"error",
-				err,
-				"specs_data",
-				string(entity.Specs),
-			)
-			return err
-		}
-
-		// 使用SpecsConverter进行结构化转换
-		specsConverter := NewSpecsConverter()
-		apiSpecs := specsConverter.DomainToAPI(&domainSpecs)
-
-		logger.Debug("Successfully converted specs using SpecsConverter")
-		apiModel.Specs = apiSpecs
-	} else {
-		logger.Debug("No specs data found")
-	}
-
-	return nil
-}
-
-// convertExtraInfoJSON converts ExtraInfo JSON field from entity to API model
-// Parameters:
-//   - ctx: context for logging and tracing
-//   - entity: source domain entity
-//   - apiModel: target API model object
-//
-// Returns:
-//   - error: if JSON unmarshaling fails
-func (m *ModelMapper) convertExtraInfoJSON(
-	ctx context.Context,
-	entity *domain.ModelEntity,
-	apiModel *api.Model,
-) error {
-	extraInfo, err := m.jsonUtils.ConvertJSONToMapSimple(ctx, entity.ExtraInfo, entity.ID.String(), "extra_info")
-	if err != nil {
-		return err
-	}
-
-	if extraInfo != nil {
-		apiModel.ExtraInfo = extraInfo
-	}
-
-	return nil
-}
-
 // ToAPI converts Domain layer ModelEntity to API layer Model
 // Parameters:
 //   - ctx: context for logging and tracing
@@ -361,24 +246,29 @@ func (m *ModelMapper) convertExtraInfoJSON(
 //   - error: errors during conversion, mainly JSON deserialization errors
 func (m *ModelMapper) ToAPI(ctx context.Context, entity *domain.ModelEntity) (*api.Model, error) {
 	logger := trace.GetLogger(ctx)
-	logger.Info("Starting model entity to API conversion")
 
 	if entity == nil {
 		logger.Debug("Entity is nil, returning nil")
 		return nil, nil
 	}
 
+	// 性能监控：记录转换耗时
+	start := time.Now()
+	defer func() {
+		duration := time.Since(start)
+		// 如果转换时间超过50ms，记录警告日志
+		if duration > 50*time.Millisecond {
+			logger.Warnw("Model conversion took longer than expected",
+				"duration_ms", duration.Milliseconds(),
+				"model_id", entity.ID.String(),
+				"model_name", entity.Name)
+		}
+	}()
+
 	logger.Debugw("Converting model entity to API", "model_id", entity.ID.String(), "model_name", entity.Name)
 
-	// Convert Frameworks from datatypes.JSON to []string
-	// 防御性检查：确保jsonUtils不为nil
-	if m.jsonUtils == nil {
-		return nil, errors.NewRPCErrorf(codes.ModelRepoMapperToAPIFailed, "jsonUtils is not initialized")
-	}
-	frameworks, err := m.jsonUtils.ConvertJSONToStringArray(ctx, entity.Frameworks, "frameworks")
-	if err != nil {
-		return nil, err
-	}
+	// Frameworks, Tags, Specs, ExtraInfo 已经在数据库读取时通过Scanner自动解析
+	// 直接使用，无需再次解析JSON
 
 	// Create API model with basic fields
 	apiModel := &api.Model{
@@ -394,41 +284,34 @@ func (m *ModelMapper) ToAPI(ctx context.Context, entity *domain.ModelEntity) (*a
 		Recommended: entity.Recommended,
 		OwnerID:     entity.OwnerID,
 		OwnerType:   api.OwnerType(entity.OwnerType), // 设置OwnerType字段
-		Frameworks:  frameworks,
+		Frameworks:  []string(entity.Frameworks),     // 直接转换，已在Scan时解析
 		Readme:      entity.Readme,
 		State:       api.ModelState(entity.State),
+		Tags:        []string(entity.Tags), // 直接转换，已在Scan时解析
 	}
 
 	// Convert optional UUID fields
 	m.convertOptionalUUIDFields(ctx, entity, apiModel)
 
-	// Convert Tags from datatypes.JSON to []string
-	tags, err := convertTagsFromJSON(ctx, m.jsonUtils, entity.Tags)
-	if err != nil {
-		return nil, err
-	}
-	apiModel.Tags = tags
-
 	// Convert optional string fields
 	m.convertOptionalStringFields(ctx, entity, apiModel)
 
-	// Convert Specs JSON
-	if err := m.convertSpecsJSON(ctx, entity, apiModel); err != nil {
-		return nil, err
+	// Convert Specs - 已在Scan时解析为ModelSpecs，直接转换
+	if !entity.Specs.IsZero() {
+		apiModel.Specs = &api.ModelSpecs{
+			MaxContextLength:    entity.Specs.MaxContextLength,
+			ModelFamily:         entity.Specs.ModelFamily,
+			SupportThinking:     entity.Specs.SupportThinking,
+			EmbeddingDimensions: entity.Specs.EmbeddingDimensions,
+			EmbeddingTokens:     entity.Specs.EmbeddingTokens,
+		}
 	}
 
-	// Convert ExtraInfo JSON
-	if err := m.convertExtraInfoJSON(ctx, entity, apiModel); err != nil {
-		return nil, err
+	// Convert ExtraInfo - 已在Scan时解析为map[string]interface{}，直接使用
+	if len(entity.ExtraInfo) > 0 {
+		apiModel.ExtraInfo = map[string]interface{}(entity.ExtraInfo)
 	}
 
-	logger.Infow(
-		"Successfully completed model entity to API conversion",
-		"model_id",
-		entity.ID.String(),
-		"model_name",
-		entity.Name,
-	)
 	return apiModel, nil
 }
 
@@ -477,7 +360,6 @@ func (m *ModelMapper) ToAPIList(ctx context.Context, entities []*domain.ModelEnt
 		}
 		apiModels = append(apiModels, apiModel)
 	}
-
 	return apiModels, nil
 }
 
@@ -526,9 +408,7 @@ func (m *ModelMapper) CreateRequestToEntity(
 	}
 
 	// Set JSON fields
-	if err := m.setJSONFieldsFromModelInfo(entity, modelInfo); err != nil {
-		return nil, err
-	}
+	m.setJSONFieldsFromModelInfo(entity, modelInfo)
 
 	return entity, nil
 }
@@ -543,21 +423,7 @@ func (m *ModelMapper) createBaseEntity(modelInfo *api.ModelInfo) (*domain.ModelE
 
 	now := time.Now()
 
-	// Convert Frameworks from []string to datatypes.JSON
-	// 防御性检查：确保jsonUtils不为nil
-	if m.jsonUtils == nil {
-		return nil, errors.NewRPCErrorf(codes.ModelRepoMapperToEntityFailed, "jsonUtils is not initialized")
-	}
-	// 注意：createBaseEntity没有ctx参数，使用context.Background()，但实际使用中应该传入ctx
-	frameworksJSON, err := m.jsonUtils.ConvertStringArrayToJSON(
-		context.Background(),
-		modelInfo.Frameworks,
-		"frameworks",
-	)
-	if err != nil {
-		return nil, err
-	}
-
+	// Frameworks使用JSONB类型，Valuer接口会自动序列化
 	entity := &domain.ModelEntity{
 		BaseModel: types.BaseModel{
 			ID:        modelID,
@@ -568,7 +434,7 @@ func (m *ModelMapper) createBaseEntity(modelInfo *api.ModelInfo) (*domain.ModelE
 		Type:       string(modelInfo.Type),
 		Usage:      string(modelInfo.Usage),
 		Language:   string(modelInfo.Language),
-		Frameworks: frameworksJSON,
+		Frameworks: domain.FrameworksJSONB(modelInfo.Frameworks), // 直接转换，Valuer会自动序列化
 		// Set Readme field - handle both nil and empty string cases
 		Readme: func() string {
 			if modelInfo.Readme != nil {
@@ -698,20 +564,16 @@ func (m *ModelMapper) setOptionalFields(entity *domain.ModelEntity, modelInfo *a
 	if modelInfo == nil {
 		return errors.NewRPCErrorf(codes.InvalidArguments, "modelInfo cannot be nil")
 	}
-	if m.jsonUtils == nil {
-		return errors.NewRPCErrorf(codes.ModelRepoMapperToEntityFailed, "jsonUtils is not initialized")
-	}
 
 	// 总是设置Description字段，即使为空字符串也要设置
 	entity.Description = &modelInfo.Description
 
-	// 设置Tags字段（JSON格式）
-	// 注意：setOptionalFields没有ctx参数，使用context.Background()，但实际使用中应该传入ctx
-	tagsJSON, err := convertTagsToJSON(context.Background(), m.jsonUtils, modelInfo.Tags)
-	if err != nil {
-		return err
+	// 设置Tags字段（JSONB格式，使用Valuer自动序列化）
+	if modelInfo.Tags != nil {
+		entity.Tags = domain.TagsJSONB(modelInfo.Tags)
+	} else {
+		entity.Tags = domain.TagsJSONB{}
 	}
-	entity.Tags = tagsJSON
 
 	if modelInfo.SourceWebsite != "" {
 		sourceWebsite := string(modelInfo.SourceWebsite)
@@ -724,32 +586,29 @@ func (m *ModelMapper) setOptionalFields(entity *domain.ModelEntity, modelInfo *a
 }
 
 // setJSONFields sets JSON fields (Specs and ExtraInfo)
-func (m *ModelMapper) setJSONFieldsFromModelInfo(entity *domain.ModelEntity, modelInfo *api.ModelInfo) error {
+// 使用JSONB类型，Valuer接口会自动序列化
+func (m *ModelMapper) setJSONFieldsFromModelInfo(entity *domain.ModelEntity, modelInfo *api.ModelInfo) {
 	// Set Specs field
 	if modelInfo.Specs != nil {
-		specsBytes, err := json.Marshal(modelInfo.Specs)
-		if err != nil {
-			return err
+		entity.Specs = domain.SpecsJSONB{
+			MaxContextLength:    modelInfo.Specs.MaxContextLength,
+			ModelFamily:         modelInfo.Specs.ModelFamily,
+			SupportThinking:     modelInfo.Specs.SupportThinking,
+			EmbeddingDimensions: modelInfo.Specs.EmbeddingDimensions,
+			EmbeddingTokens:     modelInfo.Specs.EmbeddingTokens,
 		}
-		entity.Specs = datatypes.JSON(specsBytes)
 	} else {
-		// Set default empty object for specs
-		entity.Specs = datatypes.JSON([]byte("{}"))
+		// 零值，Valuer会返回{}
+		entity.Specs = domain.SpecsJSONB{}
 	}
 
 	// Set ExtraInfo field
 	if modelInfo.ExtraInfo != nil {
-		extraBytes, err := json.Marshal(modelInfo.ExtraInfo)
-		if err != nil {
-			return err
-		}
-		entity.ExtraInfo = datatypes.JSON(extraBytes)
+		entity.ExtraInfo = domain.ExtraInfoJSONB(modelInfo.ExtraInfo)
 	} else {
-		// Set default empty object for extra_info
-		entity.ExtraInfo = datatypes.JSON([]byte("{}"))
+		// 零值，Valuer会返回{}
+		entity.ExtraInfo = domain.ExtraInfoJSONB{}
 	}
-
-	return nil
 }
 
 // UpdateRequestToEntity applies UpdateModelRequest to existing ModelEntity
@@ -760,8 +619,6 @@ func (m *ModelMapper) setJSONFieldsFromModelInfo(entity *domain.ModelEntity, mod
 //
 // Returns:
 //   - error: errors during update, mainly JSON serialization errors
-//
-//nolint:gocyclo // 这里需要根据请求参数更新实体字段
 func (m *ModelMapper) UpdateRequestToEntity(req *api.UpdateModelRequest, entity *domain.ModelEntity) error {
 	if req == nil {
 		return errors.NewRPCErrorf(codes.InvalidArguments, "update model request cannot be nil")
@@ -774,11 +631,6 @@ func (m *ModelMapper) UpdateRequestToEntity(req *api.UpdateModelRequest, entity 
 	}
 
 	updateInfo := req.ModelInfo
-
-	// 防御性检查：确保jsonUtils不为nil
-	if m.jsonUtils == nil {
-		return errors.NewRPCErrorf(codes.ModelRepoMapperToEntityFailed, "jsonUtils is not initialized")
-	}
 
 	// Only update non-empty fields provided in the request, maintaining incremental update semantics
 	if updateInfo.Name != "" {
@@ -793,17 +645,8 @@ func (m *ModelMapper) UpdateRequestToEntity(req *api.UpdateModelRequest, entity 
 		entity.Language = string(updateInfo.Language)
 	}
 	if updateInfo.Frameworks != nil {
-		// Convert []string to datatypes.JSON
-		// 注意：UpdateRequestToEntity没有ctx参数，使用context.Background()，但实际使用中应该传入ctx
-		frameworksJSON, err := m.jsonUtils.ConvertStringArrayToJSON(
-			context.Background(),
-			updateInfo.Frameworks,
-			"frameworks",
-		)
-		if err != nil {
-			return err
-		}
-		entity.Frameworks = frameworksJSON
+		// 直接转换为FrameworksJSONB，Valuer接口会自动序列化
+		entity.Frameworks = domain.FrameworksJSONB(updateInfo.Frameworks)
 	}
 
 	// Convert optional string fields
@@ -812,34 +655,27 @@ func (m *ModelMapper) UpdateRequestToEntity(req *api.UpdateModelRequest, entity 
 	}
 	// 处理Tags字段（数组类型）
 	if updateInfo.Tags != nil {
-		// 如果客户端传递了tags字段，则更新（包括空数组）
-		// 注意：UpdateRequestToEntity没有ctx参数，使用context.Background()，但实际使用中应该传入ctx
-		tagsJSON, err := convertTagsToJSON(context.Background(), m.jsonUtils, updateInfo.Tags)
-		if err != nil {
-			return err
-		}
-		entity.Tags = tagsJSON
+		// 直接转换为TagsJSONB，Valuer接口会自动序列化
+		entity.Tags = domain.TagsJSONB(updateInfo.Tags)
 	}
 
 	// Automatically update modification timestamp
 	entity.UpdatedAt = time.Now()
 
-	// Convert Specs
+	// Convert Specs - 使用JSONB类型，Valuer接口会自动序列化
 	if updateInfo.Specs != nil {
-		specsBytes, err := json.Marshal(updateInfo.Specs)
-		if err != nil {
-			return err
+		entity.Specs = domain.SpecsJSONB{
+			MaxContextLength:    updateInfo.Specs.MaxContextLength,
+			ModelFamily:         updateInfo.Specs.ModelFamily,
+			SupportThinking:     updateInfo.Specs.SupportThinking,
+			EmbeddingDimensions: updateInfo.Specs.EmbeddingDimensions,
+			EmbeddingTokens:     updateInfo.Specs.EmbeddingTokens,
 		}
-		entity.Specs = specsBytes
 	}
 
-	// Convert ExtraInfo
+	// Convert ExtraInfo - 使用JSONB类型，Valuer接口会自动序列化
 	if updateInfo.ExtraInfo != nil {
-		extraBytes, err := json.Marshal(updateInfo.ExtraInfo)
-		if err != nil {
-			return err
-		}
-		entity.ExtraInfo = extraBytes
+		entity.ExtraInfo = domain.ExtraInfoJSONB(updateInfo.ExtraInfo)
 	}
 
 	return nil
