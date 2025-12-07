@@ -29,10 +29,14 @@ func insertTestModelForDetails(t *testing.T, db *gorm.DB, modelID types.UUID, na
 		State:       state,
 		Readme:      "Test model readme",
 		Description: stringPtr("Test model description"),
-		Frameworks:  []byte(`["pytorch", "tensorflow"]`),
-		Tags:        []byte(`["test", "llm"]`),
-		Specs:       []byte(`{"max_context_length": 4096}`),
-		ExtraInfo:   []byte(`{"version": "1.0"}`),
+		Frameworks:  domain.FrameworksJSONB{"pytorch", "tensorflow"},
+		Tags:        domain.TagsJSONB{"test", "llm"},
+		Specs: domain.SpecsJSONB{
+			MaxContextLength: 4096,
+		},
+		ExtraInfo: domain.ExtraInfoJSONB{
+			"version": "1.0",
+		},
 	}
 	err := db.Create(model).Error
 	require.NoError(t, err, "Failed to insert model: modelID=%s", modelID.String())
@@ -55,7 +59,13 @@ func insertTestRevisionForDetails(t *testing.T, db *gorm.DB, revisionID, modelID
 		ExtraInfo:    []byte(`{"source": "huggingface"}`),
 	}
 	err := db.Create(revision).Error
-	require.NoError(t, err, "Failed to insert revision: revisionID=%s, modelID=%s", revisionID.String(), modelID.String())
+	require.NoError(
+		t,
+		err,
+		"Failed to insert revision: revisionID=%s, modelID=%s",
+		revisionID.String(),
+		modelID.String(),
+	)
 
 	// 验证数据已插入
 	var count int64
@@ -144,10 +154,16 @@ func TestGetModelRevisionDetails_CompleteData(t *testing.T) {
 		State:       "AVAILABLE",
 		Readme:      "Complete model readme",
 		Description: stringPtr("Complete model description"),
-		Frameworks:  []byte(`["pytorch", "tensorflow", "onnx"]`),
-		Tags:        []byte(`["embedding", "multilingual"]`),
-		Specs:       []byte(`{"embedding_dimensions": 768, "embedding_tokens": 512}`),
-		ExtraInfo:   []byte(`{"license": "apache-2.0", "author": "test"}`),
+		Frameworks:  domain.FrameworksJSONB{"pytorch", "tensorflow", "onnx"},
+		Tags:        domain.TagsJSONB{"embedding", "multilingual"},
+		Specs: domain.SpecsJSONB{
+			EmbeddingDimensions: 768,
+			EmbeddingTokens:     512,
+		},
+		ExtraInfo: domain.ExtraInfoJSONB{
+			"license": "apache-2.0",
+			"author":  "test",
+		},
 	}
 	err := db.Create(model).Error
 	require.NoError(t, err)

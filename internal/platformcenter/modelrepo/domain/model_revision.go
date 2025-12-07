@@ -5,8 +5,6 @@ import (
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-
-	"gorm.io/datatypes"
 )
 
 // ModelEntity 模型实体 - Domain层结构体，用于数据库映射
@@ -52,10 +50,10 @@ type ModelEntity struct {
 	ProjectID      *types.UUID `json:"project_id"      gorm:"type:uuid"` // 所属项目ID，可选
 
 	// 技术信息字段
-	Frameworks  datatypes.JSON `json:"frameworks"  gorm:"column:frameworks;type:jsonb"` // 支持的算法框架，JSON格式
-	Description *string        `json:"description" gorm:"type:text"`                    // 模型描述，可选，文本类型
-	Readme      string         `json:"readme"      gorm:"not null;type:text"`           // 模型说明文档，必填，文本类型
-	Tags        datatypes.JSON `json:"tags"        gorm:"column:tags;type:jsonb"`       // 模型标签列表，JSON格式存储
+	Frameworks  FrameworksJSONB `json:"frameworks"  gorm:"column:frameworks;type:jsonb"` // 支持的算法框架，JSON格式，使用Scanner/Valuer自动解析
+	Description *string         `json:"description" gorm:"type:text"`                    // 模型描述，可选，文本类型
+	Readme      string          `json:"readme"      gorm:"not null;type:text"`           // 模型说明文档，必填，文本类型
+	Tags        TagsJSONB       `json:"tags"        gorm:"column:tags;type:jsonb"`       // 模型标签列表，JSON格式存储，使用Scanner/Valuer自动解析
 
 	// 状态和来源字段
 	State         string  `json:"state"           gorm:"not null;size:50;default:'UNAVAILABLE';check:state IN ('CREATED', 'IMPORTING', 'IMPORTED', 'AVAILABLE', 'ALLOCATED', 'UNAVAILABLE', 'DELETING')"` // 模型状态，限定枚举值
@@ -63,8 +61,8 @@ type ModelEntity struct {
 	SourceModelID *string `json:"source_model_id" gorm:"size:255"`                                                                                                                                        // 来源平台的模型ID，可选
 
 	// JSON存储字段
-	Specs     datatypes.JSON `json:"specs"      gorm:"type:jsonb;default:'{}'"` // 模型规格信息，JSONB格式
-	ExtraInfo datatypes.JSON `json:"extra_info" gorm:"type:jsonb;default:'{}'"` // 扩展信息，JSONB格式
+	Specs     SpecsJSONB     `json:"specs"      gorm:"type:jsonb;default:'{}'"` // 模型规格信息，JSONB格式，使用Scanner/Valuer自动解析
+	ExtraInfo ExtraInfoJSONB `json:"extra_info" gorm:"type:jsonb;default:'{}'"` // 扩展信息，JSONB格式，使用Scanner/Valuer自动解析
 }
 
 // TableName 返回表名
