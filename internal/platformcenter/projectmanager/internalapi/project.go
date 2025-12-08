@@ -177,6 +177,47 @@ func IsMemberOfOrgUnit(db *gorm.DB, userID int64, orgUnit OrgUnit) (bool, error)
 	return true, nil
 }
 
+// IsMemberOfNextLevel check if the provided user is a member of specified organization / project's children
+//
+// input params:
+//   - userID: the user id
+//   - orgUnit: the orgUnit to check, including its type and id. Its type supports: organization / project
+//
+// return values:
+//   - true: when the user is a member of the orgUnit's any children
+func IsMemberOfNextLevel(db *gorm.DB, userID int64, orgUnit OrgUnit) (bool, error) {
+	if orgUnit.Type != types.OrganizationLevel && orgUnit.Type != types.ProjectLevel {
+		return false, nil
+	}
+
+	var IDs []types.UUID
+	var err error
+	dbModel := dbmodel.NewDBModel(db)
+	switch orgUnit.Type {
+	case types.OrganizationLevel:
+		IDs, err = dbModel.GetProjectsInOrg(context.Background(), orgUnit.ID)
+	case types.ProjectLevel:
+		IDs, err = dbModel.GetQueuesInOrg(types.UUID{}, orgUnit.ID)
+	}
+	if err != nil {
+		return false, err
+	}
+
+	var memberRelations []*api.UserPeerRelation
+	memberRelations, _, err = dbModel.GetMemberRelations(&api.QueryMemberRelationParam{
+		Paging:  types.NewNoPaging(),
+		PeerIDs: IDs,
+		UserIDs: []int64{userID},
+	})
+	if err != nil {
+		return false, err
+	}
+	if len(memberRelations) > 0 {
+		return true, nil
+	}
+	return false, nil
+}
+
 // GetOrgUnitsWithIDs return the specified orgUnit's id-info mapping for the provided orgUnits
 //
 // input params:

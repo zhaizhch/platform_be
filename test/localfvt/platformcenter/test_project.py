@@ -229,16 +229,7 @@ class TestProjectManager:
         assert res_body.member_roles_list[0].role_list[1].name in ["OrganizationNormalUser","OrganizationReportingAnalyst"]
 
         # 修改组织成员
-        modify_member_body = {
-           "operation": "modify",
-           "member_roles_list": [
-                {
-                   "user_id": 3,
-                   "role_id_list": [2]
-                }
-           ]
-        }
-        status, _, res_body = client.post(f"/api/v2/org-units/organizations/{organizationID}/members", body=modify_member_body, headers=header_admin)
+        status, res_body = modify_member_in_orgunit(ctx,header_admin,"organization",organizationID,3,[4],False,0,0)
         assert status == 400
         print(f"修改组织负责人角色不允许: {res_body}")
 
@@ -259,7 +250,8 @@ class TestProjectManager:
         assert res_body.member_roles_list[0].role_list[0].name in ["OrganizationAdmin","OrganizationReportingAnalyst"]
         assert res_body.member_roles_list[0].role_list[1].name in ["OrganizationAdmin","OrganizationReportingAnalyst"]
 
-        status, _, res_body = client.post(f"/api/v2/org-units/organizations/{organizationID}/members", body=modify_member_body, headers=header_admin)
+        status, res_body = modify_member_in_orgunit(ctx,header_admin,"organization",organizationID,3,[4],False,0,0)
+        print(f"修改原组织负责人: {res_body}")
         assert status == 200
         print(f"修改原组织负责人成功: {res_body}")
 
@@ -288,18 +280,7 @@ class TestProjectManager:
         assert res_body.member_roles_list[0].role_list[0].name == "ProjectAdmin"
 
         # 修改项目成员
-        modify_member_body = {
-           "operation": "modify",
-           "member_roles_list": [
-                {
-                   "user_id": 100,
-                   "role_id_list": [7,8],
-                   "development_quota": 6,
-                   "asset_quota": 4
-                }
-           ]
-        }
-        status, _, res_body = client.post(f"/api/v2/org-units/projects/{projectID}/members", body=modify_member_body, headers=header_guest)
+        status, res_body = modify_member_in_orgunit(ctx,header_admin,"project",projectID,100,[7,8],True,6,4)
         assert status == 200
         status, _, res_body = client.get(f"/api/v2/org-units/projects/{projectID}/members", headers=header_admin)
         assert status == 200
@@ -479,7 +460,6 @@ class TestProjectManager:
         # 创建组织
         organizationID = create_simple_organization(ctx,header_admin,"test-duplicated-org",1,0,0,0,0)
 
-
     @pytest.mark.smoke
     def test_pm_member(self, ctx, platform_auth_headers):
         client,header_admin,header_guest = start_and_init(ctx,platform_auth_headers)
@@ -523,20 +503,8 @@ class TestProjectManager:
         validate_member_deleted_in_queue(ctx,header_admin,projectID_A,queueID,"testuser-5")
 
         print("✅验证仅修改项目负责人的quota")
-        modify_member_body = {
-            "operation":"modify",
-            "member_roles_list":[
-                {
-                    "user_id":6,
-                    "role_id_list":[6],
-                    "development_quota":99,
-                    "asset_quota":199
-                }
-             ]
-        }
         projectID="f6a7b8c9-d0e1-4f23-abcd-ef1234567890"
-        status, _, res_body = client.post(f"/api/v2/org-units/projects/{projectID}/members",
-        body=modify_member_body, headers=header_admin)
+        status, res_body = modify_member_in_orgunit(ctx,header_admin,"project",projectID,6,[6],True,99,199)
         assert status == 200
         print(f"仅修改项目负责人quota成功: {res_body}")
 
@@ -581,12 +549,15 @@ class TestProjectManager:
         assert status == 200
         assert res_body.page.total=='2'
 
+    @pytest.mark.smoke
+    def test_pm_member_negative(self, ctx, platform_auth_headers):
+        client,header_admin,header_guest = start_and_init(ctx,platform_auth_headers)
+
         # 验证不可将service user添加到组织中
         organizationID = "a1b2c3d4-e5f6-4890-abcd-ef1234567890"
         status, res_body = add_member_in_orgunit(ctx,header_admin,"organization",organizationID,2,[4],0,0)
         assert status == 400
         print("✅验证不可将service user添加到组织中成功")
-
 
         print("✅验证当用户在上层组织中仅有报表分析员角色时，不能够添加到项目中")
         organizationID="a1b2c3d4-e5f6-4890-abcd-ef1234567890"
@@ -596,6 +567,21 @@ class TestProjectManager:
         status, res_body = add_member_in_orgunit(ctx,header_admin,"project",projectID,11,[7],0,0)
         assert status==400
 
+        print("✅验证当用户在下层项目时，不能够修改为组织报表分析员")
+        organizationID="a1b2c3d4-e5f6-4890-abcd-ef1234567890"
+        status, res_body = modify_member_in_orgunit(ctx,header_admin,"organization",organizationID,8,[5],False,0,0)
+        assert status == 400
+
+        print("✅验证当用户在下层队列时，不能够修改为项目报表分析员")
+        projectID="b2c3d4e5-f6a7-4891-bcde-f23456789012"
+        status, res_body = modify_member_in_orgunit(ctx,header_admin,"project",projectID,6,[8],False,0,0)
+        assert status == 400
+
+        print("✅验证成员为下级项目负责人时，成员不能够从组织中删除")
+        # 删除用户testuser-4
+        organizationID="a1b2c3d4-e5f6-4890-abcd-ef1234567890"
+        status,res_body = rm_member_in_orgunit(ctx,header_admin,"organization",organizationID,6,True)
+        assert status == 400
 
     @pytest.mark.smoke
     def test_pm_failover(self, ctx, platform_auth_headers):
@@ -610,7 +596,7 @@ class TestProjectManager:
 
         # 删除组织成员
         organizationID="a1b2c3d4-e5f6-4890-abcd-ef1234567890"
-        status,res_body = rm_member_in_orgunit(ctx,header_admin,"organization",organizationID,6,True)
+        status,res_body = rm_member_in_orgunit(ctx,header_admin,"organization",organizationID,7,True)
         assert status == 200
         print("删除组织成员请求成功：{res_body}")
 
@@ -637,16 +623,16 @@ class TestProjectManager:
 
 
         # 验证重启后成员删除状态
-        validate_member_deleted(ctx,header_admin,"organization",organizationID,"testuser-4",True)
+        validate_member_deleted(ctx,header_admin,"organization",organizationID,"testuser-5",True)
 
         print(f"✅[2] 验证failover后已删除成员和项目的存储配额状态")
         # 验证成员的存储配额状态
         status, _, res_body = client.get(f"/api/v2/storage-kept?type=member", headers=header_admin)
         assert status == 200
         print(f"验证已删除成员的存储配额 {res_body}")
-        assert res_body.storage_kept_item_list[0].id=='6'
-        assert res_body.storage_kept_item_list[0].member_info.user_id == '6'
-        assert res_body.storage_kept_item_list[0].member_info.user_name == "testuser-4"
+        assert res_body.storage_kept_item_list[0].id=='7'
+        assert res_body.storage_kept_item_list[0].member_info.user_id == '7'
+        assert res_body.storage_kept_item_list[0].member_info.user_name == "testuser-5"
         assert res_body.storage_kept_item_list[0].organization_id == organizationID
         assert res_body.storage_kept_item_list[0].development_quota == '200'
         assert res_body.storage_kept_item_list[0].asset_quota == '400'
@@ -1291,6 +1277,29 @@ def add_member_in_orgunit(ctx, header, org_type, org_id, user_id, role_id_list, 
     elif org_type == "project":
         endpoint = f"/api/v2/org-units/projects/{org_id}/members"
     status, _, res_body = client.post(endpoint, body=add_member_body, headers=header)
+    return status,res_body
+
+def modify_member_in_orgunit(ctx, header, org_type, org_id, user_id, role_id_list, update_quota,dev_quota, asset_quota):
+    client = ctx.grpc_server("PlatformCenter").client(endpoint="restful")
+
+    member_data = {
+        "user_id": user_id,
+        "role_id_list": role_id_list
+    }
+    if org_type == "project" and update_quota == True:
+        member_data["development_quota"] = dev_quota
+        member_data["asset_quota"] = asset_quota
+
+    modify_member_body = {
+        "operation": "modify",
+        "member_roles_list": [member_data]
+    }
+
+    if org_type == "organization":
+        endpoint = f"/api/v2/org-units/organizations/{org_id}/members"
+    elif org_type == "project":
+        endpoint = f"/api/v2/org-units/projects/{org_id}/members"
+    status, _, res_body = client.post(endpoint, body=modify_member_body, headers=header)
     return status,res_body
 
 def rm_member_in_orgunit(ctx, header, org_type, org_id, user_id, keep_storage):

@@ -338,10 +338,14 @@ func (m *PMCManager) AddMembers(ctx context.Context, request *pbcenter.ManageMem
 	}
 	// add members one by one and record the failed users
 	for _, member := range request.MemberRolesList {
-		containUserErr, err = m.validateBeforeAddMember(orgUnit, parentOrgUnit, member.UserId)
+		var hasUserErr bool
+		hasUserErr, err = m.validateBeforeAddMember(orgUnit, parentOrgUnit, member.UserId)
 		if err != nil {
 			logger.Errorf("failed to validate before add member: %v", err)
 			failedUserIDs = append(failedUserIDs, member.UserId)
+			if hasUserErr {
+				containUserErr = true
+			}
 			continue
 		}
 
@@ -418,9 +422,24 @@ func (m *PMCManager) RemoveMembers(ctx context.Context, request *pbcenter.Manage
 		updateColNames = append(updateColNames, dbmodel.KeepStorage)
 		updateColValues = append(updateColValues, true)
 	}
+	var err error
 	for _, member := range request.MemberRolesList {
+		var hasUserErr bool
+		hasUserErr, err = m.validateBeforeRemoveMember(&internalapi.OrgUnit{
+			Type: orgUnitType,
+			ID:   orgUnitID,
+		}, member.UserId)
+		if err != nil {
+			logger.Errorf("failed to validate before removing member: %v", err)
+			failedUserIDs = append(failedUserIDs, member.UserId)
+			if hasUserErr {
+				containUserErr = true
+			}
+			continue
+		}
+
 		updateMemberParam.UserID = member.UserId
-		if err := m.pmcDBModel.UpdateMember(updateMemberParam, updateColNames, updateColValues, false); err != nil {
+		if err = m.pmcDBModel.UpdateMember(updateMemberParam, updateColNames, updateColValues, false); err != nil {
 			failedUserIDs = append(failedUserIDs, member.UserId)
 			logger.Errorf("failed to remove user %d from %s %v: %s",
 				member.UserId, orgUnitType, orgUnitID, err)
@@ -438,6 +457,30 @@ func (m *PMCManager) RemoveMembers(ctx context.Context, request *pbcenter.Manage
 	}
 
 	return &pbcommon.SuccessResponse{}, nil
+}
+
+// validateBeforeRemoveMember validate the user can be removed from orgUnit or not
+// return values:
+//   - containUserErr: whether the error is user caused error, when it is true, the returned "err" won't be nil
+func (m *PMCManager) validateBeforeRemoveMember(
+	orgUnit *internalapi.OrgUnit,
+	userID int64,
+) (containUserErr bool, err error) {
+	// only removing member from organization need to check the ownership in underlying projects
+	if orgUnit.Type == types.OrganizationLevel {
+		var hasOwner bool
+		hasOwner, err = internalapi.HasOwnerOfOrgUnit(m.pmDBModel.GetDB(),
+			[]int64{userID}, *orgUnit, true)
+		if err != nil {
+			return false, err
+		}
+		if hasOwner {
+			containUserErr = true
+			return containUserErr, fmt.Errorf("user %d is owner of orgUnit %s %v or its descendants",
+				userID, orgUnit.Type, orgUnit.ID)
+		}
+	}
+	return false, nil
 }
 
 // UpdateMember update a member's role in organization or project
