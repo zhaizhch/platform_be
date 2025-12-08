@@ -471,6 +471,65 @@ class TestDatasetManager:
         assert res_body.status == SUCCESS
         print(f"上传版本文件成功: {res_body}")
 
+        # testuser-9创建一个dataset，然后testuser-7在管理员模式有权限查看这个dataset
+        # 准备请求头
+        auth_headers_9 = platform_auth_headers["testuser-9"]
+        headers_9 = {
+            **auth_headers_9,
+            "Content-Type": "application/json",
+            "Organization-ID": ORG_ID,
+            "Project-ID": PROJECT_ID,
+        }
+
+        # 创建数据集请求
+        create_dataset_request_9 = {
+            "dataset": {
+                "name": "TestDatasetByUser9",
+                "source_name": "test_source_9",
+                "description": "This is a test dataset created by user 9",
+                "category": "LLM_FT",
+                "format": "ALPACA_FT",
+                "purpose": "TRAINING",
+                "tags": {"environment": "test", "project": "dataset_test_9"},
+            },
+            "version": {
+                "name": "v1.0",
+                "description": "Initial version",
+                "import_method": "UPLOAD",
+                "size": 1024,
+            },
+        }
+
+        # 创建数据集
+        status_9, _, res_body_9 = client.post(
+            "/api/v2/datasets", body=create_dataset_request_9, headers=headers_9
+        )
+
+        # 验证创建成功
+        assert status_9 == 200
+        dataset_id_9 = res_body_9.id
+        print(f"testuser-9创建数据集成功: {res_body_9}")
+
+        # testuser-7在管理员模式查看这个dataset
+        auth_headers_7 = platform_auth_headers["testuser-7"]
+        headers_7_admin = {
+            **auth_headers_7,
+            "Content-Type": "application/json",
+            "Organization-ID": ORG_ID,
+            "Project-ID": PROJECT_ID,
+            "In-Management-Mode": "true",
+        }
+
+        get_status_7, _, get_res_body_7 = client.get(
+            f"/api/v2/datasets/{dataset_id_9}", headers=headers_7_admin
+        )
+
+        # 验证获取成功
+        assert get_status_7 == 200
+        assert get_res_body_7.dataset_item.id == dataset_id_9
+        assert get_res_body_7.dataset_item.name == "TestDatasetByUser9"
+        print(f"testuser-7在管理员模式查看testuser-9的数据集成功: {get_res_body_7}")
+
     @pytest.mark.smoke
     def test_update_delete_add_dataset(self, ctx, platform_auth_headers):
         """测试更新、删除、添加数据集功能"""

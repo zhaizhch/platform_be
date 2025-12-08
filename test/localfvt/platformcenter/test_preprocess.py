@@ -206,6 +206,34 @@ class TestPreprocessManager:
         # 状态不满足，不支持删除
         assert len(res_body.failures) >= 1
 
+        # 批量删除版本接口，dataset_id+version_id删除报错
+        delete_version_request = {
+            "dataset_id": dataset_id,
+            "version_id": [version_id],
+            "force": False
+        }
+        status, _, res_body = client.delete(
+            "/api/v2/datasets/versions",
+            headers=headers,
+            body=json.dumps(delete_version_request),
+        )
+        print(f"批量删除版本结果(version_id): {res_body}")
+        assert status == 400
+
+        # 再额外调用删除dataset_id+target_version_id删除也应该报错
+        delete_target_version_request = {
+            "dataset_id": dataset_id,
+            "version_id": [target_version_id],
+            "force": False
+        }
+        status, _, res_body = client.delete(
+            "/api/v2/datasets/versions",
+            headers=headers,
+            body=json.dumps(delete_target_version_request),
+        )
+        print(f"批量删除版本结果(target_version_id): {res_body}")
+        assert status == 400
+
     @pytest.mark.smoke
     def test_bug_fixed(self, ctx, platform_auth_headers):
         """Test getting a specific preprocess job successfully"""

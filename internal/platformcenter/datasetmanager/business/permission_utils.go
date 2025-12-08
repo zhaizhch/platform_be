@@ -107,21 +107,50 @@ func checkPersonalDatasetPermission(
 	dataset *api.Dataset,
 	header *pbcommon.Header,
 ) error {
-	// For personal datasets, check ViewProjectMeta permission and verify user is the owner
-	// First check if user is the owner
-	if dataset.OwnerID != userID {
-		return NewErrPermissionDenied("dataset", strconv.FormatInt(userID, 10))
+	// Condition 1: User is owner AND has ViewProjectMeta permission
+	if dataset.OwnerID == userID {
+		err := auth.CheckProjectViewPermission(
+			ctx,
+			db,
+			userID,
+			dataset.ProjectID,
+			header.GetContext().GetInManagementMode(),
+			false,
+		)
+		if err == nil {
+			return nil
+		}
 	}
 
-	// Then check ViewProjectMeta permission on the project
-	return auth.CheckProjectViewPermission(
-		ctx,
+	// Condition 2: User has PermissionViewUserDataset permission
+	permissions := []internalapi.VerifyPermissionItem{
+		{
+			OrgUnit: projectAPI.OrgUnit{
+				Type: types.ProjectLevel,
+				ID:   dataset.ProjectID,
+			},
+			PermissionIDs: []int64{
+				platformapi.PermissionIDMap[platformapi.PermissionViewUserDataset],
+			},
+		},
+	}
+
+	hasPermission, _, err := internalapi.VerifyPermissions(
 		db,
 		userID,
-		dataset.ProjectID,
+		permissions,
 		header.GetContext().GetInManagementMode(),
 		false,
 	)
+	if err != nil {
+		return NewErrInternal(fmt.Errorf("failed to verify view user dataset permission: %w", err))
+	}
+
+	if hasPermission {
+		return nil
+	}
+
+	return NewErrPermissionDenied("dataset", strconv.FormatInt(userID, 10))
 }
 
 // CheckDeleteDatasetPermission checks if the user has permission to delete the dataset based on its ownership type
