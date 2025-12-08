@@ -243,6 +243,7 @@ func (j *jobRepo) ListAllJobs(ctx context.Context, tx *gorm.DB) (jobs []*domain.
 				j.ready_replicas as job_ready_replicas,
 				j.started_at as job_started_at,
 				j.finished_at as job_finished_at,
+				j.pruned_at as job_pruned_at,
 				j.latest_op_id as job_latest_op_id,
 				j.k8s_objects as job_k8s_objects,
 				j.job_quota_request_detail as job_job_quota_request_detail,

@@ -90,6 +90,8 @@ type (
 		StartedAt *time.Time
 		// FinishedAt 任务结束时间(进入SUCCEEDED或FAILED或STOPPED状态的时间)，只读
 		FinishedAt *time.Time
+		// PrunedAt 任务失败后资源被(延时)清理的时间
+		PrunedAt *time.Time
 
 		// LatestOp 最近的操作
 		LatestOp *JobOperation `gorm:"-"`

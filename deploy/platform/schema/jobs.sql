@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS jobs (
    replica_status  JSONB,
    started_at      TIMESTAMP WITH TIME ZONE,
    finished_at     TIMESTAMP WITH TIME ZONE,
+   pruned_at       TIMESTAMP WITH TIME ZONE,
    latest_op_id    uuid NOT NULL,
    -- spec --
    k8s_objects              JSONB,
