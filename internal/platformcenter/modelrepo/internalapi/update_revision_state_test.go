@@ -296,6 +296,18 @@ func TestUpdateRevisionState_ValidStateTransition(t *testing.T) {
 			newState:  types.RevisionStateAvailable,
 			shouldErr: false,
 		},
+		{
+			name:      "ALLOCATED -> AVAILABLE (Share Model Scenario)",
+			oldState:  types.RevisionStateAllocated,
+			newState:  types.RevisionStateAvailable,
+			shouldErr: false,
+		},
+		{
+			name:      "ALLOCATED -> IMPORTING",
+			oldState:  types.RevisionStateAllocated,
+			newState:  types.RevisionStateImporting,
+			shouldErr: false,
+		},
 	}
 
 	for _, tc := range testCases {
@@ -419,6 +431,74 @@ func TestUpdateRevisionState_ErrorDetails(t *testing.T) {
 	assert.Contains(t, err.Error(), "CREATED")
 	// 错误信息应该包含允许的转换列表
 	assert.Contains(t, err.Error(), "allowed transitions")
+}
+
+// TestUpdateRevisionState_AllocatedToAvailable 测试 ALLOCATED -> AVAILABLE 转换（分享模型场景）
+func TestUpdateRevisionState_AllocatedToAvailable(t *testing.T) {
+	ctx := context.Background()
+	db := setupTestDB(t)
+
+	// 插入测试数据 - ALLOCATED 状态
+	modelID := types.NewUUID()
+	revisionID := types.NewUUID()
+
+	model := &domain.ModelEntity{
+		BaseModel: types.BaseModel{ID: modelID},
+		Name:      "test-model",
+		Type:      "LLM",
+		Usage:     "GENERAL",
+		Language:  "EN",
+		CreatorID: 0,
+		OwnerType: 1,
+		State:     "ALLOCATED",
+		Readme:    "",
+	}
+	err := db.Create(model).Error
+	require.NoError(t, err)
+
+	revision := &domain.ModelRevisionEntity{
+		BaseModel:    types.BaseModel{ID: revisionID},
+		ModelID:      modelID,
+		Name:         "v1",
+		State:        "ALLOCATED",
+		ImportMethod: "SHARE", // 分享模型场景
+		Readme:       "",
+		Files:        []byte("{}"),
+		TotalSize:    0,
+		ExtraInfo:    []byte("{}"),
+	}
+	err = db.Create(revision).Error
+	require.NoError(t, err)
+
+	// 验证初始状态
+	var checkRevision domain.ModelRevisionEntity
+	err = db.Where("id = ?", revisionID).First(&checkRevision).Error
+	require.NoError(t, err)
+	assert.Equal(t, "ALLOCATED", checkRevision.State)
+
+	// 准备请求 - 从 ALLOCATED 转换到 AVAILABLE（分享模型场景）
+	req := &UpdateRevisionStateRequest{
+		RevisionID: revisionID,
+		State:      types.RevisionStateAvailable,
+	}
+
+	// 执行更新
+	response, err := UpdateRevisionState(ctx, db, req)
+
+	// 验证结果 - 应该成功
+	require.NoError(t, err, "ALLOCATED -> AVAILABLE transition should succeed for share model scenario")
+	require.NotNil(t, response)
+	assert.Equal(t, revisionID, response.RevisionID)
+	assert.Equal(t, modelID, response.ModelID)
+	assert.Equal(t, types.RevisionStateAllocated, response.OldState)
+	assert.Equal(t, types.RevisionStateAvailable, response.NewState)
+
+	// 验证数据库中的状态已更新
+	var revisionEntity domain.ModelRevisionEntity
+	err = db.Where("id = ?", revisionID).First(&revisionEntity).Error
+	require.NoError(t, err)
+	assert.Equal(t, "AVAILABLE", revisionEntity.State,
+		"Revision state should be updated to AVAILABLE after share model completion")
 }
 
 // TestUpdateRevisionState_TransactionRollback 测试事务回滚
