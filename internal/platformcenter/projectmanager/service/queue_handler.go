@@ -113,13 +113,15 @@ func (s *PlatformPMService) GetQueueMembers(ctx context.Context, request *pb.Get
 	orgUnitType := types.QueueLevel
 
 	// do permission check
-	onlyAllowCurrentUser, err := getMembersPermissionCheck(
+	err = getMembersPermissionCheck(
 		s.pmDBModel.GetDB(), logger, &memberPermCheckReq{
 			userID: userID,
 			orgUnit: &internalapi.OrgUnit{
 				Type: orgUnitType,
 				ID:   orgUnitID,
 			},
+			locatedOrgID:     types.MustParseUUIDContainEmptyStr(request.Header.GetContext().OrganizationId),
+			locatedProjID:    types.MustParseUUIDContainEmptyStr(request.Header.GetContext().ProjectId),
 			inManagementMode: inManagementMode,
 		})
 	if err != nil {
@@ -130,9 +132,7 @@ func (s *PlatformPMService) GetQueueMembers(ctx context.Context, request *pb.Get
 		Paging:   types.NewPagingFromRequest(request.Page),
 		UserName: request.Name,
 	}
-	if onlyAllowCurrentUser {
-		queryParams.UserID = userID
-	}
+
 	memberInfoList, total, err := s.pmDBModel.GetMemberList(orgUnitType, orgUnitID, queryParams)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {

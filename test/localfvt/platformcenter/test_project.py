@@ -994,6 +994,26 @@ class TestProjectManager:
         print(f"✅ 以testuser-4查询组织1项目A中队列列表成功: {res_body}")
         not hasattr(res_body.page, 'total')
 
+        # 项目管理员查询所在组织成员列表
+        organizationID = "a1b2c3d4-e5f6-4890-abcd-ef1234567890"
+        projectID = "f6a7b8c9-d0e1-4f23-abcd-ef1234567890"
+        header_user4_with_id=header.get_request_header(in_management_mode=True,project=projectID,organization=organizationID)
+        header_user4_with_id.update(header_user4_global)
+        status, _, res_body = client.get(f"/api/v2/org-units/organizations/{organizationID}/members",
+        headers=header_user4_with_id)
+        assert status == 200
+        assert res_body.page.total == '5'
+        print(f"✅ 项目管理员testuser-4查询所在组织成员列表成功: {res_body}")
+
+        header_user4_with_id=header.get_request_header(in_management_mode=True,project=projectID)
+        header_user4_with_id.update(header_user4_global)
+        status, _, res_body = client.get(f"/api/v2/org-units/organizations/{organizationID}/members?name=test",
+        headers=header_user4_with_id)
+        assert status == 200
+        assert res_body.page.total == '4'
+        print(f"✅ 项目管理员testuser-4查询所在组织筛选成员列表成功: {res_body}")
+
+
     @pytest.mark.smoke
     def test_query_statistics(self, ctx, platform_auth_headers):
         client,header_admin,header_guest = start_and_init(ctx,platform_auth_headers)

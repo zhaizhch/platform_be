@@ -465,6 +465,8 @@ type orgUnitListPermCheckReq struct {
 type memberPermCheckReq struct {
 	userID           int64
 	orgUnit          *internalapi.OrgUnit
+	locatedOrgID     types.UUID
+	locatedProjID    types.UUID
 	inManagementMode bool
 }
 
@@ -513,39 +515,72 @@ func getMembersPermissionCheck(
 	db *gorm.DB,
 	logger *zap.SugaredLogger,
 	checkReq *memberPermCheckReq,
-) (queryCurrentUserOnly bool, err error) {
-	if !isGlobalAdmin(db, checkReq.userID) {
-		err = verifyPermissionInternal(
-			db,
-			logger,
-			&permissionItemInternal{
-				UserID:           checkReq.userID,
-				OrgUnit:          checkReq.orgUnit,
-				Permissions:      []apicommon.PlatformPermission{apicommon.PermissionViewMember},
-				Operation:        "query members",
-				InManagementMode: checkReq.inManagementMode,
-				FailOnNoneActive: false,
-			})
-		if err == nil {
-			return false, nil
-		}
-
-		// if no permission, check if the user is the member and he can query himself
-		isMember := false
-		isMember, err = internalapi.IsMemberOfOrgUnit(db, checkReq.userID, *checkReq.orgUnit)
-		if err != nil {
-			logMsg := fmt.Sprintf(
-				"unable to check the membership of user %d in %s %v: %s",
-				checkReq.userID, checkReq.orgUnit.Type, checkReq.orgUnit.ID, err)
-			logger.Errorf(logMsg)
-			return false, errorrpc.NewRPCError(codes.PermissionDenied, logMsg)
-		}
-		if !isMember {
-			return false, errorrpc.NewRPCError(codes.PermissionDenied, "no permission")
-		}
-		return true, nil
+) error {
+	if isGlobalAdmin(db, checkReq.userID) {
+		return nil
 	}
-	return false, nil
+
+	err := verifyPermissionInternal(
+		db,
+		logger,
+		&permissionItemInternal{
+			UserID:           checkReq.userID,
+			OrgUnit:          checkReq.orgUnit,
+			Permissions:      []apicommon.PlatformPermission{apicommon.PermissionViewMember},
+			Operation:        "query members",
+			InManagementMode: checkReq.inManagementMode,
+			FailOnNoneActive: false,
+		})
+	if err == nil {
+		return nil
+	}
+
+	// allow querying upper level's member when the user has PermissionViewMember of current level
+	if !errorrpc.IsError(err, codes.PermissionDenied) {
+		return err
+	}
+	locatedChildOrg := getChildOrgUnitForMemberView(db, checkReq)
+	if locatedChildOrg == nil {
+		return err
+	}
+	err = verifyPermissionInternal(
+		db,
+		logger,
+		&permissionItemInternal{
+			UserID:           checkReq.userID,
+			OrgUnit:          locatedChildOrg,
+			Permissions:      []apicommon.PlatformPermission{apicommon.PermissionViewMember},
+			Operation:        "query members",
+			InManagementMode: checkReq.inManagementMode,
+			FailOnNoneActive: false,
+		})
+	return err
+}
+
+// getChildOrgUnitForMemberView get the queried org-unit's child org-unit to check permission
+// It is only meaningful for organization's member query,
+// as queue & project's member query both need permission on project level
+func getChildOrgUnitForMemberView(db *gorm.DB, checkReq *memberPermCheckReq) *internalapi.OrgUnit {
+	if checkReq.orgUnit.Type == types.OrganizationLevel && !checkReq.locatedProjID.IsEmpty() {
+		if checkReq.locatedOrgID.IsEmpty() {
+			organization, err := internalapi.GetParentOrgUnit(db, &internalapi.OrgUnit{
+				Type: types.ProjectLevel,
+				ID:   checkReq.locatedProjID,
+			}, false)
+			if err != nil {
+				return nil
+			}
+			checkReq.locatedOrgID = organization.ID
+		}
+		if checkReq.locatedOrgID == checkReq.orgUnit.ID {
+			return &internalapi.OrgUnit{
+				Type: types.ProjectLevel,
+				ID:   checkReq.locatedProjID,
+			}
+		}
+	}
+
+	return nil
 }
 
 // getStorageKeptPermissionCheck check permissions for getting storage-kept items
