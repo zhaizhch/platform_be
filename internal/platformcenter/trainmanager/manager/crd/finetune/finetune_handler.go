@@ -14,6 +14,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/hierarchy"
 	"gitlab.bjuci.io/platform-be/internal/common/offlinejob/crd"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/trainutils"
@@ -415,6 +416,19 @@ func buildDLJobParamsWithBase64(
 			delete(hyperParams, "warmup_steps") // 移除无效值
 		}
 		// 0-1之间的值保持不变
+	}
+	// 2025-12-08 处理optimization_method
+	if req.GetHyperParameters().GetOptimizationMethod() == types.OptimizationMethodFA {
+		hyperParams[types.OptimizationMethodFA] = "fa2"
+	} else if req.GetHyperParameters().GetOptimizationMethod() == types.OptimizationMethodUnSloth {
+		hyperParams[types.OptimizationMethodUnSlothKey] = true
+	} else if req.GetHyperParameters().GetOptimizationMethod() == types.OptimizationMethodLigerKernel {
+		hyperParams[types.OptimizationMethodLigerKernelKey] = true
+	}
+
+	// 2025-12-08 处理fsdp
+	if req.GetDistributionMode() == api.FineTuneDistributeList[2] {
+		hyperParams[api.FineTuneDistributeList[2]] = true
 	}
 
 	// 构建JSON结构

@@ -97,10 +97,18 @@ func buildEnv(
 	// 添加配置环境变量
 	// DL_WORK_DIR -- the path which contains the user code
 	jobContainer.Env = append(jobContainer.Env, corev1.EnvVar{
-		Name: "DL_WORK_DIR",
+		Name: EnvDLWorkDir,
 		Value: filepath.Join(crdCommnon.Sep, hierarchy.WORKSPACE, req.GetHeader().GetUser().Username,
 			hierarchy.JobResultPath),
 	})
+
+	// 音频模型增加环境变量
+	if req.GetInputDataType() == data.InferOfflineTypeList[1] {
+		jobContainer.Env = append(jobContainer.Env, corev1.EnvVar{
+			Name:  EnvVLLMWorkerMultiProcMethod,
+			Value: DefaultVLLMWorkerMultiProcMethod,
+		})
+	}
 
 	return nil
 }
@@ -114,11 +122,11 @@ func buildJobParamsEnvVars(
 
 	envVars = append(envVars, []corev1.EnvVar{
 		{
-			Name:  "DL_TRAIN_CODE",
-			Value: "BUILTIN-TRAINING",
+			Name:  EnvDLTrainCode,
+			Value: DefaultDLTrainCode,
 		},
 		{
-			Name:  "DL_JOB_ROLE",
+			Name:  EnvDLJobRole,
 			Value: role,
 		},
 	}...)
@@ -134,11 +142,11 @@ func buildJobParamsEnvVars(
 
 		envVars = append(envVars, []corev1.EnvVar{
 			{
-				Name:  "DL_JOB_PARAMS",
+				Name:  EnvDLJobParams,
 				Value: base64Str,
 			},
 			{
-				Name:  "DL_USER_CMD",
+				Name:  EnvDLUserCmd,
 				Value: cmd,
 			},
 		}...)
@@ -156,17 +164,17 @@ func buildDLJobParamsWithBase64(
 		hierarchy.JobDatasetsPath, req.GetDatasetsConfig()[0].GetId())
 	outputPath := hierarchy.GenerateContainerPath(hierarchy.UserResult, req.GetHeader().GetUser().GetUsername())
 	params := map[string]any{
-		"input_path":  inputPath,
-		"output_path": outputPath,
+		ParamInputPath:  inputPath,
+		ParamOutputPath: outputPath,
 	}
 
 	if req.GetSystemPrompt() != "" {
-		params["system_prompt"] = req.GetSystemPrompt()
+		params[ParamSystemPrompt] = req.GetSystemPrompt()
 	}
 
 	if req.GetInputDataType() != data.InferOfflineTypeList[0] &&
 		req.GetUserPrompt() != "" {
-		params["user_prompt"] = req.GetUserPrompt()
+		params[ParamUserPrompt] = req.GetUserPrompt()
 	}
 
 	// 转换为JSON字符串
