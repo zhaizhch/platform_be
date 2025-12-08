@@ -40,6 +40,8 @@ func sendJobEvent(mqClient mq.PlatformMQ, event *commonpb.JobEvent) error {
 	switch event.WorkloadType {
 	case commonpb.WorkloadType_INFER:
 		routingKey = mq.RoutingKeyJobManagerInfer
+	case commonpb.WorkloadType_TRAINING_FT:
+		routingKey = mq.RoutingKeyJobManagerInfer
 	case commonpb.WorkloadType_TRAINING:
 		routingKey = mq.RoutingKeyJobManagerTraining
 	case commonpb.WorkloadType_BATCH_INFER:
