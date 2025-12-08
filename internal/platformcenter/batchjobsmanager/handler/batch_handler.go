@@ -776,6 +776,8 @@ func dealManagerError(err error) error {
 	switch {
 	case stderrors.Is(err, api.ErrNotFound):
 		errorCode = codes.BatchJobNotFound
+	case stderrors.Is(err, api.ErrAlreadyExists):
+		errorCode = codes.BatchJobAlreadyExists
 	default:
 		errorCode = codes.BatchJobDBInternalError
 	}

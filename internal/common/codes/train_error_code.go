@@ -80,4 +80,10 @@ var (
 		"TrainTaskUnDeleted",
 		codes.FailedPrecondition,
 		http.StatusConflict)
+	// TrainResourceAlreadyExists 资源已经存在
+	TrainResourceAlreadyExists = Factory.RegisterCode(
+		"890012",
+		"TrainResourceAlreadyExists",
+		codes.AlreadyExists,
+		http.StatusConflict)
 )

@@ -96,4 +96,11 @@ var (
 		codes.Unknown,
 		http.StatusServiceUnavailable,
 	)
+
+	BatchJobAlreadyExists = Factory.RegisterCode(
+		"880014",
+		"BatchJobAlreadyExists",
+		codes.AlreadyExists,
+		http.StatusConflict,
+	)
 )

@@ -144,9 +144,9 @@ func (m *TrainTaskManager) AddTrainTask(ctx context.Context, task *entity.TrainD
 	// 调用仓库层的Add方法添加任务
 	if err := m.trainRepo.Add(ctx, m.db, task); err != nil {
 		zap.S().Errorf("failed to add train task: %v", err)
-		// 处理数据库错误
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return api.ErrNotFound
+		// 处理唯一约束冲突错误
+		if errors.Is(err, gorm.ErrDuplicatedKey) {
+			return api.ErrAlreadyExists
 		}
 		zap.S().Errorf("failed to add train task: %v", err)
 		// 其他数据库错误统一返回内部错误
