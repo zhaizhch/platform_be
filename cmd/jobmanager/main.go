@@ -14,6 +14,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/repo"
 	qmpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
+	_ "gitlab.bjuci.io/platform-be/internal/jobmanager/controller/pruner"
 	_ "gitlab.bjuci.io/platform-be/internal/jobmanager/controller/resources"
 
 	"go.uber.org/zap"

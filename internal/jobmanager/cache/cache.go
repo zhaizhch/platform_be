@@ -42,6 +42,11 @@ func Init() {
 	zap.S().Info("cache.Init synced")
 }
 
+// GetAllJobs 获取所有任务
+func GetAllJobs() map[types.UUID]*domain.Job {
+	return globalJobCache.Jobs
+}
+
 // GetSortedJobs 获取按创建时间排序的所有任务
 func GetSortedJobs() []*domain.Job {
 	jobs := make([]*domain.Job, 0, len(globalJobCache.Jobs))
