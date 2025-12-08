@@ -144,7 +144,10 @@ func (m *BatchJobsManager) AddBatchJob(ctx context.Context, job *entity.BatchJob
 	// 调用仓库层的Create方法添加任务
 	if err := m.batchRepo.Create(ctx, job); err != nil {
 		zap.S().Errorf("failed to add batch job: %v", err)
-		// 处理数据库错误
+		// 处理唯一约束冲突错误
+		if errors.Is(err, gorm.ErrDuplicatedKey) {
+			return api.ErrAlreadyExists
+		}
 		return api.ErrInternal
 	}
 

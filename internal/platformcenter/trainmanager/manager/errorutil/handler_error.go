@@ -20,9 +20,11 @@ func HandleDBError(err error, taskTypeName string) error {
 		errorCode = codes.GetTrainDetailFailed
 	case stderrors.Is(err, api.ErrInternal):
 		errorCode = codes.DBConnectionFailed
+	case stderrors.Is(err, api.ErrAlreadyExists):
+		errorCode = codes.TrainResourceAlreadyExists
 	}
 
-	return errors.NewRPCErrorf(errorCode, "[train-manager] failed to get %s: %v", taskTypeName, err)
+	return errors.NewRPCErrorf(errorCode, "[train-manager] failed to create/get %s: %v", taskTypeName, err)
 }
 
 // HandleGeneralError 处理一般性错误的通用函数

@@ -1106,6 +1106,12 @@ class TestTrainManager:
         print("创建自由训练任务响应体: {}".format(res_body))
         assert status == 200
 
+        # 测试再次创建自由训练任务
+        status, _, res_body = client.post("/api/v2/trainings", body=create_request, headers=headers)
+        print("创建自由训练任务响应状态码: {}".format(status))
+        print("创建自由训练任务响应体: {}".format(res_body))
+        assert status == 409
+
         # 测试参数错误情况1: 缺少必填字段name
         invalid_request1 = create_request.copy()
         invalid_request1.pop("name")

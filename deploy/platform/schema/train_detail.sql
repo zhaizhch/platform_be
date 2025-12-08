@@ -55,3 +55,7 @@ CREATE INDEX IF NOT EXISTS idx_train_detail_user_id_train_status ON train_detail
 CREATE INDEX IF NOT EXISTS idx_train_detail_job_type_train_status ON train_detail (job_type, train_status);
 -- 函数索引以支持对JSON字段中的优先级排序
 CREATE INDEX IF NOT EXISTS idx_train_detail_priority ON train_detail((runtime_config->>'priority'));
+
+-- 添加project_id、user_id和name三个字段的联合唯一索引
+-- 确保在同一个项目下同一用户的作业名称唯一
+CREATE UNIQUE INDEX IF NOT EXISTS idx_train_detail_project_user_name ON train_detail (project_id, user_id, name);

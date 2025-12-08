@@ -54,13 +54,8 @@ CREATE INDEX IF NOT EXISTS idx_batch_jobs_organization_id ON batch_jobs(organiza
 CREATE INDEX IF NOT EXISTS idx_batch_jobs_job_type ON batch_jobs(job_type);
 CREATE INDEX IF NOT EXISTS idx_batch_jobs_status ON batch_jobs(status);
 CREATE INDEX IF NOT EXISTS idx_batch_jobs_created_at ON batch_jobs(created_at);
-CREATE INDEX IF NOT EXISTS idx_batch_jobs_start_time ON batch_jobs(start_time);
 
 -- 组合索引以支持PRD中的排序需求
--- 按状态和创建时间排序
-CREATE INDEX IF NOT EXISTS idx_batch_jobs_status_created_at ON batch_jobs(status, created_at);
--- 按状态和启动时间排序
-CREATE INDEX IF NOT EXISTS idx_batch_jobs_status_start_time ON batch_jobs(status, start_time);
 -- 按项目和状态排序
 CREATE INDEX IF NOT EXISTS idx_batch_jobs_project_status ON batch_jobs(project_id, status);
 -- 按用户和状态排序
@@ -70,3 +65,7 @@ CREATE INDEX IF NOT EXISTS idx_batch_jobs_type_status ON batch_jobs(job_type, st
 
 -- 函数索引以支持对JSON字段中的优先级排序
 CREATE INDEX IF NOT EXISTS idx_batch_jobs_priority ON batch_jobs((runtime_config->>'priority'));
+
+-- 添加project_id、user_id和job_name三个字段的联合唯一索引
+-- 确保在同一个项目下同一用户的作业名称唯一
+CREATE UNIQUE INDEX IF NOT EXISTS idx_batch_jobs_project_user_job_name ON batch_jobs (project_id, user_id, job_name);
