@@ -238,6 +238,52 @@ class TestModelRepo:
         assert len(body.models) <= max(resp_page_size, 0)
         assert len(body.models) <= max(resp_total, 0)
 
+        # 测试states过滤条件 - IMPORTED状态（统计接口）
+        print("\n=== Test: Filter by states=IMPORTED in statistics list ===")
+        status, _, body = client.get(
+            "/api/v2/models/statistics/list?paging.page=1&paging.page_size=10&states=IMPORTED",
+            headers=full_project_header,
+        )
+        assert status == 200, f"statistics list with states=IMPORTED failed: {status}, body={body}"
+        # 使用 getattr 安全获取 models 字段，如果不存在则默认为空列表
+        models = getattr(body, 'models', [])
+        if not isinstance(models, list):
+            # 如果 models 不是列表，尝试从响应中获取
+            models = []
+        print(f"Found {len(models)} models with states=IMPORTED in statistics list")
+        # 验证所有返回的模型都是IMPORTED状态（如果有模型的话）
+        if len(models) > 0:
+            for model in models:
+                if hasattr(model, 'state'):
+                    assert model.state == "IMPORTED", f"Expected state=IMPORTED, got {model.state}"
+        else:
+            print("No models found with IMPORTED state (this is acceptable)")
+        print("✓ states=IMPORTED filter test passed for statistics list")
+
+        # 测试states过滤条件 - 多个状态（包括IMPORTED）（统计接口）
+        # 注意：对于repeated字段，应该使用重复的查询参数格式，而不是逗号分隔
+        print("\n=== Test: Filter by states=IMPORTING&states=IMPORTED&states=AVAILABLE in statistics list ===")
+        status, _, body = client.get(
+            "/api/v2/models/statistics/list?paging.page=1&paging.page_size=10&states=IMPORTING&states=IMPORTED&states=AVAILABLE",
+            headers=full_project_header,
+        )
+        assert status == 200, f"statistics list with multiple states failed: {status}, body={body}"
+        # 使用 getattr 安全获取 models 字段，如果不存在则默认为空列表
+        models = getattr(body, 'models', [])
+        if not isinstance(models, list):
+            # 如果 models 不是列表，尝试从响应中获取
+            models = []
+        print(f"Found {len(models)} models with states in [IMPORTING, IMPORTED, AVAILABLE] in statistics list")
+        # 验证所有返回的模型状态都在指定的状态列表中（如果有模型的话）
+        valid_states = ["IMPORTING", "IMPORTED", "AVAILABLE"]
+        if len(models) > 0:
+            for model in models:
+                if hasattr(model, 'state'):
+                    assert model.state in valid_states, f"Expected state in {valid_states}, got {model.state}"
+        else:
+            print("No models found with specified states (this is acceptable)")
+        print("✓ multiple states filter test passed for statistics list")
+
     @pytest.mark.smoke
     @pytest.mark.regression
     def test_model_repo_comprehensive(self, ctx):
@@ -2379,6 +2425,183 @@ class TestModelRepo:
                 else:
                     print("Response structure not as expected")
             print("✓ MODEL_TYPE_UNSPECIFIED filter test passed")
+
+            # 测试9: 测试states过滤条件 - IMPORTING状态
+            print("\n=== Test 9: Filter by states=IMPORTING ===")
+            status, _, body = client.get(
+                "/api/v2/models?paging.page=1&paging.page_size=10&states=IMPORTING",
+                headers=full_header
+            )
+
+            print(f"Status: {status}")
+            if body is not None:
+                if hasattr(body, 'models') and isinstance(body.models, list):
+                    print(f"Body: Found {len(body.models)} models")
+                else:
+                    print(f"Body: {type(body).__name__} response")
+            else:
+                print("Body: None")
+
+            assert status in [200, 201, 204], (
+                f"Expected 200, 201 or 204 but got {status}. Response: {body}"
+            )
+
+            if status == 200:
+                assert body is not None
+                if hasattr(body, 'models'):
+                    assert isinstance(body.models, list)
+                    print(f"Found {len(body.models)} models with states=IMPORTING")
+                    # 验证所有返回的模型都是IMPORTING状态
+                    for model in body.models:
+                        if hasattr(model, 'state'):
+                            assert model.state == "IMPORTING", f"Expected state=IMPORTING, got {model.state}"
+                        else:
+                            print("Warning: model object has no state attribute")
+                else:
+                    print("Response structure not as expected")
+            print("✓ states=IMPORTING filter test passed")
+
+            # 测试10: 测试states过滤条件 - IMPORTED状态（新增）
+            print("\n=== Test 10: Filter by states=IMPORTED ===")
+            status, _, body = client.get(
+                "/api/v2/models?paging.page=1&paging.page_size=10&states=IMPORTED",
+                headers=full_header
+            )
+
+            print(f"Status: {status}")
+            if body is not None:
+                if hasattr(body, 'models') and isinstance(body.models, list):
+                    print(f"Body: Found {len(body.models)} models")
+                else:
+                    print(f"Body: {type(body).__name__} response")
+            else:
+                print("Body: None")
+
+            assert status in [200, 201, 204], (
+                f"Expected 200, 201 or 204 but got {status}. Response: {body}"
+            )
+
+            if status == 200:
+                assert body is not None
+                if hasattr(body, 'models'):
+                    assert isinstance(body.models, list)
+                    print(f"Found {len(body.models)} models with states=IMPORTED")
+                    # 验证所有返回的模型都是IMPORTED状态
+                    for model in body.models:
+                        if hasattr(model, 'state'):
+                            assert model.state == "IMPORTED", f"Expected state=IMPORTED, got {model.state}"
+                        else:
+                            print("Warning: model object has no state attribute")
+                else:
+                    print("Response structure not as expected")
+            print("✓ states=IMPORTED filter test passed")
+
+            # 测试11: 测试states过滤条件 - AVAILABLE状态
+            print("\n=== Test 11: Filter by states=AVAILABLE ===")
+            status, _, body = client.get(
+                "/api/v2/models?paging.page=1&paging.page_size=10&states=AVAILABLE",
+                headers=full_header
+            )
+
+            print(f"Status: {status}")
+            if body is not None:
+                if hasattr(body, 'models') and isinstance(body.models, list):
+                    print(f"Body: Found {len(body.models)} models")
+                else:
+                    print(f"Body: {type(body).__name__} response")
+            else:
+                print("Body: None")
+
+            assert status in [200, 201, 204], (
+                f"Expected 200, 201 or 204 but got {status}. Response: {body}"
+            )
+
+            if status == 200:
+                assert body is not None
+                if hasattr(body, 'models'):
+                    assert isinstance(body.models, list)
+                    print(f"Found {len(body.models)} models with states=AVAILABLE")
+                    # 验证所有返回的模型都是AVAILABLE状态
+                    for model in body.models:
+                        if hasattr(model, 'state'):
+                            assert model.state == "AVAILABLE", f"Expected state=AVAILABLE, got {model.state}"
+                        else:
+                            print("Warning: model object has no state attribute")
+                else:
+                    print("Response structure not as expected")
+            print("✓ states=AVAILABLE filter test passed")
+
+            # 测试12: 测试states过滤条件 - UNAVAILABLE状态
+            print("\n=== Test 12: Filter by states=UNAVAILABLE ===")
+            status, _, body = client.get(
+                "/api/v2/models?paging.page=1&paging.page_size=10&states=UNAVAILABLE",
+                headers=full_header
+            )
+
+            print(f"Status: {status}")
+            if body is not None:
+                if hasattr(body, 'models') and isinstance(body.models, list):
+                    print(f"Body: Found {len(body.models)} models")
+                else:
+                    print(f"Body: {type(body).__name__} response")
+            else:
+                print("Body: None")
+
+            assert status in [200, 201, 204], (
+                f"Expected 200, 201 or 204 but got {status}. Response: {body}"
+            )
+
+            if status == 200:
+                assert body is not None
+                if hasattr(body, 'models'):
+                    assert isinstance(body.models, list)
+                    print(f"Found {len(body.models)} models with states=UNAVAILABLE")
+                    # 验证所有返回的模型都是UNAVAILABLE状态
+                    for model in body.models:
+                        if hasattr(model, 'state'):
+                            assert model.state == "UNAVAILABLE", f"Expected state=UNAVAILABLE, got {model.state}"
+                        else:
+                            print("Warning: model object has no state attribute")
+                else:
+                    print("Response structure not as expected")
+            print("✓ states=UNAVAILABLE filter test passed")
+
+            # 测试13: 测试states过滤条件 - 多个状态（包括IMPORTED）
+            # 注意：对于repeated字段，应该使用重复的查询参数格式，而不是逗号分隔
+            print("\n=== Test 13: Filter by states=IMPORTING&states=IMPORTED&states=AVAILABLE ===")
+            status, _, body = client.get(
+                "/api/v2/models?paging.page=1&paging.page_size=10&states=IMPORTING&states=IMPORTED&states=AVAILABLE",
+                headers=full_header
+            )
+
+            print(f"Status: {status}")
+            if body is not None:
+                if hasattr(body, 'models') and isinstance(body.models, list):
+                    print(f"Body: Found {len(body.models)} models")
+                else:
+                    print(f"Body: {type(body).__name__} response")
+            else:
+                print("Body: None")
+
+            assert status in [200, 201, 204], (
+                f"Expected 200, 201 or 204 but got {status}. Response: {body}"
+            )
+
+            if status == 200:
+                assert body is not None
+                if hasattr(body, 'models'):
+                    assert isinstance(body.models, list)
+                    print(f"Found {len(body.models)} models with states in [IMPORTING, IMPORTED, AVAILABLE]")
+                    # 验证所有返回的模型状态都在指定的状态列表中
+                    valid_states = ["IMPORTING", "IMPORTED", "AVAILABLE"]
+                    for model in body.models:
+                        if hasattr(model, 'state'):
+                            assert model.state in valid_states, f"Expected state in {valid_states}, got {model.state}"
+                        else:
+                            print("Warning: model object has no state attribute")
+                else:
+                    print("Response structure not as expected")
+            print("✓ states=IMPORTING,IMPORTED,AVAILABLE filter test passed")
 
             print("\n=== All List Models filter conditions tests completed successfully! ===")
 
