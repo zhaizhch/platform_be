@@ -985,6 +985,56 @@ class TestModelRepo:
                         print(f"Model revisions retrieved successfully, total: {body.total}")
                     else:
                         print("Model revisions retrieved successfully")
+                    
+                    # 验证每个 revision 的关键字段
+                    if len(body.revisions) > 0:
+                        for i, revision in enumerate(body.revisions):
+                            print(f"\n  Validating revision {i+1}:")
+                            # 验证 total_size 字段存在
+                            assert hasattr(revision, 'total_size'), f"Revision {i+1} should have total_size field"
+                            total_size = getattr(revision, 'total_size', None)
+                            # total_size可能是int或str类型（JSON序列化大整数时可能转为字符串）
+                            assert isinstance(total_size, (int, str, type(None))), \
+                                f"Revision {i+1} total_size should be int, str or None, got {type(total_size)}"
+                            if total_size is not None:
+                                # 如果是字符串，验证可以转换为整数
+                                if isinstance(total_size, str):
+                                    try:
+                                        total_size_int = int(total_size)
+                                        assert total_size_int >= 0, f"total_size should be non-negative, got {total_size_int}"
+                                    except ValueError:
+                                        assert False, f"total_size string should be convertible to int, got {total_size}"
+                                else:
+                                    assert total_size >= 0, f"total_size should be non-negative, got {total_size}"
+                            print(f"    ✓ total_size: {total_size}")
+                            
+                            # 对于 MANUAL_UPLOAD 类型的版本，验证 upload_estimated_size 和 upload_model_id
+                            import_method = getattr(revision, 'import_method', None)
+                            if import_method == 'MANUAL_UPLOAD':
+                                assert hasattr(revision, 'upload_estimated_size'), \
+                                    f"MANUAL_UPLOAD revision {i+1} should have upload_estimated_size field"
+                                upload_estimated_size = getattr(revision, 'upload_estimated_size', None)
+                                if upload_estimated_size is not None:
+                                    # upload_estimated_size也可能是int或str类型
+                                    assert isinstance(upload_estimated_size, (int, str)), \
+                                        f"Revision {i+1} upload_estimated_size should be int or str, got {type(upload_estimated_size)}"
+                                    if isinstance(upload_estimated_size, str):
+                                        try:
+                                            upload_estimated_size = int(upload_estimated_size)
+                                            assert upload_estimated_size > 0, \
+                                                f"upload_estimated_size should be greater than 0, got {upload_estimated_size}"
+                                        except ValueError:
+                                            assert False, f"upload_estimated_size string should be convertible to int, got {upload_estimated_size}"
+                                    else:
+                                        assert upload_estimated_size > 0, \
+                                            f"upload_estimated_size should be greater than 0, got {upload_estimated_size}"
+                                print(f"    ✓ upload_estimated_size: {upload_estimated_size}")
+                                
+                                assert hasattr(revision, 'upload_model_id'), \
+                                    f"MANUAL_UPLOAD revision {i+1} should have upload_model_id field"
+                                upload_model_id = getattr(revision, 'upload_model_id', None)
+                                print(f"    ✓ upload_model_id: {upload_model_id}")
+                                # upload_model_id 可能为 None（如果创建时未设置），但字段应该存在
                 else:
                     print("Response structure not as expected")
             print("✓ List model revisions test passed")
