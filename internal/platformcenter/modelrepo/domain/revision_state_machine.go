@@ -24,7 +24,9 @@ func NewRevisionStateMachine() *RevisionStateMachine {
 }
 
 // initTransitions 初始化状态转换规则
-// 状态转换顺序：CREATED -> ALLOCATED -> IMPORTING -> IMPORTED -> AVAILABLE / UNAVAILABLE -> DELETING
+// 状态转换顺序：
+//   - 正常流程：CREATED -> ALLOCATED -> IMPORTING -> IMPORTED -> AVAILABLE / UNAVAILABLE -> DELETING
+//   - 分享流程：CREATED -> ALLOCATED -> AVAILABLE（worker 创建软链接后直接可用）
 func (fsm *RevisionStateMachine) initTransitions() {
 	// CREATED 可以转换到 ALLOCATED 或 DELETING
 	fsm.transitions[types.RevisionStateCreated] = []types.RevisionState{
@@ -32,9 +34,13 @@ func (fsm *RevisionStateMachine) initTransitions() {
 		types.RevisionStateDeleting, // 允许直接删除
 	}
 
-	// ALLOCATED 可以转换到 IMPORTING 或 DELETING
+	// ALLOCATED 可以转换到 IMPORTING、AVAILABLE 或 DELETING
+	// 允许从 ALLOCATED 转换到 AVAILABLE 是为了支持分享模型（SHARE）场景：
+	// 分享模型时，源版本已经是 AVAILABLE 状态，worker 只需要创建软链接，
+	// 不需要实际导入，因此可以直接从 ALLOCATED 转换到 AVAILABLE
 	fsm.transitions[types.RevisionStateAllocated] = []types.RevisionState{
 		types.RevisionStateImporting,
+		types.RevisionStateAvailable, // 分享模型场景：直接创建软链接
 		types.RevisionStateDeleting,
 	}
 
@@ -131,7 +137,7 @@ func (fsm *RevisionStateMachine) ValidateTransition(from, to types.RevisionState
 //   - from: 当前状态
 //
 // 返回:
-//   - []types.RevisionState: 允许转换到的状态列表
+//   - []types.RevisionState: 允许转换到的状态列表（包含自身状态，支持幂等操作）
 //   - error: 如果状态无效，返回错误
 func (fsm *RevisionStateMachine) GetAllowedTransitions(from types.RevisionState) ([]types.RevisionState, error) {
 	// 验证状态是否合法
@@ -145,8 +151,10 @@ func (fsm *RevisionStateMachine) GetAllowedTransitions(from types.RevisionState)
 	}
 
 	// 返回副本，避免外部修改
-	result := make([]types.RevisionState, len(allowedStates))
+	// 包含自身状态，因为状态到自身的转换是允许的（幂等操作）
+	result := make([]types.RevisionState, len(allowedStates)+1)
 	copy(result, allowedStates)
+	result[len(allowedStates)] = from // 添加自身状态
 	return result, nil
 }
 
