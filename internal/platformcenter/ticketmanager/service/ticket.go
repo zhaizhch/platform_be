@@ -15,6 +15,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	modelinternalapi "gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/business"
 	dmclient "gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/infra/dmclient"
@@ -230,6 +231,8 @@ func (s *TicketManagerService) GetTicketByID(
 
 	// Step 4: Fetch dataset and version names for data import tickets
 	var datasetName, versionName string
+	var modelDetails *modelinternalapi.GetModelRevisionDetailsResponse
+
 	if bizTicketDetail.Type == api.TicketTypeDataImport.String() {
 		if names, err := s.fetchDatasetVersionNames(ctx, request.Header, bizTicketDetail); err != nil {
 			traceLogger.Warnf("Failed to fetch dataset and version names: %v", err)
@@ -238,10 +241,16 @@ func (s *TicketManagerService) GetTicketByID(
 			datasetName = names.datasetName
 			versionName = names.versionName
 		}
+	} else if bizTicketDetail.Type == api.TicketTypeModelImport.String() {
+		var err error
+		if modelDetails, err = s.fetchModelRevisionDetails(ctx, bizTicketDetail); err != nil {
+			traceLogger.Warnf("Failed to fetch model details: %v", err)
+			// Don't fail the request, just log the warning
+		}
 	}
 
 	// Step 5: Convert business objects to protobuf format
-	protoResponse, err := s.convertBizTicketDetailToProto(bizTicketDetail, datasetName, versionName)
+	protoResponse, err := s.convertBizTicketDetailToProto(bizTicketDetail, datasetName, versionName, modelDetails)
 	if err != nil {
 		traceLogger.Errorf("Failed to convert ticket detail to proto: %v", err)
 		return nil, commonerrors.NewRPCErrorf(codes.UnknownInternalError, "failed to convert ticket detail: %v", err)
@@ -749,4 +758,39 @@ func (s *TicketManagerService) fetchDatasetVersionNames(
 	}
 
 	return &datasetVersionNames{}, nil
+}
+
+// fetchModelRevisionDetails fetches model and revision details
+func (s *TicketManagerService) fetchModelRevisionDetails(
+	ctx context.Context,
+	bizTicketDetail *business.BizTicketDetail,
+) (*modelinternalapi.GetModelRevisionDetailsResponse, error) {
+	logger := trace.GetLogger(ctx)
+
+	// Extract model and version IDs from extra info using protojson
+	var modelImportInfo pb.ModelImportCreateInfo
+	if err := protojson.Unmarshal(bizTicketDetail.ExtraInfo, &modelImportInfo); err != nil {
+		return nil, fmt.Errorf("failed to unmarshal extra_info: %w", err)
+	}
+
+	if modelImportInfo.ModelId == "" || modelImportInfo.VersionId == "" {
+		logger.Warnf("Missing model or version ID in extra_info")
+		return nil, nil
+	}
+
+	modelID := types.MustParseUUID(modelImportInfo.ModelId)
+	revisionID := types.MustParseUUID(modelImportInfo.VersionId)
+
+	logger.Infof(
+		"Calling GetModelRevisionDetails for model_id=%s, revision_id=%s",
+		modelImportInfo.ModelId,
+		modelImportInfo.VersionId,
+	)
+
+	req := &modelinternalapi.GetModelRevisionDetailsRequest{
+		ModelID:    modelID,
+		RevisionID: revisionID,
+	}
+
+	return modelinternalapi.GetModelRevisionDetails(ctx, s.db, req)
 }

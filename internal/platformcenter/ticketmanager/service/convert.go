@@ -10,12 +10,17 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/constants"
+	modelrepoapi "gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
+	modelinternalapi "gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/business"
+	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	pbmodel "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/modelrepo"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/ticketmanager"
 
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/structpb"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 // convertBizTicketsToProto converts business layer ticket items to proto ticket items
@@ -177,10 +182,13 @@ func (s *TicketManagerService) convertActivityLogs(bizLogs []*business.BizActivi
 }
 
 // convertExtraInfo converts business layer extra info to proto format based on ticket type
+//
+//nolint:funlen // logic is clear, do not optimize length
 func (s *TicketManagerService) convertExtraInfo(
 	bizTicketDetail *business.BizTicketDetail,
 	datasetName string,
 	versionName string,
+	modelDetails *modelinternalapi.GetModelRevisionDetailsResponse,
 ) (
 	*pb.GetTicketByIdResponse_DataImportInfo,
 	*pb.GetTicketByIdResponse_ModelImportInfo,
@@ -243,6 +251,27 @@ func (s *TicketManagerService) convertExtraInfo(
 		// Generate rsync command for model import with excluded extensions
 		recommendCommand := generateRsyncCommandWithExcludes(constants.ModelDisallowedExtensions)
 
+		var model *pbmodel.Model
+		var revision *pbmodel.ModelRevision
+
+		//nolint:nestif // business logic is clear, do not optimize
+		if modelDetails != nil {
+			if modelDetails.Model != nil {
+				var err error
+				model, err = convertModelToProto(modelDetails.Model)
+				if err != nil {
+					return nil, nil, nil, fmt.Errorf("failed to convert model to proto: %w", err)
+				}
+			}
+			if modelDetails.Revision != nil {
+				var err error
+				revision, err = convertRevisionToProto(modelDetails.Revision)
+				if err != nil {
+					return nil, nil, nil, fmt.Errorf("failed to convert revision to proto: %w", err)
+				}
+			}
+		}
+
 		modelExtraInfo = &pb.GetTicketByIdResponse_ModelImportInfo{
 			ModelImportInfo: &pb.ModelImportResponseInfo{
 				ModelId:              modelImportInfo.ModelId,
@@ -251,6 +280,8 @@ func (s *TicketManagerService) convertExtraInfo(
 				Size:                 modelImportInfo.Size,
 				DisallowedExtensions: constants.ModelDisallowedExtensions,
 				RecommendCommand:     recommendCommand,
+				ModelDetails:         model,
+				RevisionDetails:      revision,
 			},
 		}
 	default:
@@ -276,6 +307,7 @@ func (s *TicketManagerService) convertBizTicketDetailToProto(
 	bizTicketDetail *business.BizTicketDetail,
 	datasetName string,
 	versionName string,
+	modelDetails *modelinternalapi.GetModelRevisionDetailsResponse,
 ) (*pb.GetTicketByIdResponse, error) {
 	// Convert ticket type
 	itemTypeValue, exists := pb.TicketType_value[bizTicketDetail.Type]
@@ -288,7 +320,12 @@ func (s *TicketManagerService) convertBizTicketDetailToProto(
 	activityLogs := s.convertActivityLogs(bizTicketDetail.ActivityLogs)
 
 	// Convert extra info based on ticket type
-	extraInfo, modelExtraInfo, generalExtraInfo, err := s.convertExtraInfo(bizTicketDetail, datasetName, versionName)
+	extraInfo, modelExtraInfo, generalExtraInfo, err := s.convertExtraInfo(
+		bizTicketDetail,
+		datasetName,
+		versionName,
+		modelDetails,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -357,4 +394,109 @@ func generateRsyncCommandWithExcludes(disallowedExtensions []string) string {
 	}
 
 	return "rsync -avz --checksum " + strings.Join(excludePatterns, " ") + " <source>/ <destination>/"
+}
+
+// convertModelToProto converts API layer Model to Proto layer Model
+func convertModelToProto(m *modelrepoapi.Model) (*pbmodel.Model, error) {
+	if m == nil {
+		return nil, nil
+	}
+
+	var extraInfo *structpb.Struct
+	if m.ExtraInfo != nil {
+		var err error
+		extraInfo, err = structpb.NewStruct(m.ExtraInfo)
+		if err != nil {
+			return nil, fmt.Errorf("failed to convert extra info: %w", err)
+		}
+	}
+
+	var ownerID int64
+	if m.OwnerID != nil {
+		ownerID = *m.OwnerID
+	}
+
+	return &pbmodel.Model{
+		Id:               m.ID,
+		Name:             m.Name,
+		Type:             pbmodel.ModelType(pbmodel.ModelType_value[string(m.Type)]),
+		Usage:            pbmodel.Usage(pbmodel.Usage_value[string(m.Usage)]),
+		Language:         pbmodel.Language(pbmodel.Language_value[string(m.Language)]),
+		CreatorId:        m.CreatorID,
+		CreatorName:      m.CreatorName,
+		Builtin:          m.Builtin,
+		Recommended:      m.Recommended,
+		ClusterId:        util.DerefString(m.ClusterID),
+		ClusterName:      m.ClusterName,
+		OrganizationId:   util.DerefString(m.OrganizationID),
+		OrganizationName: m.OrganizationName,
+		ProjectId:        util.DerefString(m.ProjectID),
+		ProjectName:      m.ProjectName,
+		OwnerId:          ownerID,
+		OwnerName:        m.OwnerName,
+		Ownertype:        pbcommon.Ownership(m.OwnerType),
+		Frameworks:       m.Frameworks,
+		Description:      m.Description,
+		Readme:           m.Readme,
+		State:            pbmodel.ModelState(pbmodel.ModelState_value[string(m.State)]),
+		CreatedAt:        timestamppb.New(m.CreatedAt),
+		UpdatedAt:        timestamppb.New(m.UpdatedAt),
+		SourceWebsite:    pbmodel.SourceWebsite(pbmodel.SourceWebsite_value[string(m.SourceWebsite)]),
+		SourceModelId:    m.SourceModelID,
+		Tags:             m.Tags,
+		ExtraInfo:        extraInfo,
+	}, nil
+}
+
+// convertRevisionToProto converts API layer ModelRevision to Proto layer ModelRevision
+func convertRevisionToProto(r *modelrepoapi.ModelRevision) (*pbmodel.ModelRevision, error) {
+	if r == nil {
+		return nil, nil
+	}
+
+	var extraInfo *structpb.Struct
+	if r.ExtraInfo != nil {
+		var err error
+		extraInfo, err = structpb.NewStruct(r.ExtraInfo)
+		if err != nil {
+			return nil, fmt.Errorf("failed to convert extra info: %w", err)
+		}
+	}
+
+	var files *structpb.Struct
+	if r.Files != nil {
+		var err error
+		files, err = structpb.NewStruct(r.Files)
+		if err != nil {
+			return nil, fmt.Errorf("failed to convert files: %w", err)
+		}
+	}
+
+	return &pbmodel.ModelRevision{
+		Id:                  r.ID,
+		Name:                r.Name,
+		ModelId:             r.ModelID,
+		Description:         r.Description,
+		CreatedAt:           timestamppb.New(r.CreatedAt),
+		AvailableAt:         timestamppb.New(derefTime(r.AvailableAt)),
+		UpdatedAt:           timestamppb.New(r.UpdatedAt),
+		State:               pbmodel.RevisionState(pbmodel.RevisionState_value[string(r.State)]),
+		ImportMethod:        pbmodel.ImportMethod(pbmodel.ImportMethod_value[string(r.ImportMethod)]),
+		SourceId:            r.SourceID,
+		FileMountPath:       r.FileMountPath,
+		SaveasStoragePath:   r.SaveAsStoragePath,
+		Readme:              r.Readme,
+		Files:               files,
+		TotalSize:           r.TotalSize,
+		UploadEstimatedSize: r.UploadEstimatedSize,
+		UploadModelId:       r.UploadModelID,
+		ExtraInfo:           extraInfo,
+	}, nil
+}
+
+func derefTime(t *time.Time) time.Time {
+	if t == nil {
+		return time.Time{}
+	}
+	return *t
 }
