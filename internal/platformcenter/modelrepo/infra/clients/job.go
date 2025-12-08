@@ -158,6 +158,15 @@ func (c *realJobClient) listJobs(
 		filters.RefResourceVersionId = refResourceVersionID
 	}
 
+	// 只检查非完成态的作业，排除完成态的作业（STOPPED、SUCCEEDED、FAILED、DELETED）
+	filters.JobStates = []pbcommon.JobState{
+		pbcommon.JobState_PENDING,
+		pbcommon.JobState_SCHEDULED,
+		pbcommon.JobState_STARTING,
+		pbcommon.JobState_RUNNING,
+		pbcommon.JobState_STOPPING,
+	}
+
 	resp, err := c.jobManagerClient.ListJobs(
 		ctx,
 		&pbjob.ListJobsRequest{
