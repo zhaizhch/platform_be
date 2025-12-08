@@ -374,7 +374,7 @@ func CheckViewSharedDatasetPermission(
 				ID:   orgUnitID,
 			},
 			PermissionIDs: []int64{
-				platformapi.PermissionIDMap[platformapi.PermissionViewSharedModel],
+				platformapi.PermissionIDMap[platformapi.PermissionViewSharedDataset],
 			},
 		},
 	}

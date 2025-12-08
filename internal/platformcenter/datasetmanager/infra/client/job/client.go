@@ -74,6 +74,7 @@ func CreatePreprocessJob(ctx context.Context,
 		"preprocess_job_id", jobCtx.PreprocessJobID,
 		"job_id", resp.GetId(),
 	)
+	logger.Debugf("CreatePreprocessJob response: %+v", resp)
 
 	return resp, nil
 }
@@ -110,6 +111,11 @@ func buildPreprocessJobSpecAndMeta(
 		{
 			ResourceId:   jobCtx.OriginalDatasetID.String(),
 			VersionId:    jobCtx.OriginalVersionID.String(),
+			ResourceType: pbjob.VersionedResourceType_DATASET,
+		},
+		{
+			ResourceId:   jobCtx.OriginalDatasetID.String(),
+			VersionId:    jobCtx.NewVersionID.String(),
 			ResourceType: pbjob.VersionedResourceType_DATASET,
 		},
 	}
@@ -169,10 +175,7 @@ func ListJobs(ctx context.Context,
 	traceLogger := trace.GetLogger(ctx)
 
 	// 构造筛选条件
-	workloadType := pbcommon.WorkloadType_DS_PREPROCESS
-	filters := &pbjob.JobFilters{
-		WorkloadType: &workloadType,
-	}
+	filters := &pbjob.JobFilters{}
 
 	// 设置引用资源ID（如果提供）
 	if refResourceID != nil {
@@ -184,12 +187,15 @@ func ListJobs(ctx context.Context,
 		filters.RefResourceVersionId = refResourceVersionID
 	}
 
+	traceLogger.Infof("ListJobs request: paging=%+v, filters=%+v, returnOnlyStatus=true", paging, filters)
+
 	resp, err := jobManagerClient.ListJobs(
 		ctx,
 		&pbjob.ListJobsRequest{
-			Header:  header,
-			Paging:  paging,
-			Filters: filters,
+			Header:           header,
+			Paging:           paging,
+			Filters:          filters,
+			ReturnOnlyStatus: true,
 		},
 	)
 	if err != nil {
@@ -203,6 +209,7 @@ func ListJobs(ctx context.Context,
 	traceLogger.Info("ListJobs",
 		"ref_resource_id", refResourceID,
 		"ref_resource_version_id", refResourceVersionID)
+	traceLogger.Infof("ListJobs response: %+v", resp)
 
 	return resp, nil
 }
