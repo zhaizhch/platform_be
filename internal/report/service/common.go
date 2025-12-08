@@ -8,7 +8,9 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
+	pmapi "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/report/db"
 	"gitlab.bjuci.io/platform-be/internal/report/helper"
 	"gitlab.bjuci.io/platform-be/internal/report/model"
@@ -27,12 +29,24 @@ func authorized(header *pb.Header, scopeID *int32) (bool, error) {
 	if orgUnit == nil {
 		return false, errors.NewRPCError(codes.PermissionDenied, "the scope is unknown")
 	}
+	return authorize(header, orgUnit, api.PermissionViewAnalytics)
+}
+
+func prometheusAuthorized(header *pb.Header) (bool, error) {
+	orgUnit := pmapi.OrgUnit{Type: types.OwnerTypePlatform.String(), ID: api.GetPlatformID()}
+	return authorize(header, &orgUnit, api.PermissionViewAnalytics)
+}
+
+func authorize(header *pb.Header, orgUnit *pmapi.OrgUnit, permissions ...api.PlatformPermission) (bool, error) {
 	userID := header.GetUser().GetId()
-	ids := []int64{api.PermissionIDMap[api.PermissionViewAnalytics]}
+	ids := helper.Map(permissions, func(i int) int64 { return api.PermissionIDMap[permissions[i]] })
 	items := []internalapi.VerifyPermissionItem{{OrgUnit: *orgUnit, PermissionIDs: ids}}
 	mode := header.GetContext().GetInManagementMode()
 	ok, _, err := internalapi.VerifyPermissions(db.Primary(), userID, items, mode, false)
-	return ok, err
+	if err != nil {
+		return false, errors.NewRPCError(codes.PermissionDenied, err.Error())
+	}
+	return ok, nil
 }
 
 func params(message proto.Message, only ...string) helper.M {
