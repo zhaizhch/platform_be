@@ -322,6 +322,27 @@ var CodeSource = []string{
 	"image",
 }
 
+// OptimizationMethod 优化方法列表
+const (
+	// OptimizationMethodAuto 自动选择
+	OptimizationMethodAuto = "auto"
+
+	// OptimizationMethodFA Flash Attention
+	OptimizationMethodFA = "flash_attn"
+
+	// OptimizationMethodUnSloth unsloth的前端传递值
+	OptimizationMethodUnSloth = "unsloth"
+
+	// OptimizationMethodUnSlothKey 下发参数key名称
+	OptimizationMethodUnSlothKey = "use_unsloth"
+
+	// OptimizationMethodLigerKernel  liger kernel
+	OptimizationMethodLigerKernel = "liger_kernel"
+
+	// OptimizationMethodLigerKernelKey 下发参数key名称
+	OptimizationMethodLigerKernelKey = "enable_liger_kernel"
+)
+
 const (
 	// MemberStr the string "member"
 	MemberStr = "member"
