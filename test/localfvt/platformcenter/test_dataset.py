@@ -946,7 +946,7 @@ class TestDatasetManager:
             headers=headers,
         )
 
-        # # 验证分享到项目成功，版本不是available，分享不成功，符合预期
+        # # 验证分享到项目成功
         assert share_project_status == 200
         print(f"分享版本到项目成功: {share_project_res_body}")
 
@@ -1012,7 +1012,7 @@ class TestDatasetManager:
             "X-Original-File-Name": "test.txt",
             "X-File-Name": "/tmp/nginx_upload_datasets/00000000021",
             "X-File-Size-Bytes": "200",
-            "X-Original-URI": f"/api/v2/datasets/{dataset_id}/versions/{version_id}/upload",
+            "X-Original-URI": f"/api/v2/datasets/{dataset_id}/versions/{version_id_2}/upload",
         }
         check_upload_status, _, check_upload_res_body = client.get(
             f"/api/v2/datasets/checkUploadPrerequisites", headers=checkheaders
@@ -1178,6 +1178,35 @@ class TestDatasetManager:
         )
         print(f"版本完成状态码: {version_complete_status}")
         print(f"版本完成结果: {version_complete_res_body}")
+        # 没有上传文件不允许完成
+        assert version_complete_status == 400
+
+        # 准备上传文件请求
+        upload_headers = {
+            **auth_headers,
+            "Content-Type": "application/octet-stream",
+            "Organization-ID": ORG_ID,
+            "Project-ID": PROJECT_ID,
+            # 上传文件相关头信息
+            "X-Original-File-Name": "test_dataset.csv",
+            "X-File-Name": "/tmp/nginx_uploads/test_dataset.csv",
+            "X-File-Size-Bytes": 102400,  # 100KB
+        }
+
+        # 上传版本文件
+        upload_status, _, upload_res_body = client.post(
+            f"/api/v2/datasets/{dataset_id}/versions/{version_id_1}/upload",
+            headers=upload_headers,
+        )
+        assert upload_status == 200
+
+        # 再次测试版本完成功能
+        version_complete_status, _, version_complete_res_body = client.post(
+            f"/api/v2/datasets/{dataset_id}/versions/{version_id_1}/versionComplete",
+            headers=headers,
+        )
+        print(f"再次版本完成状态码: {version_complete_status}")
+        print(f"再次版本完成结果: {version_complete_res_body}")
         assert version_complete_status == 200
 
         # 获取版本信息验证状态
@@ -1272,6 +1301,23 @@ class TestDatasetManager:
         upload_dataset_id = res_body.id
         upload_version_id = res_body.version_id
         print(f"创建用于上传版本测试的数据集成功: {res_body}")
+
+        # 准备上传文件请求
+        upload_file_headers = {
+            **upload_auth_headers,
+            "Content-Type": "application/octet-stream",
+            "Project-ID": UPLOAD_PROJECT_ID,
+            # 上传文件相关头信息
+            "X-Original-File-Name": "test_dataset.csv",
+            "X-File-Name": "/tmp/nginx_uploads/test_dataset.csv",
+            "X-File-Size-Bytes": 102400,  # 100KB
+        }
+        # 上传版本文件
+        upload_status, _, upload_res_body = client.post(
+            f"/api/v2/datasets/{upload_dataset_id}/versions/{upload_version_id}/upload",
+            headers=upload_file_headers,
+        )
+        assert upload_status == 200
 
         # 测试版本完成功能，强制扣减，admin没有quota也可以扣减成功
         version_complete_status, _, version_complete_res_body = client.post(
@@ -1634,9 +1680,7 @@ class TestDatasetManager:
             f"/api/v2/tickets/{ticket_id}", headers=headers
         )
         assert ticket_status == 200, f"Failed to get ticket with id {ticket_id}"
-        assert (
-            ticket_res_body.id == ticket_id
-        ), f"Ticket ID mismatch: expected {ticket_id}, got {ticket_res_body.id}"
+        assert ticket_res_body.id == ticket_id
         assert ticket_res_body.status is not None, "Ticket status should not be None"
         print(
             f"验证工单存在成功: ticket_id={ticket_id}, status={ticket_res_body.status}"
@@ -1924,6 +1968,25 @@ class TestDatasetManager:
         print(
             f"Dataset created successfully: dataset_id={dataset_id}, version_id={version_id}"
         )
+
+        # 准备上传文件请求
+        upload_file_headers = {
+            **auth_headers,
+            "Content-Type": "application/octet-stream",
+            "Organization-ID": ORG_ID,
+            "Project-ID": PROJECT_ID,
+            # 上传文件相关头信息
+            "X-Original-File-Name": "test_dataset.csv",
+            "X-File-Name": "/tmp/nginx_uploads/test_dataset.csv",
+            "X-File-Size-Bytes": 102400,  # 100KB
+        }
+
+        # 上传版本文件
+        upload_status, _, upload_res_body = client.post(
+            f"/api/v2/datasets/{dataset_id}/versions/{version_id}/upload",
+            headers=upload_file_headers,
+        )
+        assert upload_status == 200
 
         # 调用版本完成接口
         print(f"\nCalling VersionComplete API...")
@@ -2292,3 +2355,161 @@ class TestDatasetManager:
 
             traceback.print_exc()
             raise
+
+    @pytest.mark.smoke
+    def test_dataset_status_update_on_version_deletion(self, ctx, platform_auth_headers):
+        """测试删除版本后数据集状态更新"""
+        # 获取平台中心服务
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        quotamanager = ctx.grpc_server("QuotaManagerServer")
+        quotamanager.start()
+
+        client = platformcenter.client(endpoint="restful")
+
+        # 准备请求头
+        auth_headers = platform_auth_headers["testuser-7"]
+        headers = {
+            **auth_headers,
+            "Content-Type": "application/json",
+            "Organization-ID": ORG_ID,
+            "Project-ID": PROJECT_ID,
+        }
+
+        # 1. 创建SAVE_AS类型的数据集（会自动变为Available）
+        create_dataset_request = {
+            "dataset": {
+                "name": f"StatusTest_{uuid.uuid4().hex[:8]}",
+                "source_name": "test_source",
+                "description": "Dataset for status test",
+                "category": "LLM_FT",
+                "format": "ALPACA_FT",
+                "purpose": "TRAINING",
+                "tags": {"environment": "test"},
+            },
+            "version": {
+                "name": "v1.0",
+                "description": "Initial version",
+                "import_method": "SAVE_AS",
+                "size": 1024,
+                "saveas_storage_path": "pvc://batch:/test/data/saveas_source_path",
+            },
+        }
+
+        status, _, res_body = client.post(
+            "/api/v2/datasets", body=create_dataset_request, headers=headers
+        )
+        assert status == 200
+        dataset_id = res_body.id
+        version_id = res_body.version_id
+        print(f"创建数据集成功: {dataset_id}, 版本: {version_id}")
+
+        # 2. 验证数据集状态为Available
+        status, _, dataset_info = client.get(
+            f"/api/v2/datasets/{dataset_id}", headers=headers
+        )
+        assert status == 200
+        # 检查available_at字段不为空
+        assert (
+            dataset_info.dataset_item.available_at is not None
+            and dataset_info.dataset_item.available_at != ""
+        )
+        print(f"数据集初始状态为Available: {dataset_info.dataset_item.available_at}")
+
+        # 3. 删除版本
+        # 使用delete方法，通过query参数传递version_id
+        status, _, _ = client.delete(
+            f"/api/v2/datasets/{dataset_id}/versions?version_id={version_id}", headers=headers
+        )
+        assert status == 200
+        print("版本删除成功")
+
+        # 4. 验证数据集状态变为Unavailable
+        status, _, dataset_info_after = client.get(
+            f"/api/v2/datasets/{dataset_id}", headers=headers
+        )
+        assert status == 200
+        # 检查available_at字段为空
+        available_at = getattr(dataset_info_after.dataset_item, "available_at", None)
+        assert available_at is None or available_at == ""
+        print("数据集状态已更新为Unavailable")
+
+        # 获取数据库连接
+        db = ctx.pgsql_database("PlatformPgsqlDB")
+
+        # 准备请求头
+        auth_headers = platform_auth_headers["testuser-7"]
+        headers = {
+            **auth_headers,
+            "Content-Type": "application/json",
+            "Organization-ID": ORG_ID,
+            "Project-ID": PROJECT_ID,
+        }
+
+        # 1. SQL插入UPLOAD类型的数据集和版本，状态为AVAILABLE
+        dataset_id = str(uuid.uuid4())
+        version_id = str(uuid.uuid4())
+        source_id = str(uuid.uuid4())
+
+        # 插入数据集 (owner_id=9 for testuser-7)
+        db.execute(
+            f"INSERT INTO dataset (id, owner_type, name, source_name, creator_id, organization_id, project_id, owner_id, description, category, format, purpose, available_at) "
+            f"VALUES ('{dataset_id}', 1, 'UploadCheckTest_{dataset_id[:8]}', 'test_source_upload_check', 9, '{ORG_ID}', '{PROJECT_ID}', 9, 'Dataset for upload check test', 'LLM_FT', 'ALPACA_FT', 'TRAINING', NOW())",
+            False,
+        )
+
+        # 插入版本 (status='AVAILABLE', import_method='UPLOAD')
+        db.execute(
+            f"INSERT INTO dataset_version (id, dataset_id, name, description, status, import_method, source_id, available_at) "
+            f"VALUES ('{version_id}', '{dataset_id}', 'v1.0', 'Initial version', 'AVAILABLE', 'UPLOAD', '{source_id}', NOW())",
+            False,
+        )
+
+        # 插入版本源
+        db.execute(
+            f"INSERT INTO dataset_version_source (id, file_storage_path) VALUES ('{source_id}', 'test/data/upload_source_path_check')",
+            False,
+        )
+
+        print(f"SQL插入数据集成功: {dataset_id}, 版本: {version_id}")
+
+        # 2. 验证数据集状态为Available
+        status, _, dataset_info = client.get(
+            f"/api/v2/datasets/{dataset_id}", headers=headers
+        )
+        assert status == 200
+        available_at = getattr(dataset_info.dataset_item, "available_at", None)
+        assert (
+            available_at is not None
+            and available_at != ""
+        )
+        print(f"数据集初始状态为Available")
+
+        # 3. 尝试检查上传前提条件
+        check_headers = {
+            **auth_headers,
+            "Content-Type": "application/json",
+            "Organization-ID": ORG_ID,
+            "Project-ID": PROJECT_ID,
+            "X-Original-File-Name": "test.txt",
+            "X-File-Name": "/tmp/nginx_upload_datasets/00000000023",
+            "X-File-Size-Bytes": "200",
+            "X-Original-URI": f"/api/v2/datasets/{dataset_id}/versions/{version_id}/upload",
+        }
+
+        check_status, _, check_res_body = client.get(
+            f"/api/v2/datasets/checkUploadPrerequisites", headers=check_headers
+        )
+
+        # 4. 验证检查失败 (因为版本状态为Available)
+        # NewErrValidation 通常映射为 400 Bad Request
+        print(f"检查上传前提条件结果: status={check_status}, body={check_res_body}")
+        assert check_status == 400
+        # 验证错误信息包含状态检查失败的提示
+        # 错误信息包含 "version status" 或类似的描述
+        if hasattr(check_res_body, "message"):
+            msg = check_res_body.message.lower()
+            assert "version_status" in msg or "available" in msg
+
+        print("成功验证：当版本状态为AVAILABLE时，禁止上传")

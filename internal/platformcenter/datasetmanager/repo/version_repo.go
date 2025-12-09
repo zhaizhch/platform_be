@@ -320,3 +320,17 @@ func (r *DatasetVersionRepository) GetVersionsByStatusesAndImportMethods(
 
 	return versions, nil
 }
+
+// CountAvailableVersionsForUpdate 统计可用版本数量并加锁
+func (r *DatasetVersionRepository) CountAvailableVersionsForUpdate(
+	ctx context.Context,
+	tx *gorm.DB,
+	datasetID types.UUID,
+) (int64, error) {
+	var count int64
+	err := tx.WithContext(ctx).Model(&api.DatasetVersion{}).
+		Set("gorm:query_option", "FOR UPDATE").
+		Where("dataset_id = ? AND status = ?", datasetID, types.DatasetVersionStateAvailable).
+		Count(&count).Error
+	return count, err
+}

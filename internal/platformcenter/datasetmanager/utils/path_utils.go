@@ -64,3 +64,9 @@ func ExtractBasePath(fullPath string, cfg *config.CommonConfig) string {
 
 	return fullPath
 }
+
+// GenerateDataImportTicketTitle generates a standardized ticket title for data import operations
+// Format: 数据导入工单-{数据集名称}-{版本名称}-{日期}
+func GenerateDataImportTicketTitle(datasetName, versionName, dateStr string) string {
+	return fmt.Sprintf("数据导入工单-%s-%s-%s", datasetName, versionName, dateStr)
+}

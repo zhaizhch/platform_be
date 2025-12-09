@@ -592,3 +592,10 @@ func (r *DatasetRepository) executeDatasetQuery(query *gorm.DB) ([]*api.Dataset,
 	err := query.Find(&datasets).Error
 	return datasets, err
 }
+
+// UpdateAvailableAtToNull 更新数据集AvailableAt为NULL
+func (r *DatasetRepository) UpdateAvailableAtToNull(ctx context.Context, tx *gorm.DB, id types.UUID) error {
+	return tx.WithContext(ctx).Model(&api.Dataset{}).
+		Where("id = ? AND available_at IS NOT NULL", id).
+		Update("available_at", nil).Error
+}

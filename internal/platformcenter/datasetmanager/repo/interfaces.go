@@ -65,6 +65,9 @@ type DatasetRepoInterface interface {
 		isRemoveMember bool,
 		userID int64,
 	) ([]*api.Dataset, error)
+
+	// UpdateAvailableAtToNull 更新数据集AvailableAt为NULL
+	UpdateAvailableAtToNull(ctx context.Context, tx *gorm.DB, id types.UUID) error
 }
 
 // DatasetVersionRepoInterface 定义数据集版本数据访问接口
@@ -98,6 +101,13 @@ type DatasetVersionRepoInterface interface {
 
 	// BatchDelete 批量删除版本
 	BatchDelete(ctx context.Context, tx *gorm.DB, ids []string) (*api.BatchDeletionResult, error)
+
+	// CountAvailableVersionsForUpdate 统计可用版本数量并加锁
+	CountAvailableVersionsForUpdate(
+		ctx context.Context,
+		tx *gorm.DB,
+		datasetID types.UUID,
+	) (int64, error)
 
 	// BatchGet 批量获取版本
 	BatchGet(ctx context.Context, tx *gorm.DB, versionIDs []types.UUID) ([]*api.DatasetVersionBasic, error)
