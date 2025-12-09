@@ -135,38 +135,24 @@ func (b *modelRevisionBusiness) validateCreateRevisionRequest(
 }
 
 // validateModelForRevisionCreation 验证模型是否允许创建版本
-// 包括模型存在性、权限检查、模型类型检查等
+// 包括权限检查、模型类型检查等
+// 注意：此函数仅用于非 SHARE import method，SHARE 方法在 CreateModelRevision 中已完全跳过此验证
+// modelEntity 参数：已获取的模型实体，避免重复查询数据库
 func (b *modelRevisionBusiness) validateModelForRevisionCreation(
-	ctx context.Context,
-	modelUUID types.UUID,
+	modelEntity *domain.ModelEntity,
 	userID int64,
 	currentOrgUUID, currentProjectUUID types.UUID,
 	inManagementMode bool,
-	skipCanCreateCheck bool, // 是否跳过 CanCreateRevision 检查（用于 SHARE import method）
-) (*domain.ModelEntity, error) {
-	// 需要先获取模型信息来确定共享级别
-	modelEntity, err := b.modelRepo.GetModelByID(ctx, nil, &modelUUID)
+) error {
+	canCreate, err := CanCreateRevision(modelEntity)
 	if err != nil {
-		return nil, errors.NewRPCErrorf(
-			codes.ModelRepoFailOnDBOperations,
-			"failed to get model information: %v",
-			err,
-		)
+		return err
 	}
-
-	// 检查模型是否可以创建新版本
-	// 对于 SHARE import method，跳过此检查（因为这是新模型的第一个版本）
-	if !skipCanCreateCheck {
-		canCreate, err := CanCreateRevision(modelEntity)
-		if err != nil {
-			return nil, err
-		}
-		if !canCreate {
-			return nil, errors.NewRPCErrorf(
-				codes.ModelRepoRevisionShareNotAllowed,
-				"shared models cannot create new revisions",
-			)
-		}
+	if !canCreate {
+		return errors.NewRPCErrorf(
+			codes.ModelRepoRevisionShareNotAllowed,
+			"shared models cannot create new revisions",
+		)
 	}
 
 	// 检查模型是否属于当前组织或项目
@@ -176,15 +162,15 @@ func (b *modelRevisionBusiness) validateModelForRevisionCreation(
 		// - "model does not belong to you" (个人模型，用户不是所有者)
 		// - "model does not belong to your project" (项目不匹配)
 		// - "model does not belong to your organization" (组织不匹配)
-		return nil, err
+		return err
 	}
 
 	// 检查创建版本的用户是否是模型所有者
 	if modelEntity.OwnerID != nil && *modelEntity.OwnerID != userID {
-		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "you are not the owner of the model")
+		return errors.NewRPCErrorf(codes.PermissionDenied, "you are not the owner of the model")
 	}
 
-	return modelEntity, nil
+	return nil
 }
 
 // buildRevisionEntityFromRequest 根据请求构建版本实体
@@ -593,26 +579,27 @@ func (b *modelRevisionBusiness) CreateModelRevision(
 		inManagementMode = header.Context.GetInManagementMode()
 	}
 
-	// 对于 SHARE import method，跳过 CanCreateRevision 检查
-	// 因为这是通过分享创建的新模型的第一个版本，应该允许创建
-	skipCanCreateCheck := req.Revision != nil && req.Revision.ImportMethod == types.ImportMethodShare
+	// 对于 SHARE import method，完全跳过 validateModelForRevisionCreation：
+	// 1. 模型信息已经在上面获取了（第572行）
+	// 2. 这是通过分享创建的新模型的第一个版本，不需要检查 CanCreateRevision
+	// 3. 组织/项目归属检查在分享时已经完成（checkModelShareToRegionPermission）
+	// 4. 共享模型没有个人所有者，不需要检查所有者
+	isShareMethod := req.Revision != nil && req.Revision.ImportMethod == types.ImportMethodShare
 
-	// 调用权限验证函数，确保所有必要的检查都被执行
-	validatedModelEntity, validationErr := b.validateModelForRevisionCreation(
-		ctx,
-		modelUUID,
-		userID,
-		currentOrgUUID,
-		currentProjectUUID,
-		inManagementMode,
-		skipCanCreateCheck, // 传递跳过检查标志
-	)
-	if validationErr != nil {
-		return nil, validationErr
+	if !isShareMethod {
+		// 对于非 SHARE 方法，执行完整的权限验证
+		// 直接传入已获取的 modelEntity，避免重复查询数据库
+		if validationErr := b.validateModelForRevisionCreation(
+			modelEntity,
+			userID,
+			currentOrgUUID,
+			currentProjectUUID,
+			inManagementMode,
+		); validationErr != nil {
+			return nil, validationErr
+		}
 	}
-
-	// 使用验证后的模型实体（确保数据一致性）
-	modelEntity = validatedModelEntity
+	// 对于 SHARE 方法，直接使用上面已获取的 modelEntity，无需额外验证
 
 	// 4. 转换请求为实体
 	revisionEntity, err := b.buildRevisionEntityFromRequest(req, modelUUID)
@@ -2175,6 +2162,8 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 
 	// 调用 CreateModelRevision 创建版本（会处理配额扣减和 worker 调用）
 	// 注意：配额已在事务外检查过，这里会实际扣减配额
+	// 对于 SHARE import method，CreateModelRevision 会跳过组织/项目归属检查
+	// 因为新模型已经属于目标组织/项目，权限检查已在分享时完成
 	trace.GetLogger(ctx).Infof("Creating revision for shared model: modelID=%s, sourceRevisionID=%s, sourceID=%s",
 		createdModel.ID.String(), sourceRevisionID.String(), sourceRevision.SourceID.String())
 	createRevisionResp, createRevisionErr := b.CreateModelRevision(ctx, createRevisionReq)

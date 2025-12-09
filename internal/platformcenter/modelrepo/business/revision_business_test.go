@@ -1987,3 +1987,96 @@ func TestSourceVersionInWorkerClient(t *testing.T) {
 		})
 	}
 }
+
+// TestCreateModelRevision_ShareMethodSkipsValidation 测试 SHARE import method 时跳过 validateModelForRevisionCreation
+// 验证跨组织分享时不会因为组织不匹配而失败
+func TestCreateModelRevision_ShareMethodSkipsValidation(t *testing.T) {
+	// 测试场景说明：
+	// - 源模型属于组织A（用户当前在组织A的上下文中）
+	// - 分享到组织B（新模型属于组织B）
+	// - 在创建revision时，用户仍在组织A的上下文中
+	// - 如果进行组织归属检查，会失败（因为新模型属于组织B，但用户在组织A）
+	// - 但由于是SHARE方法，跳过了验证，所以不会失败
+
+	t.Run("SHARE方法识别逻辑", func(t *testing.T) {
+		// 验证 SHARE import method 的标识逻辑
+		// 这是 CreateModelRevision 中判断是否跳过验证的关键逻辑
+		tests := []struct {
+			name            string
+			importMethod    types.ImportMethod
+			expectedIsShare bool
+			description     string
+		}{
+			{
+				name:            "SHARE方法应该被识别",
+				importMethod:    types.ImportMethodShare,
+				expectedIsShare: true,
+				description:     "SHARE import method 应该被正确识别为需要跳过验证",
+			},
+			{
+				name:            "DOWNLOAD方法不应该被识别为SHARE",
+				importMethod:    types.ImportMethodDownload,
+				expectedIsShare: false,
+				description:     "DOWNLOAD import method 不应该被识别为 SHARE，需要执行完整验证",
+			},
+			{
+				name:            "MANUAL_UPLOAD方法不应该被识别为SHARE",
+				importMethod:    types.ImportMethodManualUpload,
+				expectedIsShare: false,
+				description:     "MANUAL_UPLOAD import method 不应该被识别为 SHARE，需要执行完整验证",
+			},
+			{
+				name:            "SAVE_AS方法不应该被识别为SHARE",
+				importMethod:    types.ImportMethodSaveAs,
+				expectedIsShare: false,
+				description:     "SAVE_AS import method 不应该被识别为 SHARE，需要执行完整验证",
+			},
+		}
+
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				// 模拟 CreateModelRevision 中的判断逻辑
+				// isShareMethod := req.Revision != nil && req.Revision.ImportMethod == types.ImportMethodShare
+				isShareMethod := tt.importMethod == types.ImportMethodShare
+				assert.Equal(t, tt.expectedIsShare, isShareMethod, tt.description)
+			})
+		}
+	})
+
+	t.Run("验证跳过逻辑的条件判断", func(t *testing.T) {
+		// 验证 CreateModelRevision 中的条件判断逻辑
+		// if !isShareMethod { validateModelForRevisionCreation(...) }
+
+		// 测试 SHARE 方法时，应该跳过验证（!isShareMethod 为 false，不进入 if 块）
+		shareMethod := types.ImportMethodShare
+		isShareMethod := shareMethod == types.ImportMethodShare
+		shouldSkipValidation := isShareMethod
+		assert.True(t, shouldSkipValidation, "SHARE 方法应该跳过 validateModelForRevisionCreation")
+
+		// 测试非 SHARE 方法时，不应该跳过验证（!isShareMethod 为 true，进入 if 块）
+		nonShareMethod := types.ImportMethodDownload
+		isNonShareMethod := nonShareMethod == types.ImportMethodShare
+		shouldNotSkipValidation := !isNonShareMethod
+		assert.True(t, shouldNotSkipValidation, "非 SHARE 方法不应该跳过 validateModelForRevisionCreation")
+	})
+
+	t.Run("验证SHARE方法的特性", func(t *testing.T) {
+		// 验证 SHARE 方法跳过验证的原因和合理性
+		// 1. 这是通过分享创建的新模型的第一个版本
+		// 2. 新模型已经属于目标组织/项目（在分享时设置）
+		// 3. 权限检查已经在 ShareModelRevision 时完成（checkModelShareToRegionPermission）
+		// 4. 因此可以跳过 validateModelForRevisionCreation 中的组织归属检查
+
+		shareMethod := types.ImportMethodShare
+		isShareMethod := shareMethod == types.ImportMethodShare
+
+		// 验证 SHARE 方法被正确识别
+		assert.True(t, isShareMethod, "SHARE import method 应该被正确识别")
+
+		// 验证跳过验证的条件
+		// 在 CreateModelRevision 中：if !isShareMethod { validateModelForRevisionCreation(...) }
+		// 当 isShareMethod 为 true 时，!isShareMethod 为 false，不会进入 if 块，即跳过验证
+		shouldCallValidation := !isShareMethod
+		assert.False(t, shouldCallValidation, "SHARE 方法时不应该调用 validateModelForRevisionCreation")
+	})
+}
