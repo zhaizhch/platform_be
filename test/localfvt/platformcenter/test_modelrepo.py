@@ -6526,16 +6526,23 @@ class TestModelRepo:
                 elif hasattr(body, 'error'):
                     error_messages.append(body.error)
             else:
-                # 状态码是200，但可能all_success=false
-                if hasattr(body, 'all_success') and not body.all_success:
+                # 状态码是200，但可能 all_success=false（字段可能为 all_success/allSuccess）
+                all_success = None
+                if hasattr(body, 'all_success'):
+                    all_success = body.all_success
+                elif hasattr(body, 'allSuccess'):
+                    all_success = body.allSuccess
+
+                if all_success is not None and not all_success:
                     deletion_failed = True
-                    # 从failures中提取错误消息
-                    if hasattr(body, 'failures') and body.failures:
-                        for failure in body.failures:
-                            if hasattr(failure, 'error_message'):
-                                error_messages.append(failure.error_message)
-                            elif hasattr(failure, 'ErrorMessage'):
-                                error_messages.append(failure.ErrorMessage)
+                # 如果失败列表存在且非空，也视为失败（防止字段命名差异导致遗漏）
+                if hasattr(body, 'failures') and body.failures:
+                    deletion_failed = True
+                    for failure in body.failures:
+                        if hasattr(failure, 'error_message'):
+                            error_messages.append(failure.error_message)
+                        elif hasattr(failure, 'ErrorMessage'):
+                            error_messages.append(failure.ErrorMessage)
                 elif hasattr(body, 'message'):
                     # 检查是否有错误消息
                     if "fail" in body.message.lower() or "error" in body.message.lower():
