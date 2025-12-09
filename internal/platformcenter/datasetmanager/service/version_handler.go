@@ -211,7 +211,7 @@ func (s *DatasetManagerService) UpdateVersion(
 	ctx context.Context,
 	request *pb.UpdateVersionRequest,
 ) (*pbcommon.SuccessResponse, error) {
-	if err := types.ValidateHeader(request.Header, true, true, false, true); err != nil {
+	if err := types.ValidateHeader(request.Header, true, true, false, false); err != nil {
 		return nil, err
 	}
 
@@ -265,7 +265,7 @@ func (s *DatasetManagerService) BatchDeleteVersions(
 	ctx context.Context,
 	request *pb.BatchDeleteVersionsRequest,
 ) (*pb.BatchDeleteVersionsResponse, error) {
-	if err := types.ValidateHeader(request.Header, true, true, false, true); err != nil {
+	if err := types.ValidateHeader(request.Header, true, true, false, false); err != nil {
 		return nil, err
 	}
 
@@ -543,7 +543,7 @@ func (s *DatasetManagerService) ShareVersion(
 	request *pb.ShareVersionRequest,
 ) (*pb.ShareVersionResponse, error) {
 	// Validate and extract header information
-	if err := types.ValidateHeader(request.Header, true, true, false, true); err != nil {
+	if err := types.ValidateHeader(request.Header, true, true, false, false); err != nil {
 		return nil, err
 	}
 
