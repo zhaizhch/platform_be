@@ -13,10 +13,10 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/mq"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/imageworker/internalservice"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/clients"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/repositories"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/utils"
 	proto "gitlab.bjuci.io/platform-be/proto/aipilot/v2/imageworker"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -778,7 +778,7 @@ func (s *Service) startMessageQueueDaemon() {
 		default:
 		}
 
-		if err := s.mqClient.Consume(utils.QueueName, handler, options); err != nil {
+		if err := s.mqClient.Consume(types.QueueName, handler, options); err != nil {
 			zap.S().Errorf("failed to start message queue consumer: %v", err)
 			select {
 			case <-s.stopCh:

@@ -54,8 +54,9 @@ func CreateTrainingJob(ctx context.Context,
 	req *pb.CreateTrainingsTaskRequest,
 	trainEntity *entity.TrainDetailEntity,
 	jobManagerClient pbjob.JobManagerServiceClient,
+	secret *corev1.Secret,
 ) (*pbjob.CreateJobResponse, error) {
-	JobSpec, jobMeta := buildTrainingJobSpecAndMeta(req, trainEntity)
+	JobSpec, jobMeta := buildTrainingJobSpecAndMeta(req, trainEntity, secret)
 	resp, err := jobManagerClient.CreateJob(
 		ctx,
 		&pbjob.CreateJobRequest{
@@ -78,7 +79,7 @@ func CreateTrainingJob(ctx context.Context,
 
 // buildTrainingJobSpec 构建任务
 func buildTrainingJobSpecAndMeta(req *pb.CreateTrainingsTaskRequest,
-	trainEntity *entity.TrainDetailEntity,
+	trainEntity *entity.TrainDetailEntity, secret *corev1.Secret,
 ) (*pbjob.JobSpec, *pbjob.JobMeta) {
 	resourceList := make([]*pbjob.VersionedResource, 0)
 	for _, dataset := range req.GetTrainDatasets().GetDatasets() {
@@ -125,6 +126,17 @@ func buildTrainingJobSpecAndMeta(req *pb.CreateTrainingsTaskRequest,
 	}
 	k8sObjects = append(k8sObjects, jobCrObject)
 
+	// 添加Secret CR
+	secretJSON, _ := json.Marshal(secret)
+	zap.S().Debugf("buildFinetuneJobSpecAndMeta secret: %s", secretJSON)
+	secretObject := &pbjob.WrappedK8SObject{
+		Type:      pbjob.JobK8SObjectType_SECRET,
+		IsCrucial: false,
+		K8SObject: secretJSON,
+	}
+	k8sObjects = append(k8sObjects, secretObject)
+
+	// 组装参数
 	jobSpec := &pbjob.JobSpec{
 		JobQuotaRequestDetail: &pbcommon.JobQuotaRequestDetail{
 			JobId:      trainEntity.TrainID.String(),

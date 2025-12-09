@@ -18,15 +18,19 @@ import (
 )
 
 // calculateNodeTotal 计算job节点总数
-func calculateNodeTotal(req *pb.CreateTrainingsTaskRequest) int32 {
+func calculateNodeTotal(req *pb.CreateTrainingsTaskRequest, job *kubeflowv1.MPIJob) int32 {
 	nodeTotal := int32(0)
 	if req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.MPIJobReplicaTypeLauncher)] != nil &&
 		req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.MPIJobReplicaTypeLauncher)].GetReplica() > 0 {
 		nodeTotal += req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.MPIJobReplicaTypeLauncher)].GetReplica()
+	} else {
+		job.Spec.MPIReplicaSpecs[kubeflowv1.MPIJobReplicaTypeLauncher] = nil
 	}
-	if req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.MPIJobReplicaTypeLauncher)] != nil &&
-		req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.MPIJobReplicaTypeLauncher)].GetReplica() > 0 {
-		nodeTotal += req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.MPIJobReplicaTypeLauncher)].GetReplica()
+	if req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.MPIJobReplicaTypeWorker)] != nil &&
+		req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.MPIJobReplicaTypeWorker)].GetReplica() > 0 {
+		nodeTotal += req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.MPIJobReplicaTypeWorker)].GetReplica()
+	} else {
+		job.Spec.MPIReplicaSpecs[kubeflowv1.MPIJobReplicaTypeWorker] = nil
 	}
 	return nodeTotal
 }
@@ -82,6 +86,13 @@ func buildReplicaSpec(
 	// 添加PriorityClassName
 	crd.BuildPriorityClassName(req.GetRuntimeConfig().GetPriority(), &templateSpec.Template.Spec)
 
+	// 构建initContainer环境变量
+	if err := crd.BuildInitContainerEnvVars(&templateSpec.Template.Spec.InitContainers[0],
+		req.GetTrainCode()); err != nil {
+		zap.S().Errorf("[Kubeflow Template] Failed to set %s init container environment variables: %v", role, err)
+		return fmt.Errorf("failed to set %s init container environment variables: %w", role, err)
+	}
+
 	return nil
 }
 
@@ -109,9 +120,9 @@ func buildWorkerReplicaSpec(job *kubeflowv1.MPIJob, req *pb.CreateTrainingsTaskR
 	machineModel *pbquota.PhysicalMachineModel,
 ) error {
 	return buildReplicaSpec(
-		job.Spec.MPIReplicaSpecs[kubeflowv1.MPIJobReplicaTypeLauncher],
+		job.Spec.MPIReplicaSpecs[kubeflowv1.MPIJobReplicaTypeWorker],
 		job.ObjectMeta.Labels,
-		string(kubeflowv1.MPIJobReplicaTypeLauncher),
+		string(kubeflowv1.MPIJobReplicaTypeWorker),
 		req,
 		trainDetail,
 		trainConfig,
@@ -182,7 +193,7 @@ func BuildTrainMPIJobTemplate(req *pb.CreateTrainingsTaskRequest,
 	job.ObjectMeta = *jobObjectMeat
 
 	// Calculate nodeTotal first
-	nodeTotal := calculateNodeTotal(req)
+	nodeTotal := calculateNodeTotal(req, &job)
 
 	// Fill Spec info
 	if err := processReplicaSpec(&job, req, trainDetail, trainConfig, nodeTotal, machineModel); err != nil {

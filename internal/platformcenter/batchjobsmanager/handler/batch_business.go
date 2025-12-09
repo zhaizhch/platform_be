@@ -141,6 +141,11 @@ func CheckHeaderAndListPermissions(
 		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "permission denied")
 	}
 
+	if len(projectList) == 0 {
+		logger.Errorf("check auth failed: %v", err)
+		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "permission denied")
+	}
+
 	return &api.HeaderAndPermissionCheckResult{
 		Context:       ctx,
 		Logger:        logger,
@@ -591,6 +596,8 @@ func buildEntityFromRequest(req *pb.CreateBatchJobRequest, jobID types.UUID) *en
 			CodeAddress: req.GetTrainCodeConfig().GetCodeAddress(),
 			CodeSource:  req.GetTrainCodeConfig().GetCodeSource(),
 			LaunchCmd:   req.GetTrainCodeConfig().GetLaunchCmd(),
+			Branch:      req.GetTrainCodeConfig().GetBranch(),
+			ExtraParams: req.GetTrainCodeConfig().GetExtraParams().AsMap(),
 		}
 	}
 

@@ -61,16 +61,12 @@ func CheckTrainCode(trainCode *pbcommon.TrainCodeConfig) error {
 		return errors.New("train code is empty")
 	}
 	// 仅支持代码来源为代码库的时候 才进行判空校验
-	if trainCode.GetCodeSource() != types.CodeSource[0] {
+	if trainCode.GetCodeSource() != types.CodeSourceList[0] {
 		return nil
 	}
 
 	if trainCode.GetCodeAddress() == "" {
 		return errors.New("train code address is empty")
-	}
-	// 地址#分支 需要存在一个"#"
-	if err := check.IsStringMatch(trainCode.GetCodeAddress(), "^.+#.+$"); err != nil {
-		return errors.New("invalid train code address")
 	}
 
 	if trainCode.GetLaunchCmd() == "" {

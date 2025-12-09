@@ -388,7 +388,7 @@ func TestListImagesErrors(t *testing.T) {
 		}
 		req := &proto.ListImagesRequest{
 			Header: &pbcommon.Header{User: &pbcommon.User{Id: 3003}, Context: &pbcommon.Context{}},
-			Mode:   utils.ListModeAdmin,
+			Mode:   types.ListModeAdmin,
 		}
 		if _, err := setup.svc.ListImages(context.Background(), req); !localerrors.IsError(err, codes.GetImageListFailed) || !strings.Contains(err.Error(), "resolve admin scope") {
 			t.Fatalf("expected admin scope failure, got %v", err)
@@ -490,7 +490,7 @@ func TestListImagesErrors(t *testing.T) {
 		}
 		req := &proto.ListImagesRequest{
 			Header:    buildHeader(8008, orgID, projectID, "trace-owner-mismatch"),
-			Mode:      utils.ListModeConsole,
+			Mode:      types.ListModeConsole,
 			OwnerType: []string{"platform"},
 		}
 		resp, err := setup.svc.ListImages(context.Background(), req)
@@ -2000,7 +2000,7 @@ func TestListImagesConsoleModeProjectPermissionDenied(t *testing.T) {
 
 	req := &proto.ListImagesRequest{
 		Header: header,
-		Mode:   utils.ListModeConsole,
+		Mode:   types.ListModeConsole,
 		Paging: &pbcommon.PagingRequest{PageSize: 3},
 	}
 	resp, err := setup.svc.ListImages(context.Background(), req)
@@ -2980,7 +2980,7 @@ func newTestLogger() *zap.SugaredLogger {
 func TestResolveOrgScope(t *testing.T) {
 	t.Run("org fetch error", func(t *testing.T) {
 		svc := &Service{iamClient: &iamStub{orgUnitErr: errors.New("fetch failed")}}
-		if _, _, err := svc.resolveOrgScope(newTestLogger(), utils.ListModeUser, 1, false); err == nil {
+		if _, _, err := svc.resolveOrgScope(newTestLogger(), types.ListModeUser, 1, false); err == nil {
 			t.Fatal("expected error when org unit lookup fails")
 		}
 	})
@@ -2989,7 +2989,7 @@ func TestResolveOrgScope(t *testing.T) {
 		svc := &Service{iamClient: &iamStub{resolveAdminScopeFn: func(int64) (projectInternalAPI.AdminScope, error) {
 			return nil, errors.New("scope failed")
 		}}}
-		if _, _, err := svc.resolveOrgScope(newTestLogger(), utils.ListModeAdmin, 1, false); err == nil {
+		if _, _, err := svc.resolveOrgScope(newTestLogger(), types.ListModeAdmin, 1, false); err == nil {
 			t.Fatal("expected error when admin scope resolution fails")
 		}
 	})
@@ -3011,7 +3011,7 @@ func TestResolveOrgScope(t *testing.T) {
 			},
 		}}
 
-		resolved, adminScope, err := svc.resolveOrgScope(newTestLogger(), utils.ListModeAdmin, 1, false)
+		resolved, adminScope, err := svc.resolveOrgScope(newTestLogger(), types.ListModeAdmin, 1, false)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -3719,8 +3719,8 @@ func TestServiceGetImageFQIN(t *testing.T) {
 		if resp.GetFqin() == "" {
 			t.Fatal("expected non-empty FQIN")
 		}
-		if resp.GetType() != utils.ImageTypeCustom {
-			t.Errorf("expected type %s, got %s", utils.ImageTypeCustom, resp.GetType())
+		if resp.GetType() != types.ImageTypeCustom {
+			t.Errorf("expected type %s, got %s", types.ImageTypeCustom, resp.GetType())
 		}
 	})
 

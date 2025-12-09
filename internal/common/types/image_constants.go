@@ -1,5 +1,5 @@
 //revive:disable-next-line var-naming
-package utils
+package types
 
 const (
 	// QueueName is the name of the image processing queue.
@@ -14,4 +14,6 @@ const (
 	ListModeConsole = "console"
 	// ListModeUser is the list mode for regular users.
 	ListModeUser = "user"
+	// ImageType is the image type for custom images.
+	ImageType = "ImageType"
 )

@@ -315,8 +315,8 @@ func (ot OwnerType) IsValid() bool {
 	return ok
 }
 
-// CodeSource 训练代码获取方式列表
-var CodeSource = []string{
+// CodeSourceList 训练代码获取方式列表
+var CodeSourceList = []string{
 	"git",
 	"personal_storage",
 	"image",

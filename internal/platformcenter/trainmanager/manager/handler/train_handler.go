@@ -166,7 +166,14 @@ func (h *TrainHandler) ListTasks(
 		jobType,
 	)
 	if err != nil {
-		return nil, err
+		return &pb.ListTasksResponse{
+			Paging: &commonpb.PagingInfo{
+				Page:     req.Paging.GetPage(),
+				PageSize: req.Paging.GetPageSize(),
+				Total:    0,
+			},
+			List: nil,
+		}, nil
 	}
 	ctx = checkResult.Context
 	logger := checkResult.Logger
@@ -700,7 +707,7 @@ func (h *TrainHandler) CreateTrainTask(
 	}
 	// 4 构建实体 落盘init状态
 	// 4.1 组装yaml
-	job, err := BuildTrainJobCR(req, trainEntity, h.factory, machineModel)
+	job, secret, err := BuildTrainJobCR(req, trainEntity, h.factory, machineModel)
 	if err != nil {
 		return nil, errors.NewRPCErrorf(codes.CreateTrainTaskFailed, "failed to create %s: %v", jobType, err)
 	}
@@ -713,7 +720,7 @@ func (h *TrainHandler) CreateTrainTask(
 		return nil, errorutil.HandleDBError(err, string(jobType))
 	}
 	// 5 调用JM创建任务 如成功 更新状态为Start
-	if _, err := external.CreateTrainingJob(ctx, req, trainEntity, h.jmClient); err != nil {
+	if _, err := external.CreateTrainingJob(ctx, req, trainEntity, h.jmClient, secret); err != nil {
 		logger.Errorf("[train-service] submit job failed: %v", err)
 		// 6 返回失败
 		trainEntity.TrainStatus = int32(types.Failed)
@@ -849,6 +856,15 @@ func (h *TrainHandler) CheckTrainResource(
 	if err != nil {
 		return nil, errors.NewRPCErrorf(codes.BatchJobExternalServiceError, "failed to check image status: %v", err)
 	}
+
+	imageType := imageResponse.GetType()
+	// 初始化Envs map以防止nil map panic
+	if trainEntity.TrainResults.RuntimeInfo.Envs == nil {
+		trainEntity.TrainResults.RuntimeInfo.Envs = make(map[string]string)
+	}
+	envMap := trainEntity.TrainResults.RuntimeInfo.Envs
+	envMap[types.ImageType] = imageType
+
 	trainEntity.TrainResults.RuntimeInfo = api.RuntimeImage{
 		ID:       req.GetImage().GetId(),
 		Name:     req.GetImage().GetName(),

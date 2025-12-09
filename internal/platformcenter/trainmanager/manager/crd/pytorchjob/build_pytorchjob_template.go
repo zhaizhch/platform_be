@@ -69,6 +69,13 @@ func buildReplicaSpec(
 	// 添加PriorityClassName
 	crd.BuildPriorityClassName(req.GetRuntimeConfig().GetPriority(), &templateSpec.Template.Spec)
 
+	// 构建initContainer环境变量
+	if err := crd.BuildInitContainerEnvVars(&templateSpec.Template.Spec.InitContainers[0],
+		req.GetTrainCode()); err != nil {
+		zap.S().Errorf("[Kubeflow Template] Failed to set %s init container environment variables: %v", role, err)
+		return fmt.Errorf("failed to set %s init container environment variables: %w", role, err)
+	}
+
 	return nil
 }
 

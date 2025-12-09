@@ -112,13 +112,36 @@ func buildFineTuneJobCR(req *pb.CreateFinetunesTaskRequest,
 	}
 	zap.S().Debugf("Generated job CR: %+v", pytorchJob)
 
+	secret, err := generateSecretCR(
+		trainDetail.TrainID.String(),
+		req.GetHeader().GetContext().GetProjectId(),
+		req.GetHeader().GetUser().GetId(),
+		trainDetail.TrainResults.TaskKeyInfo.TaskAPIKey,
+		adapter,
+		factory)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return pytorchJob, secret, nil
+}
+
+// generateSecretCR generates a Kubernetes Secret object from template
+func generateSecretCR(
+	trainID string,
+	projectID string,
+	userID int64,
+	taskAPIKey string,
+	adapter *TrainingAdapter,
+	factory *runtime.FactoryWithAdapter,
+) (*corev1.Secret, error) {
 	config := trainutils.GetTrainConfig()
 	// secret参数
 	secretParams := map[string]any{
-		"train_id":     trainDetail.TrainID.String(),
-		"project_id":   req.GetHeader().GetContext().GetProjectId(),
-		"user_id":      fmt.Sprintf("%d", req.GetHeader().GetUser().GetId()),
-		"task_api_key": base64.StdEncoding.EncodeToString([]byte(trainDetail.TrainResults.TaskKeyInfo.TaskAPIKey)),
+		"train_id":     trainID,
+		"project_id":   projectID,
+		"user_id":      fmt.Sprintf("%d", userID),
+		"task_api_key": base64.StdEncoding.EncodeToString([]byte(taskAPIKey)),
 		"namespace":    config.Pod.Namespace,
 	}
 	// 生成secret CR
@@ -126,7 +149,7 @@ func buildFineTuneJobCR(req *pb.CreateFinetunesTaskRequest,
 		adapter.GetResourceType(), secretParams)
 	if err != nil {
 		zap.S().Errorf("Failed to generate secret CR: %v", err)
-		return nil, nil, fmt.Errorf("failed to generate secret CR: %w", err)
+		return nil, fmt.Errorf("failed to generate secret CR: %w", err)
 	}
 
 	// 将返回的YAML字节数据转换为Kubernetes Secret对象
@@ -135,14 +158,14 @@ func buildFineTuneJobCR(req *pb.CreateFinetunesTaskRequest,
 		secret = &corev1.Secret{}
 		if err := yaml.Unmarshal(secretBytes, secret); err != nil {
 			zap.S().Errorf("Failed to unmarshal secret YAML to Secret object: %v", err)
-			return nil, nil, fmt.Errorf("failed to unmarshal secret YAML to Secret object: %w", err)
+			return nil, fmt.Errorf("failed to unmarshal secret YAML to Secret object: %w", err)
 		}
 	} else {
 		zap.S().Error("Failed to convert secretOrigin to []byte")
-		return nil, nil, fmt.Errorf("failed to convert secretOrigin to []byte")
+		return nil, fmt.Errorf("failed to convert secretOrigin to []byte")
 	}
 
-	return pytorchJob, secret, nil
+	return secret, nil
 }
 
 // BuildTrainJobCR 构建训练任务 使用kubeflow 支持pytorchjob tfjob mpijob
@@ -150,12 +173,12 @@ func BuildTrainJobCR(req *pb.CreateTrainingsTaskRequest,
 	trainDetail *entity.TrainDetailEntity,
 	factory *runtime.FactoryWithAdapter,
 	machineModel *pbquota.PhysicalMachineModel,
-) (interface{}, error) {
+) (interface{}, *corev1.Secret, error) {
 	// 获取单例工厂实例
 	adapter, err := getFactory(factory)
 	if err != nil {
 		zap.S().Errorf("Failed to create factory: %v", err)
-		return nil, err
+		return nil, nil, err
 	}
 
 	// 训练参数
@@ -178,13 +201,24 @@ func BuildTrainJobCR(req *pb.CreateTrainingsTaskRequest,
 	case kubeflowv1.MPIJobKind:
 		templatePath = "dl-training/train_mpi_default"
 	default:
-		return nil, fmt.Errorf("unsupported train framework: %s", req.GetTrainFramework())
+		return nil, nil, fmt.Errorf("unsupported train framework: %s", req.GetTrainFramework())
 	}
 
 	job, err := factory.GenerateCR(templatePath, adapter.GetResourceType(), trainingParams)
 	if err != nil {
 		zap.S().Errorf("Failed to generate job CR: %v", err)
-		return nil, err
+		return nil, nil, err
+	}
+
+	secret, err := generateSecretCR(
+		trainDetail.TrainID.String(),
+		req.GetHeader().GetContext().GetProjectId(),
+		req.GetHeader().GetUser().GetId(),
+		trainDetail.TrainResults.TaskKeyInfo.TaskAPIKey,
+		adapter,
+		factory)
+	if err != nil {
+		return nil, nil, err
 	}
 
 	switch req.GetTrainFramework() {
@@ -192,24 +226,24 @@ func BuildTrainJobCR(req *pb.CreateTrainingsTaskRequest,
 		pytorchJob, err := pytorchjob.BuildTrainPyTorchJobTemplate(req, trainDetail, job, machineModel)
 		if err != nil {
 			zap.S().Errorf("Failed to build pytorch job template: %v", err)
-			return nil, err
+			return nil, nil, err
 		}
-		return pytorchJob, nil
+		return pytorchJob, secret, nil
 	case kubeflowv1.TFJobKind:
 		tfJob, err := tfjob.BuildTrainTFJobTemplate(req, trainDetail, job, machineModel)
 		if err != nil {
 			zap.S().Errorf("Failed to build tf job template: %v", err)
-			return nil, err
+			return nil, nil, err
 		}
-		return tfJob, nil
+		return tfJob, secret, nil
 	case kubeflowv1.MPIJobKind:
 		mpiJob, err := mpijob.BuildTrainMPIJobTemplate(req, trainDetail, job, machineModel)
 		if err != nil {
 			zap.S().Errorf("Failed to build mpi job template: %v", err)
-			return nil, err
+			return nil, nil, err
 		}
-		return mpiJob, nil
+		return mpiJob, secret, nil
 	}
 
-	return nil, fmt.Errorf("unsupported train framework: %s", req.GetTrainFramework())
+	return nil, nil, fmt.Errorf("unsupported train framework: %s", req.GetTrainFramework())
 }

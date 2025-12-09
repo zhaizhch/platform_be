@@ -111,9 +111,9 @@ func ToProtoImage(image *models.Image, labels []*models.ImageLabel) *proto.Image
 	// 转换镜像类型枚举为字符串
 	switch image.Type {
 	case models.Stock:
-		pbImage.Type = ImageTypeStock
+		pbImage.Type = types.ImageTypeStock
 	case models.Custom:
-		pbImage.Type = ImageTypeCustom
+		pbImage.Type = types.ImageTypeCustom
 	}
 
 	// 转换镜像状态为字符串（可根据需要补全更多状态映射）
@@ -400,9 +400,9 @@ func ToModelUsedFor(usedFor []string) models.Bit16 {
 // 2. 默认返回 Custom
 func ToModelImageType(t string) models.ImageType {
 	switch t {
-	case ImageTypeStock:
+	case types.ImageTypeStock:
 		return models.Stock
-	case ImageTypeCustom:
+	case types.ImageTypeCustom:
 		return models.Custom
 	default:
 		return models.Custom
@@ -423,11 +423,11 @@ func ToModelImageType(t string) models.ImageType {
 func ToProtoImageType(t models.ImageType) string {
 	switch t {
 	case models.Stock:
-		return ImageTypeStock
+		return types.ImageTypeStock
 	case models.Custom:
-		return ImageTypeCustom
+		return types.ImageTypeCustom
 	default:
-		return ImageTypeCustom
+		return types.ImageTypeCustom
 	}
 }
 
