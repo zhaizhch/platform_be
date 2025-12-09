@@ -19,6 +19,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/workerclient"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/repo"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/utils"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbjob "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
 	pbtm "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/ticketmanager"
@@ -2007,8 +2008,12 @@ func (vm *versionManager) setDatasetOwnership(newDataset, originalDataset *api.D
 		if options.ScopeID != "" {
 			newDataset.ProjectID = types.MustParseUUID(options.ScopeID)
 		}
-		// 组织ID保持原数据集的组织ID
-		newDataset.OrganizationID = originalDataset.OrganizationID
+		// 获取作用域的祖先组织单元，组织ID是新的项目的上级组织ID
+		org, _ := internalapi.GetAncestorOrgUnits(vm.db, &internalapi.OrgUnit{
+			ID:   types.MustParseUUID(options.ScopeID),
+			Type: types.OwnerTypeStringMap[options.ScopeType],
+		})
+		newDataset.OrganizationID = org[0].ID
 	case types.OwnerTypeOrganization:
 		// 如果scope_type是organization，需要复制组织ID
 		newDataset.OwnerType = types.OwnerTypeOrganization

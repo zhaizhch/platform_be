@@ -570,9 +570,14 @@ func (s *DatasetManagerService) ShareVersion(
 	}
 
 	// 检查用户是否有在目标域的分享权限
+	var scopeUUID types.UUID
+	// 平台域的scopeId为空字符串，表示分享给整个平台
+	if request.ScopeId != "" {
+		scopeUUID = types.MustParseUUID(request.ScopeId)
+	}
 	if err := auth.CheckShareDatasetPermission(
 		ctx, s.db, userID, types.OwnerType(request.ScopeType),
-		types.MustParseUUID(request.ScopeId), mgmtMode, true,
+		scopeUUID, mgmtMode, true,
 	); err != nil {
 		return nil, commonerrors.NewRPCErrorf(codes.PermissionDenied, "permission denied: %s", err.Error())
 	}

@@ -74,6 +74,11 @@ func (r *DatasetRepository) List(
 		query = query.Offset(offset).Limit(int(paging.PageSize))
 	}
 
+	// Determine sorting
+	sortField := paging.SortOrDefault(types.DefaultSortField)
+	order := paging.OrderOrDefault(types.SortOrderDesc)
+	query = query.Order(fmt.Sprintf("%s %s", sortField, order))
+
 	// Execute query
 	var datasets []*api.Dataset
 	if err := query.Find(&datasets).Error; err != nil {

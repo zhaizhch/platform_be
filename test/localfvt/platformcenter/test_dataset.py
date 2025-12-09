@@ -16,6 +16,7 @@ from test.localfvt.utils import (
     ORG_UNIT_TYPE_ORGANIZATION,
     ORG_UNIT_TYPE_PROJECT,
 )
+from test.localfvt.platformcenter.test_project import add_member_in_orgunit
 
 ORG_ID = "f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
 PROJECT_ID = "1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
@@ -109,6 +110,7 @@ class TestDatasetManager:
 
         # 验证创建成功
         assert status == 200
+        fix_dataset_id = res_body.id
         print(f"创建数据集成功: {res_body}")
 
         # 按创建时间默认降序
@@ -195,6 +197,45 @@ class TestDatasetManager:
         dataList = res_body.dataset_items
         print(f"获取可用+不可用数据集列表成功: {dataList}")
         assert len(dataList) == 3
+
+        # 为该数据集添加新版本
+        add_version_request = {
+            "version": {
+                "name": "v2",
+                "description": "第二版",
+                "import_method": "UPLOAD",
+            }
+        }
+
+        status, _, res_body = client.post(
+            f"/api/v2/datasets/{fix_dataset_id}/versions",
+            body=add_version_request,
+            headers=headers,
+        )
+        assert status == 200
+
+        add_version_request = {
+            "version": {
+                "name": "v3",
+                "description": "第三版",
+                "import_method": "UPLOAD",
+            }
+        }
+
+        status, _, res_body = client.post(
+            f"/api/v2/datasets/{fix_dataset_id}/versions",
+            body=add_version_request,
+            headers=headers,
+        )
+        assert status == 200
+
+        # 查询该数据集版本详情
+        status, _, res_body = client.get(
+            f"/api/v2/datasets/{fix_dataset_id}", headers=headers
+        )
+        assert status == 200
+        version_items = res_body.version_items
+        print(f"获取数据集版本详情成功: {version_items}")
 
         # 尝试创建同名数据集，应该失败
         status2, _, res_body2 = client.post(
@@ -859,6 +900,10 @@ class TestDatasetManager:
         assert len(list_res_body.dataset_items) > 0
         print(f"管理模式列出数据集成功，总共 {list_res_body.paging.total} 个数据集")
         print(f"管理模式列出数据集成功: {list_res_body}")
+        for dataset in list_res_body.dataset_items:
+            print(
+                f"数据集ID: {dataset.id}, 名称: {dataset.name}, 创建时间: {dataset.created_at}"
+            )
 
         # 测试统计数据集
         count_headers = {
@@ -960,6 +1005,85 @@ class TestDatasetManager:
         assert get_shared_version_status == 200
         assert get_shared_version_res_body.version_item.total_size_bytes is not None
         print(f"验证分享成功的版本详情成功: {get_shared_version_res_body}")
+
+        # 测试成功跨组织分享数据到项目范围
+        organizationID = "a1b2c3d4-e5f6-4890-abcd-ef1234567890"
+        projectID = "b2c3d4e5-f6a7-4891-bcde-f23456789012"
+        share_org_request = {
+            "dataset_id": dataset_id,
+            "version_id": version_id,
+            "scope_type": 2,  # 2 in proto enum
+            "scope_id": projectID,  # 跨组织项目的项目ID
+            "name": "CrossOrgSharedDataset",
+            "description": "Dataset shared across organizations",
+            "version_name": "crossorgsharedv1.0",
+            "version_description": "Cross organization shared version description",
+        }
+
+        # 准备请求头
+        
+        test_auth_headers = {
+            **platform_auth_headers["testuser-8"],
+            "Content-Type": "application/json",
+            "Organization-ID": ORG_ID,
+            "Project-ID": PROJECT_ID,
+        }
+        header_admin_global=platform_auth_headers["admin"]
+        header_admin = header.get_request_header(in_management_mode=True)
+        header_admin.update(header_admin_global)
+        
+        status, res_body = add_member_in_orgunit(
+            ctx, header_admin, "organization", organizationID,10, [4], 0, 0
+        )
+        assert status == 200
+        print(f"添加用户到组织成功: {res_body}")
+        
+        
+        status, res_body = add_member_in_orgunit(
+            ctx, header_admin, "project", projectID, 10, [7], 0, 0
+        )
+        assert status == 200
+        print(f"添加用户到项目成功: {res_body}")
+        
+        share_org_status, _, share_org_res_body = client.post(
+            f"/api/v2/datasets/{dataset_id}/versions/{version_id}/share",
+            body=share_org_request,
+            headers=test_auth_headers,
+        )
+        # 验证跨组织分享成功
+        print(f"跨组织分享版本到项目成功: {share_org_res_body}")
+        assert share_org_status == 200
+
+        # 验证跨组织分享成功的版本详情，确认response有size字段
+        cross_shared_version_id = share_org_res_body.version_id
+        cross_shared_dataset_id = share_org_res_body.dataset_id
+        get_cross_shared_version_status, _, get_cross_shared_version_res_body = (
+            client.get(
+                f"/api/v2/datasets/{cross_shared_dataset_id}/versions/{cross_shared_version_id}",
+                headers=test_auth_headers,
+            )
+        )
+        assert get_cross_shared_version_status == 200
+        assert (
+            get_cross_shared_version_res_body.version_item.total_size_bytes is not None
+        )
+        print(f"验证跨组织分享成功的版本详情成功: {get_cross_shared_version_res_body}")
+
+        # 查看共享数据集列表，验证分享的数据集存在
+        test_shared_auth_headers ={
+            **platform_auth_headers["testuser-8"],
+            "Content-Type": "application/json",
+            "Organization-ID": organizationID,
+            "Project-ID": projectID,
+        }
+        list_shared_status, _, list_shared_res_body = client.get(
+            "/api/v2/datasets?list_type=2&tab_type=1", headers=test_shared_auth_headers
+        )
+        print(f"查看共享数据集列表成功: {list_shared_res_body}")
+        assert list_shared_status == 200
+        assert list_shared_res_body.dataset_items[0].id == cross_shared_dataset_id
+        assert list_shared_res_body.dataset_items[0].organization_id == organizationID
+        assert list_shared_res_body.dataset_items[0].project_id == projectID
 
         # 测试列出版本文件
         list_files_status, _, list_files_res_body = client.get(
@@ -1080,6 +1204,112 @@ class TestDatasetManager:
         # 验证检查上传前提条件失败 (quota不足)
         assert large_file_check_status == 500
         print(f"检查上传前提条件失败 (quota不足): {large_file_check_res_body}")
+
+    @pytest.mark.smoke
+    def test_fix_share_version(self, ctx, platform_auth_headers):
+        """测试分享版本功能"""
+        # 获取平台中心服务
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        quotamanager = ctx.grpc_server("QuotaManagerServer")
+        quotamanager.start()
+
+        client = platformcenter.client(endpoint="restful")
+
+        # 准备请求头
+        admin_auth_headers = platform_auth_headers["testuser-10"]
+        admin_headers = {
+            **admin_auth_headers,
+            "Content-Type": "application/json",
+            "Organization-ID": ORG_ID,
+            "Project-ID": "a1b2c3d4-e5f6-4789-b0c1-d2e3f4a5b6c7",
+        }
+        # 首先创建一个数据集用于测试分享版本
+        create_dataset_request = {
+            "dataset": {
+                "name": "TestDatasetForShareVersion",
+                "source_name": "test_source_share_version",
+                "description": "This is a test dataset for share version",
+                "category": "LLM_FT",
+                "format": "ALPACA_FT",
+                "purpose": "TRAINING",
+                "tags": {"environment": "test", "project": "share_version_test"},
+            },
+            "version": {
+                "name": "v2.0",
+                "description": "Initial version",
+                "import_method": "SAVE_AS",
+                "size": 1024,
+                "saveas_storage_path": "pvc://batch:/test/data/saveas_source_path",
+            },
+        }
+
+        # 创建数据集
+        status, _, res_body = client.post(
+            "/api/v2/datasets", body=create_dataset_request, headers=admin_headers
+        )
+
+        # 验证创建成功
+        assert status == 200
+        dataset_id = res_body.id
+        version_id = res_body.version_id
+        print(f"创建用于分享版本测试的数据集成功: {res_body}")
+
+        # 测试分享版本到项目范围
+        share_project_request = {
+            "dataset_id": dataset_id,
+            "version_id": version_id,
+            "scope_type": 2,  # 2 in proto enum
+            "scope_id": "a1b2c3d4-e5f6-4789-b0c1-d2e3f4a5b6c7",
+            "name": "SharedDatasetToProject",
+            "description": "Dataset shared to project",
+            "version_name": "sharedv1.0",
+            "version_description": "Shared version description",
+        }
+
+        share_project_status, _, share_project_res_body = client.post(
+            f"/api/v2/datasets/{dataset_id}/versions/{version_id}/share",
+            body=share_project_request,
+            headers=admin_headers,
+        )
+
+        # # 验证分享到项目成功，版本不是available，分享不成功，符合预期
+        assert share_project_status == 200
+        print(f"分享版本到项目成功: {share_project_res_body}")
+
+        # 验证分享成功的版本详情，确认response有size字段
+        shared_version_id = share_project_res_body.version_id
+        shared_dataset_id = share_project_res_body.dataset_id
+        get_shared_version_status, _, get_shared_version_res_body = client.get(
+            f"/api/v2/datasets/{shared_dataset_id}/versions/{shared_version_id}",
+            headers=admin_headers,
+        )
+        assert get_shared_version_status == 200
+        assert get_shared_version_res_body.version_item.total_size_bytes is not None
+        print(f"验证分享成功的版本详情成功: {get_shared_version_res_body}")
+
+        print("-----开始验证分享到平台范围-----")
+        # 验证分享到平台范围
+        share_platform_request = {
+            "dataset_id": dataset_id,
+            "version_id": version_id,
+            "scope_type": 4,
+            "scope_id": "",
+            "name": "SharedDatasetToPlatform",
+            "description": "Dataset shared to platform",
+            "version_name": "sharedv1.0",
+            "version_description": "Shared version description to platform",
+        }
+
+        share_platform_status, _, share_platform_res_body = client.post(
+            f"/api/v2/datasets/{dataset_id}/versions/{version_id}/share",
+            body=share_platform_request,
+            headers=admin_headers,
+        )
+        # 验证分享到平台符合预期
+        print(f"分享版本到平台: {share_platform_res_body}")
+        assert share_platform_status == 403
 
     @pytest.mark.smoke
     def test_list_versions(self, ctx, platform_auth_headers):

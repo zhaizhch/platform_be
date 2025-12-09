@@ -2,6 +2,7 @@ package repo
 
 import (
 	"context"
+	"fmt"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
@@ -59,6 +60,11 @@ func (r *DatasetVersionRepository) GetByDatasetID(
 		limit := int(paging.PageSize)
 		query = query.Offset(offset).Limit(limit)
 	}
+
+	// Determine sorting
+	sortField := paging.SortOrDefault(types.DefaultSortField)
+	order := paging.OrderOrDefault(types.SortOrderDesc)
+	query = query.Order(fmt.Sprintf("%s %s", sortField, order))
 
 	// Execute query
 	if err := query.Find(&versions).Error; err != nil {
