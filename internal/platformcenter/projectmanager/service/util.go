@@ -1068,3 +1068,19 @@ func buildMemberListGroupedByRoles(
 
 	return result
 }
+
+func isPureAnalystOfOrgUnit(orgUnitType string, roleIDs []int64) bool {
+	switch orgUnitType {
+	case types.OrganizationLevel:
+		if !slices.Contains(roleIDs, apicommon.RoleIDMap[apicommon.OrganizationRoleAdmin]) && !slices.Contains(roleIDs,
+			apicommon.RoleIDMap[apicommon.OrganizationRoleUser]) {
+			return true
+		}
+	case types.ProjectLevel:
+		if !slices.Contains(roleIDs, apicommon.RoleIDMap[apicommon.ProjectRoleAdmin]) && !slices.Contains(roleIDs,
+			apicommon.RoleIDMap[apicommon.ProjectRoleUser]) {
+			return true
+		}
+	}
+	return false
+}

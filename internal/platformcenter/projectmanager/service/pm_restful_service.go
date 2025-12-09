@@ -440,8 +440,8 @@ func (s *PlatformPMService) ManageMembers(ctx context.Context, request *pb.Manag
 		}
 	}
 
-	if err := validateMemberCount(request); err != nil {
-		logger.Errorf("validateMemberCount fails: %s", err)
+	if err := validateMemberReq(request); err != nil {
+		logger.Errorf("validateMemberReq fails: %s", err)
 		return nil, errorrpc.NewRPCError(codes.InvalidParams, err.Error())
 	}
 
@@ -666,7 +666,6 @@ func (s *PlatformPMService) ManageQueueMembers(
 
 		return nil, errorrpc.NewRPCError(codes.InvalidParams, errMsg)
 	}
-
 	queueID := types.MustParseUUID(request.QueueId)
 
 	if !isGlobalAdmin(s.pmDBModel.GetDB(), userID) {
@@ -956,18 +955,40 @@ func validateDelStorageReq(request *pb.DeleteStorageKeptRequest) (
 	return types.ProjectLevel, orgUnitID, nil
 }
 
-func validateMemberCount(req *pb.ManageMembersRequest) error {
+func validateMemberReq(req *pb.ManageMembersRequest) error {
+	orgUnitType := ConvertOrgUnitType(req.OrgUnitType)
 	switch {
-	case req.Operation == apicommon.ModifyMemberOperation && len(req.MemberRolesList) != 1:
-		// update member - only support add one once
-		return errors.New("only one member can be updated at a time")
+	case req.Operation == apicommon.ModifyMemberOperation:
+		if len(req.MemberRolesList) != 1 {
+			// update member - only support adding one once
+			return errors.New("only one member can be updated at a time")
+		}
 	case req.Operation == apicommon.AddMemberOperation &&
-		req.OrgUnitType == api.OrgUnitTypeProjects &&
+		orgUnitType == types.ProjectLevel &&
 		len(req.MemberRolesList) != 1:
-		// add member into project -  only support add one once
+		// add member into project -  only support adding one once
 		return errors.New("only one member can be added to project at a time")
 	}
+
+	for _, memberRoles := range req.MemberRolesList {
+		if !validateRoleTypes(orgUnitType, memberRoles.RoleIdList) {
+			return fmt.Errorf("the roles are not valid in %s", orgUnitType)
+		}
+	}
+
 	return nil
+}
+
+// validateRoleTypes validate if the roleIDs are valid for the orgUnitType
+func validateRoleTypes(orgUnitType string, roleIDs []int64) bool {
+	for _, roleID := range roleIDs {
+		roleInfo := apicommon.RoleInfoMap[roleID]
+		zap.S().Errorf("roleInfo %v", roleInfo)
+		if roleInfo == nil || roleInfo.RoleType != orgUnitType {
+			return false
+		}
+	}
+	return true
 }
 
 // checkForMemberUpdate
@@ -980,36 +1001,58 @@ func (s *PlatformPMService) checkForMemberUpdate(
 	logger *zap.SugaredLogger,
 ) error {
 	userIDs := []int64{request.MemberRolesList[0].UserId}
-	hasOwner, err := internalapi.HasOwnerOfOrgUnit(s.pmDBModel.GetDB(), userIDs, internalapi.OrgUnit{
+	orgUnit := internalapi.OrgUnit{
 		Type: orgUnitType,
 		ID:   orgUnitID,
-	}, false)
+	}
+	hasOwner, err := internalapi.HasOwnerOfOrgUnit(s.pmDBModel.GetDB(), userIDs, orgUnit, false)
 	if err != nil {
 		errMsg := fmt.Sprintf("failed on query %s DB operations: %s", orgUnitType, err)
 		logger.Error(errMsg)
 
 		return errorrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
 	}
-	if !hasOwner {
+
+	newRoles := request.MemberRolesList[0].RoleIdList
+	isPureAnalyst := isPureAnalystOfOrgUnit(orgUnitType, newRoles)
+	if !hasOwner && !isPureAnalyst {
 		return nil
 	}
 
-	// for update, if it is owner, check if roles are updated
-	roleIDs := request.MemberRolesList[0].RoleIdList
-	queryParams := &api.MemberQuery{
-		Paging: types.NewNoPaging(),
-		UserID: request.MemberRolesList[0].UserId,
+	if hasOwner {
+		// for update, if it is owner, check if roles are updated
+		roleIDs := request.MemberRolesList[0].RoleIdList
+		queryParams := &api.MemberQuery{
+			Paging: types.NewNoPaging(),
+			UserID: request.MemberRolesList[0].UserId,
+		}
+		var oldMemberInfo []*api.MemberInfo
+		oldMemberInfo, _, err = s.pmDBModel.GetMemberList(orgUnitType, orgUnitID, queryParams)
+		if err != nil {
+			errMsg := fmt.Sprintf("failed on member query DB operations: %s", err)
+			logger.Errorf(errMsg)
+			return errorrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
+		}
+		if len(oldMemberInfo) == 0 || !slices.Equal(oldMemberInfo[0].RoleIDs, roleIDs) {
+			return errorrpc.NewRPCError(codes.InvalidParams,
+				"cannot update owner's roles")
+		}
 	}
-	var oldMemberInfo []*api.MemberInfo
-	oldMemberInfo, _, err = s.pmDBModel.GetMemberList(orgUnitType, orgUnitID, queryParams)
-	if err != nil {
-		errMsg := fmt.Sprintf("failed on member query DB operations: %s", err)
-		logger.Errorf(errMsg)
-		return errorrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
-	}
-	if len(oldMemberInfo) == 0 || !slices.Equal(oldMemberInfo[0].RoleIDs, roleIDs) {
-		return errorrpc.NewRPCError(codes.InvalidParams,
-			"cannot update owner's roles")
+
+	if isPureAnalyst {
+		// member is updated to a pure analyst, need to ensure it does not exist in underlying org-units
+		existInChildren, err := internalapi.IsMemberOfNextLevel(s.pmDBModel.GetDB(),
+			request.MemberRolesList[0].UserId, orgUnit)
+		if err != nil {
+			errMsg := fmt.Sprintf("failed on member query DB operations: %s", err)
+			logger.Errorf(errMsg)
+
+			return errorrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
+		}
+		if existInChildren {
+			return errorrpc.NewRPCError(codes.InvalidParams,
+				"cannot update a member to analyst when it exists in underlying org-units")
+		}
 	}
 
 	return nil

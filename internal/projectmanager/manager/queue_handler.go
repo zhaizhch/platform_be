@@ -172,10 +172,14 @@ func (m *PMCManager) AddQueueMembers(ctx context.Context, request *pbcenter.Mana
 		ID:   queueID,
 	}
 	for _, member := range request.MemberList {
-		containUserErr, err = m.validateBeforeAddMember(orgUnit, addMemberParam.AncestorOrgUnits[0], member.UserId)
+		var hasUserErr bool
+		hasUserErr, err = m.validateBeforeAddMember(orgUnit, addMemberParam.AncestorOrgUnits[0], member.UserId)
 		if err != nil {
 			logger.Errorf("failed to validate before add member: %v", err)
 			failedUserIDs = append(failedUserIDs, member.UserId)
+			if hasUserErr {
+				containUserErr = true
+			}
 			continue
 		}
 
