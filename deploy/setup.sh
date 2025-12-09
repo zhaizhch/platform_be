@@ -96,18 +96,18 @@ drop() {
 }
 
 migrate() {
-  execute_dir primary platform/schema
-  execute_dir report reportdb/schema
+  execute_dir primary platform/schema || return 1
+  execute_dir report reportdb/schema || return 1
 }
 
 seed() {
-  execute_dir primary platform/init
-  execute_dir report reportdb/init
+  execute_dir primary platform/init || return 1
+  execute_dir report reportdb/init || return 1
 }
 
 mock() {
-  developing && execute_dir primary platform/testdata
-  developing && execute_dir report reportdb/testdata
+  developing && execute_dir primary platform/testdata || return 1
+  developing && execute_dir report reportdb/testdata || return 1
   return 0
 }
 
