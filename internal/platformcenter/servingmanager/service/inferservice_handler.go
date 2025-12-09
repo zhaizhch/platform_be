@@ -168,7 +168,7 @@ func (s *Service) AuthorizeInferenceService(
 	logger.Debugf("inference service permission verify query params:\n%s", params.DebugString())
 
 	// 3，查发布列表
-	success, err := s.svcMgr.AuthorizeInferenceService(ctx, req.Header, params)
+	success, deployMode, err := s.svcMgr.AuthorizeInferenceService(ctx, req.Header, params)
 	if err != nil {
 		logger.Error(err)
 		code := codes.ListServingTaskFailed
@@ -182,7 +182,7 @@ func (s *Service) AuthorizeInferenceService(
 		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "permission denied")
 	}
 
-	return &pb.AuthorizeInferenceServiceResponse{Success: true}, nil
+	return &pb.AuthorizeInferenceServiceResponse{Success: true, DeployMode: deployMode}, nil
 }
 
 // GetInferenceService 处理发布的推理服务的详情查询请求（包括共享）。

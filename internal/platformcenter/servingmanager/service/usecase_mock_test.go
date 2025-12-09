@@ -225,13 +225,13 @@ func (m *MockInferServiceUsecase) AuthorizeInferenceService(
 	ctx context.Context,
 	header *commonpb.Header,
 	params *api.InferServiceQueryParams,
-) (bool, error) {
+) (bool, int32, error) {
 	_ = header // satisfy linter, reserved for future use
 	args := m.Called(ctx, params)
 	if args.Get(0) == nil {
-		return false, args.Error(1)
+		return false, 0, args.Error(2)
 	}
-	return args.Get(0).(bool), args.Error(1)
+	return args.Get(0).(bool), args.Get(1).(int32), args.Error(2)
 }
 
 func (m *MockInferServiceUsecase) GetInferService(
