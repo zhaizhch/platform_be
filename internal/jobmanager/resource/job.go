@@ -76,6 +76,9 @@ func (p *jobRepo) Create(ctx context.Context, job *domain.Job, resource k8smeta.
 
 // Delete implements JobResourceRepo.
 func (p *jobRepo) Delete(ctx context.Context, resource k8smeta.Object, options *k8smeta.DeleteOptions) (err error) {
+	// batch.job的删除策略默认好像是orphan，改成background
+	propagation := k8smeta.DeletePropagationBackground
+	options.PropagationPolicy = &propagation
 	return p.Resources.Delete(ctx, resource.GetName(), *options)
 }
 
