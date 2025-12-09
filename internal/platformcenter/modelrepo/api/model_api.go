@@ -56,6 +56,25 @@ type RevisionState = types.RevisionState
 // OwnerType 属主类型
 type OwnerType = types.OwnerType
 
+// DenialReason 拒绝访问原因
+// 对应 proto 中的 DenialReason 枚举
+type DenialReason int32
+
+const (
+	// DenialReasonUnspecified 未指定（has_permission=true 时使用）
+	DenialReasonUnspecified DenialReason = 0
+	// DenialReasonNoPermission 无权限（模型权限检查失败）
+	DenialReasonNoPermission DenialReason = 1
+	// DenialReasonModelNotFound Model 不存在
+	DenialReasonModelNotFound DenialReason = 2
+	// DenialReasonRevisionNotFound Revision 不存在
+	DenialReasonRevisionNotFound DenialReason = 3
+	// DenialReasonRevisionMismatch Revision 不属于该 model
+	DenialReasonRevisionMismatch DenialReason = 4
+	// DenialReasonRevisionDeleting Revision 正在删除中
+	DenialReasonRevisionDeleting DenialReason = 5
+)
+
 // ModelSpecs 模型规格信息 - API层定义
 // 直接包含LLM或Embedding的字段，而不是嵌套对象
 type ModelSpecs struct {
@@ -351,15 +370,17 @@ type GetModelRequest struct {
 // CheckModelAccessPermissionRequest 检查模型访问权限请求
 type CheckModelAccessPermissionRequest struct {
 	ModelIdentifier
+	RevisionID string `json:"revision_id,omitempty" validate:"omitempty,uuid"` // 版本ID（可选），如果提供，会检查该版本是否已删除
 }
 
 // CheckModelAccessPermissionResponse 检查模型访问权限响应
 type CheckModelAccessPermissionResponse struct {
-	HasPermission  bool      `json:"has_permission"`  // 是否有权限
-	OwnerType      OwnerType `json:"owner_type"`      // 模型的 owner type
-	OrganizationID *string   `json:"organization_id"` // 组织ID（如果有）
-	ProjectID      *string   `json:"project_id"`      // 项目ID（如果有）
-	UserID         *int64    `json:"user_id"`         // 用户ID（如果有）
+	HasPermission  bool          `json:"has_permission"`          // 是否有权限
+	OwnerType      OwnerType     `json:"owner_type"`              // 模型的 owner type
+	OrganizationID *string       `json:"organization_id"`         // 组织ID（如果有）
+	ProjectID      *string       `json:"project_id"`              // 项目ID（如果有）
+	UserID         *int64        `json:"user_id"`                 // 用户ID（如果有）
+	DenialReason   *DenialReason `json:"denial_reason,omitempty"` // 拒绝原因（仅在 has_permission=false 时返回）
 }
 
 // GetModelResponse 获取模型详情响应
