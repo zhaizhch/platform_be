@@ -176,6 +176,8 @@ func ListJobs(ctx context.Context,
 
 	// 构造筛选条件
 	filters := &pbjob.JobFilters{}
+	// 只检查非终止态的作业，排除终止态的作业（STOPPED、SUCCEEDED、FAILED、DELETED）
+	filters.NonTerminatedOnly = true
 
 	// 设置引用资源ID（如果提供）
 	if refResourceID != nil {

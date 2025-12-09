@@ -185,6 +185,8 @@ message JobFilters {
   // bool nonstatic_only = 15;
   // 平台id，可选
   optional string cluster_id = 16 [(validate.rules).string = {uuid : true}];
+  // 是否仅返回未终止任务（任务状态为：Pending/Scheduled/Starting/Running/Stopping）任务
+  bool non_terminated_only = 17;
 }
 
 // ListJobsResponse 查询任务响应

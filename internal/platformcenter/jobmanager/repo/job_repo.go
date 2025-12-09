@@ -89,6 +89,9 @@ func (j *jobRepo) filterJobs(tx *gorm.DB, filters *pb.JobFilters) *gorm.DB {
 	if filters.ActiveOnly {
 		tx = tx.Where("state IN (?)", domain.ActiveJobStates)
 	}
+	if filters.NonTerminatedOnly {
+		tx = tx.Where("state In (?)", domain.NonTerminatedJobStates)
+	}
 	if filters.WorkloadType != nil {
 		tx = tx.Where("workload_type = ?", filters.WorkloadType.String())
 	}
