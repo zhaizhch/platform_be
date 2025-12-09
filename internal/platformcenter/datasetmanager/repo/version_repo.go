@@ -8,6 +8,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // DatasetVersionRepository GORM数据集版本仓库实现
@@ -31,6 +32,19 @@ func (r *DatasetVersionRepository) GetByID(
 ) (*api.DatasetVersion, error) {
 	var version api.DatasetVersion
 	if err := tx.WithContext(ctx).Where("id = ? AND deleted_at IS NULL", id).First(&version).Error; err != nil {
+		return nil, err
+	}
+	return &version, nil
+}
+
+// GetByIDWithLock 根据ID获取版本并加锁
+func (r *DatasetVersionRepository) GetByIDWithLock(
+	ctx context.Context,
+	tx *gorm.DB,
+	id types.UUID,
+) (*api.DatasetVersion, error) {
+	var version api.DatasetVersion
+	if err := tx.WithContext(ctx).Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND deleted_at IS NULL", id).First(&version).Error; err != nil {
 		return nil, err
 	}
 	return &version, nil

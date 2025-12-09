@@ -58,7 +58,6 @@ func (pm *preprocessJobManager) CreatePreprocessJobWithVersion(
 	req *PreprocessJobCreationRequest,
 ) (*JobCreationResult, error) {
 	logger := trace.GetLogger(ctx)
-	_ = header
 
 	// 1. 获取原始数据集和版本信息
 	originalDataset, originalVersion, err := pm.getOriginalDatasetAndVersion(ctx, req)
@@ -86,17 +85,21 @@ func (pm *preprocessJobManager) CreatePreprocessJobWithVersion(
 		return nil, NewErrInternal(fmt.Errorf("failed to build K8s job: %w", buildErr))
 	}
 
-	// 5. 调用JobManager创建预处理作业
-	resp, err := job.CreatePreprocessJob(ctx, header, &jobParams.JobCtxForClient, jobItem, pm.jobClient)
-	if err != nil {
-		logger.Errorf("Failed to create preprocess job via JobManager: %v", err)
-		return nil, err
-	}
-
-	// 6. 在同一个事务中创建新版本和预处理任务
+	// 5. 在同一个事务中创建新版本和预处理任务，状态Init
 	err = pm.createVersionAndJobInTransaction(jobParams.CreationContext, jobParams.NewVersionID)
 	if err != nil {
 		logger.Errorf("Failed to create preprocess job in transaction: %v", err)
+		return nil, err
+	}
+
+	// 6. 调用JobManager创建预处理作业
+	resp, err := job.CreatePreprocessJob(ctx, header, &jobParams.JobCtxForClient, jobItem, pm.jobClient)
+	if err != nil {
+		logger.Errorf("Failed to create preprocess job via JobManager: %v", err)
+		// Cleanup DB records
+		if cleanupErr := pm.cleanupFailedCreation(ctx, jobParams.PreprocessJobID, jobParams.NewVersionID, jobParams.CreationContext.SourceID); cleanupErr != nil {
+			logger.Errorf("Failed to cleanup DB records: %v", cleanupErr)
+		}
 		return nil, err
 	}
 
@@ -1112,4 +1115,28 @@ func (pm *preprocessJobManager) CountPreprocessJobs(
 
 	logger.Debugf("CountPreprocessJobs result: total=%d", count)
 	return result, nil
+}
+
+// cleanupFailedCreation cleans up DB records when job creation fails
+func (pm *preprocessJobManager) cleanupFailedCreation(
+	ctx context.Context,
+	jobID types.UUID,
+	versionID types.UUID,
+	sourceID types.UUID,
+) error {
+	return pm.db.Transaction(func(tx *gorm.DB) error {
+		// Delete preprocess job
+		if err := pm.preprocessRepo.Delete(ctx, tx, jobID); err != nil {
+			return err
+		}
+		// Delete version
+		if err := pm.versionRepo.Delete(ctx, tx, versionID); err != nil {
+			return err
+		}
+		// Delete version source
+		if err := pm.versionSourceRepo.Delete(ctx, tx, sourceID); err != nil {
+			return err
+		}
+		return nil
+	})
 }

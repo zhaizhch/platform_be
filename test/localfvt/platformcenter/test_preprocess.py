@@ -128,83 +128,83 @@ class TestPreprocessManager:
         assert res_body.computing_quota is not None
         assert res_body.queue_id == queue_id
 
-        # # 使用一个不存在的 job_id
-        # non_existent_job_id = str(uuid.uuid4())
-        # # 尝试获取不存在的预处理任务详情
-        # status, _, res_body = client.get(
-        #     "/api/v2/datasets/preprocessing/{}".format(non_existent_job_id),
-        #     headers=headers,
-        # )
-        # print(
-        #     "获取不存在的预处理任务详情结果: 状态码={}, 响应体={}".format(
-        #         status, res_body
-        #     )
-        # )
-        # # 验证返回404状态码
-        # assert status == 404
+        # 使用一个不存在的 job_id
+        non_existent_job_id = str(uuid.uuid4())
+        # 尝试获取不存在的预处理任务详情
+        status, _, res_body = client.get(
+            "/api/v2/datasets/preprocessing/{}".format(non_existent_job_id),
+            headers=headers,
+        )
+        print(
+            "获取不存在的预处理任务详情结果: 状态码={}, 响应体={}".format(
+                status, res_body
+            )
+        )
+        # 验证返回404状态码
+        assert status == 404
 
-        # # 使用无效的ID格式
-        # invalid_job_id = "invalid-uuid-format"
-        # # 尝试获取格式错误的预处理任务详情
-        # status, _, res_body = client.get(
-        #     "/api/v2/datasets/preprocessing/{}".format(invalid_job_id), headers=headers
-        # )
-        # print(
-        #     "获取格式错误的预处理任务详情结果: 状态码={}, 响应体={}".format(
-        #         status, res_body
-        #     )
-        # )
-        # # 验证返回400状态码（错误的请求）
-        # assert status == 400
+        # 使用无效的ID格式
+        invalid_job_id = "invalid-uuid-format"
+        # 尝试获取格式错误的预处理任务详情
+        status, _, res_body = client.get(
+            "/api/v2/datasets/preprocessing/{}".format(invalid_job_id), headers=headers
+        )
+        print(
+            "获取格式错误的预处理任务详情结果: 状态码={}, 响应体={}".format(
+                status, res_body
+            )
+        )
+        # 验证返回400状态码（错误的请求）
+        assert status == 400
 
-        # # 获取预处理任务列表
-        # status, _, res_body = client.get(
-        #     "/api/v2/datasets/preprocessing", headers=headers
-        # )
-        # print("获取预处理任务列表结果: {}".format(res_body))
-        # assert status == 200
-        # assert len(res_body.jobs) >= 1
-        # assert int(res_body.paging.total) >= 1
+        # 获取预处理任务列表
+        status, _, res_body = client.get(
+            "/api/v2/datasets/preprocessing", headers=headers
+        )
+        print("获取预处理任务列表结果: {}".format(res_body))
+        assert status == 200
+        assert len(res_body.jobs) >= 1
+        assert int(res_body.paging.total) >= 1
 
-        # # 获取预处理任务列表，添加priority的过滤
-        # status, _, res_body = client.get(
-        #     "/api/v2/datasets/preprocessing?priority=low", headers=headers
-        # )
-        # print("获取预处理任务列表结果: {}".format(res_body))
-        # assert status == 200
-        # # 修改判断，应该是res_body没有jobs这个字段
-        # assert not hasattr(res_body, "jobs"), "res_body should not have jobs field"
+        # 获取预处理任务列表，添加priority的过滤
+        status, _, res_body = client.get(
+            "/api/v2/datasets/preprocessing?priority=low", headers=headers
+        )
+        print("获取预处理任务列表结果: {}".format(res_body))
+        assert status == 200
+        # 修改判断，应该是res_body没有jobs这个字段
+        assert not hasattr(res_body, "jobs"), "res_body should not have jobs field"
 
-        # # 统计预处理任务
-        # status, _, res_body = client.get(
-        #     "/api/v2/datasets/preprocessing/statistic", headers=headers
-        # )
-        # print("统计预处理任务结果: {}".format(res_body))
-        # assert status == 200
-        # assert int(res_body.stats.total) >= 1
+        # 统计预处理任务
+        status, _, res_body = client.get(
+            "/api/v2/datasets/preprocessing/statistic", headers=headers
+        )
+        print("统计预处理任务结果: {}".format(res_body))
+        assert status == 200
+        assert int(res_body.stats.total) >= 1
 
-        # # 批量取消预处理任务
-        # cancel_request = {"preprocess_id": [job_id]}
+        # 批量取消预处理任务
+        cancel_request = {"preprocess_id": [job_id]}
 
-        # status, _, res_body = client.post(
-        #     "/api/v2/datasets/preprocessing/cancel",
-        #     headers=headers,
-        #     body=json.dumps(cancel_request),
-        # )
-        # print("批量取消预处理任务结果: {}".format(res_body))
-        # assert status == 200
-        # assert res_body.all_success is True
+        status, _, res_body = client.post(
+            "/api/v2/datasets/preprocessing/cancel",
+            headers=headers,
+            body=json.dumps(cancel_request),
+        )
+        print("批量取消预处理任务结果: {}".format(res_body))
+        assert status == 200
+        assert res_body.all_success is True
 
-        # # 批量删除预处理任务
-        # # 将job_id作为查询参数直接放在URL中
-        # delete_url = "/api/v2/datasets/preprocessing?preprocess_id={}".format(job_id)
+        # 批量删除预处理任务
+        # 将job_id作为查询参数直接放在URL中
+        delete_url = "/api/v2/datasets/preprocessing?preprocess_id={}".format(job_id)
 
-        # status, _, res_body = client.delete(delete_url, headers=headers)
-        # print("批量删除预处理任务结果: {}".format(res_body))
-        # print("状态码: {}".format(status))
-        # assert status == 200
-        # # 状态不满足，不支持删除
-        # assert len(res_body.failures) >= 1
+        status, _, res_body = client.delete(delete_url, headers=headers)
+        print("批量删除预处理任务结果: {}".format(res_body))
+        print("状态码: {}".format(status))
+        assert status == 200
+        # 状态不满足，不支持删除
+        assert len(res_body.failures) >= 1
 
         # 批量删除版本接口，dataset_id+version_id删除报错
         delete_version_request = {

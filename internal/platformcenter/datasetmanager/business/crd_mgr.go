@@ -103,6 +103,22 @@ func BuildPreprocessK8sJob(
 	// 设置Affinity
 	addNodeAffinity(&job, machineModel)
 
+	// 配置Volumes和Mounts
+	if err := configureJobVolumes(ctx, &job, jobCtx); err != nil {
+		return nil, fmt.Errorf("failed to configure job volumes: %w", err)
+	}
+
+	// 调试：打印最终构建的Job对象
+	if finalJobBytes, err := yaml.Marshal(job); err == nil {
+		log.Debugf("Final constructed Job object:\n%s", string(finalJobBytes))
+	}
+
+	return &job, nil
+}
+
+// configureJobVolumes 配置Job的Volumes和Mounts
+func configureJobVolumes(ctx context.Context, job *batchv1.Job, jobCtx *PreprocessK8sJobCreationContext) error {
+	log := trace.GetLogger(ctx)
 	// 设置Volumes和Mounts
 	if job.Spec.Template.Spec.Volumes == nil {
 		job.Spec.Template.Spec.Volumes = make([]corev1.Volume, 0)
@@ -132,9 +148,14 @@ func BuildPreprocessK8sJob(
 			path:            jobCtx.InputPath,
 			fullStoragePath: utils.ConstructFullStoragePath(jobCtx.InputPath, &cfg.Common),
 			name:            "dataset-" + jobCtx.OriginalVersionID.String(),
-			mountPath:       filepath.Join(sep, hierarchy.WORKSPACE, hierarchy.JobDatasetsPath, jobCtx.OriginalVersionID.String()),
-			readOnly:        true,
-			hostPathType:    corev1.HostPathDirectory,
+			mountPath: filepath.Join(
+				sep,
+				hierarchy.WORKSPACE,
+				hierarchy.JobDatasetsPath,
+				jobCtx.OriginalVersionID.String(),
+			),
+			readOnly:     true,
+			hostPathType: corev1.HostPathDirectory,
 		})
 	}
 
@@ -149,15 +170,26 @@ func BuildPreprocessK8sJob(
 		})
 	}
 
+	if jobCtx.SoftLinkPath != "" {
+		paths = append(paths, pathInfo{
+			path:            jobCtx.SoftLinkPath,
+			fullStoragePath: utils.ConstructFullStoragePath(jobCtx.SoftLinkPath, &cfg.Common),
+			name:            "softlink-" + jobCtx.PreprocessJobID.String(),
+			mountPath:       filepath.Join(sep, hierarchy.WORKSPACE, "softlink", jobCtx.PreprocessJobID.String()),
+			readOnly:        false,
+			hostPathType:    corev1.HostPathDirectoryOrCreate,
+		})
+	}
+
 	for _, p := range paths {
 		protocolName, claimName, subPath, err := util.ParseStorageURI(p.fullStoragePath)
 		if err != nil {
 			log.Errorf("Failed to parse storage URI %s: %v", p.fullStoragePath, err)
-			return nil, fmt.Errorf("failed to parse storage URI: %w", err)
+			return fmt.Errorf("failed to parse storage URI: %w", err)
 		}
 
 		hpt := p.hostPathType
-		volume, mount := addVolumeAndMount(&volumeMountConfig{
+		volume, mount, err := addVolumeAndMount(&volumeMountConfig{
 			name:         p.name,
 			mountPath:    p.mountPath,
 			subPath:      subPath,
@@ -167,19 +199,19 @@ func BuildPreprocessK8sJob(
 			readOnly:     p.readOnly,
 			hostPathType: &hpt,
 		})
+		if err != nil {
+			return fmt.Errorf("failed to add volume and mount: %w", err)
+		}
 
 		job.Spec.Template.Spec.Volumes = append(job.Spec.Template.Spec.Volumes, *volume)
 		if len(job.Spec.Template.Spec.Containers) > 0 {
-			job.Spec.Template.Spec.Containers[0].VolumeMounts = append(job.Spec.Template.Spec.Containers[0].VolumeMounts, *mount)
+			job.Spec.Template.Spec.Containers[0].VolumeMounts = append(
+				job.Spec.Template.Spec.Containers[0].VolumeMounts,
+				*mount,
+			)
 		}
 	}
-
-	// 调试：打印最终构建的Job对象
-	if finalJobBytes, err := yaml.Marshal(job); err == nil {
-		log.Debugf("Final constructed Job object:\n%s", string(finalJobBytes))
-	}
-
-	return &job, nil
+	return nil
 }
 
 // addNodeAffinity 添加节点硬亲和性到Job规格
@@ -235,21 +267,23 @@ func getCPUAndMemoryFromRequest(computingQuota *pbcommon.ComputingQuotaItem) (in
 	cpuCores := 1
 	memoryGB := 1
 
-	if computingQuota != nil && computingQuota.ComputingResourceSpec != nil {
-		// 获取CPU核心数
-		if cores := int(computingQuota.ComputingResourceSpec.CpuCores); cores > 0 {
-			cpuCores = cores
+	if computingQuota == nil || computingQuota.ComputingResourceSpec == nil {
+		return cpuCores, memoryGB
+	}
+
+	// 获取CPU核心数
+	if cores := int(computingQuota.ComputingResourceSpec.CpuCores); cores > 0 {
+		cpuCores = cores
+	}
+	// 获取内存大小 (MiB -> GB)
+	if memMiB := int(computingQuota.ComputingResourceSpec.HostMemMib); memMiB > 0 {
+		memoryGB = memMiB / 1024
+		if memoryGB < 1 {
+			memoryGB = 1
 		}
-		// 获取内存大小 (MiB -> GB)
-		if memMiB := int(computingQuota.ComputingResourceSpec.HostMemMib); memMiB > 0 {
-			memoryGB = memMiB / 1024
-			if memoryGB < 1 {
-				memoryGB = 1
-			}
-		} else {
-			// 如果没有指定内存，默认每核1GB
-			memoryGB = cpuCores
-		}
+	} else {
+		// 如果没有指定内存，默认每核1GB
+		memoryGB = cpuCores
 	}
 
 	return cpuCores, memoryGB
@@ -265,12 +299,22 @@ func buildPreprocessJobParams(
 	sep := string(filepath.Separator)
 	inputMountPath := ""
 	if cTxc.InputPath != "" {
-		inputMountPath = filepath.Join(sep, hierarchy.WORKSPACE, hierarchy.JobDatasetsPath, cTxc.OriginalVersionID.String())
+		inputMountPath = filepath.Join(
+			sep,
+			hierarchy.WORKSPACE,
+			hierarchy.JobDatasetsPath,
+			cTxc.OriginalVersionID.String(),
+		)
 	}
 
 	outputMountPath := ""
 	if cTxc.OutputPath != "" {
 		outputMountPath = filepath.Join(sep, hierarchy.WORKSPACE, "output", cTxc.PreprocessJobID.String())
+	}
+
+	softLinkMountPath := ""
+	if cTxc.SoftLinkPath != "" {
+		softLinkMountPath = filepath.Join(sep, hierarchy.WORKSPACE, "softlink", cTxc.PreprocessJobID.String())
 	}
 
 	// 构建参数映射
@@ -283,7 +327,7 @@ func buildPreprocessJobParams(
 		"version_id":      cTxc.OriginalVersionID.String(),
 		"input_path":      inputMountPath,
 		"output_path":     outputMountPath,
-		"soft_link_path":  cTxc.SoftLinkPath,
+		"soft_link_path":  softLinkMountPath,
 		"format":          string(cTxc.OriginalDataset.Dataset.Format),
 		"category":        string(cTxc.OriginalDataset.Dataset.Category),
 		"purpose":         cTxc.OriginalDataset.Dataset.Purpose,
@@ -307,39 +351,34 @@ type volumeMountConfig struct {
 }
 
 // addVolumeAndMount 根据配置添加卷和挂载点
-func addVolumeAndMount(config *volumeMountConfig,
-) (*corev1.Volume, *corev1.VolumeMount) {
-	volume, mount := corev1.Volume{}, corev1.VolumeMount{}
-	if config.protocol == types.StorageProtocolPVC {
-		volume = corev1.Volume{
-			Name: config.name,
-			VolumeSource: corev1.VolumeSource{
-				PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{
-					ClaimName: config.claimName,
-				},
-			},
-		}
-		mount = corev1.VolumeMount{
-			Name:      config.name,
-			MountPath: config.mountPath,
-			ReadOnly:  config.readOnly,
-		}
-	} else if config.protocol == types.StorageProtocolHostPath {
-		volume = corev1.Volume{
-			Name: config.name,
-			VolumeSource: corev1.VolumeSource{
-				HostPath: &corev1.HostPathVolumeSource{
-					Path: config.hostPath,
-					Type: config.hostPathType,
-				},
-			},
-		}
-		mount = corev1.VolumeMount{
-			Name:      config.name,
-			MountPath: config.mountPath,
-			ReadOnly:  config.readOnly,
-		}
+func addVolumeAndMount(config *volumeMountConfig) (*corev1.Volume, *corev1.VolumeMount, error) {
+	volume := corev1.Volume{
+		Name: config.name,
 	}
 
-	return &volume, &mount
+	switch config.protocol {
+	case types.StorageProtocolPVC:
+		volume.VolumeSource = corev1.VolumeSource{
+			PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{
+				ClaimName: config.claimName,
+			},
+		}
+	case types.StorageProtocolHostPath:
+		volume.VolumeSource = corev1.VolumeSource{
+			HostPath: &corev1.HostPathVolumeSource{
+				Path: config.hostPath,
+				Type: config.hostPathType,
+			},
+		}
+	default:
+		return nil, nil, fmt.Errorf("unsupported storage protocol: %s", config.protocol)
+	}
+
+	mount := corev1.VolumeMount{
+		Name:      config.name,
+		MountPath: config.mountPath,
+		ReadOnly:  config.readOnly,
+	}
+
+	return &volume, &mount, nil
 }

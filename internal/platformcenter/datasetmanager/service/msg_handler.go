@@ -9,6 +9,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+
 	"google.golang.org/protobuf/proto"
 )
 
@@ -65,9 +66,7 @@ func (s *DatasetManagerService) HandlePreprocessJobMessage(ctx context.Context, 
 	current := time.Now()
 	if preprocessJob.Status == types.Running {
 		preprocessJob.StartedAt = &current
-	} else if preprocessJob.Status == types.Succeed ||
-		preprocessJob.Status == types.Failed ||
-		preprocessJob.Status == types.Cancelled {
+	} else if check.IsFinalState(int32(preprocessJob.Status)) {
 		preprocessJob.CompletedAt = &current
 	}
 
@@ -84,6 +83,9 @@ func (s *DatasetManagerService) HandlePreprocessJobMessage(ctx context.Context, 
 		header := &pbcommon.Header{
 			User: &pbcommon.User{
 				Id: preprocessJob.CreatorID,
+			},
+			Context: &pbcommon.Context{
+				ProjectId: preprocessJob.ProjectID.String(),
 			},
 		}
 
@@ -103,8 +105,10 @@ func (s *DatasetManagerService) HandlePreprocessJobMessage(ctx context.Context, 
 				User: &pbcommon.User{
 					Id: preprocessJob.CreatorID,
 				},
+				Context: &pbcommon.Context{
+					ProjectId: preprocessJob.ProjectID.String(),
+				},
 			}
-			// TODO: wy 对于update db失败的case，添加retry handler，
 			if err := s.versionManager.HandlePreprocessJobStatusUpdate(ctx, header, version, preprocessJob.Status); err != nil {
 				log.Errorf("Failed to handle preprocess job status update for version %s: %v",
 					version.ID.String(), err)
