@@ -319,7 +319,7 @@ func TestAuthorizeInferenceService(t *testing.T) {
 			ModelId: "test-model",
 		}
 
-		mockSvcMgr.On("AuthorizeInferenceService", mock.Anything, mock.AnythingOfType("*api.InferServiceQueryParams")).Return(true, nil)
+		mockSvcMgr.On("AuthorizeInferenceService", mock.Anything, mock.AnythingOfType("*api.InferServiceQueryParams")).Return(true, int32(1), nil)
 		resp, err := s.AuthorizeInferenceService(context.Background(), req)
 
 		assert.NoError(t, err)
@@ -344,7 +344,7 @@ func TestAuthorizeInferenceService(t *testing.T) {
 			ModelId: "test-model",
 		}
 
-		mockSvcMgr.On("AuthorizeInferenceService", mock.Anything, mock.AnythingOfType("*api.InferServiceQueryParams")).Return(false, api.ErrPermissionDenied)
+		mockSvcMgr.On("AuthorizeInferenceService", mock.Anything, mock.AnythingOfType("*api.InferServiceQueryParams")).Return(false, int32(0), api.ErrPermissionDenied)
 
 		resp, err := s.AuthorizeInferenceService(context.Background(), req)
 

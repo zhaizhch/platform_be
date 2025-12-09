@@ -360,6 +360,7 @@ type InferServiceOwnerInfo struct {
 	OrganizationID types.UUID      `gorm:"column:organization_id"` // 所属组织ID
 	ProjectID      types.UUID      `gorm:"column:project_id"`      // 所属项目ID
 	OwnerID        int64           `gorm:"column:owner_id"`        // 所属用户ID
+	DeployMode     int32           `gorm:"column:deploy_mode"`     // 部署模式
 }
 
 // GetByModel 查询发布服务列表, model_id/state精确匹配
@@ -376,11 +377,14 @@ func (r *InferServiceRepo) GetByModel(
 	// 查询列表
 	var list []*InferServiceOwnerInfo
 	err := tx.WithContext(ctx).
-		Model(&api.InferServicePO{}).
-		Where("state = ?", state).
-		Where("deleted_at is NULL").
-		Where("model_info->>'served_name' = ?", modelID).
-		Select("scope_type,organization_id,project_id,owner_id").Find(&list).Error
+		Table("infer_serving_services s").
+		Select(`
+			s.infer_serving_id, s.scope_type,
+			s.organization_id, s.project_id, s.owner_id, i.deploy_mode`).
+		Joins("LEFT JOIN infer_serving i ON s.infer_serving_id = i.id AND i.deleted_at IS NULL").
+		Where("s.state = ?", state).
+		Where("s.deleted_at is NULL").
+		Where("s.model_info->>'served_name' = ?", modelID).Find(&list).Error
 	if err != nil {
 		return nil, err
 	}

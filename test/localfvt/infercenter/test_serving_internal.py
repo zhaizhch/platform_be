@@ -694,6 +694,7 @@ class TestServingInternalManager:
         response = rpc_client.AuthorizeInferenceService(request)
         assert type(response).__name__ == 'AuthorizeInferenceServiceResponse', str(response)
         assert response.success == True, f"管理员查询推理服务列表失败: ({response})"
+        assert response.deploy_mode == 2, f"管理员查询推理服务列表失败: ({response})"
 
         # 平台验证模型服务的访问权限
         request = serving_pb2.AuthorizeInferenceServiceRequest(
@@ -706,6 +707,7 @@ class TestServingInternalManager:
         response = rpc_client.AuthorizeInferenceService(request)
         assert type(response).__name__ == 'AuthorizeInferenceServiceResponse', str(response)
         assert response.success == True, f"管理员查询推理服务列表失败: ({response})"
+        assert response.deploy_mode == 2, f"管理员查询推理服务列表失败: ({response})"
 
         # 普通用户验证不存在的模型服务的访问权限
         try:

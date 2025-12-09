@@ -87,12 +87,12 @@ type InferServiceUsecase interface {
 		ctx context.Context,
 		params *api.InferServiceQueryParams,
 	) ([]*InferService, int64, error)
-	// AuthorizeInferenceService 发布推理服务是否存在，支持多条件过滤，ModelID精确匹配，返回服务列表总数
+	// AuthorizeInferenceService 发布推理服务是否存在，支持多条件过滤，ModelID精确匹配，返回授权结果和部署模式
 	AuthorizeInferenceService(
 		ctx context.Context,
 		header *common.Header,
 		params *api.InferServiceQueryParams,
-	) (bool, error)
+	) (bool, int32, error)
 	// ListInferService2 查询在线推理服务发布列表，返回服务列表和总数（新接口，简化版）
 	ListInferService2(
 		ctx context.Context,

@@ -128,10 +128,10 @@ func (s *inferServiceMgr) AuthorizeInferenceService(
 	ctx context.Context,
 	header *common.Header,
 	params *api.InferServiceQueryParams,
-) (bool, error) {
+) (bool, int32, error) {
 	// 1. 参数都有保证，仅做防御性校验
 	if header == nil || header.Context == nil || params == nil {
-		return false, api.NewErrInternalWithMessage("invalid header which is nil or contains nil object")
+		return false, 0, api.NewErrInternalWithMessage("invalid header which is nil or contains nil object")
 	}
 
 	// 2. 根据过滤条件从数据库获取列表
@@ -139,14 +139,16 @@ func (s *inferServiceMgr) AuthorizeInferenceService(
 	logger.Debugf("start GetByModel from DB: \n%s", params.DebugString())
 	list, err := s.svcRepo.GetByModel(ctx, s.db, params.ModelID, api.InferServiceStateOn)
 	if err != nil {
-		return false, api.NewErrInternal(err)
+		return false, 0, api.NewErrInternal(err)
 	}
 
 	// 3. 权限校验，先校验platform和ownerid，校验不过再校验project和organization
+	var deployMode int32
 	permissions := make([]authz.VerifyPermissionItem, 0)
 	for _, ownerInfo := range list {
+		deployMode = ownerInfo.DeployMode
 		if isUserHasInferServicePermission(ownerInfo, params) {
-			return true, nil
+			return true, deployMode, nil
 		}
 
 		if params.ProjectID.IsEmpty() && ownerInfo.ScopeType == types.OwnerTypeProject &&
@@ -175,9 +177,9 @@ func (s *inferServiceMgr) AuthorizeInferenceService(
 		buf, _ := json.Marshal(permissions)
 		logger.Debugf("VerifyPermissions from DB: \n params:[%s] "+
 			"\npermissions: %s\nerr: [%v], hasPermission[%v]", params.DebugString(), string(buf), err, hasPermission)
-		return hasPermission, err
+		return hasPermission, deployMode, err
 	}
-	return false, nil
+	return false, deployMode, nil
 }
 
 // ListInferService2 查询在线推理服务发布列表，返回服务列表和总数（新接口，简化版）
