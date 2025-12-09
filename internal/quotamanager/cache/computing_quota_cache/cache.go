@@ -308,7 +308,7 @@ func (qc *ComputingQuotaCache) preCheck(consumer *ConsumerInfo) (pass bool, err 
 		if !exist {
 			zap.S().
 				Errorf("PreCheck no available quota found for machine model: %s, priority: %s", resource.MachineModel, resource.Priority)
-			return false, errors.NewRPCErrorf(codes.QueryQuotaErr, "no available quota found for "+
+			return false, errors.NewRPCErrorf(codes.QuotaPreCheckFailed, "no available quota found for "+
 				"machine model: %s, priority: %s", resource.MachineModel, resource.Priority)
 		}
 		if resource.AcceleratorCount > capabilityMachineQuota.AcceleratorCount {

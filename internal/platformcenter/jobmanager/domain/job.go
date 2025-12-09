@@ -159,6 +159,15 @@ var ActiveJobStates = []JobState{
 	JobStateStopping,
 }
 
+// NonTerminatedJobStates 非终止态任务指未进入终止态的任务状态
+var NonTerminatedJobStates = []JobState{
+	JobStatePending,
+	JobStateScheduled,
+	JobStateStarting,
+	JobStateRunning,
+	JobStateStopping,
+}
+
 // NonStaticJobStates 非静止态任务指可接受操作的任务状态(须加载到controller缓存)
 var NonStaticJobStates = []JobState{
 	// JobStateCreated,
