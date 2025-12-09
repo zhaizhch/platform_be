@@ -40,6 +40,8 @@ spec:
             - name: pytorch
               resources: {}
               limits: {}
+              command:
+                - /opt/uci/ai-platform/launcher/dlrun.sh
               volumeMounts:
                 - name: dshm
                   mountPath: /dev/shm
@@ -54,7 +56,7 @@ spec:
               command:
                 - "sh"
                 - "-c"
-                - "cd ${DL_TOP_DIR:-/opt/uci/ai-platform}; cp -rf launcher site-packages /aipilot-tools/"
+                - "cd ${DL_TOP_DIR:-/opt/uci/ai-platform}; /opt/uci/ai-platform/launcher/dlinit.sh"
               volumeMounts:
                 - name: aipilot-tools
                   mountPath: /aipilot-tools/
@@ -94,14 +96,16 @@ spec:
                   mountPath: /opt/uci/ai-platform
                 - name: tmp-volume
                   mountPath: /tmp
+              command:
+                - /opt/uci/ai-platform/launcher/dlrun.sh
           initContainers:
             - name: install
-              image: hub.bjuci.io/ai-platform/aipilot-worker:2.0.0-amd64
+              image: hub.bjuci.io/ai-platform/aipilot-worker:2.0.0-amd64-dev
               imagePullPolicy: Always
               command:
                 - "sh"
                 - "-c"
-                - "cd ${DL_TOP_DIR:-/opt/uci/ai-platform}; cp -rf launcher site-packages /aipilot-tools/"
+                - "cd ${DL_TOP_DIR:-/opt/uci/ai-platform}; /opt/uci/ai-platform/launcher/dlinit.sh"
               volumeMounts:
                 - name: aipilot-tools
                   mountPath: /aipilot-tools/

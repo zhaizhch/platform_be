@@ -301,10 +301,10 @@ func TestStatusConversionsAndOwnerParse(t *testing.T) {
 }
 
 func TestImageTypeConversionsAndFQINParseSend(t *testing.T) {
-	if ToModelImageType(ImageTypeStock) != models.Stock {
+	if ToModelImageType(types.ImageTypeStock) != models.Stock {
 		t.Fatalf("ToModelImageType stock failed")
 	}
-	if ToProtoImageType(models.Custom) != ImageTypeCustom {
+	if ToProtoImageType(models.Custom) != types.ImageTypeCustom {
 		t.Fatalf("ToProtoImageType custom failed")
 	}
 
@@ -369,7 +369,7 @@ func TestAllStatusCasesAndImageTypeDefaults(t *testing.T) {
 	}
 
 	// ToModelImageType and default
-	if ToModelImageType(ImageTypeStock) != models.Stock {
+	if ToModelImageType(types.ImageTypeStock) != models.Stock {
 		t.Fatalf("ToModelImageType stock failed")
 	}
 	if ToModelImageType("unknown") != models.Custom {
@@ -377,13 +377,13 @@ func TestAllStatusCasesAndImageTypeDefaults(t *testing.T) {
 	}
 
 	// ToProtoImageType branches
-	if ToProtoImageType(models.Stock) != ImageTypeStock {
+	if ToProtoImageType(models.Stock) != types.ImageTypeStock {
 		t.Fatalf("ToProtoImageType stock failed")
 	}
-	if ToProtoImageType(models.Custom) != ImageTypeCustom {
+	if ToProtoImageType(models.Custom) != types.ImageTypeCustom {
 		t.Fatalf("ToProtoImageType custom failed")
 	}
-	if ToProtoImageType(models.ImageType(9999)) != ImageTypeCustom {
+	if ToProtoImageType(models.ImageType(9999)) != types.ImageTypeCustom {
 		t.Fatalf("ToProtoImageType default failed")
 	}
 
@@ -396,7 +396,7 @@ func TestAllStatusCasesAndImageTypeDefaults(t *testing.T) {
 
 func TestImageTypeCustomAndFQINCustomBranch(t *testing.T) {
 	// ToModelImageType custom string branch
-	if ToModelImageType(ImageTypeCustom) != models.Custom {
+	if ToModelImageType(types.ImageTypeCustom) != models.Custom {
 		t.Fatalf("ToModelImageType custom failed")
 	}
 

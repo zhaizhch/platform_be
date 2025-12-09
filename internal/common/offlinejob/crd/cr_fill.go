@@ -457,3 +457,64 @@ func BuildPriorityClassName(priority string, podSpec *corev1.PodSpec) {
 		podSpec.PriorityClassName = className
 	}
 }
+
+// AddDLCodeEnvVar 添加环境变量用户代码和分支
+func AddDLCodeEnvVar(container *corev1.Container, code, branch string) error {
+	if container == nil {
+		return fmt.Errorf("container is nil")
+	}
+	if code == "" || branch == "" {
+		return fmt.Errorf("code or branch is nil")
+	}
+	// DL_TRAIN_CODE -- the path which contains the user code
+	container.Env = append(container.Env,
+		corev1.EnvVar{
+			Name:  "DL_TRAIN_CODE",
+			Value: code,
+		},
+		corev1.EnvVar{
+			Name:  "DL_CODE_BRANCH",
+			Value: branch,
+		},
+	)
+
+	return nil
+}
+
+// BuildInitContainerEnvVars 构建initContainer环境变量
+func BuildInitContainerEnvVars(initContainer *corev1.Container, trainCode *pbcommon.TrainCodeConfig) error {
+	if initContainer == nil {
+		return fmt.Errorf("initContainer is nil")
+	}
+
+	if trainCode == nil {
+		return fmt.Errorf("trainCode is nil")
+	}
+
+	// 添加代码地址和分支环境变量
+	if trainCode.GetCodeSource() == types.CodeSourceList[0] {
+		err := AddDLCodeEnvVar(initContainer, trainCode.GetCodeAddress(), trainCode.GetBranch())
+		if err != nil {
+			return fmt.Errorf("failed to add DLCodeEnvVar: %w", err)
+		}
+	}
+
+	return nil
+}
+
+// AddStockImageEnv 添加内置镜像环境变量
+func AddStockImageEnv(container *corev1.Container, rt *api.RuntimeImage) {
+	if container == nil {
+		return
+	}
+
+	// 内置镜像标记
+	if rt.Envs != nil && rt.Envs[types.ImageType] != types.ImageTypeStock {
+		container.Env = append(container.Env,
+			corev1.EnvVar{
+				Name:  "DL_CONDA_ENV_NAME",
+				Value: "dlpy3",
+			},
+		)
+	}
+}

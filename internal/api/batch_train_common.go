@@ -314,6 +314,8 @@ type TrainCodeConfig struct {
 	CodeAddress string `json:"code_address,omitempty"`
 	// 启动命令
 	LaunchCmd string `json:"launch_cmd,omitempty"`
+	// Git分支
+	Branch string `json:"branch,omitempty"`
 	// 其他自定义参数,以map形式存储
 	ExtraParams map[string]interface{} `json:"extra_params,omitempty"`
 	// 代码来源
@@ -323,7 +325,7 @@ type TrainCodeConfig struct {
 // Value 实现 driver.Valuer 接口，用于将 TrainCodeConfig 序列化为 JSON 存储到数据库
 func (t *TrainCodeConfig) Value() (driver.Value, error) {
 	// 检查是否为空值
-	if t.CodeAddress == "" && t.LaunchCmd == "" && len(t.ExtraParams) == 0 && t.CodeSource == "" {
+	if t.CodeAddress == "" && t.LaunchCmd == "" && t.Branch == "" && len(t.ExtraParams) == 0 && t.CodeSource == "" {
 		return nil, nil
 	}
 	return json.Marshal(t)

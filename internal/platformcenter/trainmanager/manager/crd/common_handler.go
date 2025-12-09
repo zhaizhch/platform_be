@@ -63,8 +63,6 @@ func BuildContainers(jobContainer *corev1.Container, trainDetail *entity.TrainDe
 	}
 
 	jobContainer.Image = trainDetail.TrainResults.RuntimeInfo.Image
-	jobContainer.Command = []string{"sh", "-c", trainDetail.TrainResults.RuntimeInfo.Launcher}
-
 	return nil
 }
 
@@ -76,7 +74,7 @@ func BuildJobParamsEnvVars(
 	var envVars []corev1.EnvVar
 
 	var trainCodeAddr string
-	if trainDetail.TrainCode.CodeSource == types.CodeSource[2] {
+	if trainDetail.TrainCode.CodeSource == types.CodeSourceList[2] {
 		trainCodeAddr = "BUILTIN-TRAINING"
 	} else {
 		trainCodeAddr = trainDetail.TrainCode.CodeAddress

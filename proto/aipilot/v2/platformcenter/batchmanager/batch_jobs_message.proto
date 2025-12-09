@@ -246,7 +246,7 @@ message BatchJobListResponse {
   // 训练作业所使用的训练和测试数据集配置
   repeated aipilot.v2.common.ResourceIdentifier datasets_config = 18;
 
-  // 数据存储路径
+  // 批处理结果保存地址
   string location = 19;
 }
 

@@ -18,23 +18,31 @@ import (
 )
 
 // calculateNodeTotal 计算job节点总数
-func calculateNodeTotal(req *pb.CreateTrainingsTaskRequest) int32 {
+func calculateNodeTotal(req *pb.CreateTrainingsTaskRequest, job *kubeflowv1.TFJob) int32 {
 	nodeTotal := int32(0)
 	if req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.TFJobReplicaTypePS)] != nil &&
 		req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.TFJobReplicaTypePS)].GetReplica() > 0 {
 		nodeTotal += req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.TFJobReplicaTypePS)].GetReplica()
+	} else {
+		job.Spec.TFReplicaSpecs[kubeflowv1.TFJobReplicaTypePS] = nil
 	}
 	if req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.TFJobReplicaTypeWorker)] != nil &&
 		req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.TFJobReplicaTypeWorker)].GetReplica() > 0 {
 		nodeTotal += req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.TFJobReplicaTypeWorker)].GetReplica()
+	} else {
+		job.Spec.TFReplicaSpecs[kubeflowv1.TFJobReplicaTypeWorker] = nil
 	}
 	if req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.TFJobReplicaTypeChief)] != nil &&
 		req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.TFJobReplicaTypeChief)].GetReplica() > 0 {
 		nodeTotal += req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.TFJobReplicaTypeChief)].GetReplica()
+	} else {
+		job.Spec.TFReplicaSpecs[kubeflowv1.TFJobReplicaTypeChief] = nil
 	}
 	if req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.TFJobReplicaTypeEval)] != nil &&
 		req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.TFJobReplicaTypeEval)].GetReplica() > 0 {
 		nodeTotal += req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.TFJobReplicaTypeEval)].GetReplica()
+	} else {
+		job.Spec.TFReplicaSpecs[kubeflowv1.TFJobReplicaTypeEval] = nil
 	}
 	return nodeTotal
 }
@@ -89,6 +97,13 @@ func buildReplicaSpec(
 
 	// 添加PriorityClassName
 	crd.BuildPriorityClassName(req.GetRuntimeConfig().GetPriority(), &templateSpec.Template.Spec)
+
+	// 构建initContainer环境变量
+	if err := crd.BuildInitContainerEnvVars(&templateSpec.Template.Spec.InitContainers[0],
+		req.GetTrainCode()); err != nil {
+		zap.S().Errorf("[Kubeflow Template] Failed to set %s init container environment variables: %v", role, err)
+		return fmt.Errorf("failed to set %s init container environment variables: %w", role, err)
+	}
 
 	return nil
 }
@@ -244,7 +259,7 @@ func BuildTrainTFJobTemplate(req *pb.CreateTrainingsTaskRequest,
 	job.ObjectMeta = *jobObjectMeat
 
 	// Calculate nodeTotal first
-	nodeTotal := calculateNodeTotal(req)
+	nodeTotal := calculateNodeTotal(req, &job)
 
 	// Fill Spec info
 	if err := processReplicaSpec(&job, req, trainDetail, trainConfig, nodeTotal, machineModel); err != nil {

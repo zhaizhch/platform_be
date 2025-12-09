@@ -149,7 +149,16 @@ func (h *BatchHandler) ListBatchJobs(
 		req.GetJobType(),
 	)
 	if err != nil {
-		return nil, err
+		paging := &commonpb.PagingInfo{
+			Page:     req.Paging.Page,
+			PageSize: req.Paging.PageSize,
+			Total:    0,
+		}
+
+		return &pb.ListBatchJobsResponse{
+			Paging:  paging,
+			JobList: nil,
+		}, nil
 	}
 	ctx = checkResult.Context
 	logger := checkResult.Logger
@@ -689,7 +698,7 @@ func (h *BatchHandler) checkExternalResourceInLowCodeMode(
 	// 设置镜像名
 	batchJob.ImageConfig.Name = runtimeResp.GetName()
 	// 其他字段
-	batchJob.JobCode.CodeSource = types.CodeSource[2]
+	batchJob.JobCode.CodeSource = types.CodeSourceList[2]
 	batchJob.JobCode.LaunchCmd = batchJob.RunResult.RuntimeInfo.Launcher
 	zap.S().Infof("[train-service] get runtime successfully: %v", batchJob.RunResult.RuntimeInfo)
 

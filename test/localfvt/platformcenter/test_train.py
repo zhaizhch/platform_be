@@ -1094,9 +1094,10 @@ class TestTrainManager:
                 },
             },
             "train_code": {
-                "code_address": "/path/to/code#branch",
+                "code_address": "/path/to/code",
                 "launch_cmd": "python train.py",
-                "code_source": "git"
+                "code_source": "git",
+                "branch": "master"
             }
         }
 

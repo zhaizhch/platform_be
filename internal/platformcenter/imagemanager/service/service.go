@@ -740,7 +740,7 @@ func (h *Service) resolveOrgScope(
 	}
 
 	var adminScope projectInternalAPI.AdminScope
-	if mode == utils.ListModeAdmin {
+	if mode == types.ListModeAdmin {
 		scope, scopeErr := h.iamClient.ResolveAdminScope(userID)
 		if scopeErr != nil {
 			logger.Errorf("failed to resolve admin scope: %v", scopeErr)
@@ -1823,7 +1823,7 @@ func (h *Service) resolveListMode(req *proto.ListImagesRequest, inManagementMode
 	if mode == "" {
 		mode = "user"
 		if inManagementMode {
-			mode = utils.ListModeAdmin
+			mode = types.ListModeAdmin
 		}
 	}
 	return mode
@@ -3177,7 +3177,7 @@ func (h *Service) applyListModeFilters(
 	}
 
 	switch mode {
-	case utils.ListModeConsole:
+	case types.ListModeConsole:
 		return h.applyConsoleModeFilters(
 			ctx,
 			filter,
@@ -3188,7 +3188,7 @@ func (h *Service) applyListModeFilters(
 			orgUnitIDNameMap,
 			ownerTypesAllowed,
 		)
-	case utils.ListModeAdmin:
+	case types.ListModeAdmin:
 		return h.applyAdminModeFilters(ctx, filter, projectID, organizationID, userID, adminScope, ownerTypesAllowed)
 	default:
 		return h.applyUserModeFilters(

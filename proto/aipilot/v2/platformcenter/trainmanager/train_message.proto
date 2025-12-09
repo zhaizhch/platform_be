@@ -198,7 +198,7 @@ message PTParameters {
   // 启用bfloat16精度(값为True)
   bool bf16 = 8 ;
 
-  // 分布式通信超时时间(값为180000000) 분포식训练中进程간 통신의 최대 대기 시간(단위: 밀리초)입니다.
+  // 分布式通信超时时间(默认为180000000)
   int64 ddp_timeout = 9 [(validate.rules).int64 = {gte: 1, ignore_empty: true}];
 }
 
