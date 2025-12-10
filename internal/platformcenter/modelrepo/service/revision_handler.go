@@ -555,7 +555,11 @@ func (s *ModelRepoService) BatchDeleteModelRevisions(
 	}
 	pbFailures := make([]*pb.DeleteFailureItem, len(apiResp.Failures))
 	for i, f := range apiResp.Failures {
-		pbFailures[i] = &pb.DeleteFailureItem{Id: f.ID, ErrorMessage: f.ErrorMessage}
+		pbFailures[i] = &pb.DeleteFailureItem{
+			Id:           f.ID,
+			ErrorMessage: f.ErrorMessage,
+			ErrorCode:    f.ErrorCode,
+		}
 	}
 	return &pb.BatchDeleteModelRevisionsResponse{AllSuccess: apiResp.AllSuccess, Failures: pbFailures}, nil
 }

@@ -340,7 +340,11 @@ func (s *ModelRepoService) BatchDeleteModels(
 
 	pbFailures := make([]*pb.DeleteFailureItem, len(apiResp.Failures))
 	for i, f := range apiResp.Failures {
-		pbFailures[i] = &pb.DeleteFailureItem{Id: f.ID, ErrorMessage: f.ErrorMessage}
+		pbFailures[i] = &pb.DeleteFailureItem{
+			Id:           f.ID,
+			ErrorMessage: f.ErrorMessage,
+			ErrorCode:    f.ErrorCode,
+		}
 	}
 
 	// 返回响应，包含所有失败详情，让客户端能够看到每个模型失败的具体原因

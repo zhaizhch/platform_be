@@ -1,10 +1,14 @@
 package business
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
+	"gitlab.bjuci.io/platform-be/internal/common/codes"
+	commonerrors "gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/constants"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
@@ -546,6 +550,63 @@ func TestCanCreateRevision(t *testing.T) {
 				assert.NotNil(t, err, "expected error but got nil")
 			} else {
 				assert.Nil(t, err, "expected no error but got: %v", err)
+			}
+		})
+	}
+}
+
+func TestExtractErrorCode(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		err      error
+		expected string
+	}{
+		{name: "nil error", err: nil, expected: ""},
+		{name: "non rpc error", err: errors.New("plain error"), expected: ""},
+		{
+			name:     "model in use",
+			err:      commonerrors.NewRPCError(codes.ModelRepoModelInUse, "model in use"),
+			expected: constants.ErrorCodeModelInUse,
+		},
+		{
+			name:     "revision in use",
+			err:      commonerrors.NewRPCError(codes.ModelRepoRevisionInUse, "revision in use"),
+			expected: constants.ErrorCodeRevisionInUse,
+		},
+		{
+			name:     "permission denied",
+			err:      commonerrors.NewRPCError(codes.PermissionDenied, "permission"),
+			expected: constants.ErrorCodePermissionDenied,
+		},
+		{
+			name:     "invalid argument",
+			err:      commonerrors.NewRPCError(codes.InvalidArguments, "invalid"),
+			expected: constants.ErrorCodeInvalidArgument,
+		},
+		{
+			name:     "not found",
+			err:      commonerrors.NewRPCError(codes.ModelRepoModelNotFound, "not found"),
+			expected: constants.ErrorCodeNotFound,
+		},
+		{
+			name:     "failed precondition",
+			err:      commonerrors.NewRPCError(codes.FailedPrecondition, "precondition"),
+			expected: constants.ErrorCodeFailedPrecondition,
+		},
+		{
+			name:     "fallback internal",
+			err:      commonerrors.NewRPCError(codes.UnknownInternalError, "internal"),
+			expected: constants.ErrorCodeInternal,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := extractErrorCode(tt.err); got != tt.expected {
+				t.Fatalf("extractErrorCode() = %q, want %q", got, tt.expected)
 			}
 		})
 	}

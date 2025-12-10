@@ -232,6 +232,7 @@ func (mrs *ModelRevisionSourceEntity) TableName() string {
 type DeleteFailureItem struct {
 	ID           string `json:"id"`
 	ErrorMessage string `json:"error_message"`
+	ErrorCode    string `json:"error_code"` // 错误码（如：MODEL_IN_USE, REVISION_IN_USE, PERMISSION_DENIED等）
 }
 
 // PagingRequest 分页请求参数

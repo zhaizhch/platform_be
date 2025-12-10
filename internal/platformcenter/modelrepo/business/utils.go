@@ -17,6 +17,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/constants"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/repo"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
@@ -1070,3 +1071,52 @@ Worker 职责：
 - 通过异步任务处理长时间运行的操作
 - 职责分离，便于维护和扩展
 */
+
+// ============================================================================
+// 错误码提取工具函数
+// ============================================================================
+
+// extractErrorCode 从错误中提取错误码字符串
+// 如果是 RPCError 且错误码为 ModelRepoModelInUse，返回 "MODEL_IN_USE"
+// 如果是 RPCError 且错误码为 ModelRepoRevisionInUse，返回 "REVISION_IN_USE"
+// 其他情况返回空字符串
+func extractErrorCode(err error) string {
+	if err == nil {
+		return ""
+	}
+	errorCode := commonerrors.ErrorCode(err)
+	if errorCode == nil {
+		return ""
+	}
+	// 检查是否是 in-use 错误
+	if *errorCode == codes.ModelRepoModelInUse {
+		return constants.ErrorCodeModelInUse
+	}
+	if *errorCode == codes.ModelRepoRevisionInUse {
+		return constants.ErrorCodeRevisionInUse
+	}
+
+	// 权限相关
+	if *errorCode == codes.PermissionDenied {
+		return constants.ErrorCodePermissionDenied
+	}
+
+	// 参数/格式相关
+	if *errorCode == codes.InvalidArguments {
+		return constants.ErrorCodeInvalidArgument
+	}
+
+	// 未找到
+	if *errorCode == codes.ModelRepoModelNotFound || *errorCode == codes.ModelRepoRevisionNotFound {
+		return constants.ErrorCodeNotFound
+	}
+
+	// 前置条件
+	if *errorCode == codes.FailedPrecondition || *errorCode == codes.ModelRepoModelStateInvalid ||
+		*errorCode == codes.ModelRepoRevisionStateInvalid {
+		return constants.ErrorCodeFailedPrecondition
+	}
+
+	// 其他未映射的情况兜底为内部错误
+	return constants.ErrorCodeInternal
+}
