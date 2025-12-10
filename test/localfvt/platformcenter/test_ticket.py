@@ -1343,6 +1343,9 @@ class TestTicketManagerStats:
         assert ticket_detail.type == "MODEL_IMPORT"
         assert ticket_detail.model_import_info is not None
         assert ticket_detail.model_import_info.model_id is not None
+        print(ticket_detail)
+        assert ticket_detail.model_import_info.model_details.specs is not None
+        assert ticket_detail.model_import_info.model_details.usage is not None
         print(f"工单状态确认: {ticket_detail.status}")
 
         # 2. 取消工单使其进入终态

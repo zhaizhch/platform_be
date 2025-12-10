@@ -230,10 +230,10 @@ func convertAPILanguageToPB(apiLanguage api.Language) pb.Language {
 	return pb.Language(pb.Language_value[string(apiLanguage)])
 }
 
-// convertAPIUsageToPB 转换模型用途
+// ConvertAPIUsageToPB 转换模型用途
 // 将内部 API 模型用途转换为 gRPC protobuf 模型用途
 // 支持从TEXT_GENERATION, CHAT等格式转换为USAGE_TEXT_GENERATION, USAGE_CHAT等格式
-func convertAPIUsageToPB(apiUsage api.Usage) pb.Usage {
+func ConvertAPIUsageToPB(apiUsage api.Usage) pb.Usage {
 	switch apiUsage {
 	case types.UsageTextGeneration:
 		return pb.Usage_USAGE_TEXT_GENERATION
@@ -358,7 +358,7 @@ func ConvertAPIModelToPB(apiModel *api.Model) *pb.Model {
 		Id:               apiModel.ID,
 		Name:             apiModel.Name,
 		Type:             convertAPIModelTypeToPB(apiModel.Type),
-		Usage:            convertAPIUsageToPB(apiModel.Usage),
+		Usage:            ConvertAPIUsageToPB(apiModel.Usage),
 		Language:         convertAPILanguageToPB(apiModel.Language),
 		CreatorId:        apiModel.CreatorID,
 		CreatorName:      apiModel.CreatorName,

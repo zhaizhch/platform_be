@@ -12,6 +12,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/constants"
 	modelrepoapi "gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
 	modelinternalapi "gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/internalapi"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/service"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/business"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
@@ -415,12 +416,30 @@ func convertModelToProto(m *modelrepoapi.Model) (*pbmodel.Model, error) {
 	if m.OwnerID != nil {
 		ownerID = *m.OwnerID
 	}
+	revisions := make([]*pbmodel.ModelRevision, 0, len(m.Revisions))
+	for _, rev := range m.Revisions {
+		protoRev, err := convertRevisionToProto(rev)
+		if err != nil {
+			return nil, fmt.Errorf("failed to convert revision to proto: %w", err)
+		}
+		revisions = append(revisions, protoRev)
+	}
+	var specs *pbmodel.ModelSpecs
+	if m.Specs != nil {
+		specs = &pbmodel.ModelSpecs{
+			MaxContextLength:    m.Specs.MaxContextLength,
+			ModelFamily:         m.Specs.ModelFamily,
+			SupportThinking:     m.Specs.SupportThinking,
+			EmbeddingDimensions: m.Specs.EmbeddingDimensions,
+			EmbeddingTokens:     m.Specs.EmbeddingTokens,
+		}
+	}
 
 	return &pbmodel.Model{
 		Id:               m.ID,
 		Name:             m.Name,
 		Type:             pbmodel.ModelType(pbmodel.ModelType_value[string(m.Type)]),
-		Usage:            pbmodel.Usage(pbmodel.Usage_value[string(m.Usage)]),
+		Usage:            service.ConvertAPIUsageToPB(m.Usage),
 		Language:         pbmodel.Language(pbmodel.Language_value[string(m.Language)]),
 		CreatorId:        m.CreatorID,
 		CreatorName:      m.CreatorName,
@@ -443,8 +462,10 @@ func convertModelToProto(m *modelrepoapi.Model) (*pbmodel.Model, error) {
 		UpdatedAt:        timestamppb.New(m.UpdatedAt),
 		SourceWebsite:    pbmodel.SourceWebsite(pbmodel.SourceWebsite_value[string(m.SourceWebsite)]),
 		SourceModelId:    m.SourceModelID,
-		Tags:             m.Tags,
+		Specs:            specs,
 		ExtraInfo:        extraInfo,
+		Revisions:        revisions,
+		Tags:             m.Tags,
 	}, nil
 }
 
