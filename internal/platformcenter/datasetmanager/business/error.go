@@ -50,5 +50,5 @@ func NewErrPermissionDenied(resourceType string, id string) error {
 
 // NewErrQuotaNotEnough creates an error for when quota is not enough
 func NewErrQuotaNotEnough(message string) error {
-	return fmt.Errorf("%s: %w", message, api.ErrValidation)
+	return fmt.Errorf("%s: %w", message, api.ErrQuotaNotEnough)
 }

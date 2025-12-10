@@ -835,6 +835,12 @@ func (s *DatasetManagerService) handleCheckUploadError(ctx context.Context, err 
 	case stderrors.Is(err, api.ErrUnauthenticated):
 		logger.Infof("Upload authorization - unauthenticated error: %v", err)
 		return commonerrors.NewRPCErrorf(codes.Unauthenticated, "%s", err.Error())
+	case stderrors.Is(err, api.ErrQuotaNotEnough):
+		logger.Infof("Upload authorization - quota not enough error: %v", err)
+		return commonerrors.NewRPCErrorf(codes.QuotaNotEnough, "%s", err.Error())
+	case stderrors.Is(err, api.ErrInternal):
+		logger.Errorf("Upload authorization - internal error: %v", err)
+		return commonerrors.NewRPCErrorf(codes.UnknownInternalError, "internal server error")
 	default:
 		// For quota-related and unknown errors, return as internal error without exposing details
 		logger.Errorf("Upload authorization - error: %v, returning internal error", err)
