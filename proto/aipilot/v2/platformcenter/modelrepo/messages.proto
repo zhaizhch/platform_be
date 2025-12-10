@@ -317,10 +317,21 @@ message ModelRevisionInfo {
   ModelSpecs model_specs = 9; // 模型规格信息
 }
 
+// 拒绝访问原因枚举
+enum DenialReason {
+  DENIAL_REASON_UNSPECIFIED = 0;         // 未指定（has_permission=true 时使用）
+  DENIAL_REASON_NO_PERMISSION = 1;       // 无权限（模型权限检查失败）
+  DENIAL_REASON_MODEL_NOT_FOUND = 2;    // Model 不存在
+  DENIAL_REASON_REVISION_NOT_FOUND = 3; // Revision 不存在
+  DENIAL_REASON_REVISION_MISMATCH = 4;  // Revision 不属于该 model
+  DENIAL_REASON_REVISION_DELETING = 5;  // Revision 正在删除中
+}
+
 // 检查模型访问权限请求
 message CheckModelAccessPermissionRequest {
   aipilot.v2.common.Header header = 1 [(validate.rules).message.required = true];
   string model_id = 11 [(validate.rules).string = {uuid: true}]; // 模型ID，必须是UUID格式
+  optional string revision_id = 12 [(validate.rules).string = {uuid: true, ignore_empty: true}]; // 版本ID（可选），如果提供，会检查该版本是否已删除
 }
 
 // 检查模型访问权限响应
@@ -330,4 +341,5 @@ message CheckModelAccessPermissionResponse {
   optional string organization_id = 3 [(validate.rules).string = {uuid: true, ignore_empty: true}]; // 组织ID（如果有）
   optional string project_id = 4 [(validate.rules).string = {uuid: true, ignore_empty: true}]; // 项目ID（如果有）
   optional int64 user_id = 5 [(validate.rules).int64.gt = 0]; // 用户ID（如果有）
+  optional DenialReason denial_reason = 6; // 拒绝原因（仅在 has_permission=false 时返回）
 }

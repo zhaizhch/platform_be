@@ -19,6 +19,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/repo"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
+	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
 
@@ -438,7 +439,7 @@ func (b *modelBusiness) GetModel(ctx context.Context, req *api.GetModelRequest) 
 // 只检查模型归属和权限,不检查用户 membership 和组织项目是否 active
 // 用于 header 中没有 org id 或 project id 的场景
 //
-//nolint:gocyclo // 函数包含多种错误处理和权限检查逻辑，复杂度合理
+//nolint:gocyclo,funlen // 函数包含多种错误处理和权限检查逻辑，复杂度合理
 func (b *modelBusiness) CheckModelAccessPermission(
 	ctx context.Context,
 	req *api.CheckModelAccessPermissionRequest,
@@ -465,6 +466,21 @@ func (b *modelBusiness) CheckModelAccessPermission(
 		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "invalid model id: %v", parseErr)
 	}
 
+	// 如果提供了 revision_id，提前验证格式（在事务外验证，避免不必要的事务开销）
+	var revisionUUID *types.UUID
+	if req.RevisionID != "" {
+		parsedRevisionUUID, parseRevisionUUIDErr := types.ParseUUID(req.RevisionID)
+		if parseRevisionUUIDErr != nil {
+			logger.Errorf("Failed to parse revision UUID: %s, error: %v", req.RevisionID, parseRevisionUUIDErr)
+			return nil, commonerrors.NewRPCErrorf(
+				codes.InvalidArguments,
+				"invalid revision id: %v",
+				parseRevisionUUIDErr,
+			)
+		}
+		revisionUUID = &parsedRevisionUUID
+	}
+
 	var response *api.CheckModelAccessPermissionResponse
 
 	// 在事务中执行所有数据库操作，确保数据一致性
@@ -477,7 +493,14 @@ func (b *modelBusiness) CheckModelAccessPermission(
 			logger.Errorf("Failed to get model by ID %s: %v", uuid.String(), getModelErr)
 			// 检查是否是哨兵错误
 			if errors.Is(getModelErr, domain.ErrEntityNotFound) {
-				return commonerrors.NewRPCErrorf(codes.ModelRepoModelNotFound, "model not found")
+				// Model 不存在，返回 has_permission=false（与其他拒绝情况保持一致）
+				logger.Infof("Model %s not found, denying access", req.ModelID)
+				denialReason := api.DenialReasonModelNotFound
+				response = &api.CheckModelAccessPermissionResponse{
+					HasPermission: false,
+					DenialReason:  &denialReason,
+				}
+				return nil
 			}
 			if errors.Is(getModelErr, domain.ErrInvalidParameter) {
 				return commonerrors.NewRPCErrorf(codes.InvalidArguments, "validation failed: %v", getModelErr)
@@ -496,11 +519,34 @@ func (b *modelBusiness) CheckModelAccessPermission(
 			return err
 		}
 
+		var denialReason *api.DenialReason
+
+		// 如果权限检查失败，设置拒绝原因
+		if !hasPermission {
+			denialReasonValue := api.DenialReasonNoPermission
+			denialReason = &denialReasonValue
+		}
+
+		// 如果提供了 revision_id，检查该 revision 是否存在且未删除
+		if hasPermission && revisionUUID != nil {
+			revHasPermission, revDenialReason, revErr := b.checkRevisionAccess(
+				ctx, tx, logger, req, uuid, revisionUUID,
+			)
+			if revErr != nil {
+				return revErr
+			}
+			if !revHasPermission {
+				hasPermission = false
+				denialReason = revDenialReason
+			}
+		}
+
 		// 构建响应
 		// 无论是否有权限，都返回响应，而不是错误
 		// 根据 proto 定义，has_permission = false 是正常的业务逻辑，应该返回响应
 		response = &api.CheckModelAccessPermissionResponse{
 			HasPermission: hasPermission,
+			DenialReason:  denialReason,
 		}
 
 		// 只有在有权限时才返回模型归属信息，避免信息泄露
@@ -545,6 +591,52 @@ func (b *modelBusiness) CheckModelAccessPermission(
 
 	logger.Infof("CheckModelAccessPermission completed successfully for model %s", req.ModelID)
 	return response, nil
+}
+
+// checkRevisionAccess 检查 revision 访问权限
+// 返回: hasPermission, denialReason, error
+func (b *modelBusiness) checkRevisionAccess(
+	ctx context.Context,
+	tx *gorm.DB,
+	logger *zap.SugaredLogger,
+	req *api.CheckModelAccessPermissionRequest,
+	modelUUID types.UUID,
+	revisionUUID *types.UUID,
+) (bool, *api.DenialReason, error) {
+	// 获取 revision 信息
+	revisionEntity, getRevisionErr := b.revisionRepo.GetModelRevisionByID(ctx, tx, revisionUUID)
+	if getRevisionErr != nil {
+		if errors.Is(getRevisionErr, domain.ErrEntityNotFound) {
+			// revision 不存在，拒绝访问
+			logger.Infof("Revision %s not found for model %s, denying access", req.RevisionID, req.ModelID)
+			denialReasonValue := api.DenialReasonRevisionNotFound
+			return false, &denialReasonValue, nil
+		}
+		logger.Errorf("Failed to get revision by ID %s for model %s: %v", req.RevisionID, req.ModelID, getRevisionErr)
+		return false, nil, commonerrors.NewRPCErrorf(
+			codes.ModelRepoFailOnDBOperations,
+			"failed to get revision: %v",
+			getRevisionErr,
+		)
+	}
+
+	// 检查 revision 是否属于该 model
+	if revisionEntity.ModelID != modelUUID {
+		logger.Infof("Revision %s does not belong to model %s, denying access", req.RevisionID, req.ModelID)
+		denialReasonValue := api.DenialReasonRevisionMismatch
+		return false, &denialReasonValue, nil
+	}
+
+	// 检查 revision 状态是否为 DELETING（删除中）
+	revisionState := types.RevisionState(revisionEntity.State)
+	if revisionState == types.RevisionStateDeleting {
+		logger.Infof("Revision %s for model %s is in DELETING state, denying access", req.RevisionID, req.ModelID)
+		denialReasonValue := api.DenialReasonRevisionDeleting
+		return false, &denialReasonValue, nil
+	}
+
+	// revision 检查通过
+	return true, nil, nil
 }
 
 // loadModelRevisions 加载模型版本信息

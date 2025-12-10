@@ -1184,6 +1184,10 @@ func (s *ModelRepoService) CheckModelAccessPermission(
 			ModelID: req.ModelId,
 		},
 	}
+	// 如果提供了 revision_id，添加到请求中
+	if req.RevisionId != nil && *req.RevisionId != "" {
+		apiReq.RevisionID = *req.RevisionId
+	}
 
 	// 第四步：业务处理
 	// 调用业务逻辑层进行模型访问权限检查
@@ -1205,6 +1209,11 @@ func (s *ModelRepoService) CheckModelAccessPermission(
 	// 将业务层响应转换为 gRPC protobuf 响应格式
 	pbResp := &pb.CheckModelAccessPermissionResponse{
 		HasPermission: resp.HasPermission,
+	}
+
+	// 如果有拒绝原因，添加到响应中
+	if resp.DenialReason != nil {
+		pbResp.DenialReason = convertAPIDenialReasonToPB(resp.DenialReason)
 	}
 
 	// 只有在有权限时才返回模型归属信息，避免信息泄露

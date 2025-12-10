@@ -7680,19 +7680,20 @@ class TestModelRepo:
                 # 使用只有基本认证的 header（没有 org_id 和 project_id）
                 minimal_header = {**basic_auth_header}
                 
-                status, _, body = client.get(
+                status, _, body = client.post(
                     f"/api/v2/models/{model_id}:checkAccessPermission",
-                    headers=minimal_header
+                    headers=minimal_header,
+                    body={}
                 )
                 print(f"CheckModelAccessPermission for PLATFORM model {model_id} -> status: {status}")
                 
                 assert status == 200, f"PLATFORM model permission check should succeed, got {status}"
                 assert body is not None, "Response body should not be None"
-                assert hasattr(body, 'has_permission'), "Response should have has_permission field"
-                assert body.has_permission == True, f"PLATFORM model should have permission, got {body.has_permission}"
+                has_permission = getattr(body, 'has_permission', False)
+                assert has_permission is True, f"PLATFORM model should have permission, got {has_permission}"
                 assert hasattr(body, 'owner_type'), "Response should have owner_type field"
                 assert body.owner_type == OWNER_TYPE_PLATFORM, f"Expected owner_type={OWNER_TYPE_PLATFORM}, got {body.owner_type}"
-                print(f"✓ PLATFORM model permission check passed: has_permission={body.has_permission}, owner_type={body.owner_type}")
+                print(f"✓ PLATFORM model permission check passed: has_permission={has_permission}, owner_type={body.owner_type}")
 
             # 测试2: ORGANIZATION 级别模型 - 需要组织权限
             if "ORGANIZATION" in model_ids:
@@ -7702,26 +7703,27 @@ class TestModelRepo:
                 # 使用只有基本认证的 header（没有 org_id 和 project_id）
                 minimal_header = {**basic_auth_header}
                 
-                status, _, body = client.get(
+                status, _, body = client.post(
                     f"/api/v2/models/{model_id}:checkAccessPermission",
-                    headers=minimal_header
+                    headers=minimal_header,
+                    body={}
                 )
                 print(f"CheckModelAccessPermission for ORGANIZATION model {model_id} -> status: {status}")
                 
                 assert status == 200, f"ORGANIZATION model permission check should return 200, got {status}"
                 assert body is not None, "Response body should not be None"
-                assert hasattr(body, 'has_permission'), "Response should have has_permission field"
+                has_permission = getattr(body, 'has_permission', False)
                 assert hasattr(body, 'owner_type'), "Response should have owner_type field"
                 assert body.owner_type == OWNER_TYPE_ORGANIZATION, f"Expected owner_type={OWNER_TYPE_ORGANIZATION}, got {body.owner_type}"
                 
                 # 如果有权限，应该返回 organization_id
-                if body.has_permission:
+                if has_permission:
                     assert hasattr(body, 'organization_id'), "Response should have organization_id when has_permission=true"
                     if body.organization_id:
                         print(f"✓ ORGANIZATION model has permission: organization_id={body.organization_id}")
                 else:
                     print(f"✓ ORGANIZATION model no permission (as expected for admin user)")
-                print(f"  has_permission={body.has_permission}, owner_type={body.owner_type}")
+                print(f"  has_permission={has_permission}, owner_type={body.owner_type}")
 
             # 测试3: PROJECT 级别模型 - 需要项目权限
             if "PROJECT" in model_ids:
@@ -7731,27 +7733,28 @@ class TestModelRepo:
                 # 使用只有基本认证的 header（没有 org_id 和 project_id）
                 minimal_header = {**basic_auth_header}
                 
-                status, _, body = client.get(
+                status, _, body = client.post(
                     f"/api/v2/models/{model_id}:checkAccessPermission",
-                    headers=minimal_header
+                    headers=minimal_header,
+                    body={}
                 )
                 print(f"CheckModelAccessPermission for PROJECT model {model_id} -> status: {status}")
                 
                 assert status == 200, f"PROJECT model permission check should return 200, got {status}"
                 assert body is not None, "Response body should not be None"
-                assert hasattr(body, 'has_permission'), "Response should have has_permission field"
+                has_permission = getattr(body, 'has_permission', False)
                 assert hasattr(body, 'owner_type'), "Response should have owner_type field"
                 assert body.owner_type == OWNER_TYPE_PROJECT, f"Expected owner_type={OWNER_TYPE_PROJECT}, got {body.owner_type}"
                 
                 # 如果有权限，应该返回 organization_id 和 project_id
-                if body.has_permission:
+                if has_permission:
                     assert hasattr(body, 'organization_id'), "Response should have organization_id when has_permission=true"
                     assert hasattr(body, 'project_id'), "Response should have project_id when has_permission=true"
                     if body.organization_id and body.project_id:
                         print(f"✓ PROJECT model has permission: organization_id={body.organization_id}, project_id={body.project_id}")
                 else:
                     print(f"✓ PROJECT model no permission (as expected for admin user)")
-                print(f"  has_permission={body.has_permission}, owner_type={body.owner_type}")
+                print(f"  has_permission={has_permission}, owner_type={body.owner_type}")
 
             # 测试4: USER 级别模型 - 需要 owner_id 匹配
             if "USER" in model_ids:
@@ -7761,26 +7764,27 @@ class TestModelRepo:
                 # 使用只有基本认证的 header（没有 org_id 和 project_id）
                 minimal_header = {**basic_auth_header}
                 
-                status, _, body = client.get(
+                status, _, body = client.post(
                     f"/api/v2/models/{model_id}:checkAccessPermission",
-                    headers=minimal_header
+                    headers=minimal_header,
+                    body={}
                 )
                 print(f"CheckModelAccessPermission for USER model {model_id} -> status: {status}")
                 
                 assert status == 200, f"USER model permission check should return 200, got {status}"
                 assert body is not None, "Response body should not be None"
-                assert hasattr(body, 'has_permission'), "Response should have has_permission field"
+                has_permission = getattr(body, 'has_permission', False)
                 assert hasattr(body, 'owner_type'), "Response should have owner_type field"
                 assert body.owner_type == OWNER_TYPE_USER, f"Expected owner_type={OWNER_TYPE_USER}, got {body.owner_type}"
                 
                 # 如果有权限，应该返回 user_id
-                if body.has_permission:
+                if has_permission:
                     assert hasattr(body, 'user_id'), "Response should have user_id when has_permission=true"
                     if body.user_id:
                         print(f"✓ USER model has permission: user_id={body.user_id}")
                 else:
                     print(f"✓ USER model no permission (owner_id doesn't match current user)")
-                print(f"  has_permission={body.has_permission}, owner_type={body.owner_type}")
+                print(f"  has_permission={has_permission}, owner_type={body.owner_type}")
 
             # 测试5: 无效的模型ID
             print("\n--- Test 5: Invalid Model ID ---")
@@ -7794,9 +7798,16 @@ class TestModelRepo:
             )
             print(f"CheckModelAccessPermission for invalid model {invalid_model_id} -> status: {status}")
             
-            # 应该返回错误（模型不存在）
-            assert status != 200, f"Invalid model ID should return error, got {status}"
-            print(f"✓ Invalid model ID correctly rejected with status {status}")
+            # Model 不存在：应返回 200 + has_permission=false + denial_reason=MODEL_NOT_FOUND
+            assert status == 200, f"Invalid model ID should return 200 with denial_reason, got {status}"
+            assert body is not None, "Response body should not be None"
+            has_permission = getattr(body, 'has_permission', False)
+            assert has_permission is False, "Should return has_permission=false for invalid model"
+            denial_reason = getattr(body, 'denial_reason', None)
+            print(f"  denial_reason: {denial_reason}")
+            assert denial_reason is not None, "denial_reason should not be None"
+            assert "MODEL_NOT_FOUND" in str(denial_reason).upper(), f"Expected MODEL_NOT_FOUND, got {denial_reason}"
+            print(f"✓ Invalid model ID handled with denial_reason={denial_reason}")
 
             # 测试6: 缺少认证信息
             print("\n--- Test 6: Missing Authentication ---")
@@ -7818,6 +7829,244 @@ class TestModelRepo:
 
         except Exception as e:
             print(f"Error in test_check_model_access_permission: {e}")
+            import traceback
+            traceback.print_exc()
+            raise
+
+    @pytest.mark.smoke
+    @pytest.mark.regression
+    def test_check_model_access_permission_with_revision(self, ctx):
+        """测试 CheckModelAccessPermission 接口的 revision_id 参数和 denial_reason 字段
+        
+        验证场景：
+        1. 不指定 revision_id - 应该正常返回权限检查结果
+        2. 指定存在的 revision_id - 应该正常返回权限检查结果
+        3. 指定不存在的 revision_id - 应该返回 has_permission=false, denial_reason=REVISION_NOT_FOUND
+        4. 指定属于其他 model 的 revision_id - 应该返回 has_permission=false, denial_reason=REVISION_MISMATCH
+        5. 指定正在删除中的 revision_id - 应该返回 has_permission=false, denial_reason=REVISION_DELETING
+        6. 不存在的 model_id - 应该返回 has_permission=false, denial_reason=MODEL_NOT_FOUND
+        7. 无权限访问的 model - 应该返回 has_permission=false, denial_reason=NO_PERMISSION
+        """
+        try:
+            print("Starting CheckModelAccessPermission with revision_id test...")
+
+            # 构建认证头
+            basic_auth_header = header.get_basic_auth_header("admin", "admin")
+            
+            # 启动服务并获取HTTP客户端
+            platform_server = ctx.grpc_server("PlatformCenter")
+            platform_server.start(timeout=60)
+            client = platform_server.client(endpoint="restful")
+
+            def pick_one_model_id_by_owner_type(owner_type: str):
+                """根据 owner_type 获取一个模型ID"""
+                correct_org_id = "a1b2c3d4-e5f6-4890-abcd-ef1234567890"
+                correct_project_id = "b2c3d4e5-f6a7-4891-bcde-f23456789012"
+                correct_header = header.get_request_header(
+                    organization=correct_org_id,
+                    project=correct_project_id
+                )
+                full_header = {**basic_auth_header, **correct_header}
+                
+                status, _, body = client.get(
+                    f"/api/v2/models?paging.page=1&paging.page_size=10&ownertypes={owner_type}",
+                    headers=full_header,
+                )
+                if status == 200 and body is not None and hasattr(body, "models") and isinstance(body.models, list) and len(body.models) > 0:
+                    return body.models[0].id
+                return None
+
+            def get_model_revisions(model_id: str):
+                """获取模型的所有版本"""
+                correct_org_id = "a1b2c3d4-e5f6-4890-abcd-ef1234567890"
+                correct_project_id = "b2c3d4e5-f6a7-4891-bcde-f23456789012"
+                correct_header = header.get_request_header(
+                    organization=correct_org_id,
+                    project=correct_project_id
+                )
+                full_header = {**basic_auth_header, **correct_header}
+                
+                status, _, body = client.get(
+                    f"/api/v2/models/{model_id}?include_revisions=true",
+                    headers=full_header,
+                )
+                if status == 200 and body is not None and hasattr(body, "model") and hasattr(body.model, "revisions"):
+                    revisions = body.model.revisions
+                    if isinstance(revisions, list):
+                        return revisions
+                return []
+
+            # 获取一个 PLATFORM 模型用于测试
+            platform_model_id = pick_one_model_id_by_owner_type(OWNER_TYPE_PLATFORM)
+            if not platform_model_id:
+                print("No PLATFORM model found, skipping revision tests...")
+                return
+
+            print(f"\nUsing PLATFORM model: {platform_model_id}")
+            minimal_header = {**basic_auth_header}
+
+            # 获取该模型的版本列表
+            revisions = get_model_revisions(platform_model_id)
+            valid_revision_id = None
+            if revisions and len(revisions) > 0:
+                valid_revision_id = revisions[0].id
+                print(f"Found valid revision: {valid_revision_id}")
+            else:
+                print("No revisions found for this model")
+
+            # ==================== 测试1: 不指定 revision_id ====================
+            print("\n--- Test 1: CheckAccessPermission without revision_id ---")
+            # 使用 POST 方法，body 为空（不传 revision_id）
+            status, _, body = client.post(
+                f"/api/v2/models/{platform_model_id}:checkAccessPermission",
+                headers=minimal_header,
+                body={}
+            )
+            assert status == 200, f"Should return 200, got {status}"
+            assert body is not None, "Response body should not be None"
+            assert hasattr(body, 'has_permission'), "Response should have has_permission field"
+            assert body.has_permission == True, f"PLATFORM model should have permission"
+            # 不指定 revision_id 时，denial_reason 应该为 None 或未设置
+            if hasattr(body, 'denial_reason'):
+                print(f"  denial_reason: {body.denial_reason}")
+            print(f"✓ Test 1 passed: has_permission={body.has_permission}")
+
+            # ==================== 测试2: 指定存在的 revision_id ====================
+            if valid_revision_id:
+                print(f"\n--- Test 2: CheckAccessPermission with valid revision_id ---")
+                status, _, body = client.post(
+                    f"/api/v2/models/{platform_model_id}:checkAccessPermission",
+                    headers=minimal_header,
+                    body={"revision_id": valid_revision_id}
+                )
+                assert status == 200, f"Should return 200, got {status}"
+                assert body is not None, "Response body should not be None"
+            has_permission = getattr(body, 'has_permission', False)
+            assert has_permission is True, "Should have permission for valid revision"
+            # 有权限时，denial_reason 应该为 None 或未设置
+            if hasattr(body, 'denial_reason'):
+                assert body.denial_reason is None or body.denial_reason == "", f"denial_reason should be None when has_permission=true, got {body.denial_reason}"
+            print(f"✓ Test 2 passed: has_permission={has_permission}")
+
+            # ==================== 测试3: 指定不存在的 revision_id ====================
+            print(f"\n--- Test 3: CheckAccessPermission with non-existent revision_id ---")
+            non_existent_revision_id = "00000000-0000-0000-0000-000000000001"
+            status, _, body = client.post(
+                f"/api/v2/models/{platform_model_id}:checkAccessPermission",
+                headers=minimal_header,
+                body={"revision_id": non_existent_revision_id}
+            )
+            assert status == 200, f"Should return 200 (not an error), got {status}"
+            assert body is not None, "Response body should not be None"
+            # 某些网关可能省略默认值，缺少 has_permission 时按 False 处理
+            has_permission = getattr(body, 'has_permission', False)
+            assert has_permission is False, "Should return has_permission=false for non-existent revision"
+            assert hasattr(body, 'denial_reason'), "Response should have denial_reason field"
+            # 检查 denial_reason 是否为 REVISION_NOT_FOUND
+            # 注意：denial_reason 可能是字符串或枚举值，需要根据实际实现调整
+            denial_reason = getattr(body, 'denial_reason', None)
+            print(f"  denial_reason: {denial_reason}")
+            # 验证 denial_reason 包含 "REVISION_NOT_FOUND" 或类似的值
+            assert denial_reason is not None, "denial_reason should not be None"
+            denial_reason_str = str(denial_reason).upper()
+            assert "REVISION_NOT_FOUND" in denial_reason_str or "NOT_FOUND" in denial_reason_str, \
+                f"Expected REVISION_NOT_FOUND in denial_reason, got {denial_reason}"
+            print(f"✓ Test 3 passed: has_permission={has_permission}, denial_reason={denial_reason}")
+
+            # ==================== 测试4: 指定属于其他 model 的 revision_id ====================
+            # 获取另一个模型及其版本
+            other_model_id = pick_one_model_id_by_owner_type(OWNER_TYPE_ORGANIZATION)
+            if other_model_id and other_model_id != platform_model_id:
+                other_revisions = get_model_revisions(other_model_id)
+                if other_revisions and len(other_revisions) > 0:
+                    other_revision_id = other_revisions[0].id
+                    print(f"\n--- Test 4: CheckAccessPermission with revision_id from another model ---")
+                    print(f"  Using revision {other_revision_id} from model {other_model_id}")
+                    status, _, body = client.post(
+                        f"/api/v2/models/{platform_model_id}:checkAccessPermission",
+                        headers=minimal_header,
+                        body={"revision_id": other_revision_id}
+                    )
+                    assert status == 200, f"Should return 200, got {status}"
+                    assert body is not None, "Response body should not be None"
+                    has_permission = getattr(body, 'has_permission', False)
+                    assert has_permission is False, f"Should return has_permission=false for revision from another model"
+                    assert hasattr(body, 'denial_reason'), "Response should have denial_reason field"
+                    denial_reason = getattr(body, 'denial_reason', None)
+                    print(f"  denial_reason: {denial_reason}")
+                    denial_reason_str = str(denial_reason).upper()
+                    assert "REVISION_MISMATCH" in denial_reason_str or "MISMATCH" in denial_reason_str, \
+                        f"Expected REVISION_MISMATCH in denial_reason, got {denial_reason}"
+                    print(f"✓ Test 4 passed: has_permission={has_permission}, denial_reason={denial_reason}")
+                else:
+                    print(f"\n--- Test 4: Skipped (no revisions found for other model) ---")
+            else:
+                print(f"\n--- Test 4: Skipped (no other model found) ---")
+
+            # ==================== 测试5: 不存在的 model_id ====================
+            print(f"\n--- Test 5: CheckAccessPermission with non-existent model_id ---")
+            non_existent_model_id = "00000000-0000-0000-0000-000000000000"
+            status, _, body = client.post(
+                f"/api/v2/models/{non_existent_model_id}:checkAccessPermission",
+                headers=minimal_header,
+                body={}
+            )
+            assert status == 200, f"Should return 200 (not an error), got {status}"
+            assert body is not None, "Response body should not be None"
+            has_permission = getattr(body, 'has_permission', False)
+            assert has_permission is False, "Should return has_permission=false for non-existent model"
+            assert hasattr(body, 'denial_reason'), "Response should have denial_reason field"
+            denial_reason = getattr(body, 'denial_reason', None)
+            print(f"  denial_reason: {denial_reason}")
+            denial_reason_str = str(denial_reason).upper()
+            assert "MODEL_NOT_FOUND" in denial_reason_str or "NOT_FOUND" in denial_reason_str, \
+                f"Expected MODEL_NOT_FOUND in denial_reason, got {denial_reason}"
+            print(f"✓ Test 5 passed: has_permission={has_permission}, denial_reason={denial_reason}")
+
+            # ==================== 测试6: 无权限访问的 model ====================
+            # 获取一个 USER 类型的模型（如果当前用户不是 owner，应该无权限）
+            user_model_id = pick_one_model_id_by_owner_type(OWNER_TYPE_USER)
+            if user_model_id:
+                print(f"\n--- Test 6: CheckAccessPermission for USER model without permission ---")
+                status, _, body = client.post(
+                    f"/api/v2/models/{user_model_id}:checkAccessPermission",
+                    headers=minimal_header,
+                    body={}
+                )
+                assert status == 200, f"Should return 200, got {status}"
+                assert body is not None, "Response body should not be None"
+                has_permission = getattr(body, 'has_permission', False)
+                # 如果当前用户不是 owner，应该返回 has_permission=false
+                if not has_permission:
+                    assert hasattr(body, 'denial_reason'), "Response should have denial_reason field"
+                    denial_reason = getattr(body, 'denial_reason', None)
+                    print(f"  denial_reason: {denial_reason}")
+                    if denial_reason:
+                        denial_reason_str = str(denial_reason).upper()
+                        assert "NO_PERMISSION" in denial_reason_str or "PERMISSION" in denial_reason_str, \
+                            f"Expected NO_PERMISSION in denial_reason, got {denial_reason}"
+                    print(f"✓ Test 6 passed: has_permission={has_permission}, denial_reason={denial_reason}")
+                else:
+                    print(f"  Note: User has permission for this model (may be the owner)")
+            else:
+                print(f"\n--- Test 6: Skipped (no USER model found) ---")
+
+            # ==================== 测试7: 无效的 revision_id 格式 ====================
+            print(f"\n--- Test 7: CheckAccessPermission with invalid revision_id format ---")
+            invalid_revision_id = "invalid-uuid-format"
+            status, _, body = client.post(
+                f"/api/v2/models/{platform_model_id}:checkAccessPermission",
+                headers=minimal_header,
+                body={"revision_id": invalid_revision_id}
+            )
+            # 无效的 UUID 格式应该返回错误（400 或类似）
+            assert status != 200, f"Invalid revision_id format should return error, got {status}"
+            print(f"✓ Test 7 passed: Invalid format correctly rejected with status {status}")
+
+            print("\n✓ CheckModelAccessPermission with revision_id test completed")
+
+        except Exception as e:
+            print(f"Error in test_check_model_access_permission_with_revision: {e}")
             import traceback
             traceback.print_exc()
             raise

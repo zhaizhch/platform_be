@@ -2,15 +2,22 @@ package business
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
+	commonerrors "gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/infra/clients"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/mapper"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/repo"
 	projectapi "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
+	apipm "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
+	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
 	_ "github.com/ncruces/go-sqlite3/embed" // import sqlite3 driver
 
@@ -775,3 +782,411 @@ func TestModelBusiness_ListModelsInStatistics_CreatorName(t *testing.T) {
 // 注意：batchGetUserNames 方法在 modelBusiness 中实现，目前使用模拟数据
 // 它会返回 fmt.Sprintf("User-%d", id) 格式的用户名称
 // 因此测试中我们验证的是 CreatorName 是否被正确填充，而不是验证具体的用户名称值
+
+// mockExternalClientForTest 用于测试的 ExternalClient mock
+// 实现了 clients.ExternalClient 接口的最小方法集
+type mockExternalClientForTest struct{}
+
+func (m *mockExternalClientForTest) GetProjectsWithIDs(
+	_ context.Context,
+	_ []types.UUID,
+) ([]*projectapi.SimplifiedOrgUnitInfo, error) {
+	return nil, nil
+}
+
+func (m *mockExternalClientForTest) CheckOrganizationPermissions(
+	_ context.Context, _ bool, _ int64, _ types.UUID, _ domain.ModelPermission,
+) error {
+	return nil
+}
+
+func (m *mockExternalClientForTest) CheckProjectPermissions(
+	_ context.Context,
+	_ bool,
+	_ int64,
+	_ *types.UUID,
+	_ types.UUID,
+	_ domain.ModelPermission,
+) error {
+	return nil
+}
+
+func (m *mockExternalClientForTest) IsPlatformAdmin(_ context.Context, _ int64) (bool, error) {
+	return false, nil
+}
+
+func (m *mockExternalClientForTest) IsOrganizationMember(
+	_ int64,
+	_ types.UUID,
+	_ bool,
+	_ bool,
+) (bool, error) {
+	return false, nil
+}
+
+func (m *mockExternalClientForTest) IsProjectMember(
+	_ int64,
+	_ types.UUID,
+	_ bool,
+	_ bool,
+) (bool, error) {
+	return false, nil
+}
+
+func (m *mockExternalClientForTest) GetUserOrganizationsWithPermission(
+	_ context.Context, _ int64, _ domain.ModelPermission,
+) ([]types.UUID, error) {
+	return nil, nil
+}
+
+func (m *mockExternalClientForTest) GetUserProjectsWithPermission(
+	_ context.Context, _ int64, _ domain.ModelPermission,
+) ([]types.UUID, error) {
+	return nil, nil
+}
+
+func (m *mockExternalClientForTest) GetUserAccessibleProjects(_ context.Context, _ int64) ([]types.UUID, error) {
+	return nil, nil
+}
+
+func (m *mockExternalClientForTest) GetUserAccessibleOrganizations(
+	_ context.Context,
+	_ int64,
+) ([]types.UUID, error) {
+	return nil, nil
+}
+
+func (m *mockExternalClientForTest) GetOrgUnitsUserHasPermission(
+	_ context.Context, _ int64, _ int64, _ bool,
+) ([]*apipm.OrgUnit, error) {
+	return nil, nil
+}
+
+func (m *mockExternalClientForTest) IsOrganizationAdmin(
+	_ context.Context,
+	_ int64,
+	_ types.UUID,
+) (bool, error) {
+	return false, nil
+}
+
+func (m *mockExternalClientForTest) IsProjectAdmin(
+	_ context.Context,
+	_ int64,
+	_ types.UUID,
+) (bool, error) {
+	return false, nil
+}
+
+func (m *mockExternalClientForTest) ResolveAdminScope(_ int64) (apipm.AdminScope, error) {
+	return nil, nil
+}
+
+func (m *mockExternalClientForTest) BatchGetOrgUnitNames(
+	_ context.Context,
+	_, _ map[string]bool,
+) (map[string]string, map[string]string, error) {
+	return nil, nil, nil
+}
+
+// TestModelBusiness_CheckModelAccessPermission 测试 CheckModelAccessPermission 方法
+func TestModelBusiness_CheckModelAccessPermission(t *testing.T) {
+	ctx := context.Background()
+
+	// 设置内存数据库
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err, "应该能够创建内存数据库")
+
+	// 自动迁移
+	err = db.AutoMigrate(&domain.ModelEntity{}, &domain.ModelRevisionEntity{})
+	require.NoError(t, err, "应该能够执行数据库迁移")
+
+	// 创建 repository 和 mapper
+	modelRepo := repo.NewModelRepo(db)
+	revisionRepo := repo.NewModelRevisionRepo(db)
+	modelMapper := mapper.NewModelMapper()
+	revisionMapper := mapper.NewRevisionMapper()
+
+	// 创建 mock clients（使用 permission_utils_test.go 中已有的 mock）
+	mockAuthClient := &mockAuthClientForCheckModelAccessPermission{}
+
+	// 创建 revision business（简化版本，只用于测试）
+	// 注意：CheckModelAccessPermission 不直接使用 revisionBusiness，但 NewModelBusiness 需要它
+	// 创建一个实现了 ExternalClient 的简单 mock
+	mockExternalClient := &mockExternalClientForTest{}
+	revisionBusiness := NewModelRevisionBusiness(
+		revisionRepo,
+		modelRepo,
+		revisionMapper,
+		modelMapper,
+		db,
+		nil,                // workerClient
+		mockExternalClient, // externalClient
+		nil,                // quotaClient
+		nil,                // ticketClient
+		nil,                // jobClient
+	)
+
+	// 创建 model business
+	business := NewModelBusiness(
+		modelRepo,
+		revisionRepo,
+		modelMapper,
+		revisionMapper,
+		db,
+		nil,            // workerClient
+		mockAuthClient, // authClient
+		nil,            // projectClient
+		nil,            // quotaClient
+		nil,            // jobClient
+		revisionBusiness,
+	).(*modelBusiness)
+
+	// 测试数据
+	userID := int64(12345)
+	modelID := types.NewUUID()
+	revisionID := types.NewUUID()
+	otherModelID := types.NewUUID()
+	otherRevisionID := types.NewUUID()
+
+	// 创建测试用的 header
+	header := &pbcommon.Header{
+		User: &pbcommon.User{
+			Id: userID,
+		},
+	}
+	ctx = types.WithHeader(ctx, header)
+
+	// 创建有效的 ModelEntity 的辅助函数
+	// ClusterID 在测试中设为 nil，避免将非 UUID 的 DefaultClusterID 强制解析导致 panic
+	createValidModelEntity := func(id types.UUID, ownerType types.OwnerType, ownerID *int64) *domain.ModelEntity {
+		return &domain.ModelEntity{
+			BaseModel: types.NewBaseModel(id),
+			Name:      "test-model",
+			Type:      string(types.ModelTypeLLM),
+			Usage:     string(types.UsageChat),
+			Language:  string(types.LanguageEN),
+			CreatorID: userID,
+			OwnerID:   ownerID,
+			OwnerType: int32(ownerType),
+			Readme:    "test readme",
+			State:     string(types.ModelStateUnavailable),
+			ClusterID: nil,
+		}
+	}
+
+	// 创建有效的 ModelRevisionEntity 的辅助函数
+	createValidRevisionEntity := func(id types.UUID, modelID types.UUID, state types.RevisionState) *domain.ModelRevisionEntity {
+		return &domain.ModelRevisionEntity{
+			BaseModel:    types.NewBaseModel(id),
+			Name:         "test-revision",
+			ModelID:      modelID,
+			State:        string(state),
+			ImportMethod: string(types.ImportMethodManualUpload),
+		}
+	}
+
+	tests := []struct {
+		name                  string
+		req                   *api.CheckModelAccessPermissionRequest
+		setupModel            func() *domain.ModelEntity
+		setupRevision         func() *domain.ModelRevisionEntity
+		expectedHasPermission bool
+		expectedDenialReason  *api.DenialReason
+		expectedError         bool
+		expectedErrorCode     codes.ErrorCode
+		description           string
+	}{
+		{
+			name: "Model不存在_应该返回has_permission=false和MODEL_NOT_FOUND",
+			req: &api.CheckModelAccessPermissionRequest{
+				ModelIdentifier: api.ModelIdentifier{
+					ModelID: types.NewUUID().String(), // 不存在的 model ID
+				},
+			},
+			setupModel:            nil,
+			setupRevision:         nil,
+			expectedHasPermission: false,
+			expectedDenialReason:  func() *api.DenialReason { r := api.DenialReasonModelNotFound; return &r }(),
+			expectedError:         false,
+			description:           "Model 不存在时应该返回 has_permission=false 和 DenialReasonModelNotFound",
+		},
+		{
+			name: "Platform模型_无revision_应该允许访问",
+			req: &api.CheckModelAccessPermissionRequest{
+				ModelIdentifier: api.ModelIdentifier{
+					ModelID: modelID.String(),
+				},
+			},
+			setupModel: func() *domain.ModelEntity {
+				return createValidModelEntity(modelID, types.OwnerTypePlatform, nil)
+			},
+			setupRevision:         nil,
+			expectedHasPermission: true,
+			expectedDenialReason:  nil,
+			expectedError:         false,
+			description:           "Platform 模型应该允许所有用户访问",
+		},
+		{
+			name: "Platform模型_Revision不存在_应该拒绝访问",
+			req: &api.CheckModelAccessPermissionRequest{
+				ModelIdentifier: api.ModelIdentifier{
+					ModelID: modelID.String(),
+				},
+				RevisionID: types.NewUUID().String(), // 不存在的 revision ID
+			},
+			setupModel: func() *domain.ModelEntity {
+				return createValidModelEntity(modelID, types.OwnerTypePlatform, nil)
+			},
+			setupRevision:         nil,
+			expectedHasPermission: false,
+			expectedDenialReason:  func() *api.DenialReason { r := api.DenialReasonRevisionNotFound; return &r }(),
+			expectedError:         false,
+			description:           "Revision 不存在时应该返回 has_permission=false 和 DenialReasonRevisionNotFound",
+		},
+		{
+			name: "Platform模型_Revision不属于该Model_应该拒绝访问",
+			req: &api.CheckModelAccessPermissionRequest{
+				ModelIdentifier: api.ModelIdentifier{
+					ModelID: modelID.String(),
+				},
+				RevisionID: otherRevisionID.String(),
+			},
+			setupModel: func() *domain.ModelEntity {
+				return createValidModelEntity(modelID, types.OwnerTypePlatform, nil)
+			},
+			setupRevision: func() *domain.ModelRevisionEntity {
+				// Revision 属于其他 model
+				return createValidRevisionEntity(otherRevisionID, otherModelID, types.RevisionStateAvailable)
+			},
+			expectedHasPermission: false,
+			expectedDenialReason:  func() *api.DenialReason { r := api.DenialReasonRevisionMismatch; return &r }(),
+			expectedError:         false,
+			description:           "Revision 不属于该 Model 时应该返回 has_permission=false 和 DenialReasonRevisionMismatch",
+		},
+		{
+			name: "Platform模型_Revision正在删除中_应该拒绝访问",
+			req: &api.CheckModelAccessPermissionRequest{
+				ModelIdentifier: api.ModelIdentifier{
+					ModelID: modelID.String(),
+				},
+				RevisionID: revisionID.String(),
+			},
+			setupModel: func() *domain.ModelEntity {
+				return createValidModelEntity(modelID, types.OwnerTypePlatform, nil)
+			},
+			setupRevision: func() *domain.ModelRevisionEntity {
+				return createValidRevisionEntity(revisionID, modelID, types.RevisionStateDeleting)
+			},
+			expectedHasPermission: false,
+			expectedDenialReason:  func() *api.DenialReason { r := api.DenialReasonRevisionDeleting; return &r }(),
+			expectedError:         false,
+			description:           "Revision 正在删除中时应该返回 has_permission=false 和 DenialReasonRevisionDeleting",
+		},
+		{
+			name: "Platform模型_Revision正常_应该允许访问",
+			req: &api.CheckModelAccessPermissionRequest{
+				ModelIdentifier: api.ModelIdentifier{
+					ModelID: modelID.String(),
+				},
+				RevisionID: revisionID.String(),
+			},
+			setupModel: func() *domain.ModelEntity {
+				return createValidModelEntity(modelID, types.OwnerTypePlatform, nil)
+			},
+			setupRevision: func() *domain.ModelRevisionEntity {
+				return createValidRevisionEntity(revisionID, modelID, types.RevisionStateAvailable)
+			},
+			expectedHasPermission: true,
+			expectedDenialReason:  nil,
+			expectedError:         false,
+			description:           "Revision 正常时应该允许访问",
+		},
+		{
+			name: "User模型_无权限_应该拒绝访问",
+			req: &api.CheckModelAccessPermissionRequest{
+				ModelIdentifier: api.ModelIdentifier{
+					ModelID: modelID.String(),
+				},
+			},
+			setupModel: func() *domain.ModelEntity {
+				otherUserID := int64(99999)
+				return createValidModelEntity(modelID, types.OwnerTypeUser, &otherUserID)
+			},
+			setupRevision:         nil,
+			expectedHasPermission: false,
+			expectedDenialReason:  func() *api.DenialReason { r := api.DenialReasonNoPermission; return &r }(),
+			expectedError:         false,
+			description:           "User 模型权限检查失败时应该返回 has_permission=false 和 DenialReasonNoPermission",
+		},
+		{
+			name: "无效的revision_id格式_应该返回错误",
+			req: &api.CheckModelAccessPermissionRequest{
+				ModelIdentifier: api.ModelIdentifier{
+					ModelID: modelID.String(),
+				},
+				RevisionID: "invalid-uuid",
+			},
+			setupModel:            nil,
+			setupRevision:         nil,
+			expectedHasPermission: false,
+			expectedDenialReason:  nil,
+			expectedError:         true,
+			expectedErrorCode:     codes.InvalidArguments,
+			description:           "无效的 revision_id 格式应该返回错误",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// 清理数据库
+			db.Exec("DELETE FROM model_revisions")
+			db.Exec("DELETE FROM models")
+
+			// 设置测试数据
+			if tt.setupModel != nil {
+				modelEntity := tt.setupModel()
+				err := db.Create(modelEntity).Error
+				require.NoError(t, err, "应该能够创建测试模型")
+			}
+
+			if tt.setupRevision != nil {
+				revisionEntity := tt.setupRevision()
+				// 检查 revision 的 ModelID 对应的 model 是否存在，如果不存在则创建
+				var existingModel domain.ModelEntity
+				err := db.Where("id = ?", revisionEntity.ModelID).First(&existingModel).Error
+				if err != nil && errors.Is(err, gorm.ErrRecordNotFound) {
+					// 如果 model 不存在，创建一个默认的 model 以满足外键约束
+					otherModel := createValidModelEntity(revisionEntity.ModelID, types.OwnerTypePlatform, nil)
+					err = db.Create(otherModel).Error
+					require.NoError(t, err, "应该能够创建其他模型以满足外键约束")
+				}
+				err = db.Create(revisionEntity).Error
+				require.NoError(t, err, "应该能够创建测试版本")
+			}
+
+			// 执行测试
+			resp, err := business.CheckModelAccessPermission(ctx, tt.req)
+
+			// 验证结果
+			if tt.expectedError {
+				require.Error(t, err, tt.description)
+				if tt.expectedErrorCode.Code != "" {
+					rpcErr := commonerrors.AsRPCError(err)
+					require.NotNil(t, rpcErr, "应该返回 RPCError")
+					assert.Equal(t, tt.expectedErrorCode, rpcErr.ErrorCode, "错误码应该匹配")
+				}
+			} else {
+				require.NoError(t, err, tt.description)
+				require.NotNil(t, resp, "响应不应该为 nil")
+				assert.Equal(t, tt.expectedHasPermission, resp.HasPermission, "权限检查结果应该匹配")
+				if tt.expectedDenialReason != nil {
+					require.NotNil(t, resp.DenialReason, "拒绝原因不应该为 nil")
+					assert.Equal(t, *tt.expectedDenialReason, *resp.DenialReason, "拒绝原因应该匹配")
+				} else {
+					assert.Nil(t, resp.DenialReason, "拒绝原因应该为 nil")
+				}
+			}
+		})
+	}
+}

@@ -442,6 +442,16 @@ func convertPBOwnerTypeToAPI(pbOwnerType common.Ownership) api.OwnerType {
 	}
 }
 
+// convertAPIDenialReasonToPB 转换拒绝原因
+// 将内部 API 拒绝原因转换为 gRPC protobuf 拒绝原因
+func convertAPIDenialReasonToPB(apiReason *api.DenialReason) *pb.DenialReason {
+	if apiReason == nil {
+		return nil
+	}
+	pbReason := pb.DenialReason(*apiReason)
+	return &pbReason
+}
+
 // convertAPIOwnerTypeToPB 转换属主类型
 // 将内部 API 属主类型转换为 gRPC protobuf 属主类型
 func convertAPIOwnerTypeToPB(apiOwnerType api.OwnerType) common.Ownership {
