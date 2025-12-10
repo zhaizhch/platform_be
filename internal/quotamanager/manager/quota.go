@@ -93,7 +93,7 @@ func (m *InternalQuotaManager) CreateQuota( //nolint // complexity
 	quota := m.buildQuotaStruct(quotaID, userID)
 	quotaItems := m.buildQuotaComputingItems(request, quotaID, userID)
 	quotaOwnerBinding := m.buildQuotaOwnerBinding(request, quotaID, userID, organizationID, projectID, queueID)
-	storageQuotas := m.buildStorageQuotas(request, userID, organizationID, projectID)
+	storageQuotas := m.buildStorageQuotas(request, organizationID, projectID)
 
 	// 如果失败，则进行rollback
 	defer func() {
@@ -317,7 +317,6 @@ func (m *InternalQuotaManager) buildQuotaOwnerBinding(
 // 组装 StorageQuota 列表
 func (m *InternalQuotaManager) buildStorageQuotas(
 	request *pbcenter.CreateQuotaRequest,
-	userID int64,
 	organizationID, projectID types.UUID,
 ) []*api.QuotaStorageItem {
 	var storageQuotas []*api.QuotaStorageItem
@@ -341,7 +340,6 @@ func (m *InternalQuotaManager) buildStorageQuotas(
 				ProjectID:        projectID,
 				StorageQuotaGiB:  developmentStorageQuota,
 				StorageQuotaType: api.StorageQuotaTypeDevelopment,
-				UserID:           userID,
 			},
 			{
 				OwnerID:          request.EntityQuota.EntityId,
@@ -350,7 +348,6 @@ func (m *InternalQuotaManager) buildStorageQuotas(
 				ProjectID:        projectID,
 				StorageQuotaGiB:  developmentShareStorageQuota,
 				StorageQuotaType: api.StorageQuotaTypeDevelopmentShare,
-				UserID:           userID,
 			},
 			{
 				OwnerID:          request.EntityQuota.EntityId,
@@ -359,7 +356,6 @@ func (m *InternalQuotaManager) buildStorageQuotas(
 				ProjectID:        projectID,
 				StorageQuotaGiB:  assetStorageQuota,
 				StorageQuotaType: api.StorageQuotaTypeAsset,
-				UserID:           userID,
 			},
 			{
 				OwnerID:          request.EntityQuota.EntityId,
@@ -368,7 +364,6 @@ func (m *InternalQuotaManager) buildStorageQuotas(
 				ProjectID:        projectID,
 				StorageQuotaGiB:  assetShareStorageQuota,
 				StorageQuotaType: api.StorageQuotaTypeAssetShare,
-				UserID:           userID,
 			},
 		}
 	}

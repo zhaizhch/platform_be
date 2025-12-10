@@ -37,7 +37,7 @@ func (m *InternalQuotaManager) DeleteQuota(ctx context.Context, request *pb.Dele
 	if err != nil {
 		return err
 	}
-	err = m.deleteStorageQuota(request, logger)
+	err = m.deleteStorageQuota(ctx, request)
 	if err != nil {
 		return err
 	}
@@ -147,7 +147,11 @@ func (m *InternalQuotaManager) deleteComputingQuota(request *pb.DeleteQuotaReque
 	return nil
 }
 
-func (m *InternalQuotaManager) deleteStorageQuota(request *pb.DeleteQuotaRequest, logger *zap.SugaredLogger) error {
+func (m *InternalQuotaManager) deleteStorageQuota(
+	ctx context.Context,
+	request *pb.DeleteQuotaRequest,
+) error {
+	logger := trace.GetLogger(ctx)
 	// 队列没有存储配额
 	if !request.DeleteStorageQuota || request.EntityType == types.QueueLevel {
 		return nil
@@ -166,13 +170,23 @@ func (m *InternalQuotaManager) deleteStorageQuota(request *pb.DeleteQuotaRequest
 			projectID = request.GetEntityId()
 		}
 	}
+	if request.EntityType != types.UserLevel {
+		return m.deleteStorageQuotaByNodeID(ctx,
+			request.EntityType,
+			entityID,
+			organizationID,
+			projectID,
+			0,
+		)
+	}
+
 	// 根据条件查询相关的用户存储，有可能是删除平台下、组织下、项目下的某个用户
 	userStorageItems, err := m.accessor.ListStorageQuotas(m.db, &dbmodel.StorageQuotaQueryParam{
-		UserID: request.GetUserInfo().GetUserId(),
 		BaseQueryParams: dbmodel.BaseQueryParams{
 			OrganizationID: types.MustParseUUIDContainEmptyStr(organizationID),
 			ProjectID:      types.MustParseUUIDContainEmptyStr(projectID),
 			EntityType:     types.UserLevel,
+			EntityIDStr:    strconv.FormatInt(request.GetUserInfo().GetUserId(), 10),
 		},
 	})
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
@@ -184,17 +198,9 @@ func (m *InternalQuotaManager) deleteStorageQuota(request *pb.DeleteQuotaRequest
 		if item.StorageQuotaType == api.StorageQuotaTypeDevelopment {
 			continue
 		}
-		err = m.deleteStorageQuotaByNodeID(types.UserLevel, "", item.OrganizationID.String(),
-			item.ProjectID.String(), item.UserID, logger)
+		err = m.deleteStorageQuotaByNodeID(ctx, types.UserLevel, "", item.OrganizationID.String(),
+			item.ProjectID.String(), item.UserID)
 		if err != nil {
-			return err
-		}
-	}
-	// 如果entityType 不是User，则还需要删除对应实体的存储配额
-	if request.EntityType != types.UserLevel {
-		err := m.deleteStorageQuotaByNodeID(request.EntityType, entityID, organizationID, projectID, 0, logger)
-		if err != nil {
-			logger.Errorf("DeleteStorageQuotas failed, err: %v", err)
 			return err
 		}
 	}
@@ -203,31 +209,32 @@ func (m *InternalQuotaManager) deleteStorageQuota(request *pb.DeleteQuotaRequest
 
 // 根据相关参数删除存储相关的数据库、文件系统文件夹、内存
 // 如果entityType为User，则不用填写entityID，如果不是，则不用填userID
-func (m *InternalQuotaManager) deleteStorageQuotaByNodeID(entityType,
+func (m *InternalQuotaManager) deleteStorageQuotaByNodeID(ctx context.Context,
+	entityType,
 	entityID string,
 	organizationID string,
 	projectID string,
 	userID int64,
-	logger *zap.SugaredLogger,
 ) error {
+	logger := trace.GetLogger(ctx)
 	var nodeID string
+	deleteParam := &dbmodel.StorageQuotaQueryParam{
+		BaseQueryParams: dbmodel.BaseQueryParams{
+			ProjectID:      types.MustParseUUIDContainEmptyStr(projectID),
+			OrganizationID: types.MustParseUUIDContainEmptyStr(organizationID),
+		},
+	}
 	// 0. prepare data
 	if entityType == types.UserLevel {
 		nodeID = node.GetUserStorageID(types.MustParseUUID(projectID), userID)
-		entityID = strconv.FormatInt(userID, 10)
+		deleteParam.EntityType = types.UserLevel
+		deleteParam.EntityIDStr = strconv.FormatInt(userID, 10)
 	} else {
 		nodeID = entityID
 	}
 	// 1 数据库操作
 	// 删除quota-storage-item
-	err := m.accessor.DeleteStorageQuotas(m.db, &dbmodel.StorageQuotaQueryParam{
-		BaseQueryParams: dbmodel.BaseQueryParams{
-			EntityType:     entityType,
-			EntityIDStr:    entityID,
-			ProjectID:      types.MustParseUUIDContainEmptyStr(projectID),
-			OrganizationID: types.MustParseUUIDContainEmptyStr(organizationID),
-		},
-	})
+	err := m.accessor.DeleteStorageQuotas(m.db, deleteParam)
 	// 数据库中不存在，则认为已经删除
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil
@@ -248,6 +255,7 @@ func (m *InternalQuotaManager) deleteStorageQuotaByNodeID(entityType,
 		capabilityNode := m.storageQuotaCache.GetCapabilityRootNode().FindNodeByID(nodeID)
 		// 如果为空则认为已经被删除了，不需要额外处理
 		if capabilityNode != nil {
+			logger.Infof("DeleteStorageQuota capability node exists: %+v", nodeID)
 			capabilityNode.LockNodeAndRelatives()
 			defer capabilityNode.UnlockNodeAndRelatives()
 			capabilityNode.GetParent().RemoveChild(capabilityNode)

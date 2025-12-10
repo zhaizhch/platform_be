@@ -907,3 +907,60 @@ class TestQuotaGrpcManager:
         assert response.quota.development_storage_quota_gib == 100
         assert response.quota.asset_storage_quota_gib == 200
         assert response.used.asset_storage_used_bytes == 17852341248
+
+    @pytest.mark.smoke
+    def test_delete_organization_quota(self,ctx):
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+        quotamanager = ctx.grpc_server("QuotaManagerServer")
+        quotamanager.start()
+        grpc_client = quotamanager.client(endpoint="grpc", service="QuotaManagerService")
+        client = platformcenter.client(endpoint="restful")
+
+        import aipilot.v2.common.header_pb2 as header_pb2
+        import aipilot.v2.common.quota_meta_pb2 as quota_meta_pb2
+        import aipilot.v2.platformcenter.quotamanager.quota_pb2 as quota_center_pb2
+        import aipilot.v2.quotamanager.quota_pb2 as quota_manager_pb2
+
+        organization_id = "a1b2c3d4-e5f6-4890-abcd-ef1234567890"
+        projet_id = "b2c3d4e5-f6a7-4891-bcde-f23456789012"
+        # delete quota 只删除计算配额，保留存储配额
+        delete_request = quota_manager_pb2.DeleteQuotaRequest(
+            entity_id=organization_id,
+            entity_type = "organization",
+            delete_computing_quota = True,
+            delete_storage_quota = True,
+        )
+        response = grpc_client.DeleteQuota(delete_request)
+        assert type(response).__name__ == 'Empty', str(response)
+        # 查询获取组织的存储配额
+        basic_auth_header = header.get_basic_auth_header("admin","admin")
+        basic_auth_header["In-Management-Mode"] = True
+        status, _, res_body = client.get(f"/api/v2/quota?entity_type=organization&entity_id={organization_id}",
+                                         headers=basic_auth_header)
+        assert status == 200, str(res_body)
+        assert hasattr(res_body.quota, "computing_quota_map") == False
+        assert hasattr(res_body.quota.storage_quota.development_quota, "total_quota") == False
+        assert hasattr(res_body.quota.storage_quota.development_quota, "share_quota") == False
+        assert hasattr(res_body.quota.storage_quota.asset_quota, "total_quota") == False
+        assert hasattr(res_body.quota.storage_quota.asset_quota, "share_quota") == False
+
+        status, _, res_body = client.get(f"/api/v2/quota?entity_type=project&entity_id={projet_id}",
+                                         headers=basic_auth_header)
+        assert status == 200, str(res_body)
+        assert hasattr(res_body.quota, "computing_quota_map") == False
+        assert hasattr(res_body.quota.storage_quota.development_quota, "total_quota") == False
+        assert hasattr(res_body.quota.storage_quota.development_quota, "share_quota") == False
+        assert hasattr(res_body.quota.storage_quota.asset_quota, "total_quota") == False
+        assert hasattr(res_body.quota.storage_quota.asset_quota, "share_quota") == False
+
+        status, _, res_body = client.get(f"/api/v2/quota?entity_type=project&entity_id=f6a7b8c9-d0e1-4f23-abcd-ef1234567890",
+                                         headers=basic_auth_header)
+        assert status == 200, str(res_body)
+        assert hasattr(res_body.quota, "computing_quota_map") == False
+        assert hasattr(res_body.quota.storage_quota.development_quota, "total_quota") == False
+        assert hasattr(res_body.quota.storage_quota.development_quota, "share_quota") == False
+        assert hasattr(res_body.quota.storage_quota.asset_quota, "total_quota") == False
+        assert hasattr(res_body.quota.storage_quota.asset_quota, "share_quota") == False
+
+

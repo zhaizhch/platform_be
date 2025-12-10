@@ -69,6 +69,25 @@ func (suite *ComputingQuotaManagerSuite) TestDeleteQuota() {
 	})
 	suite.NoError(err)
 	suite.Equal(0, len(quotaItems))
+
+	reply, err := suite.manager.centerManager.GetQuota(context.Background(), &pbcenter.GetQuotaRequest{
+		EntityType: types.ProjectLevel,
+		EntityId:   "00000000-0000-0000-0000-000000000003",
+	})
+	suite.NoError(err)
+	suite.NotNil(reply)
+	suite.Equal(2, len(reply.Quota.ComputingQuotaMap))
+	suite.Equal(3, len(reply.Quota.ComputingQuotaMap["A100"].PriorityQuotaMap))
+	suite.Equal(2, len(reply.Quota.ComputingQuotaMap["V100"].PriorityQuotaMap))
+	// 验证存储配额未被删除
+	suite.Equal(int64(500), reply.Quota.StorageQuota.DevelopmentQuota.TotalQuota)
+	suite.Equal(int64(0), reply.Quota.StorageQuota.DevelopmentQuota.ShareQuota)
+	suite.Equal(int64(2000), reply.Quota.StorageQuota.AssetQuota.TotalQuota)
+	suite.Equal(int64(0), reply.Quota.StorageQuota.AssetQuota.ShareQuota)
+	projectNode := suite.manager.computingQuotaCache.GetQuotaRootNode().FindNodeByID(types.MustParseUUID("00000000-0000-0000-0000-000000000003"))
+	suite.NotNil(projectNode)
+	storageNode := suite.manager.storageQuotaCache.GetCapabilityRootNode().FindNodeByID("00000000-0000-0000-0000-000000000003")
+	suite.NotNil(storageNode)
 	// 验证cache已被删除
 	userStorageNode = suite.manager.storageQuotaCache.GetCapabilityRootNode().FindNodeByID(nodeID)
 	suite.Nil(userStorageNode)
@@ -81,7 +100,7 @@ func (suite *ComputingQuotaManagerSuite) TestDeleteQuota() {
 		DeleteComputingQuota: false,
 		DeleteStorageQuota:   false,
 	})
-	reply, err := suite.manager.centerManager.GetQuota(context.Background(), &pbcenter.GetQuotaRequest{
+	reply, err = suite.manager.centerManager.GetQuota(context.Background(), &pbcenter.GetQuotaRequest{
 		EntityType: types.QueueLevel,
 		EntityId:   "00000000-0000-0000-0000-000000000004",
 	})
@@ -143,8 +162,91 @@ func (suite *ComputingQuotaManagerSuite) TestDeleteQuota() {
 	suite.Equal(int64(0), reply.Quota.StorageQuota.DevelopmentQuota.ShareQuota)
 	suite.Equal(int64(2000), reply.Quota.StorageQuota.AssetQuota.TotalQuota)
 	suite.Equal(int64(0), reply.Quota.StorageQuota.AssetQuota.ShareQuota)
-	projectNode := suite.manager.computingQuotaCache.GetQuotaRootNode().FindNodeByID(types.MustParseUUID("00000000-0000-0000-0000-000000000003"))
+	projectNode = suite.manager.computingQuotaCache.GetQuotaRootNode().FindNodeByID(types.MustParseUUID("00000000-0000-0000-0000-000000000003"))
 	suite.NotNil(projectNode)
-	storageNode := suite.manager.storageQuotaCache.GetCapabilityRootNode().FindNodeByID("00000000-0000-0000-0000-000000000003")
+	storageNode = suite.manager.storageQuotaCache.GetCapabilityRootNode().FindNodeByID("00000000-0000-0000-0000-000000000003")
 	suite.NotNil(storageNode)
+}
+
+func (suite *ComputingQuotaManagerSuite) TestDeleteOrganizationQuota() {
+	// 准备测试数据
+	suite.prepareData()
+	// 初始化retry相关的controller
+	_ = retryhandler.GetInstance().Initialize(&framework.ControllerOption{})
+	framework.ForeachController(func(c framework.Controller) {
+		if err := c.Initialize(&framework.ControllerOption{
+			ResourceClient: nil,
+			WorkerNum:      2,
+			SchedulePeriod: 2,
+		}); err != nil {
+			zap.S().Errorf("Failed to initialize controller <%s>: %v", c.Name(), err)
+			return
+		}
+		go c.Run(wait.NeverStop)
+	})
+	// 查询组织数据
+	reply, err := suite.manager.centerManager.GetQuota(context.Background(), &pbcenter.GetQuotaRequest{
+		EntityType: types.OrganizationLevel,
+		EntityId:   "00000000-0000-0000-0000-000000000002",
+	})
+	suite.NoError(err)
+	suite.NotNil(reply)
+	suite.Equal(2, len(reply.Quota.ComputingQuotaMap))
+	suite.Equal(3, len(reply.Quota.ComputingQuotaMap["A100"].PriorityQuotaMap))
+	suite.Equal(2, len(reply.Quota.ComputingQuotaMap["V100"].PriorityQuotaMap))
+	// 验证存储配额未被删除
+	suite.Equal(int64(500), reply.Quota.StorageQuota.DevelopmentQuota.TotalQuota)
+	suite.Equal(int64(0), reply.Quota.StorageQuota.DevelopmentQuota.ShareQuota)
+	suite.Equal(int64(2000), reply.Quota.StorageQuota.AssetQuota.TotalQuota)
+	suite.Equal(int64(0), reply.Quota.StorageQuota.AssetQuota.ShareQuota)
+	organizationNode := suite.manager.computingQuotaCache.GetQuotaRootNode().FindNodeByID(types.MustParseUUID(
+		"00000000-0000-0000-0000-000000000002"))
+	suite.NotNil(organizationNode)
+	storageNode := suite.manager.storageQuotaCache.GetCapabilityRootNode().FindNodeByID(
+		"00000000-0000-0000-0000-000000000002")
+	suite.NotNil(storageNode)
+	err = suite.manager.DeleteQuota(context.Background(), &pb.DeleteQuotaRequest{
+		EntityType: types.OrganizationLevel,
+		EntityOrUserInfo: &pb.DeleteQuotaRequest_EntityId{
+			EntityId: "00000000-0000-0000-0000-000000000002",
+		},
+		DeleteComputingQuota: true,
+		DeleteStorageQuota:   true,
+	})
+	suite.Nil(err)
+	reply, err = suite.manager.centerManager.GetQuota(context.Background(), &pbcenter.GetQuotaRequest{
+		EntityType: types.OrganizationLevel,
+		EntityId:   "00000000-0000-0000-0000-000000000002",
+	})
+	suite.Nil(err)
+	suite.Equal(0, len(reply.Quota.ComputingQuotaMap))
+	suite.Equal(int64(0), reply.Quota.StorageQuota.DevelopmentQuota.TotalQuota)
+	suite.Equal(int64(0), reply.Quota.StorageQuota.DevelopmentQuota.ShareQuota)
+	suite.Equal(int64(0), reply.Quota.StorageQuota.AssetQuota.TotalQuota)
+	suite.Equal(int64(0), reply.Quota.StorageQuota.AssetQuota.ShareQuota)
+	// 验证cache已被删除
+	organizationNode = suite.manager.computingQuotaCache.GetQuotaRootNode().FindNodeByID(types.MustParseUUID(
+		"00000000-0000-0000-0000-000000000002"))
+	suite.Nil(organizationNode)
+	storageNode = suite.manager.storageQuotaCache.GetCapabilityRootNode().FindNodeByID(
+		"00000000-0000-0000-0000-000000000002")
+	suite.Nil(storageNode)
+	// organization 下的project也被删除
+	reply, err = suite.manager.centerManager.GetQuota(context.Background(), &pbcenter.GetQuotaRequest{
+		EntityType: types.ProjectLevel,
+		EntityId:   "00000000-0000-0000-0000-000000000003",
+	})
+	suite.Nil(err)
+	suite.Equal(0, len(reply.Quota.ComputingQuotaMap))
+	suite.Equal(int64(0), reply.Quota.StorageQuota.DevelopmentQuota.TotalQuota)
+	suite.Equal(int64(0), reply.Quota.StorageQuota.DevelopmentQuota.ShareQuota)
+	suite.Equal(int64(0), reply.Quota.StorageQuota.AssetQuota.TotalQuota)
+	suite.Equal(int64(0), reply.Quota.StorageQuota.AssetQuota.ShareQuota)
+	// 验证cache已被删除
+	organizationNode = suite.manager.computingQuotaCache.GetQuotaRootNode().FindNodeByID(types.MustParseUUID(
+		"00000000-0000-0000-0000-000000000003"))
+	suite.Nil(organizationNode)
+	storageNode = suite.manager.storageQuotaCache.GetCapabilityRootNode().FindNodeByID(
+		"00000000-0000-0000-0000-000000000003")
+	suite.Nil(storageNode)
 }
