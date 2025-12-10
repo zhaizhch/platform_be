@@ -343,18 +343,8 @@ func (s *ModelRepoService) BatchDeleteModels(
 		pbFailures[i] = &pb.DeleteFailureItem{Id: f.ID, ErrorMessage: f.ErrorMessage}
 	}
 
-	// 根据删除结果返回合适的响应
-	// 如果全部失败，返回错误而不是成功响应
-	if !apiResp.AllSuccess && len(apiResp.Failures) == len(req.ModelIds) {
-		// 全部删除失败，返回错误
-		return nil, errors.NewRPCErrorf(
-			codes.ModelRepoModelDeleteFailed,
-			"all models failed to delete: %d failures",
-			len(apiResp.Failures),
-		)
-	}
-
-	// 部分成功或全部成功，返回正常响应
+	// 返回响应，包含所有失败详情，让客户端能够看到每个模型失败的具体原因
+	// 即使全部失败，也返回响应而不是错误，这样客户端可以查看 Failures 字段了解每个模型的失败原因
 	return &pb.BatchDeleteModelsResponse{AllSuccess: apiResp.AllSuccess, Failures: pbFailures}, nil
 }
 
