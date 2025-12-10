@@ -139,12 +139,13 @@ func (s *PlatformPMService) CreateOrgUnit(
 				"failed to create project, the organization id must be specified in the request's parentId")
 		}
 
+		parentOrgUnit := internalapi.OrgUnit{
+			Type: types.OrganizationLevel,
+			ID:   types.MustParseUUID(request.ParentId),
+		}
 		pass, err := internalapi.IsOrgUnitActive(
 			s.pmDBModel.GetDB(),
-			internalapi.OrgUnit{
-				Type: types.OrganizationLevel,
-				ID:   types.MustParseUUID(request.ParentId),
-			})
+			parentOrgUnit)
 		if err != nil {
 			return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
 				"failed on query organization's status DB operations")
@@ -156,6 +157,11 @@ func (s *PlatformPMService) CreateOrgUnit(
 			logger.Error(errMsg)
 
 			return nil, errorrpc.NewRPCError(codes.InactiveUserOrOrgUnit, errMsg)
+		}
+
+		err = s.validateOwnerInParent(parentOrgUnit.Type, parentOrgUnit.ID, request.OwnerId, logger)
+		if err != nil {
+			return nil, err
 		}
 	}
 
@@ -983,7 +989,6 @@ func validateMemberReq(req *pb.ManageMembersRequest) error {
 func validateRoleTypes(orgUnitType string, roleIDs []int64) bool {
 	for _, roleID := range roleIDs {
 		roleInfo := apicommon.RoleInfoMap[roleID]
-		zap.S().Errorf("roleInfo %v", roleInfo)
 		if roleInfo == nil || roleInfo.RoleType != orgUnitType {
 			return false
 		}
@@ -1153,18 +1158,9 @@ func (s *PlatformPMService) checkOwnerOnChange(
 	parentOrgUnitID := orgUnit.ParentID
 
 	if parentOrgUnitType == types.OrganizationLevel {
-		_, err = s.pmDBModel.GetMemberRelation(parentOrgUnitType, parentOrgUnitID, newOwnerID)
+		err = s.validateOwnerInParent(parentOrgUnitType, parentOrgUnitID, newOwnerID, logger)
 		if err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				errMsg := fmt.Sprintf("the new owner %d is not a member of organization %s",
-					newOwnerID, parentOrgUnitID)
-				logger.Error(errMsg)
-				return errorrpc.NewRPCError(codes.InvalidParams, errMsg)
-			}
-			errMsg := fmt.Sprintf("failed on query the new owner %d from organization %v: %s",
-				newOwnerID, parentOrgUnitID, err)
-			logger.Error(errMsg)
-			return errorrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
+			return err
 		}
 	}
 
@@ -1188,6 +1184,28 @@ func (s *PlatformPMService) checkOwnerOnChange(
 		return errorrpc.NewRPCError(codes.InvalidParams, errMsg)
 	}
 
+	return nil
+}
+
+// validateOwnerInParent validate the owner is a member in parent org-unit
+func (s *PlatformPMService) validateOwnerInParent(parentOrgUnitType string, parentOrgUnitID types.UUID,
+	newOwnerID int64, logger *zap.SugaredLogger,
+) error {
+	if parentOrgUnitType == types.OrganizationLevel {
+		_, err := s.pmDBModel.GetMemberRelation(parentOrgUnitType, parentOrgUnitID, newOwnerID)
+		if err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				errMsg := fmt.Sprintf("the new owner %d is not a member of organization %s",
+					newOwnerID, parentOrgUnitID)
+				logger.Error(errMsg)
+				return errorrpc.NewRPCError(codes.InvalidParams, errMsg)
+			}
+			errMsg := fmt.Sprintf("failed on query the new owner %d from organization %v: %s",
+				newOwnerID, parentOrgUnitID, err)
+			logger.Error(errMsg)
+			return errorrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
+		}
+	}
 	return nil
 }
 
