@@ -18,13 +18,16 @@ import (
 )
 
 // calculateNodeTotal 计算job节点总数
-func calculateNodeTotal(req *pb.CreateTrainingsTaskRequest, job *kubeflowv1.MPIJob) int32 {
+func calculateNodeTotal(req *pb.CreateTrainingsTaskRequest, job *kubeflowv1.MPIJob) (int32, error) {
 	nodeTotal := int32(0)
 	if req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.MPIJobReplicaTypeLauncher)] != nil &&
 		req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.MPIJobReplicaTypeLauncher)].GetReplica() > 0 {
+		if req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.MPIJobReplicaTypeLauncher)].GetReplica() > 1 {
+			return 0, errors.New("launcher replica count must be equal to 1")
+		}
 		nodeTotal += req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.MPIJobReplicaTypeLauncher)].GetReplica()
 	} else {
-		job.Spec.MPIReplicaSpecs[kubeflowv1.MPIJobReplicaTypeLauncher] = nil
+		return 0, errors.New("launcher replica count must be greater than 0")
 	}
 	if req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.MPIJobReplicaTypeWorker)] != nil &&
 		req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.MPIJobReplicaTypeWorker)].GetReplica() > 0 {
@@ -32,7 +35,7 @@ func calculateNodeTotal(req *pb.CreateTrainingsTaskRequest, job *kubeflowv1.MPIJ
 	} else {
 		job.Spec.MPIReplicaSpecs[kubeflowv1.MPIJobReplicaTypeWorker] = nil
 	}
-	return nodeTotal
+	return nodeTotal, nil
 }
 
 // buildReplicaSpec 构建通用副本规范
@@ -196,7 +199,10 @@ func BuildTrainMPIJobTemplate(req *pb.CreateTrainingsTaskRequest,
 	job.ObjectMeta = *jobObjectMeat
 
 	// Calculate nodeTotal first
-	nodeTotal := calculateNodeTotal(req, &job)
+	nodeTotal, err := calculateNodeTotal(req, &job)
+	if err != nil {
+		return nil, err
+	}
 
 	// Fill Spec info
 	if err := processReplicaSpec(&job, req, trainDetail, trainConfig, nodeTotal, machineModel); err != nil {

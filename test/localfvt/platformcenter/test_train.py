@@ -155,7 +155,7 @@ class TestTrainManager:
 
     # 创建任务
     @pytest.mark.smoke
-    def test_create_finetune_task(self, ctx, platform_auth_headers):
+    def test_create_finetune_task_deepspeed(self, ctx, platform_auth_headers):
         """Test creating a fine-tune task"""
 
         platformcenter = ctx.grpc_server("PlatformCenter")
@@ -262,6 +262,32 @@ class TestTrainManager:
                 "extra_params": {
                     "custom_param1": "value1",
                     "custom_param2": 123
+                },
+                "fsdp_params": {
+                    "fsdp_auto_wrap_policy": "TRANSFORMER_BASED_WRAP",
+                    "fsdp_backward_prefetch": "BACKWARD_PRE",
+                    "fsdp_forward_prefetch": True,
+                    "fsdp_cpu_ram_efficient_loading": True,
+                    "fsdp_offload_params": True,
+                    "fsdp_sharding_strategy": "FULL_SHARD",
+                    "fsdp_state_dict_type": "FULL_STATE_DICT",
+                    "fsdp_sync_module_states": True,
+                    "fsdp_use_orig_params": True
+                },
+                "deepspeed_params": {
+                    "train_micro_batch_size_per_gpu": "auto",
+                    "zero_optimization": {
+                        "stage": 3
+                    },
+                    "quantization_bit": 4,
+                    "offload_optimizer": {
+                        "device": "cpu",
+                        "pin_memory": True
+                    },
+                    "offload_param": {
+                        "device": "cpu",
+                        "pin_memory": True
+                    }
                 }
             },
             "job_type": "finetunes"
@@ -373,6 +399,154 @@ class TestTrainManager:
             print("- Train ID: {}".format(detail_res_body.train_id))
         else:
             print("未找到fine_tune_type为pretrain的训练任务")
+
+    # 创建任务
+    @pytest.mark.smoke
+    def test_create_finetune_task_fsdp(self, ctx, platform_auth_headers):
+        """Test creating a fine-tune task"""
+
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        jobmanager = ctx.grpc_server("JobManagerServer")
+        jobmanager.start()
+
+        quotamanager = ctx.grpc_server("QuotaManagerServer")
+        quotamanager.start()
+
+        traincenter = ctx.grpc_server("TrainCenter")
+        traincenter.start()
+
+        # 准备测试数据
+        db = ctx.pgsql_database("PlatformPgsqlDB")
+        model_id = str(uuid.uuid4())
+        dataset_id = str(uuid.uuid4())
+
+        client = traincenter.client(endpoint="restful")
+
+        # 准备请求头
+        basic_auth_header = header.get_basic_auth_header("testuser-8", "testuser-8")
+        headers = header.get_request_header(project=self.project_id, organization=self.organization)
+        headers.update(basic_auth_header)
+
+        # 正常创建微调任务
+        create_request = {
+            "header": {
+                "user": {"id": self.user_id, "username": "testuser-8"},
+                "context": {"project_id": self.project_id, "organization_id": self.organization}
+            },
+            "fine_tune_type": "sft",
+            "name": "test_finetune_task",
+            "description": "Test fine-tune task description",
+            "model": {
+                "id": "e95bc8dc-625b-4476-83e0-f405cbd76599",
+                "name": "test_model",
+                "rev": "33a1afa6-955e-44f2-bdfd-bd0cacb3be31"
+            },
+            "train_datasets": {
+                "datasets": [
+                    {
+                        "id": "2eab4d84-7cfd-b474-4334-80e3447e7f4f",
+                        "name": "test_dataset",
+                        "rev": "d1e2f3a4-b5c6-7890-1234-567890123450"
+                    }
+                ],
+                "val_size": 10
+            },
+            "runtime_config": {
+                "queue_id": self.queue_id,
+                "priority": self.priority,
+                "strategy": "single",
+                "resource_groups": {
+                    "Worker": {
+                        "replica": 1,
+                        "priority": "low",
+                        "computing_resource_spec": {
+                            "accelerator_count": 1,
+                            "machine_model": "A100-2",
+                            "cpu_cores": 4,
+                            "host_mem_mib": 2048
+                        }
+                    }
+                }
+            },
+            "fine_tune_parameter_strategy": "full",
+            "distribution_mode" : "fsdp",
+            "hyper_parameters": {
+                "epochs": 3,
+                "learning_rate": 0.001,
+                "max_samples" : 1000,
+                "warmup_steps" : 1000,
+                "max_seq_length": 512,
+                "gradient_accumulation_steps": 1,
+                "optimization_method" : "auto",
+                "logging_steps" : 10,
+                "save_steps" : 1000,
+                "template": "none",
+                "lora_params": {
+                    "lora_rank": 8,
+                    "lora_alpha": 32,
+                    "lora_dropout": 0.1,
+                    "lora_target": "all",
+                    "additional_target": ""
+                },
+                "sft_params": {
+                    "batch_size": 4,
+                    "max_grad_norm": 1.0,
+                    "val_size": 10
+                },
+                "pt_params": {
+                    "per_device_train_batch_size": 4,
+                    "lr_scheduler_type": "cosine",
+                    "do_train": True,
+                    "overwrite_cache": True,
+                    "preprocessing_num_workers": 16,
+                    "plot_loss": True,
+                    "overwrite_output_dir": True,
+                    "bf16": True,
+                    "ddp_timeout": 180000000
+                },
+                "extra_params": {
+                    "custom_param1": "value1",
+                    "custom_param2": 123
+                },
+                "fsdp_params": {
+                    "fsdp_auto_wrap_policy": "TRANSFORMER_BASED_WRAP",
+                    "fsdp_backward_prefetch": "BACKWARD_PRE",
+                    "fsdp_forward_prefetch": True,
+                    "fsdp_cpu_ram_efficient_loading": True,
+                    "fsdp_offload_params": True,
+                    "fsdp_sharding_strategy": "FULL_SHARD",
+                    "fsdp_state_dict_type": "FULL_STATE_DICT",
+                    "fsdp_sync_module_states": True,
+                    "fsdp_use_orig_params": True
+                },
+                "deepspeed_params": {
+                    "train_micro_batch_size_per_gpu": "auto",
+                    "zero_optimization": {
+                        "stage": 3
+                    },
+                    "quantization_bit": 4,
+                    "offload_optimizer": {
+                        "device": "cpu",
+                        "pin_memory": True
+                    },
+                    "offload_param": {
+                        "device": "cpu",
+                        "pin_memory": True
+                    }
+                }
+            },
+            "job_type": "finetunes"
+        }
+
+        # 测试参数错误情况6: 验证是否能够走通
+        invalid_request6 = create_request.copy()
+        status, _, res_body = client.post("/api/v2/finetunes", body=invalid_request6, headers=headers)
+        # 验证返回错误码
+        print("验证走通: {}".format(status))
+        print("验证走通: {}".format(res_body))
+        assert status == 200
 
     # 列表
     @pytest.mark.smoke

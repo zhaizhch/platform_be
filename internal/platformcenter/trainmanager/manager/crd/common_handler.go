@@ -161,15 +161,23 @@ func AddDLWorkDirEnvVar(container *corev1.Container, userName string) {
 }
 
 // CalculateNodeTotal 计算job节点总数
-func CalculateNodeTotal(req *pb.TrainingRuntimeConfig) int32 {
+func CalculateNodeTotal(req *pb.TrainingRuntimeConfig) (int32, error) {
 	nodeTotal := int32(0)
 	if req.GetResourceGroups()[string(kubeflowv1.PyTorchJobReplicaTypeMaster)] != nil &&
 		req.GetResourceGroups()[string(kubeflowv1.PyTorchJobReplicaTypeMaster)].GetReplica() > 0 {
+		if req.GetResourceGroups()[string(kubeflowv1.PyTorchJobReplicaTypeMaster)].Replica > 1 {
+			return 0, fmt.Errorf("pytorch job master replica must be 1")
+		}
 		nodeTotal += req.GetResourceGroups()[string(kubeflowv1.PyTorchJobReplicaTypeMaster)].GetReplica()
 	}
 	if req.GetResourceGroups()[string(kubeflowv1.PyTorchJobReplicaTypeWorker)] != nil &&
 		req.GetResourceGroups()[string(kubeflowv1.PyTorchJobReplicaTypeWorker)].GetReplica() > 0 {
 		nodeTotal += req.GetResourceGroups()[string(kubeflowv1.PyTorchJobReplicaTypeWorker)].Replica
 	}
-	return nodeTotal
+
+	if nodeTotal == 0 {
+		return 0, fmt.Errorf("pytorch job node total must be greater than 0")
+	}
+
+	return nodeTotal, nil
 }

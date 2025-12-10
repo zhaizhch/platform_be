@@ -180,7 +180,11 @@ func BuildTrainPyTorchJobTemplate(req *pb.CreateTrainingsTaskRequest,
 	job.ObjectMeta = *jobObjectMeat
 
 	// Calculate nodeTotal first
-	nodeTotal := crdinternal.CalculateNodeTotal(req.GetRuntimeConfig())
+	nodeTotal, err := crdinternal.CalculateNodeTotal(req.GetRuntimeConfig())
+	if err != nil {
+		zap.S().Errorf("[Kubeflow Template] Failed to calculate nodeTotal: %v", err)
+		return nil, fmt.Errorf("failed to calculate nodeTotal: %w", err)
+	}
 
 	// Fill Spec info
 	if err := processReplicaSpec(&job, req, trainDetail, trainConfig, nodeTotal, machineModel); err != nil {

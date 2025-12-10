@@ -331,7 +331,23 @@ func BuildEntityFromFineTuneRequest(
 		RetryCount:                0,
 	}
 
-	// 直接赋值结构体，无需JSON转换
+	// 处理模型信息
+	buildModelFromRequest(req, &result)
+
+	// 处理训练数据集
+	buildTrainDatasetsFromRequest(req, &result)
+
+	// 处理超参数
+	buildHyperParametersFromRequest(req, &result)
+
+	// 处理运行时配置
+	buildRuntimeConfigFromRequest(req, &result)
+
+	return &result
+}
+
+// buildModelFromRequest 从请求构建模型信息
+func buildModelFromRequest(req *pb.CreateFinetunesTaskRequest, result *entity.TrainDetailEntity) {
 	if req.GetModel() != nil {
 		models := make([]*api.ResourceIdentifier, 0)
 		models = append(models, &api.ResourceIdentifier{
@@ -341,7 +357,10 @@ func BuildEntityFromFineTuneRequest(
 		})
 		result.Model = models
 	}
+}
 
+// buildTrainDatasetsFromRequest 从请求构建训练数据集信息
+func buildTrainDatasetsFromRequest(req *pb.CreateFinetunesTaskRequest, result *entity.TrainDetailEntity) {
 	if req.GetTrainDatasets() != nil {
 		datasets := make([]*api.ResourceIdentifier, 0)
 		for _, ds := range req.GetTrainDatasets().GetDatasets() {
@@ -356,53 +375,125 @@ func BuildEntityFromFineTuneRequest(
 			ValSize:  req.GetTrainDatasets().GetValSize(),
 		}
 	}
-	if req.GetHyperParameters() != nil {
-		result.HyperParameters = entity.HyperParameters{
-			Epochs:                    req.GetHyperParameters().GetEpochs(),
-			LearningRate:              req.GetHyperParameters().GetLearningRate(),
-			MaxSamples:                req.GetHyperParameters().GetMaxSamples(),
-			WarmupSteps:               req.GetHyperParameters().GetWarmupSteps(),
-			MaxSeqLength:              req.GetHyperParameters().GetMaxSeqLength(),
-			GradientAccumulationSteps: req.GetHyperParameters().GetGradientAccumulationSteps(),
-			OptimizationMethod:        req.GetHyperParameters().GetOptimizationMethod(),
-			LoggingSteps:              req.GetHyperParameters().GetLoggingSteps(),
-			SaveSteps:                 req.GetHyperParameters().GetSaveSteps(),
-			ExtraParams:               req.GetHyperParameters().GetExtraParams().AsMap(),
-			AccelerateMode:            req.GetHyperParameters().GetAccelerateMode(),
-			DistributionMode:          req.GetDistributionMode(),
-			Template:                  req.GetHyperParameters().GetTemplate(),
+}
+
+// buildHyperParametersFromRequest 从请求构建超参数信息
+func buildHyperParametersFromRequest(req *pb.CreateFinetunesTaskRequest, result *entity.TrainDetailEntity) {
+	if req.GetHyperParameters() == nil {
+		return
+	}
+
+	result.HyperParameters = entity.HyperParameters{
+		Epochs:                    req.GetHyperParameters().GetEpochs(),
+		LearningRate:              req.GetHyperParameters().GetLearningRate(),
+		MaxSamples:                req.GetHyperParameters().GetMaxSamples(),
+		WarmupSteps:               req.GetHyperParameters().GetWarmupSteps(),
+		MaxSeqLength:              req.GetHyperParameters().GetMaxSeqLength(),
+		GradientAccumulationSteps: req.GetHyperParameters().GetGradientAccumulationSteps(),
+		OptimizationMethod:        req.GetHyperParameters().GetOptimizationMethod(),
+		LoggingSteps:              req.GetHyperParameters().GetLoggingSteps(),
+		SaveSteps:                 req.GetHyperParameters().GetSaveSteps(),
+		ExtraParams:               req.GetHyperParameters().GetExtraParams().AsMap(),
+		AccelerateMode:            req.GetHyperParameters().GetAccelerateMode(),
+		DistributionMode:          req.GetDistributionMode(),
+		Template:                  req.GetHyperParameters().GetTemplate(),
+	}
+
+	// 处理sft/pt专属字段
+	buildSpecializedParameters(req, result)
+
+	// 处理LoraParameters
+	buildLoraParameters(req, result)
+
+	// 处理FSDPParameters
+	buildFSDPParameters(req, result)
+
+	// 处理DeepspeedParameters
+	buildDeepspeedParameters(req, result)
+}
+
+// buildSpecializedParameters 处理sft/pt专属字段
+func buildSpecializedParameters(req *pb.CreateFinetunesTaskRequest, result *entity.TrainDetailEntity) {
+	if req.GetFineTuneType() == trainapi.FineTuneTypeList[0] {
+		result.HyperParameters.PTParams = &entity.PTParameters{
+			PerDeviceTrainBatchSize: req.GetHyperParameters().GetPtParams().GetPerDeviceTrainBatchSize(),
+			LrSchedulerType:         req.GetHyperParameters().GetPtParams().GetLrSchedulerType(),
+			DoTrain:                 req.GetHyperParameters().GetPtParams().GetDoTrain(),
+			OverwriteCache:          req.GetHyperParameters().GetPtParams().GetOverwriteCache(),
+			PreprocessingNumWorkers: req.GetHyperParameters().GetPtParams().GetPreprocessingNumWorkers(),
+			PlotLoss:                req.GetHyperParameters().GetPtParams().GetPlotLoss(),
+			OverwriteOutputDir:      req.GetHyperParameters().GetPtParams().GetOverwriteOutputDir(),
+			BF16:                    req.GetHyperParameters().GetPtParams().GetBf16(),
+			DdpTimeout:              req.GetHyperParameters().GetPtParams().GetDdpTimeout(),
 		}
-		// 处理专属字段
-		if req.GetFineTuneType() == trainapi.FineTuneTypeList[0] {
-			result.HyperParameters.PTParams = &entity.PTParameters{
-				PerDeviceTrainBatchSize: req.GetHyperParameters().GetPtParams().GetPerDeviceTrainBatchSize(),
-				LrSchedulerType:         req.GetHyperParameters().GetPtParams().GetLrSchedulerType(),
-				DoTrain:                 req.GetHyperParameters().GetPtParams().GetDoTrain(),
-				OverwriteCache:          req.GetHyperParameters().GetPtParams().GetOverwriteCache(),
-				PreprocessingNumWorkers: req.GetHyperParameters().GetPtParams().GetPreprocessingNumWorkers(),
-				PlotLoss:                req.GetHyperParameters().GetPtParams().GetPlotLoss(),
-				OverwriteOutputDir:      req.GetHyperParameters().GetPtParams().GetOverwriteOutputDir(),
-				BF16:                    req.GetHyperParameters().GetPtParams().GetBf16(),
-				DdpTimeout:              req.GetHyperParameters().GetPtParams().GetDdpTimeout(),
-			}
-		} else if req.GetFineTuneType() == trainapi.FineTuneTypeList[1] {
-			result.HyperParameters.SFTParams = &entity.SFTParameters{
-				BatchSize:   req.GetHyperParameters().GetSftParams().GetBatchSize(),
-				MaxGradNorm: req.GetHyperParameters().GetSftParams().GetMaxGradNorm(),
-				ValSize:     req.GetHyperParameters().GetSftParams().GetValSize(),
-			}
-		}
-		// 处理LoraParameters
-		if req.GetHyperParameters().GetLoraParams() != nil {
-			result.HyperParameters.LoraParams = &entity.LoraParameters{
-				LoraRank:         req.GetHyperParameters().GetLoraParams().GetLoraRank(),
-				LoraAlpha:        req.GetHyperParameters().GetLoraParams().GetLoraAlpha(),
-				LoraDropout:      req.GetHyperParameters().GetLoraParams().GetLoraDropout(),
-				LoraTarget:       req.GetHyperParameters().GetLoraParams().GetLoraTarget(),
-				AdditionalTarget: req.GetHyperParameters().GetLoraParams().GetAdditionalTarget(),
-			}
+	} else if req.GetFineTuneType() == trainapi.FineTuneTypeList[1] {
+		result.HyperParameters.SFTParams = &entity.SFTParameters{
+			BatchSize:   req.GetHyperParameters().GetSftParams().GetBatchSize(),
+			MaxGradNorm: req.GetHyperParameters().GetSftParams().GetMaxGradNorm(),
+			ValSize:     req.GetHyperParameters().GetSftParams().GetValSize(),
 		}
 	}
+}
+
+// buildLoraParameters 处理LoraParameters
+func buildLoraParameters(req *pb.CreateFinetunesTaskRequest, result *entity.TrainDetailEntity) {
+	if req.GetHyperParameters().GetLoraParams() == nil {
+		return
+	}
+
+	result.HyperParameters.LoraParams = &entity.LoraParameters{
+		LoraRank:         req.GetHyperParameters().GetLoraParams().GetLoraRank(),
+		LoraAlpha:        req.GetHyperParameters().GetLoraParams().GetLoraAlpha(),
+		LoraDropout:      req.GetHyperParameters().GetLoraParams().GetLoraDropout(),
+		LoraTarget:       req.GetHyperParameters().GetLoraParams().GetLoraTarget(),
+		AdditionalTarget: req.GetHyperParameters().GetLoraParams().GetAdditionalTarget(),
+	}
+}
+
+// buildFSDPParameters 处理FSDPParameters
+func buildFSDPParameters(req *pb.CreateFinetunesTaskRequest, result *entity.TrainDetailEntity) {
+	if req.GetDistributionMode() != trainapi.FineTuneDistributeList[2] {
+		return
+	}
+
+	result.HyperParameters.FSDPParams = &entity.FSDPParams{
+		FSDPAutoWrapPolicy:         req.GetHyperParameters().GetFsdpParams().GetFsdpAutoWrapPolicy(),
+		FSDPBackwardPrefetch:       req.GetHyperParameters().GetFsdpParams().GetFsdpBackwardPrefetch(),
+		FSDPForwardPrefetch:        req.GetHyperParameters().GetFsdpParams().GetFsdpForwardPrefetch(),
+		FSDPCPURAMEfficientLoading: req.GetHyperParameters().GetFsdpParams().GetFsdpCpuRamEfficientLoading(),
+		FSDPOffloadParams:          req.GetHyperParameters().GetFsdpParams().GetFsdpOffloadParams(),
+		FSDPShardingStrategy:       req.GetHyperParameters().GetFsdpParams().GetFsdpShardingStrategy(),
+		FSDPStateDictType:          req.GetHyperParameters().GetFsdpParams().GetFsdpStateDictType(),
+		FSDPSyncModuleStates:       req.GetHyperParameters().GetFsdpParams().GetFsdpSyncModuleStates(),
+		FSDPUseOrigParams:          req.GetHyperParameters().GetFsdpParams().GetFsdpUseOrigParams(),
+	}
+}
+
+// buildDeepspeedParameters 处理DeepspeedParameters
+func buildDeepspeedParameters(req *pb.CreateFinetunesTaskRequest, result *entity.TrainDetailEntity) {
+	if req.GetDistributionMode() != trainapi.FineTuneDistributeList[1] {
+		return
+	}
+
+	result.HyperParameters.Deepspeed = &entity.Deepspeed{
+		QuantizationBit:           req.GetHyperParameters().GetDeepspeedParams().GetQuantizationBit(),
+		TrainMicroBatchSizePerGpu: types.DefaultTrainMicroBatchSizePerGpu,
+	}
+	result.HyperParameters.Deepspeed.ZeroOptimization = &entity.ZeroOptimization{
+		Stage: types.DefaultDeepspeedStage,
+	}
+	result.HyperParameters.Deepspeed.ZeroOptimization.OffloadOptimizer = &entity.OffloadOptimizerConfig{
+		Device:    req.GetHyperParameters().GetDeepspeedParams().GetOffloadOptimizer().GetDevice(),
+		PinMemory: req.GetHyperParameters().GetDeepspeedParams().GetOffloadOptimizer().GetPinMemory(),
+	}
+	result.HyperParameters.Deepspeed.ZeroOptimization.OffloadParam = &entity.OffloadOptimizerConfig{
+		Device:    req.GetHyperParameters().GetDeepspeedParams().GetOffloadParam().GetDevice(),
+		PinMemory: req.GetHyperParameters().GetDeepspeedParams().GetOffloadParam().GetPinMemory(),
+	}
+}
+
+// buildRuntimeConfigFromRequest 从请求构建运行时配置信息
+func buildRuntimeConfigFromRequest(req *pb.CreateFinetunesTaskRequest, result *entity.TrainDetailEntity) {
 	if req.GetRuntimeConfig() != nil {
 		result.RuntimeConfig = entity.TrainingRuntimeConfig{
 			QueueID:  types.MustParseUUIDContainEmptyStr(req.GetRuntimeConfig().GetQueueId()),
@@ -416,8 +507,6 @@ func BuildEntityFromFineTuneRequest(
 			result.RuntimeConfig.ResourceGroups = req.GetRuntimeConfig().GetResourceGroups()
 		}
 	}
-
-	return &result
 }
 
 // BuildEntityFromTrainRequest 从CreateTrainingsTaskRequest构建TrainDetailEntity
@@ -504,8 +593,8 @@ func BuildEntityFromTrainRequest(req *pb.CreateTrainingsTaskRequest) *entity.Tra
 	return &result
 }
 
-// ConvertToPBTrainDetail 将TrainDetailEntity转换为PB格式的TrainDetailResponse
-func ConvertToPBTrainDetail(ctx context.Context,
+// ConvertToPBByTrainDetail 将TrainDetailEntity转换为PB格式的TrainDetailResponse
+func ConvertToPBByTrainDetail(ctx context.Context,
 	detailEntity *entity.TrainDetailEntity,
 	db *gorm.DB,
 ) (*pb.TrainDetailResponse, error) {
@@ -805,6 +894,37 @@ func buildHyperParameters(entity *entity.TrainDetailEntity) *pb.HyperParameters 
 			ValSize:     entity.HyperParameters.SFTParams.ValSize,
 		}
 		result.SftParams = sft
+	}
+
+	// 处理deepspeed/fsdp参数
+	if entity.HyperParameters.DistributionMode == trainapi.FineTuneDistributeList[2] {
+		fsdp := &pb.FSDPParameters{
+			FsdpAutoWrapPolicy:         entity.HyperParameters.FSDPParams.FSDPAutoWrapPolicy,
+			FsdpBackwardPrefetch:       entity.HyperParameters.FSDPParams.FSDPBackwardPrefetch,
+			FsdpForwardPrefetch:        entity.HyperParameters.FSDPParams.FSDPForwardPrefetch,
+			FsdpCpuRamEfficientLoading: entity.HyperParameters.FSDPParams.FSDPCPURAMEfficientLoading,
+			FsdpOffloadParams:          entity.HyperParameters.FSDPParams.FSDPOffloadParams,
+			FsdpShardingStrategy:       entity.HyperParameters.FSDPParams.FSDPShardingStrategy,
+			FsdpStateDictType:          entity.HyperParameters.FSDPParams.FSDPStateDictType,
+			FsdpSyncModuleStates:       entity.HyperParameters.FSDPParams.FSDPSyncModuleStates,
+			FsdpUseOrigParams:          entity.HyperParameters.FSDPParams.FSDPUseOrigParams,
+		}
+		result.FsdpParams = fsdp
+	} else if entity.HyperParameters.DistributionMode == trainapi.FineTuneDistributeList[1] {
+		offloadOptimizer := &pb.OffloadConfig{
+			Device:    entity.HyperParameters.Deepspeed.ZeroOptimization.OffloadOptimizer.Device,
+			PinMemory: entity.HyperParameters.Deepspeed.ZeroOptimization.OffloadOptimizer.PinMemory,
+		}
+		offloadParam := &pb.OffloadConfig{
+			Device:    entity.HyperParameters.Deepspeed.ZeroOptimization.OffloadParam.Device,
+			PinMemory: entity.HyperParameters.Deepspeed.ZeroOptimization.OffloadParam.PinMemory,
+		}
+		deepspeed := &pb.DeepspeedParams{
+			QuantizationBit: entity.HyperParameters.Deepspeed.QuantizationBit,
+		}
+		deepspeed.OffloadOptimizer = offloadOptimizer
+		deepspeed.OffloadParam = offloadParam
+		result.DeepspeedParams = deepspeed
 	}
 
 	return result

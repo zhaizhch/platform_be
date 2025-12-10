@@ -38,6 +38,7 @@ spec:
                 medium: "Memory"
           containers:
             - name: pytorch
+              imagePullPolicy: Always
               resources: {}
               limits: {}
               command:
@@ -86,6 +87,7 @@ spec:
                 medium: "Memory"
           containers:
             - name: pytorch
+              imagePullPolicy: Always
               resources:
                 requests: {}
                 limits: {}
@@ -100,7 +102,7 @@ spec:
                 - /opt/uci/ai-platform/launcher/dlrun.sh
           initContainers:
             - name: install
-              image: hub.bjuci.io/ai-platform/aipilot-worker:2.0.0-amd64-dev
+              image: hub.bjuci.io/ai-platform/aipilot-worker:2.0.0-amd64
               imagePullPolicy: Always
               command:
                 - "sh"

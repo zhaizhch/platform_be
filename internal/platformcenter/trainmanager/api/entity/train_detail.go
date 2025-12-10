@@ -164,6 +164,8 @@ type HyperParameters struct {
 	SFTParams *SFTParameters `json:"sft_params,omitempty"`
 	// PT 训练独有参数
 	PTParams *PTParameters `json:"pt_params,omitempty"`
+	// FSDP 训练参数
+	FSDPParams *FSDPParams `json:"fsdp_params,omitempty"`
 	// 其他自定义参数,以map形式存储
 	ExtraParams map[string]interface{} `json:"extra_params,omitempty"`
 }
@@ -240,12 +242,48 @@ type Deepspeed struct {
 	TrainMicroBatchSizePerGpu string `json:"train_micro_batch_size_per_gpu,omitempty"`
 	// zero_optimization
 	ZeroOptimization *ZeroOptimization `json:"zero_optimization,omitempty"`
+	// 量化位数
+	QuantizationBit int32 `json:"quantization_bit,omitempty"`
 }
 
 // ZeroOptimization Zero优化配置
 type ZeroOptimization struct {
 	// stage 3
 	Stage int32 `json:"stage,omitempty"`
+	// offload_optimizer 子结构
+	OffloadOptimizer *OffloadOptimizerConfig `json:"offload_optimizer,omitempty"`
+	// offload_param 子结构
+	OffloadParam *OffloadOptimizerConfig `json:"offload_param,omitempty"`
+}
+
+// FSDPParams FSDP参数配置
+type FSDPParams struct {
+	// fsdp_auto_wrap_policy选项
+	FSDPAutoWrapPolicy string `json:"fsdp_auto_wrap_policy,omitempty"`
+
+	// fsdp_backward_prefetch选项
+	FSDPBackwardPrefetch string `json:"fsdp_backward_prefetch,omitempty"`
+
+	// fsdp_forward_prefetch开关
+	FSDPForwardPrefetch bool `json:"fsdp_forward_prefetch"`
+
+	// fsdp_cpu_ram_efficient_loading开关
+	FSDPCPURAMEfficientLoading bool `json:"fsdp_cpu_ram_efficient_loading"`
+
+	// fsdp_offload_params开关
+	FSDPOffloadParams bool `json:"fsdp_offload_params"`
+
+	// fsdp_sharding_strategy选项
+	FSDPShardingStrategy string `json:"fsdp_sharding_strategy,omitempty"`
+
+	// fsdp_state_dict_type选项
+	FSDPStateDictType string `json:"fsdp_state_dict_type,omitempty"`
+
+	// fsdp_sync_module_states开关
+	FSDPSyncModuleStates bool `json:"fsdp_sync_module_states"`
+
+	// fsdp_use_orig_params开关
+	FSDPUseOrigParams bool `json:"fsdp_use_orig_params"`
 }
 
 // Value 实现 driver.Valuer 接口，用于将 HyperParameters 序列化为 JSON 存储到数据库
@@ -289,28 +327,6 @@ type LoraParameters struct {
 	LoraTarget string `json:"lora_target,omitempty"`
 	// 额外的目标模块,可选
 	AdditionalTarget string `json:"additional_target,omitempty"`
-}
-
-// ZeroOptimizationConfig 零优化配置 DeepSpeed使用
-type ZeroOptimizationConfig struct {
-	// 阶段 stage默认为2
-	Stage int32 `json:"stage,omitempty"`
-	// 是否聚合分区
-	AllgatherPartitions bool `json:"allgather_partitions,omitempty"`
-	// 聚合桶大小
-	AllgatherBucketSize float64 `json:"allgather_bucket_size,omitempty"`
-	// 是否重叠通信
-	OverlapComm bool `json:"overlap_comm,omitempty"`
-	// 是否归约分散
-	ReduceScatter bool `json:"reduce_scatter,omitempty"`
-	// 归约桶大小
-	ReduceBucketSize float64 `json:"reduce_bucket_size,omitempty"`
-	// 是否连续梯度
-	ContiguousGradients bool `json:"contiguous_gradients,omitempty"`
-	// 是否轮询梯度
-	RoundRobinGradients bool `json:"round_robin_gradients,omitempty"`
-	// 新增的 offload_optimizer 子结构
-	OffloadOptimizer *OffloadOptimizerConfig `json:"offload_optimizer,omitempty"`
 }
 
 // OffloadOptimizerConfig 表示 offload_optimizer 的配置结构

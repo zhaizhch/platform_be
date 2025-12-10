@@ -18,6 +18,8 @@ const (
 	DefaultGpuMemoryUtilization      = 0.9
 	DefaultMaxTokens                 = 2048
 	DefaultTFUseLegacyKeras          = "1"
+	DefaultDeepspeedStage            = 3
+	DefaultTrainMicroBatchSizePerGpu = "auto"
 )
 
 // JSON parameter keys for DL_JOB_PARAMS

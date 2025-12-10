@@ -168,7 +168,11 @@ func BuildPyTorchJobTemplate(req *pb.CreateFinetunesTaskRequest,
 	job.ObjectMeta = *jobObjectMeta
 
 	// 4-0 calculate total replicas
-	totalReplicas := crdinternal.CalculateNodeTotal(req.GetRuntimeConfig())
+	totalReplicas, err := crdinternal.CalculateNodeTotal(req.GetRuntimeConfig())
+	if err != nil {
+		zap.S().Errorf("[Kubeflow Template] Failed to calculate total replicas: %v", err)
+		return nil, fmt.Errorf("failed to calculate total replicas: %w", err)
+	}
 
 	// 4-1 Fill spec.pytorchReplicaSpecs.Worker
 	if err := buildWorkerReplicaSpec(&job, req, trainDetail, trainConfig, machineModel, totalReplicas); err != nil {
