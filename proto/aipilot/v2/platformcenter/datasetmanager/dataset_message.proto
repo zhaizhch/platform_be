@@ -58,7 +58,7 @@ message DatasetInfo {
 
 // 版本信息
 message VersionInfo {
-  string name = 1 [(validate.rules).string = {pattern: "^[A-Za-z0-9.]+$",min_len: 1,max_len: 100}]; // 版本名称
+  string name = 1 [(validate.rules).string = {pattern: "^[A-Za-z0-9._]+$",min_len: 1,max_len: 100}]; // 版本名称
   string description = 2 [(validate.rules).string = { max_len: 1000 }];// 版本描述
   ImportMethod import_method = 3; // 数据导入方式
   int64 size = 4; // 导入文件版本大小 (Bytes)，人工复制导入方式需要

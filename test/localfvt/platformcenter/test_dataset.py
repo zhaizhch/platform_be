@@ -1021,30 +1021,29 @@ class TestDatasetManager:
         }
 
         # 准备请求头
-        
+
         test_auth_headers = {
             **platform_auth_headers["testuser-8"],
             "Content-Type": "application/json",
             "Organization-ID": ORG_ID,
             "Project-ID": PROJECT_ID,
         }
-        header_admin_global=platform_auth_headers["admin"]
+        header_admin_global = platform_auth_headers["admin"]
         header_admin = header.get_request_header(in_management_mode=True)
         header_admin.update(header_admin_global)
-        
+
         status, res_body = add_member_in_orgunit(
-            ctx, header_admin, "organization", organizationID,10, [4], 0, 0
+            ctx, header_admin, "organization", organizationID, 10, [4], 0, 0
         )
         assert status == 200
         print(f"添加用户到组织成功: {res_body}")
-        
-        
+
         status, res_body = add_member_in_orgunit(
             ctx, header_admin, "project", projectID, 10, [7], 0, 0
         )
         assert status == 200
         print(f"添加用户到项目成功: {res_body}")
-        
+
         share_org_status, _, share_org_res_body = client.post(
             f"/api/v2/datasets/{dataset_id}/versions/{version_id}/share",
             body=share_org_request,
@@ -1070,7 +1069,7 @@ class TestDatasetManager:
         print(f"验证跨组织分享成功的版本详情成功: {get_cross_shared_version_res_body}")
 
         # 查看共享数据集列表，验证分享的数据集存在
-        test_shared_auth_headers ={
+        test_shared_auth_headers = {
             **platform_auth_headers["testuser-8"],
             "Content-Type": "application/json",
             "Organization-ID": organizationID,
@@ -1307,9 +1306,9 @@ class TestDatasetManager:
             body=share_platform_request,
             headers=admin_headers,
         )
-        # 验证分享到平台符合预期
+        # 验证分享到平台成功，符合预期
         print(f"分享版本到平台: {share_platform_res_body}")
-        assert share_platform_status == 403
+        assert share_platform_status == 200
 
     @pytest.mark.smoke
     def test_list_versions(self, ctx, platform_auth_headers):
@@ -2587,7 +2586,9 @@ class TestDatasetManager:
             raise
 
     @pytest.mark.smoke
-    def test_dataset_status_update_on_version_deletion(self, ctx, platform_auth_headers):
+    def test_dataset_status_update_on_version_deletion(
+        self, ctx, platform_auth_headers
+    ):
         """测试删除版本后数据集状态更新"""
         # 获取平台中心服务
         platformcenter = ctx.grpc_server("PlatformCenter")
@@ -2650,7 +2651,8 @@ class TestDatasetManager:
         # 3. 删除版本
         # 使用delete方法，通过query参数传递version_id
         status, _, _ = client.delete(
-            f"/api/v2/datasets/{dataset_id}/versions?version_id={version_id}", headers=headers
+            f"/api/v2/datasets/{dataset_id}/versions?version_id={version_id}",
+            headers=headers,
         )
         assert status == 200
         print("版本删除成功")
@@ -2710,10 +2712,7 @@ class TestDatasetManager:
         )
         assert status == 200
         available_at = getattr(dataset_info.dataset_item, "available_at", None)
-        assert (
-            available_at is not None
-            and available_at != ""
-        )
+        assert available_at is not None and available_at != ""
         print(f"数据集初始状态为Available")
 
         # 3. 尝试检查上传前提条件
@@ -2743,3 +2742,51 @@ class TestDatasetManager:
             assert "version_status" in msg or "available" in msg
 
         print("成功验证：当版本状态为AVAILABLE时，禁止上传")
+
+    @pytest.mark.smoke
+    def test_bug_fix(self, ctx, platform_auth_headers):
+        # 获取平台中心服务
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        quotamanager = ctx.grpc_server("QuotaManagerServer")
+        quotamanager.start()
+
+        client = platformcenter.client(endpoint="restful")
+
+        # 准备请求头
+        auth_headers = platform_auth_headers["testuser-7"]
+        headers = {
+            **auth_headers,
+            "Content-Type": "application/json",
+            "Organization-ID": ORG_ID,
+            "Project-ID": PROJECT_ID,
+        }
+
+        # 创建数据集请求
+        create_dataset_request = {
+            "dataset": {
+                "name": "TestDataset",
+                "source_name": "test_source",
+                "description": "This is a test dataset",
+                "category": "LLM_FT",
+                "format": "ALPACA_FT",
+                "purpose": "TRAINING",
+                "tags": {"environment": "test", "project": "dataset_test"},
+            },
+            "version": {
+                "name": "v1.0_bugfix",
+                "description": "Initial version",
+                "import_method": "UPLOAD",
+                "size": 1024,
+            },
+        }
+
+        # 创建数据集
+        status, _, res_body = client.post(
+            "/api/v2/datasets", body=create_dataset_request, headers=headers
+        )
+
+        # 验证创建成功
+        assert status == 200
+        print(f"创建数据集成功: {res_body}")

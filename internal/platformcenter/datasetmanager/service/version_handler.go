@@ -13,9 +13,11 @@ import (
 	commonerrors "gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	internalapi "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/business"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/auth"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/utils"
+	apipm "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
 )
@@ -569,17 +571,14 @@ func (s *DatasetManagerService) ShareVersion(
 		return nil, commonerrors.NewRPCErrorf(codes.PermissionDenied, "permission denied: %s", err.Error())
 	}
 
-	// 检查用户是否有在目标域的分享权限
-	var scopeUUID types.UUID
-	// 平台域的scopeId为空字符串，表示分享给整个平台
+	// 检查用户是否有在目标域的分享权限，其中平台域的scopeId为空字符串，表示分享给平台，但平台级别不需要鉴权，任何人都可以分享
 	if request.ScopeId != "" {
-		scopeUUID = types.MustParseUUID(request.ScopeId)
-	}
-	if err := auth.CheckShareDatasetPermission(
-		ctx, s.db, userID, types.OwnerType(request.ScopeType),
-		scopeUUID, mgmtMode, true,
-	); err != nil {
-		return nil, commonerrors.NewRPCErrorf(codes.PermissionDenied, "permission denied: %s", err.Error())
+		if err := auth.CheckShareDatasetPermission(
+			ctx, s.db, userID, types.OwnerType(request.ScopeType),
+			types.MustParseUUID(request.ScopeId), mgmtMode, true,
+		); err != nil {
+			return nil, commonerrors.NewRPCErrorf(codes.PermissionDenied, "permission denied: %s", err.Error())
+		}
 	}
 
 	// Prepare share options from request
@@ -964,18 +963,10 @@ func (s *DatasetManagerService) BatchGetDatasetVersionInfo(
 		mgmtMode = request.Header.Context.InManagementMode
 	}
 
+	// Check management mode permission if enabled
 	if mgmtMode {
-		// Check if user is admin by calling GetNamesByUserIDs
-		userNames, err := auth.GetNamesByUserIDs(ctx, s.db, []int64{userID})
-		if err != nil {
-			logger.Errorf("Failed to get user name for user %d: %v", userID, err)
-			return nil, commonerrors.NewRPCErrorf(codes.UnknownInternalError, "failed to get user information")
-		}
-
-		userName, exists := userNames[userID]
-		if !exists || userName != api.AdminUsername {
-			logger.Warnf("User %d (name: %s) is not allowed to batch get version info", userID, userName)
-			return nil, commonerrors.NewRPCErrorf(codes.PermissionDenied, "permission denied")
+		if err := s.checkMgmtModePermission(ctx, userID); err != nil {
+			return nil, err
 		}
 	}
 
@@ -1018,4 +1009,49 @@ func (s *DatasetManagerService) BatchGetDatasetVersionInfo(
 	return &pb.BatchGetDatasetVersionInfoResponse{
 		Items: protoItems,
 	}, nil
+}
+
+// checkMgmtModePermission checks whether the user is allowed to operate in management mode.
+// It allows:
+// - Service token-bound users (internal service accounts)
+// - Platform-level administrators
+func (s *DatasetManagerService) checkMgmtModePermission(ctx context.Context, userID int64) error {
+	userNames, err := auth.GetNamesByUserIDs(ctx, s.db, []int64{userID})
+	if err != nil {
+		trace.GetLogger(ctx).Errorf("Failed to get user name for user %d: %v", userID, err)
+		return commonerrors.NewRPCErrorf(codes.UnknownInternalError, "failed to get user information")
+	}
+
+	userName, exists := userNames[userID]
+	if !exists {
+		trace.GetLogger(ctx).Errorf("User name not found for user ID %d", userID)
+		return commonerrors.NewRPCErrorf(codes.UnknownInternalError, "user not found")
+	}
+
+	// Service users are always allowed
+	if internalapi.IsServiceUser(userID, userName) {
+		return nil
+	}
+
+	// Check platform admin role
+	roles, err := internalapi.GetUserRolesInOrgUnit(
+		s.db,
+		userID,
+		apipm.OrgUnit{Type: types.PlatformLevel, ID: types.UUID{}},
+	)
+	if err != nil {
+		trace.GetLogger(ctx).Errorf("Failed to get roles for user %d: %v", userID, err)
+		return commonerrors.NewRPCErrorf(codes.UnknownInternalError, "failed to get user roles")
+	}
+
+	for _, rid := range roles {
+		if rid == api.RoleIDMap[api.PlatformRoleAdmin] {
+			return nil
+		}
+	}
+
+	// Neither service user nor admin → deny
+	trace.GetLogger(ctx).Warnf("User %d (name: %s) is not allowed to batch get version info in mgmt mode",
+		userID, userName)
+	return commonerrors.NewRPCErrorf(codes.PermissionDenied, "permission denied")
 }
