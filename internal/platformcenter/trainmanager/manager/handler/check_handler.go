@@ -335,21 +335,6 @@ func checkBasicHyperParameters(hp *pb.HyperParameters, fineTuneType, distributio
 	return nil
 }
 
-// checkOptimizationMethod validates optimization method
-func checkOptimizationMethod(method string) error {
-	// 给出一个HyperParameters.OptimizationMethod默认值
-	if method == "" {
-		return nil // Will be set to "auto" later
-	}
-
-	// 当不为空时
-	if !slices.Contains(api.OptimizationMethodList, method) {
-		return fmt.Errorf("[train-api-server] invalid OptimizationMethod param %v, not allowed", method)
-	}
-
-	return nil
-}
-
 func checkHyperParameters(hp *pb.HyperParameters, parameterStrategy, fineTuneType, distributionMode string,
 	datasets *pb.TrainDataset,
 ) error {
@@ -362,16 +347,6 @@ func checkHyperParameters(hp *pb.HyperParameters, parameterStrategy, fineTuneTyp
 		if loraCheckErr := checkLoraParameters(hp.LoraParams); loraCheckErr != nil {
 			return loraCheckErr
 		}
-	}
-
-	// 给出一个HyperParameters.OptimizationMethod默认值
-	if hp.OptimizationMethod == "" {
-		hp.OptimizationMethod = "auto"
-	}
-
-	// 当不为空时
-	if err := checkOptimizationMethod(hp.OptimizationMethod); err != nil {
-		return err
 	}
 
 	return nil

@@ -10,6 +10,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/hierarchy"
 	crdCommnon "gitlab.bjuci.io/platform-be/internal/common/offlinejob/crd"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/data"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/entity"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/batchmanager"
@@ -97,7 +98,7 @@ func buildEnv(
 	// 添加配置环境变量
 	// DL_WORK_DIR -- the path which contains the user code
 	jobContainer.Env = append(jobContainer.Env, corev1.EnvVar{
-		Name: EnvDLWorkDir,
+		Name: types.EnvDLWorkDir,
 		Value: filepath.Join(crdCommnon.Sep, hierarchy.WORKSPACE, req.GetHeader().GetUser().Username,
 			hierarchy.JobResultPath),
 	})
@@ -105,8 +106,8 @@ func buildEnv(
 	// 音频模型增加环境变量
 	if req.GetInputDataType() == data.InferOfflineTypeList[1] {
 		jobContainer.Env = append(jobContainer.Env, corev1.EnvVar{
-			Name:  EnvVLLMWorkerMultiProcMethod,
-			Value: DefaultVLLMWorkerMultiProcMethod,
+			Name:  types.EnvVLLMWorkerMultiProcMethod,
+			Value: types.DefaultVLLMWorkerMultiProcMethod,
 		})
 	}
 
@@ -122,11 +123,11 @@ func buildJobParamsEnvVars(
 
 	envVars = append(envVars, []corev1.EnvVar{
 		{
-			Name:  EnvDLTrainCode,
-			Value: DefaultDLTrainCode,
+			Name:  types.EnvDLTrainCode,
+			Value: types.DefaultDLTrainCode,
 		},
 		{
-			Name:  EnvDLJobRole,
+			Name:  types.EnvDLJobRole,
 			Value: role,
 		},
 	}...)
@@ -142,11 +143,11 @@ func buildJobParamsEnvVars(
 
 		envVars = append(envVars, []corev1.EnvVar{
 			{
-				Name:  EnvDLJobParams,
+				Name:  types.EnvDLJobParams,
 				Value: base64Str,
 			},
 			{
-				Name:  EnvDLUserCmd,
+				Name:  types.EnvDLUserCmd,
 				Value: cmd,
 			},
 		}...)
@@ -164,17 +165,27 @@ func buildDLJobParamsWithBase64(
 		hierarchy.JobDatasetsPath, req.GetDatasetsConfig()[0].GetId())
 	outputPath := hierarchy.GenerateContainerPath(hierarchy.UserResult, req.GetHeader().GetUser().GetUsername())
 	params := map[string]any{
-		ParamInputPath:  inputPath,
-		ParamOutputPath: outputPath,
+		types.ParamInputPath:  inputPath,
+		types.ParamOutputPath: outputPath,
 	}
 
 	if req.GetSystemPrompt() != "" {
-		params[ParamSystemPrompt] = req.GetSystemPrompt()
+		params[types.ParamSystemPrompt] = req.GetSystemPrompt()
 	}
 
 	if req.GetInputDataType() != data.InferOfflineTypeList[0] &&
 		req.GetUserPrompt() != "" {
-		params[ParamUserPrompt] = req.GetUserPrompt()
+		params[types.ParamUserPrompt] = req.GetUserPrompt()
+	}
+
+	// 添加params结构
+	params[types.ParamParams] = map[string]interface{}{
+		types.ParamGpuMemoryUtilization: types.DefaultGpuMemoryUtilization,
+	}
+
+	// 添加sampling_params结构
+	params[types.ParamSamplingParams] = map[string]interface{}{
+		types.ParamMaxTokens: types.DefaultMaxTokens,
 	}
 
 	// 转换为JSON字符串

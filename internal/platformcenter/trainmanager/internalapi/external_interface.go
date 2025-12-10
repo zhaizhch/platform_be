@@ -428,7 +428,7 @@ func CheckImageStatus(ctx context.Context,
 			err,
 		)
 	}
-	zap.S().Infof("CheckImageStatus image revision: %v", resp.GetFqin())
+	zap.S().Infof("CheckImageStatus image revision: %v", resp)
 
 	return resp, nil
 }

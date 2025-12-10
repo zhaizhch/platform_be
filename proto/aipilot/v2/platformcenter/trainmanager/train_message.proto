@@ -112,7 +112,7 @@ message HyperParameters {
   int32 gradient_accumulation_steps = 6 [(validate.rules).int32 = {gte: 1}];
 
   // 优化方法,可选 //auto, flash_attn, unsloth, liger_kernel, disable
-  string optimization_method = 7 [(validate.rules).string = {in : [ "auto", "flash_attn", "unsloth", "liger_kernel", "disable" ], ignore_empty: true}];
+  string optimization_method = 7 [(validate.rules).string = {in : [ "auto", "flash_attn", "unsloth", "liger_kernel" ], ignore_empty: true}];
 
   // LoRA参数,内联
   LoraParameters lora_params = 8;

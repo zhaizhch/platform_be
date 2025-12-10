@@ -51,7 +51,7 @@ func (h *MetricsHandler) CreateMetrics(
 	}
 	ctx = checkResult.Context
 	logger := checkResult.Logger
-	logger.Infof("[train-service] %d begin to CreateMetrics : %v ", req.GetHeader().GetUser().GetId(), req.GetList())
+	logger.Infof("[train-service] %d begin to CreateMetrics : %+v ", req.GetHeader().GetUser().GetId(), req.GetList())
 	// 2，构建指标实体列表
 	metricsList := make([]entity.TrainMetricsDetailEntity, 0, len(req.GetList()))
 	for _, metric := range req.GetList() {

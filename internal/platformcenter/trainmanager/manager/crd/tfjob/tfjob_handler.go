@@ -118,7 +118,21 @@ func buildEnv(
 	// 添加内置镜像环境变量
 	crdCommnon.AddStockImageEnv(jobContainer, &trainDetail.TrainResults.RuntimeInfo)
 
+	// 添加tfjob 参数环境变量
+	tfJobParamsEnvVars := buildTFJobParamsEnvVars()
+	jobContainer.Env = append(jobContainer.Env, tfJobParamsEnvVars...)
+
 	return nil
+}
+
+// buildTFJobParamsEnvVars 构建tfjob参数环境变量
+func buildTFJobParamsEnvVars() []corev1.EnvVar {
+	return []corev1.EnvVar{
+		{
+			Name:  types.EnvTFUseLegacyKeras,
+			Value: types.DefaultTFUseLegacyKeras,
+		},
+	}
 }
 
 // buildAffinity 构建亲和性

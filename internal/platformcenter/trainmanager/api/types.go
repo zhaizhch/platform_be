@@ -90,12 +90,6 @@ var DeployStrategyList = []string{
 	"elastic",
 }
 
-// OptimizationMethodList 优化方法列表
-var OptimizationMethodList = []string{
-	"auto",
-	"disabled",
-}
-
 // TrainFrameworkList 训练框架列表
 var TrainFrameworkList = []string{
 	v1.PyTorchJobKind,

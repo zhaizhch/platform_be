@@ -422,26 +422,6 @@ func TestCheckBasicHyperParameters(t *testing.T) {
 	assert.Error(t, err, "Expected error for invalid save steps")
 }
 
-func TestCheckOptimizationMethod(t *testing.T) {
-	// 测试空优化方法
-	err := checkOptimizationMethod("")
-	assert.NoError(t, err, "Expected no error for empty optimization method")
-
-	// 测试有效的优化方法
-	validMethods := api.OptimizationMethodList
-	for _, validMethod := range validMethods {
-		err := checkOptimizationMethod(validMethod)
-		assert.NoError(t, err, "Expected no error for valid optimization method: %s", validMethod)
-	}
-
-	// 测试无效的优化方法
-	invalidMethods := []string{"invalid", "unknown"}
-	for _, invalidMethod := range invalidMethods {
-		err := checkOptimizationMethod(invalidMethod)
-		assert.Error(t, err, "Expected error for invalid optimization method: %s", invalidMethod)
-	}
-}
-
 func TestCheckImage(t *testing.T) {
 	// 测试有效的镜像
 	validImage := &commonpb.ResourceIdentifier{
@@ -804,31 +784,4 @@ func TestCheckHyperParameters(t *testing.T) {
 	}
 	err = checkHyperParameters(validParamsWithOptimization, "full", "sft", "ddp", &pb.TrainDataset{})
 	assert.NoError(t, err, "Expected no error for valid hyper parameters with optimization method")
-
-	// 测试无效的优化方法
-	invalidOptimizationParams := &pb.HyperParameters{
-		LearningRate:              0.001,
-		Epochs:                    10,
-		MaxSeqLength:              512,
-		GradientAccumulationSteps: 1,
-		LoggingSteps:              100,
-		SaveSteps:                 500,
-		OptimizationMethod:        "invalid",
-		SftParams: &pb.SFTParameters{
-			MaxGradNorm: 1.0,
-		},
-		PtParams: &pb.PTParameters{
-			PerDeviceTrainBatchSize: 1,
-			LrSchedulerType:         "cosine",
-			DoTrain:                 true,
-			OverwriteCache:          true,
-			PreprocessingNumWorkers: 16,
-			PlotLoss:                true,
-			OverwriteOutputDir:      true,
-			Bf16:                    true,
-			DdpTimeout:              180000000,
-		},
-	}
-	err = checkHyperParameters(invalidOptimizationParams, "full", "sft", "ddp", &pb.TrainDataset{})
-	assert.Error(t, err, "Expected error for invalid optimization method")
 }

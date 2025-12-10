@@ -862,15 +862,15 @@ func (h *TrainHandler) CheckTrainResource(
 	if trainEntity.TrainResults.RuntimeInfo.Envs == nil {
 		trainEntity.TrainResults.RuntimeInfo.Envs = make(map[string]string)
 	}
-	envMap := trainEntity.TrainResults.RuntimeInfo.Envs
-	envMap[types.ImageType] = imageType
+	trainEntity.TrainResults.RuntimeInfo.Envs[types.ImageType] = imageType
 
-	trainEntity.TrainResults.RuntimeInfo = api.RuntimeImage{
-		ID:       req.GetImage().GetId(),
-		Name:     req.GetImage().GetName(),
-		Image:    imageResponse.Fqin,
-		Launcher: req.GetTrainCode().GetLaunchCmd(),
-	}
+	// 保留原有RuntimeInfo中的Envs字段，只更新必要的字段
+	runtimeInfo := trainEntity.TrainResults.RuntimeInfo
+	runtimeInfo.ID = req.GetImage().GetId()
+	runtimeInfo.Name = req.GetImage().GetName()
+	runtimeInfo.Image = imageResponse.Fqin
+	runtimeInfo.Launcher = req.GetTrainCode().GetLaunchCmd()
+	trainEntity.TrainResults.RuntimeInfo = runtimeInfo
 
 	// 将 req.GetRuntimeConfig().GetResourceGroups()这个map的value转换成[]*commonPb.ComputingQuotaItem
 	resourceGroups := make([]*commonpb.ComputingQuotaItem, 0, len(req.GetRuntimeConfig().GetResourceGroups()))
