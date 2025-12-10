@@ -550,6 +550,7 @@ func (m *RevisionMapper) ToAPIDeleteFailureItem(domainItem *domain.DeleteFailure
 	return &api.DeleteFailureItem{
 		ID:           domainItem.ID,
 		ErrorMessage: domainItem.ErrorMessage,
+		ErrorCode:    domainItem.ErrorCode,
 	}
 }
 

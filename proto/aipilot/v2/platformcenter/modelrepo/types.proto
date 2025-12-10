@@ -248,6 +248,7 @@ message UpdateModelInfo {
 message DeleteFailureItem {
   string id = 1; // 失败的ID（模型ID或版本ID）
   string error_message = 2; // 失败原因
+  string error_code = 3; // 错误码（如：MODEL_IN_USE, REVISION_IN_USE, PERMISSION_DENIED等）
 }
 
 // 模型单元（模型或版本的统一表示）

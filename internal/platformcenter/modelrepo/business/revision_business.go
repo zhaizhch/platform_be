@@ -13,6 +13,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/constants"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/infra/clients"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/mapper"
@@ -1203,7 +1204,7 @@ func (b *modelRevisionBusiness) DeleteModelRevision(ctx context.Context, id stri
 	// 第一步：获取模型版本信息
 	revision, getErr := b.revisionRepo.GetModelRevisionByID(ctx, b.db, &uuid)
 	if getErr != nil {
-		if stderrors.Is(getErr, gorm.ErrRecordNotFound) {
+		if stderrors.Is(getErr, domain.ErrEntityNotFound) {
 			return errors.NewRPCErrorf(codes.ModelRepoRevisionNotFound, "model revision not found")
 		}
 		return errors.NewRPCErrorf(
@@ -1216,7 +1217,7 @@ func (b *modelRevisionBusiness) DeleteModelRevision(ctx context.Context, id stri
 	// 第二步：获取模型信息
 	model, getModelErr := b.modelRepo.GetModelByID(ctx, b.db, &revision.ModelID)
 	if getModelErr != nil {
-		if stderrors.Is(getModelErr, gorm.ErrRecordNotFound) {
+		if stderrors.Is(getModelErr, domain.ErrEntityNotFound) {
 			return errors.NewRPCErrorf(codes.ModelRepoModelNotFound, "model not found")
 		}
 		return errors.NewRPCErrorf(
@@ -1521,7 +1522,7 @@ func (b *modelRevisionBusiness) deleteRevisionInTransaction(
 	// 1. 获取 revision 信息（用于检查是否有 source）
 	revision, getErr := b.revisionRepo.GetModelRevisionByID(ctx, tx, &revisionID)
 	if getErr != nil {
-		if stderrors.Is(getErr, gorm.ErrRecordNotFound) {
+		if stderrors.Is(getErr, domain.ErrEntityNotFound) {
 			// revision 不存在，可能已经被删除，记录日志但不报错
 			logger.Warnf("Revision not found when trying to delete: revisionID=%s", revisionID.String())
 			return nil
@@ -1659,6 +1660,7 @@ func (b *modelRevisionBusiness) BatchDeleteModelRevisions(
 				failures[i] = &api.DeleteFailureItem{
 					ID:           revisionID,
 					ErrorMessage: "revision is referenced by jobs and cannot be deleted",
+					ErrorCode:    constants.ErrorCodeRevisionInUse,
 				}
 			}
 			return &api.BatchDeleteModelRevisionsResponse{
@@ -1677,9 +1679,11 @@ func (b *modelRevisionBusiness) BatchDeleteModelRevisions(
 		// force=true 时跳过 in-use 检查
 		if err := b.DeleteModelRevision(ctx, revisionID, req.Force); err != nil {
 			allSuccess = false
+			errorCode := extractErrorCode(err)
 			failures = append(failures, &api.DeleteFailureItem{
 				ID:           revisionID,
 				ErrorMessage: err.Error(),
+				ErrorCode:    errorCode,
 			})
 		}
 	}

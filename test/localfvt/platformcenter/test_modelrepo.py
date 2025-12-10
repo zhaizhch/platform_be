@@ -1160,8 +1160,19 @@ class TestModelRepo:
                 print("✓ Batch delete models test passed (force=false)")
                 if hasattr(body, 'all_success'):
                     print(f"All success: {body.all_success}")
-                    if hasattr(body, 'failures'):
+                    if hasattr(body, 'failures') and body.failures:
                         print(f"Failures: {body.failures}")
+                        # 验证失败项包含 error_code，如果是 in-use 错误，应该是 MODEL_IN_USE
+                        for f in body.failures:
+                            assert hasattr(f, 'error_code'), f"failure missing error_code: {f}"
+                            if hasattr(f, 'error_message') and f.error_message:
+                                error_msg_lower = f.error_message.lower()
+                                if "referenced by jobs" in error_msg_lower or "in use" in error_msg_lower:
+                                    assert f.error_code == "MODEL_IN_USE", (
+                                        f"Expected error_code 'MODEL_IN_USE' for in-use error, "
+                                        f"but got '{f.error_code}' for failure: {f}"
+                                    )
+                                    print(f"  ✓ Verified error_code 'MODEL_IN_USE' for in-use failure: {f.id}")
                 elif hasattr(body, 'results'):
                     assert isinstance(body.results, list)
                     print("Batch delete operation completed successfully")
@@ -6586,6 +6597,15 @@ class TestModelRepo:
                             has_builtin_error = True
                             print(f"Found builtin error in failure details: {failure_msg}")
                             break
+                        
+                        # 验证 error_code 存在，如果是 builtin 相关错误，应该是 FAILED_PRECONDITION
+                        if hasattr(failure, 'error_code') and failure.error_code:
+                            if "builtin" in failure_msg.lower() or "cannot delete" in failure_msg.lower():
+                                assert failure.error_code == "FAILED_PRECONDITION", (
+                                    f"Expected error_code 'FAILED_PRECONDITION' for builtin model deletion error, "
+                                    f"but got '{failure.error_code}' for failure: {failure}"
+                                )
+                                print(f"  ✓ Verified error_code 'FAILED_PRECONDITION' for builtin model failure: {failure.id if hasattr(failure, 'id') else 'unknown'}")
                 
                 if not has_builtin_error:
                     print("⚠ Warning: Error message doesn't explicitly mention 'builtin', but deletion failed as expected")
@@ -6776,6 +6796,17 @@ class TestModelRepo:
                     if hasattr(body, 'failures') and body.failures:
                         print(f"  Failures: {[f.id for f in body.failures]}")
                         print("  Note: If any revision is in-use, all revisions should not be deleted")
+                        # 验证失败项包含 error_code，如果是 in-use 错误，应该是 REVISION_IN_USE
+                        for f in body.failures:
+                            assert hasattr(f, 'error_code'), f"failure missing error_code: {f}"
+                            if hasattr(f, 'error_message') and f.error_message:
+                                error_msg_lower = f.error_message.lower()
+                                if "referenced by jobs" in error_msg_lower or "in use" in error_msg_lower:
+                                    assert f.error_code == "REVISION_IN_USE", (
+                                        f"Expected error_code 'REVISION_IN_USE' for in-use error, "
+                                        f"but got '{f.error_code}' for failure: {f}"
+                                    )
+                                    print(f"  ✓ Verified error_code 'REVISION_IN_USE' for in-use failure: {f.id}")
                 else:
                     print("✓ Batch delete revisions completed")
             else:

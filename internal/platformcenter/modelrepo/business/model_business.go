@@ -13,6 +13,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/constants"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/infra/clients"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/mapper"
@@ -899,6 +900,7 @@ func (b *modelBusiness) BatchDeleteModels(
 				failures[i] = &api.DeleteFailureItem{
 					ID:           modelID,
 					ErrorMessage: "model is referenced by jobs and cannot be deleted",
+					ErrorCode:    constants.ErrorCodeModelInUse,
 				}
 			}
 			return &api.BatchDeleteModelsResponse{
@@ -918,9 +920,11 @@ func (b *modelBusiness) BatchDeleteModels(
 		for _, modelID := range req.ModelIDs {
 			// force=true 时跳过 in-use 检查
 			if deleteErr := b.deleteModelInTransaction(ctx, tx, modelID, req.Force); deleteErr != nil {
+				errorCode := extractErrorCode(deleteErr)
 				failures = append(failures, &api.DeleteFailureItem{
 					ID:           modelID,
 					ErrorMessage: deleteErr.Error(),
+					ErrorCode:    errorCode,
 				})
 			} else {
 				successfulModelIDs = append(successfulModelIDs, modelID)
