@@ -93,7 +93,6 @@ class TestTicketManagerCreate:
         print(f"ticket_detail: {ticket_detail}")
         assert ticket_detail.data_import_info.allowed_extensions[0] == "json"
 
-
         # 创建引用基础工单的新工单，并设置restart为true
         ref_ticket = {
             "title": "Data Import With Ref Ticket and Restart",
@@ -108,15 +107,19 @@ class TestTicketManagerCreate:
                 "category": "LLM_FT",
                 "format": "ALPACA_FT",
                 "path": "/test/data/import/with_ref",
-                "size": 2048000
-            }
+                "size": 2048000,
+            },
         }
 
-        status, _, res_body = client.post("/api/v2/tickets", body=ref_ticket, headers=headers)
+        status, _, res_body = client.post(
+            "/api/v2/tickets", body=ref_ticket, headers=headers
+        )
         assert status == 409, f"Expected status 409, got {status}: {res_body}"
 
         # 获取工单详情，验证返回的字段
-        status, _, ticket_detail = client.get(f"/api/v2/tickets/{base_ticket_id}", headers=headers)
+        status, _, ticket_detail = client.get(
+            f"/api/v2/tickets/{base_ticket_id}", headers=headers
+        )
         assert status == 200
         print(f"获取工单详情成功 - Status: {status}")
 
@@ -133,9 +136,10 @@ class TestTicketManagerCreate:
         print(f"  - organization_id: {ticket_detail.organization_id}")
         print(f"  - organization_name: {ticket_detail.organization_name}")
 
-
     @pytest.mark.smoke
-    def test_create_model_import_ticket_without_ticket_id(self, ctx, platform_auth_headers):
+    def test_create_model_import_ticket_without_ticket_id(
+        self, ctx, platform_auth_headers
+    ):
         """创建模型导入工单 - 不指定参考工单ID"""
         platformcenter = ctx.grpc_server("PlatformCenter")
         platformcenter.start()
@@ -152,21 +156,28 @@ class TestTicketManagerCreate:
                 "model_id": str(uuid.uuid4()),
                 "version_id": str(uuid.uuid4()),
                 "path": "/test/model/import/without_ref",
-                "size": 5120000
-            }
+                "size": 5120000,
+            },
         }
 
-        basic_auth_header = header.get_basic_auth_header("testuser-7","testuser-7")
-        headers = header.get_request_header(project="1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7",organization="f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6")
+        basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
+        headers = header.get_request_header(
+            project="1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7",
+            organization="f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6",
+        )
         headers.update(basic_auth_header)
 
-        status, _, res_body = client.post("/api/v2/tickets", body=model_import_ticket, headers=headers)
+        status, _, res_body = client.post(
+            "/api/v2/tickets", body=model_import_ticket, headers=headers
+        )
         assert status == 200
         assert res_body.id is not None
         print(f"创建模型导入工单成功（无参考工单） - ID: {res_body.id}")
 
     @pytest.mark.smoke
-    def test_create_duplicate_non_final_data_import_ticket(self, ctx, platform_auth_headers):
+    def test_create_duplicate_non_final_data_import_ticket(
+        self, ctx, platform_auth_headers
+    ):
         """测试重复创建非终态版本的数据导入工单 - 应该失败"""
         platformcenter = ctx.grpc_server("PlatformCenter")
         platformcenter.start()
@@ -189,15 +200,20 @@ class TestTicketManagerCreate:
                 "category": "LLM_FT",
                 "format": "ALPACA_FT",
                 "path": "/test/data/duplicate/first",
-                "size": 1024000
-            }
+                "size": 1024000,
+            },
         }
 
-        basic_auth_header = header.get_basic_auth_header("testuser-7","testuser-7")
-        headers = header.get_request_header(project="1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7",organization="f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6")
+        basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
+        headers = header.get_request_header(
+            project="1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7",
+            organization="f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6",
+        )
         headers.update(basic_auth_header)
 
-        status, _, first_res = client.post("/api/v2/tickets", body=first_ticket, headers=headers)
+        status, _, first_res = client.post(
+            "/api/v2/tickets", body=first_ticket, headers=headers
+        )
         assert status == 200
         first_ticket_id = first_res.id
         print(f"第一个工单创建成功 - ID: {first_ticket_id}")
@@ -214,18 +230,133 @@ class TestTicketManagerCreate:
                 "category": "LLM_FT",
                 "format": "ALPACA_FT",
                 "path": "/test/data/duplicate/second",
-                "size": 2048000
-            }
+                "size": 2048000,
+            },
         }
 
-        status, _, duplicate_res = client.post("/api/v2/tickets", body=duplicate_ticket, headers=headers)
+        status, _, duplicate_res = client.post(
+            "/api/v2/tickets", body=duplicate_ticket, headers=headers
+        )
         # 应该返回错误状态码，表示不能重复创建非终态版本的工单
         assert status == 409
         print(f"重复创建工单正确被拒绝 - Status: {status}, Response: {duplicate_res}")
 
+    @pytest.mark.smoke
+    def test_fix_bug1(self, ctx, platform_auth_headers):
+        """创建数据导入工单 - 不指定参考工单ID"""
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        iam = ctx.grpc_server("QuotaManagerServer")
+        iam.start()
+
+        client = platformcenter.client(endpoint="restful")
+
+        basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
+        headers = header.get_request_header(
+            project="1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7",
+            organization="f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6",
+        )
+        headers.update(basic_auth_header)
+
+        # 创建数据集
+        create_dataset_request = {
+            "dataset": {
+                "name": "TestDataset",
+                "source_name": "test_source",
+                "description": "This is a test dataset",
+                "category": "LLM_FT",
+                "format": "ALPACA_FT",
+                "purpose": "TRAINING",
+                "tags": {"environment": "test", "project": "dataset_test"},
+            },
+            "version": {
+                "name": "v1.0_bugfix",
+                "description": "Initial version",
+                "import_method": "UPLOAD",
+                "size": 1024,
+            },
+        }
+        status, _, res_body = client.post(
+            "/api/v2/datasets", body=create_dataset_request, headers=headers
+        )
+
+        # 验证创建成功
+        assert status == 200
+        print(f"创建数据集成功: {res_body}")
+        datasetID = res_body.id
+        versionID = res_body.version_id
+
+        # 创建数据导入工单，不指定ticket_id
+        data_import_ticket = {
+            "title": "Data Import Without Ref Ticket",
+            "description": "Test data import ticket creation without reference ticket ID",
+            "type": "DATA_IMPORT",
+            "comment": "数据导入工单测试 - 无参考工单",
+            "data_import_info": {
+                "dataset_id": datasetID,
+                "version_id": versionID,
+                "category": "LLM_FT",
+                "format": "ALPACA_FT",
+                "path": "/test/data/import/without_ref",
+                "size": 1024000,
+            },
+        }
+
+        status, _, res_body = client.post(
+            "/api/v2/tickets", body=data_import_ticket, headers=headers
+        )
+        assert status == 200
+        assert res_body.id is not None
+        print(f"创建数据导入工单成功（无参考工单） - ID: {res_body.id}")
+        ticket_id = res_body.id
+
+        # 创建一个管理员用户
+        create_user_body = {
+            "user_name": "testuser-11",
+            "display_name": "TestUser11",
+            "password": "VGVzdDExIQ==",
+            "email": "testuser-11@test.com",
+            "role_ids": [1],  # 管理员角色ID
+            "phone": "",
+        }
+        header_admin = platform_auth_headers["admin"]
+        header_admin["In-Management-Mode"] = True
+        status, _, res_body = client.post(
+            "/api/v2/iam/users",
+            body=create_user_body,
+            headers=header_admin,
+        )
+        print(f"创建用户响应: {res_body}")
+        assert status == 200
+        user_id_11 = res_body.user_id
+        print(f"创建用户成功，用户ID：{user_id_11}")
+
+        header_new_admin = header.get_basic_auth_header("testuser-11", "Test11!")
+        header_new_admin["In-Management-Mode"] = "true"
+        # 查看平台所有用户
+        status, _, users_list = client.get(
+            "/api/v2/iam/users", headers=header_new_admin
+        )
+        print(f"获取用户列表成功1: {users_list}")
+        assert status == 200
+
+
+
+        # 查看工单详情
+        status, _, ticket_detail = client.get(
+            f"/api/v2/tickets/{ticket_id}", headers=header_new_admin
+        )
+        print(f"获取工单详情成功: {ticket_detail}")
+        assert status == 200
+        assert ticket_detail.data_import_info.dataset_name == "TestDataset"
+        assert ticket_detail.data_import_info.version_name == "v1.0_bugfix"
+
+
 
 class TestTicketManagerList:
     """工单管理列表功能测试用例,普通用户视角"""
+
     @pytest.mark.smoke
     def test_list_tickets(self, ctx, platform_auth_headers):
         """测试列出所有工单"""
@@ -235,8 +366,8 @@ class TestTicketManagerList:
         client = platformcenter.client(endpoint="restful")
 
         # 先创建一些测试工单
-        project_id="1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
-        org_id="f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
+        project_id = "1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
+        org_id = "f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
 
         # 创建数据导入工单
         data_import_ticket = {
@@ -250,8 +381,8 @@ class TestTicketManagerList:
                 "category": "LLM_FT",
                 "format": "ALPACA_FT",
                 "path": "/test/data/import/list_test",
-                "size": 1024000
-            }
+                "size": 1024000,
+            },
         }
 
         basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
@@ -259,7 +390,9 @@ class TestTicketManagerList:
         headers.update(basic_auth_header)
 
         # 创建第一个工单
-        status1, _, res_body1 = client.post("/api/v2/tickets", body=data_import_ticket, headers=headers)
+        status1, _, res_body1 = client.post(
+            "/api/v2/tickets", body=data_import_ticket, headers=headers
+        )
         assert status1 == 200
         assert res_body1.id is not None
 
@@ -272,12 +405,14 @@ class TestTicketManagerList:
             "model_import_info": {
                 "model_id": str(uuid.uuid4()),
                 "version_id": str(uuid.uuid4()),
-                "path": "/test/model/import/list_test"
-            }
+                "path": "/test/model/import/list_test",
+            },
         }
 
         # 创建第二个工单
-        status2, _, res_body2 = client.post("/api/v2/tickets", body=model_import_ticket, headers=headers)
+        status2, _, res_body2 = client.post(
+            "/api/v2/tickets", body=model_import_ticket, headers=headers
+        )
         assert status2 == 200
         assert res_body2.id is not None
 
@@ -295,25 +430,47 @@ class TestTicketManagerList:
         for ticket in res_body.tickets:
             assert ticket.project_id, f"Ticket {ticket.id} should have project_id"
             assert ticket.project_name, f"Ticket {ticket.id} should have project_name"
-            assert ticket.organization_id, f"Ticket {ticket.id} should have organization_id"
-            assert ticket.organization_name, f"Ticket {ticket.id} should have organization_name"
+            assert (
+                ticket.organization_id
+            ), f"Ticket {ticket.id} should have organization_id"
+            assert (
+                ticket.organization_name
+            ), f"Ticket {ticket.id} should have organization_name"
 
             # Verify extra info based on ticket type
             if ticket.type == 1:  # DATA_IMPORT type
-                assert ticket.HasField('data_import_info'), f"DATA_IMPORT ticket {ticket.id} should have data_import_info"
-                assert ticket.data_import_info.dataset_id, f"DATA_IMPORT ticket {ticket.id} should have dataset_id"
-                assert ticket.data_import_info.version_id, f"DATA_IMPORT ticket {ticket.id} should have version_id"
-                print(f"Ticket {ticket.id}: dataset_id={ticket.data_import_info.dataset_id}, version_id={ticket.data_import_info.version_id}")
+                assert ticket.HasField(
+                    "data_import_info"
+                ), f"DATA_IMPORT ticket {ticket.id} should have data_import_info"
+                assert (
+                    ticket.data_import_info.dataset_id
+                ), f"DATA_IMPORT ticket {ticket.id} should have dataset_id"
+                assert (
+                    ticket.data_import_info.version_id
+                ), f"DATA_IMPORT ticket {ticket.id} should have version_id"
+                print(
+                    f"Ticket {ticket.id}: dataset_id={ticket.data_import_info.dataset_id}, version_id={ticket.data_import_info.version_id}"
+                )
             elif ticket.type == 2:  # MODEL_IMPORT type
-                assert ticket.HasField('model_import_info'), f"MODEL_IMPORT ticket {ticket.id} should have model_import_info"
-                assert ticket.model_import_info.model_id, f"MODEL_IMPORT ticket {ticket.id} should have model_id"
-                assert ticket.model_import_info.version_id, f"MODEL_IMPORT ticket {ticket.id} should have version_id"
-                print(f"Ticket {ticket.id}: model_id={ticket.model_import_info.model_id}, version_id={ticket.model_import_info.version_id}")
+                assert ticket.HasField(
+                    "model_import_info"
+                ), f"MODEL_IMPORT ticket {ticket.id} should have model_import_info"
+                assert (
+                    ticket.model_import_info.model_id
+                ), f"MODEL_IMPORT ticket {ticket.id} should have model_id"
+                assert (
+                    ticket.model_import_info.version_id
+                ), f"MODEL_IMPORT ticket {ticket.id} should have version_id"
+                print(
+                    f"Ticket {ticket.id}: model_id={ticket.model_import_info.model_id}, version_id={ticket.model_import_info.version_id}"
+                )
 
         """测试按类型过滤工单"""
 
         # 查询数据导入类型的工单
-        status, _, res_body = client.get("/api/v2/tickets?type=DATA_IMPORT", headers=headers)
+        status, _, res_body = client.get(
+            "/api/v2/tickets?type=DATA_IMPORT", headers=headers
+        )
         assert status == 200
         assert res_body.tickets is not None
         # 验证返回的工单都是DATA_IMPORT类型
@@ -322,7 +479,9 @@ class TestTicketManagerList:
         print(f"查询到 {len(res_body.tickets)} 个数据导入类型工单")
 
         # 查询模型导入类型的工单
-        status, _, res_body = client.get("/api/v2/tickets?type=MODEL_IMPORT", headers=headers)
+        status, _, res_body = client.get(
+            "/api/v2/tickets?type=MODEL_IMPORT", headers=headers
+        )
         assert status == 200
         assert res_body.tickets is not None
         # 验证返回的工单都是MODEL_IMPORT类型
@@ -331,7 +490,9 @@ class TestTicketManagerList:
         print(f"查询到 {len(res_body.tickets)} 个模型导入类型工单")
 
         # 查询待处理状态的工单
-        status, _, res_body = client.get("/api/v2/tickets?status=TO_BE_PROCESSED", headers=headers)
+        status, _, res_body = client.get(
+            "/api/v2/tickets?status=TO_BE_PROCESSED", headers=headers
+        )
         assert status == 200
         assert res_body.tickets is not None
         # 验证返回的工单都是TO_BE_PROCESSED状态
@@ -357,8 +518,8 @@ class TestTicketManagerList:
         client = platformcenter.client(endpoint="restful")
 
         # 先创建测试数据
-        project_id="1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
-        org_id="f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
+        project_id = "1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
+        org_id = "f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
 
         # 创建多个工单用于分页测试
         basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
@@ -378,18 +539,22 @@ class TestTicketManagerList:
                     "category": "LLM_FT",
                     "format": "ALPACA_FT",
                     "path": f"/test/data/import/pagination_test_{i+1}",
-                    "size": 1024000 * (i+1)
-                }
+                    "size": 1024000 * (i + 1),
+                },
             }
 
-            status, _, res_body = client.post("/api/v2/tickets", body=ticket_data, headers=headers)
+            status, _, res_body = client.post(
+                "/api/v2/tickets", body=ticket_data, headers=headers
+            )
             assert status == 200
             assert res_body.id is not None
             ticket_ids.append(res_body.id)
             print(f"创建工单成功 - ID: {res_body.id}")
 
         # 查询第一页，每页2个工单
-        status, _, res_body = client.get("/api/v2/tickets?paging.page=1&paging.page_size=2", headers=headers)
+        status, _, res_body = client.get(
+            "/api/v2/tickets?paging.page=1&paging.page_size=2", headers=headers
+        )
         assert status == 200
         assert res_body.tickets is not None
         assert len(res_body.tickets) <= 2
@@ -399,7 +564,9 @@ class TestTicketManagerList:
         print(f"第一页查询到 {len(res_body.tickets)} 个工单")
 
         # 查询第二页
-        status, _, res_body = client.get("/api/v2/tickets?paging.page=2&paging.page_size=2", headers=headers)
+        status, _, res_body = client.get(
+            "/api/v2/tickets?paging.page=2&paging.page_size=2", headers=headers
+        )
         assert status == 200
         assert res_body.tickets is not None
         assert len(res_body.tickets) <= 2
@@ -421,7 +588,9 @@ class TestTicketManagerList:
 
         # 创建属于指定组织的工单
         basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
-        headers = header.get_request_header(project=pro_id, organization="f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6")
+        headers = header.get_request_header(
+            project=pro_id, organization="f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
+        )
         headers.update(basic_auth_header)
 
         ticket_data = {
@@ -435,11 +604,13 @@ class TestTicketManagerList:
                 "category": "LLM_FT",
                 "format": "ALPACA_FT",
                 "path": "/test/data/import/org_test",
-                "size": 1024000
-            }
+                "size": 1024000,
+            },
         }
 
-        status, _, res_body = client.post("/api/v2/tickets", body=ticket_data, headers=headers)
+        status, _, res_body = client.post(
+            "/api/v2/tickets", body=ticket_data, headers=headers
+        )
         assert status == 200
         assert res_body.id is not None
 
@@ -461,8 +632,8 @@ class TestTicketManagerList:
         client = platformcenter.client(endpoint="restful")
 
         # 先创建测试数据
-        project_id="1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
-        org_id="f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
+        project_id = "1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
+        org_id = "f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
 
         # 创建数据导入类型且为待处理状态的工单
         basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
@@ -480,16 +651,20 @@ class TestTicketManagerList:
                 "category": "LLM_FT",
                 "format": "ALPACA_FT",
                 "path": "/test/data/import/combined_filter_test",
-                "size": 1024000
-            }
+                "size": 1024000,
+            },
         }
 
-        status, _, res_body = client.post("/api/v2/tickets", body=ticket_data, headers=headers)
+        status, _, res_body = client.post(
+            "/api/v2/tickets", body=ticket_data, headers=headers
+        )
         assert status == 200
         assert res_body.id is not None
 
         # 组合条件：数据导入类型 + 待处理状态
-        status, _, res_body = client.get("/api/v2/tickets?type=DATA_IMPORT&status=TO_BE_PROCESSED", headers=headers)
+        status, _, res_body = client.get(
+            "/api/v2/tickets?type=DATA_IMPORT&status=TO_BE_PROCESSED", headers=headers
+        )
         assert status == 200
         assert res_body.tickets is not None
         # 验证返回的工单都是数据导入类型且为待处理状态
@@ -564,8 +739,8 @@ class TestTicketManagerGetByID:
         platformcenter.start()
 
         client = platformcenter.client(endpoint="restful")
-        project_id="1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
-        org_id="f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
+        project_id = "1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
+        org_id = "f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
 
         # 准备请求头
         auth_headers = platform_auth_headers["testuser-7"]
@@ -591,17 +766,21 @@ class TestTicketManagerGetByID:
                 "category": "LLM_FT",
                 "format": "ALPACA_FT",
                 "path": "/test/data/import/get_by_id_test",
-                "size": 1024000
-            }
+                "size": 1024000,
+            },
         }
 
-        status, _, res_body = client.post("/api/v2/tickets", body=test_ticket, headers=headers)
+        status, _, res_body = client.post(
+            "/api/v2/tickets", body=test_ticket, headers=headers
+        )
         assert status == 200
         ticket_id = res_body.id
         print(f"创建测试工单成功 - ID: {ticket_id}")
 
         # 2. 测试正常获取工单详情
-        status, _, res_body = client.get(f"/api/v2/tickets/{ticket_id}", headers=headers)
+        status, _, res_body = client.get(
+            f"/api/v2/tickets/{ticket_id}", headers=headers
+        )
         assert status == 200
         assert res_body.id == ticket_id
         assert res_body.title == "Test Ticket for GetByID"
@@ -609,17 +788,23 @@ class TestTicketManagerGetByID:
         assert res_body.status == "TO_BE_PROCESSED"
         assert res_body.data_import_info is not None
         assert res_body.activity_logs is not None
-        print(f"成功获取工单详情: {res_body.title}, 活动日志数: {len(res_body.activity_logs)}")
+        print(
+            f"成功获取工单详情: {res_body.title}, 活动日志数: {len(res_body.activity_logs)}"
+        )
 
         # 3. 测试获取不存在的工单ID（应该返回404）
         fake_ticket_id = str(uuid.uuid4())
-        status, _, res_body = client.get(f"/api/v2/tickets/{fake_ticket_id}", headers=headers)
+        status, _, res_body = client.get(
+            f"/api/v2/tickets/{fake_ticket_id}", headers=headers
+        )
         assert status == 404
         print(f"获取不存在工单正确返回404错误: {status}")
 
         # 4. 测试无效的工单ID格式（应该返回400）
         invalid_ticket_id = "invalid-uuid-format"
-        status, _, res_body = client.get(f"/api/v2/tickets/{invalid_ticket_id}", headers=headers)
+        status, _, res_body = client.get(
+            f"/api/v2/tickets/{invalid_ticket_id}", headers=headers
+        )
         assert status == 400
         print(f"无效工单ID格式正确返回400错误: {status}")
 
@@ -636,8 +821,8 @@ class TestTicketManagerUpdate:
         platformcenter.start()
 
         client = platformcenter.client(endpoint="restful")
-        project_id="1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
-        org_id="f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
+        project_id = "1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
+        org_id = "f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
 
         auth_headers = platform_auth_headers["testuser-7"]
         headers = {
@@ -659,28 +844,34 @@ class TestTicketManagerUpdate:
                 "category": "LLM_FT",
                 "format": "ALPACA_FT",
                 "path": "/test/data/import/update_test",
-                "size": 1024000
-            }
+                "size": 1024000,
+            },
         }
 
-        status, _, res_body = client.post("/api/v2/tickets", body=test_ticket, headers=headers)
+        status, _, res_body = client.post(
+            "/api/v2/tickets", body=test_ticket, headers=headers
+        )
         assert status == 200
         ticket_id = res_body.id
         print(f"创建测试工单成功 - ID: {ticket_id}")
 
         # 更新不存在的工单
         fake_id = str(uuid.uuid4())
-        status, _, _ = client.put(f"/api/v2/tickets/{fake_id}",
-                                 body={"action": "ACCEPT", "comment": "测试"},
-                                 headers=headers)
+        status, _, _ = client.put(
+            f"/api/v2/tickets/{fake_id}",
+            body={"action": "ACCEPT", "comment": "测试"},
+            headers=headers,
+        )
         assert status == 404
         print("更新不存在工单正确返回404错误")
 
         # 无效动作
 
-        status, _, _ = client.put(f"/api/v2/tickets/{ticket_id}",
-                                 body={"action": "INVALID_ACTION"},
-                                 headers=headers)
+        status, _, _ = client.put(
+            f"/api/v2/tickets/{ticket_id}",
+            body={"action": "INVALID_ACTION"},
+            headers=headers,
+        )
         assert status == 400
         print("无效动作正确返回400错误")
 
@@ -694,8 +885,8 @@ class TestTicketManagerUpdate:
         quotamanager.start()
 
         client = platformcenter.client(endpoint="restful")
-        project_id="1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
-        org_id="f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
+        project_id = "1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
+        org_id = "f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
 
         # 普通用户头信息
         user_headers = platform_auth_headers["testuser-7"]
@@ -725,24 +916,21 @@ class TestTicketManagerUpdate:
                 "category": "LLM_FT",
                 "format": "ALPACA_FT",
                 "purpose": "TRAINING",
-                "tags": {
-                    "environment": "test",
-                    "project": "manual_upload_test"
-                }
+                "tags": {"environment": "test", "project": "manual_upload_test"},
             },
             "version": {
                 "name": "v1.0",
                 "description": "Initial version with MANUAL_UPLOAD",
                 "import_method": "MANUAL_UPLOAD",
                 "size": 2048000,
-                "comment": "Manual upload test comment"
-            }
+                "comment": "Manual upload test comment",
+            },
         }
 
         # 创建数据集
-        status, _, res_body = client.post("/api/v2/datasets",
-                                        body=create_dataset_request,
-                                        headers=headers)
+        status, _, res_body = client.post(
+            "/api/v2/datasets", body=create_dataset_request, headers=headers
+        )
 
         # 验证创建成功
         assert status == 200
@@ -752,18 +940,17 @@ class TestTicketManagerUpdate:
         print(f"创建 MANUAL_UPLOAD 数据集成功: {res_body}")
 
         # 2. 用户撤销操作 (CANCEL)
-        cancel_body = {
-            "action": "CANCEL",
-            "comment": "用户撤销工单"
-        }
-        status, _, cancel_res = client.put(f"/api/v2/tickets/{ticket_id}",
-                                          body=cancel_body,
-                                          headers=headers)
+        cancel_body = {"action": "CANCEL", "comment": "用户撤销工单"}
+        status, _, cancel_res = client.put(
+            f"/api/v2/tickets/{ticket_id}", body=cancel_body, headers=headers
+        )
         assert status == 200
         print(f"用户撤销操作成功: {cancel_res}")
 
         # 3. 验证工单状态已更新为CANCELED
-        status, _, ticket_res = client.get(f"/api/v2/tickets/{ticket_id}", headers=headers)
+        status, _, ticket_res = client.get(
+            f"/api/v2/tickets/{ticket_id}", headers=headers
+        )
         assert status == 200
         assert ticket_res.status == "CANCELED"
         print(f"工单状态已更新为CANCELED: {ticket_res.status}")
@@ -777,24 +964,21 @@ class TestTicketManagerUpdate:
                 "category": "LLM_FT",
                 "format": "ALPACA_FT",
                 "purpose": "TRAINING",
-                "tags": {
-                    "environment": "test",
-                    "project": "manual_upload_test"
-                }
+                "tags": {"environment": "test", "project": "manual_upload_test"},
             },
             "version": {
                 "name": "v2.0",
                 "description": "Initial version with MANUAL_UPLOAD",
                 "import_method": "MANUAL_UPLOAD",
                 "size": 2048000,
-                "comment": "Manual upload test comment"
-            }
+                "comment": "Manual upload test comment",
+            },
         }
 
         # 创建数据集
-        status, _, res_body = client.post("/api/v2/datasets",
-                                        body=create_dataset_request,
-                                        headers=headers)
+        status, _, res_body = client.post(
+            "/api/v2/datasets", body=create_dataset_request, headers=headers
+        )
 
         # 验证创建成功
         assert status == 200
@@ -805,23 +989,21 @@ class TestTicketManagerUpdate:
 
         # 5. 管理员接单并完成，使工单进入TO_BE_ACCEPTED状态
         # 管理员接单
-        accept_body = {
-            "action": "ACCEPT",
-            "comment": "管理员接单"
-        }
-        status, _, accept_res = client.put(f"/api/v2/tickets/{acceptance_ticket_id}",
-                                          body=accept_body,
-                                          headers=admin_request_headers)
+        accept_body = {"action": "ACCEPT", "comment": "管理员接单"}
+        status, _, accept_res = client.put(
+            f"/api/v2/tickets/{acceptance_ticket_id}",
+            body=accept_body,
+            headers=admin_request_headers,
+        )
         assert status == 200
 
         # 管理员完成
-        complete_body = {
-            "action": "COMPLETE",
-            "comment": "管理员完成处理"
-        }
-        status, _, complete_res = client.put(f"/api/v2/tickets/{acceptance_ticket_id}",
-                                            body=complete_body,
-                                            headers=admin_request_headers)
+        complete_body = {"action": "COMPLETE", "comment": "管理员完成处理"}
+        status, _, complete_res = client.put(
+            f"/api/v2/tickets/{acceptance_ticket_id}",
+            body=complete_body,
+            headers=admin_request_headers,
+        )
         assert status == 200
 
     @pytest.mark.smoke
@@ -849,7 +1031,9 @@ class TestTicketManagerUpdate:
         ticket_id_2 = "3dda2717-4ca1-4ac5-89aa-ff14900ece69"
 
         # 1. 获取第一个工单详情，确认状态为TO_BE_ACCEPTED
-        status, _, ticket1_detail = client.get(f"/api/v2/tickets/{ticket_id_1}", headers=user_auth_headers)
+        status, _, ticket1_detail = client.get(
+            f"/api/v2/tickets/{ticket_id_1}", headers=user_auth_headers
+        )
         assert status == 200
         assert ticket1_detail.status == "TO_BE_ACCEPTED"
         assert ticket1_detail.type == "DATA_IMPORT"
@@ -865,26 +1049,33 @@ class TestTicketManagerUpdate:
         assert ticket1_detail.data_import_info.allowed_extensions is not None
         assert len(ticket1_detail.data_import_info.allowed_extensions) > 0
 
-        print(f"工单1详情 - ID: {ticket_id_1}, 状态: {ticket1_detail.status}, 标题: {ticket1_detail.title}")
+        print(
+            f"工单1详情 - ID: {ticket_id_1}, 状态: {ticket1_detail.status}, 标题: {ticket1_detail.title}"
+        )
         print(f"  数据集名称: {ticket1_detail.data_import_info.dataset_name}")
         print(f"  版本名称: {ticket1_detail.data_import_info.version_name}")
         print(f"  推荐命令: {ticket1_detail.data_import_info.recommend_command}")
-        print(f"  允许的文件扩展名: {ticket1_detail.data_import_info.allowed_extensions}")
+        print(
+            f"  允许的文件扩展名: {ticket1_detail.data_import_info.allowed_extensions}"
+        )
 
         # 2. 执行验收通过操作 (ACCEPTANCE_PASS)
         acceptance_pass_body_1 = {
             "action": "ACCEPTANCE_PASS",
-            "comment": "数据集导入验收通过-v3.0.0"
+            "comment": "数据集导入验收通过-v3.0.0",
         }
-        status, _, pass_res_1 = client.put(f"/api/v2/tickets/{ticket_id_1}",
-                                           body=acceptance_pass_body_1,
-                                           headers=user_auth_headers)
+        status, _, pass_res_1 = client.put(
+            f"/api/v2/tickets/{ticket_id_1}",
+            body=acceptance_pass_body_1,
+            headers=user_auth_headers,
+        )
         assert status == 400
         print(f"工单1验收通过失败，状态不符合要求 - ID: {ticket_id_1}")
 
-
         # 3. 获取第二个工单详情
-        status, _, ticket2_detail = client.get(f"/api/v2/tickets/{ticket_id_2}", headers=user_auth_headers)
+        status, _, ticket2_detail = client.get(
+            f"/api/v2/tickets/{ticket_id_2}", headers=user_auth_headers
+        )
         assert status == 200
         assert ticket2_detail.status == "TO_BE_ACCEPTED"
         assert ticket2_detail.type == "DATA_IMPORT"
@@ -900,25 +1091,33 @@ class TestTicketManagerUpdate:
         assert ticket2_detail.data_import_info.allowed_extensions is not None
         assert len(ticket2_detail.data_import_info.allowed_extensions) > 0
 
-        print(f"工单2详情 - ID: {ticket_id_2}, 状态: {ticket2_detail.status}, 标题: {ticket2_detail.title}")
+        print(
+            f"工单2详情 - ID: {ticket_id_2}, 状态: {ticket2_detail.status}, 标题: {ticket2_detail.title}"
+        )
         print(f"  数据集名称: {ticket2_detail.data_import_info.dataset_name}")
         print(f"  版本名称: {ticket2_detail.data_import_info.version_name}")
         print(f"  推荐命令: {ticket2_detail.data_import_info.recommend_command}")
-        print(f"  允许的文件扩展名: {ticket2_detail.data_import_info.allowed_extensions}")
+        print(
+            f"  允许的文件扩展名: {ticket2_detail.data_import_info.allowed_extensions}"
+        )
 
         # 5. 执行第二个工单的验收通过操作
         acceptance_pass_body_2 = {
             "action": "ACCEPTANCE_PASS",
-            "comment": "数据集导入验收通过-v3.1.0"
+            "comment": "数据集导入验收通过-v3.1.0",
         }
-        status, _, pass_res_2 = client.put(f"/api/v2/tickets/{ticket_id_2}",
-                                           body=acceptance_pass_body_2,
-                                           headers=user_auth_headers)
+        status, _, pass_res_2 = client.put(
+            f"/api/v2/tickets/{ticket_id_2}",
+            body=acceptance_pass_body_2,
+            headers=user_auth_headers,
+        )
         assert status == 200
         print(f"工单2验收通过成功 - ID: {ticket_id_2}")
 
         # 6. 验证第二个工单状态变更为CLOSE
-        status, _, updated_ticket2 = client.get(f"/api/v2/tickets/{ticket_id_2}", headers=user_auth_headers)
+        status, _, updated_ticket2 = client.get(
+            f"/api/v2/tickets/{ticket_id_2}", headers=user_auth_headers
+        )
         assert status == 200
         assert updated_ticket2.status == "CLOSE"
         print(f"工单2状态已更新为: {updated_ticket2.status}")
@@ -927,7 +1126,14 @@ class TestTicketManagerUpdate:
         assert len(updated_ticket2.activity_logs) > 0
 
         # 查找验收通过的日志记录
-        acceptance_log_2 = next((log for log in updated_ticket2.activity_logs if log.action == "ACCEPTANCE_PASS"), None)
+        acceptance_log_2 = next(
+            (
+                log
+                for log in updated_ticket2.activity_logs
+                if log.action == "ACCEPTANCE_PASS"
+            ),
+            None,
+        )
 
         assert acceptance_log_2 is not None
         assert acceptance_log_2.new_status == "CLOSE"
@@ -946,8 +1152,8 @@ class TestTicketManagerStats:
         platformcenter.start()
 
         client = platformcenter.client(endpoint="restful")
-        project_id="1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
-        org_id="f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
+        project_id = "1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
+        org_id = "f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
 
         auth_headers = {
             **platform_auth_headers["testuser-7"],
@@ -969,11 +1175,13 @@ class TestTicketManagerStats:
                 "category": "LLM_FT",
                 "format": "ALPACA_FT",
                 "path": "/test/data/import/stats_test",
-                "size": 1024000
-            }
+                "size": 1024000,
+            },
         }
 
-        status, _, res_body = client.post("/api/v2/tickets", body=data_ticket, headers=auth_headers)
+        status, _, res_body = client.post(
+            "/api/v2/tickets", body=data_ticket, headers=auth_headers
+        )
         assert status == 200
         data_ticket_id = res_body.id
         print(f"创建数据导入工单成功 - ID: {data_ticket_id}")
@@ -988,11 +1196,13 @@ class TestTicketManagerStats:
                 "model_id": str(uuid.uuid4()),
                 "version_id": str(uuid.uuid4()),
                 "path": "/test/model/import/stats_test",
-                "size": 5120000
-            }
+                "size": 5120000,
+            },
         }
 
-        status, _, res_body = client.post("/api/v2/tickets", body=model_ticket, headers=auth_headers)
+        status, _, res_body = client.post(
+            "/api/v2/tickets", body=model_ticket, headers=auth_headers
+        )
         assert status == 200
         model_ticket_id = res_body.id
         print(f"创建模型导入工单成功 - ID: {model_ticket_id}")
@@ -1014,13 +1224,19 @@ class TestTicketManagerStats:
         assert int(stats_res.by_type.MODEL_IMPORT) >= 1
 
         # 验证按状态统计 (根据需求应该有三类状态: NEW, INTERMEDIATE, FINAL)
-        assert int(stats_res.by_status.NEW) >= 2  # 我们创建的两个工单都是TO_BE_PROCESSED状态
+        assert (
+            int(stats_res.by_status.NEW) >= 2
+        )  # 我们创建的两个工单都是TO_BE_PROCESSED状态
         # 新创建的工单不会处于中间状态或终态，所以这些值可能为0
 
-        print(f"工单统计结果 - 总数: {stats_res.total}, 按类型: {stats_res.by_type}, 按状态: {stats_res.by_status}")
+        print(
+            f"工单统计结果 - 总数: {stats_res.total}, 按类型: {stats_res.by_type}, 按状态: {stats_res.by_status}"
+        )
 
     @pytest.mark.smoke
-    def test_create_model_import_ticket_with_ticket_id(self, ctx, platform_auth_headers):
+    def test_create_model_import_ticket_with_ticket_id(
+        self, ctx, platform_auth_headers
+    ):
         """创建模型导入工单 - 指定参考工单ID和restart标记"""
         platformcenter = ctx.grpc_server("PlatformCenter")
         platformcenter.start()
@@ -1030,8 +1246,11 @@ class TestTicketManagerStats:
 
         client = platformcenter.client(endpoint="restful")
 
-        basic_auth_header = header.get_basic_auth_header("testuser-7","testuser-7")
-        headers = header.get_request_header(project="1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7",organization="f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6")
+        basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
+        headers = header.get_request_header(
+            project="1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7",
+            organization="f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6",
+        )
         headers.update(basic_auth_header)
 
         print("\n=== Step 1: Create Manual Upload Model ===")
@@ -1044,10 +1263,7 @@ class TestTicketManagerStats:
                 "frameworks": ["pytorch"],
                 "description": "测试场景1：创建模型时创建工单",
                 "readme": "# 测试模型",
-                "specs": {
-                    "max_context_length": 4096,
-                    "model_family": "DEEPSEEK"
-                }
+                "specs": {"max_context_length": 4096, "model_family": "DEEPSEEK"},
             },
             "revision_info": {
                 "name": "v1.0",
@@ -1055,14 +1271,12 @@ class TestTicketManagerStats:
                 "import_method": "MANUAL_UPLOAD",
                 "readme": "# 版本说明",
                 "upload_estimated_size": 1073741824,  # 1GB
-                "upload_model_id": "test-org/test-model-1"
-            }
+                "upload_model_id": "test-org/test-model-1",
+            },
         }
 
         status, _, body = client.post(
-            "/api/v2/models",
-            body=manual_upload_request_body,
-            headers=headers
+            "/api/v2/models", body=manual_upload_request_body, headers=headers
         )
 
         print(f"Create Model Status: {status}")
@@ -1070,7 +1284,10 @@ class TestTicketManagerStats:
 
         # 步骤2: 验证创建模型的返回值
         print("\n=== Step 2: Verify Create Model Response ===")
-        assert status in [200, 201], f"Expected 200 or 201, got {status}. Response: {body}"
+        assert status in [
+            200,
+            201,
+        ], f"Expected 200 or 201, got {status}. Response: {body}"
 
         # 获取模型ID、版本ID和工单ID
         model_id_1 = getattr(body, "model_id", None)
@@ -1078,7 +1295,6 @@ class TestTicketManagerStats:
         ticket_id_1 = getattr(body, "ticket_id", None)
         base_ticket_id = ticket_id_1
         print(f"创建基础模型工单成功 - ID: {ticket_id_1}")
-
 
         project_id = "1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
         org_id = "f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
@@ -1097,29 +1313,31 @@ class TestTicketManagerStats:
             "Content-Type": "application/json",
             "Organization-ID": org_id,
             "Project-ID": project_id,
-            "In-Management-Mode": "true"
+            "In-Management-Mode": "true",
         }
 
         # 2. Admin Accept
-        accept_body = {
-            "action": "ACCEPT",
-            "comment": "Admin accepting ticket"
-        }
-        status, _, _ = client.put(f"/api/v2/tickets/{base_ticket_id}", body=accept_body, headers=admin_headers)
+        accept_body = {"action": "ACCEPT", "comment": "Admin accepting ticket"}
+        status, _, _ = client.put(
+            f"/api/v2/tickets/{base_ticket_id}", body=accept_body, headers=admin_headers
+        )
         assert status == 200
         print("管理员接单成功")
 
         # 3. Admin Complete
-        complete_body = {
-            "action": "COMPLETE",
-            "comment": "Admin completing ticket"
-        }
-        status, _, _ = client.put(f"/api/v2/tickets/{base_ticket_id}", body=complete_body, headers=admin_headers)
+        complete_body = {"action": "COMPLETE", "comment": "Admin completing ticket"}
+        status, _, _ = client.put(
+            f"/api/v2/tickets/{base_ticket_id}",
+            body=complete_body,
+            headers=admin_headers,
+        )
         assert status == 200
         print("管理员完成工单成功")
 
         # 4. Verify status is TO_BE_ACCEPTED
-        status, _, ticket_detail = client.get(f"/api/v2/tickets/{base_ticket_id}", headers=user_headers)
+        status, _, ticket_detail = client.get(
+            f"/api/v2/tickets/{base_ticket_id}", headers=user_headers
+        )
         assert status == 200
         assert ticket_detail.status == "TO_BE_ACCEPTED"
         assert ticket_detail.type == "MODEL_IMPORT"
@@ -1128,11 +1346,10 @@ class TestTicketManagerStats:
         print(f"工单状态确认: {ticket_detail.status}")
 
         # 2. 取消工单使其进入终态
-        cancel_body = {
-            "action": "CANCEL",
-            "comment": "Cancel to allow restart"
-        }
-        status, _, _ = client.put(f"/api/v2/tickets/{base_ticket_id}", body=cancel_body, headers=headers)
+        cancel_body = {"action": "CANCEL", "comment": "Cancel to allow restart"}
+        status, _, _ = client.put(
+            f"/api/v2/tickets/{base_ticket_id}", body=cancel_body, headers=headers
+        )
         assert status == 200
 
         # 3. 重启工单
@@ -1147,11 +1364,13 @@ class TestTicketManagerStats:
                 "model_id": model_id_1,
                 "version_id": revision_id_1,
                 "path": "/test/model/restart",
-                "size": 5120000
-            }
+                "size": 5120000,
+            },
         }
 
-        status, _, res_body = client.post("/api/v2/tickets", body=ref_ticket, headers=headers)
+        status, _, res_body = client.post(
+            "/api/v2/tickets", body=ref_ticket, headers=headers
+        )
         assert status == 200
 
     @pytest.mark.smoke
@@ -1180,23 +1399,32 @@ class TestTicketManagerStats:
         # 插入模型 (IMPORTED state = 4)
         # 注意：cluster_id 是必填字段，需要提供有效的 UUID
         cluster_id = "00000000-0000-0000-0000-000000000001"
-        db.execute(f"""
+        db.execute(
+            f"""
             INSERT INTO models (id, name, type, usage, language, creator_id, owner_id, owner_type, state, created_at, updated_at, extra_info, frameworks, tags, cluster_id, readme, project_id, organization_id)
             VALUES ('{model_id_1}', 'test-model-accept-pass', 'LLM', 'CHAT', 'EN', {creator_id}, {creator_id}, 1, 'IMPORTED', NOW(), NOW(), '{{}}', '[]', '[]', '{cluster_id}', '# Test Model', '{project_id}', '{org_id}')
-        """, fetch=False)
+        """,
+            fetch=False,
+        )
 
         # 插入版本 (IMPORTED state = 4)
-        db.execute(f"""
+        db.execute(
+            f"""
             INSERT INTO model_revisions (id, model_id, name, state, import_method, created_at, updated_at, extra_info, files, readme)
             VALUES ('{revision_id_1}', '{model_id_1}', 'v1.0', 'IMPORTED', 'MANUAL_UPLOAD', NOW(), NOW(), '{{}}', '{{}}', '# Test Revision')
-        """, fetch=False)
+        """,
+            fetch=False,
+        )
 
         # 插入工单 (TO_BE_ACCEPTED state = 3, MODEL_IMPORT type = 2)
         extra_info_1 = f'{{"model_id": "{model_id_1}", "version_id": "{revision_id_1}", "path": "/tmp", "size": 100}}'
-        db.execute(f"""
+        db.execute(
+            f"""
             INSERT INTO ticket (id, title, type, status, creator_id, organization_id, project_id, extra_info, created_at, updated_at)
             VALUES ('{ticket_id_1}', 'Ticket for Acceptance Pass', 'MODEL_IMPORT', 'TO_BE_ACCEPTED', {creator_id}, '{org_id}', '{project_id}', '{extra_info_1}', NOW(), NOW())
-        """, fetch=False)
+        """,
+            fetch=False,
+        )
 
         # 验证工单详情
         headers = {
@@ -1206,20 +1434,26 @@ class TestTicketManagerStats:
             "Project-ID": project_id,
         }
 
-        status, _, ticket_detail = client.get(f"/api/v2/tickets/{ticket_id_1}", headers=headers)
+        status, _, ticket_detail = client.get(
+            f"/api/v2/tickets/{ticket_id_1}", headers=headers
+        )
         assert status == 200
         assert ticket_detail.model_import_info.model_details.id == model_id_1
         assert ticket_detail.model_import_info.revision_details.id == revision_id_1
         print("工单详情验证成功：包含模型和版本详情")
 
         # 执行验收通过
-        status, _, _ = client.put(f"/api/v2/tickets/{ticket_id_1}",
-                                 body={"action": "ACCEPTANCE_PASS", "comment": "Pass"},
-                                 headers=headers)
+        status, _, _ = client.put(
+            f"/api/v2/tickets/{ticket_id_1}",
+            body={"action": "ACCEPTANCE_PASS", "comment": "Pass"},
+            headers=headers,
+        )
         assert status == 200
 
         # 检查版本状态变为 AVAILABLE (5)
-        status, _, revision_detail = client.get(f"/api/v2/models/{model_id_1}/revisions/{revision_id_1}", headers=headers)
+        status, _, revision_detail = client.get(
+            f"/api/v2/models/{model_id_1}/revisions/{revision_id_1}", headers=headers
+        )
         assert status == 200
         assert revision_detail.revision.state == "REVISION_AVAILABLE"
         print("验收通过验证成功：版本状态变为 REVISION_AVAILABLE")
@@ -1231,32 +1465,45 @@ class TestTicketManagerStats:
 
         # 插入模型 (IMPORTED state = 4)
         # 注意：cluster_id 是必填字段，需要提供有效的 UUID
-        db.execute(f"""
+        db.execute(
+            f"""
             INSERT INTO models (id, name, type, usage, language, creator_id, owner_id, owner_type, state, created_at, updated_at, extra_info, frameworks, tags, cluster_id, readme, project_id, organization_id)
             VALUES ('{model_id_2}', 'test-model-accept-fail', 'LLM', 'CHAT', 'EN', {creator_id}, {creator_id}, 1, 'IMPORTED', NOW(), NOW(), '{{}}', '[]', '[]', '{cluster_id}', '# Test Model', '{project_id}', '{org_id}')
-        """, fetch=False)
+        """,
+            fetch=False,
+        )
 
         # 插入版本 (IMPORTED state = 4)
-        db.execute(f"""
+        db.execute(
+            f"""
             INSERT INTO model_revisions (id, model_id, name, state, import_method, created_at, updated_at, extra_info, files, readme)
             VALUES ('{revision_id_2}', '{model_id_2}', 'v1.0', 'IMPORTED', 'MANUAL_UPLOAD', NOW(), NOW(), '{{}}', '{{}}', '# Test Revision')
-        """, fetch=False)
+        """,
+            fetch=False,
+        )
 
         # 插入工单 (TO_BE_ACCEPTED state = 3)
         extra_info_2 = f'{{"model_id": "{model_id_2}", "version_id": "{revision_id_2}", "path": "/tmp", "size": 100}}'
-        db.execute(f"""
+        db.execute(
+            f"""
             INSERT INTO ticket (id, title, type, status, creator_id, organization_id, project_id, extra_info, created_at, updated_at)
             VALUES ('{ticket_id_2}', 'Ticket for Acceptance Fail', 'MODEL_IMPORT', 'TO_BE_ACCEPTED', {creator_id}, '{org_id}', '{project_id}', '{extra_info_2}', NOW(), NOW())
-        """, fetch=False)
+        """,
+            fetch=False,
+        )
 
         # 执行验收不通过 (REJECT)
-        status, _, _ = client.put(f"/api/v2/tickets/{ticket_id_2}",
-                                 body={"action": "ACCEPTANCE_FAIL", "comment": "Fail"},
-                                 headers=headers)
+        status, _, _ = client.put(
+            f"/api/v2/tickets/{ticket_id_2}",
+            body={"action": "ACCEPTANCE_FAIL", "comment": "Fail"},
+            headers=headers,
+        )
         assert status == 200
 
         # 检查版本状态变为 IMPORTING (3)
-        status, _, revision_detail = client.get(f"/api/v2/models/{model_id_2}/revisions/{revision_id_2}", headers=headers)
+        status, _, revision_detail = client.get(
+            f"/api/v2/models/{model_id_2}/revisions/{revision_id_2}", headers=headers
+        )
         assert status == 200
         assert revision_detail.revision.state == "REVISION_IMPORTING"
         print("验收不通过验证成功：版本状态变为 REVISION_IMPORTING")
