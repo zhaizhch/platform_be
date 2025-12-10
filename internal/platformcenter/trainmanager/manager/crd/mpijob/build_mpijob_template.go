@@ -64,9 +64,12 @@ func buildReplicaSpec(
 		*templateSpec.Replicas = req.GetRuntimeConfig().GetResourceGroups()[role].GetReplica()
 	}
 
-	if err := buildEnv(&templateSpec.Template.Spec.Containers[0], req, role, trainConfig, trainDetail); err != nil {
-		zap.S().Errorf("[Kubeflow Template] Failed to set %s environment variables: %v", role, err)
-		return fmt.Errorf("failed to set %s environment variables: %w", role, err)
+	// 仅launcher进行环境变量设置
+	if role == string(kubeflowv1.MPIJobReplicaTypeLauncher) {
+		if err := buildEnv(&templateSpec.Template.Spec.Containers[0], req, role, trainConfig, trainDetail); err != nil {
+			zap.S().Errorf("[Kubeflow Template] Failed to set %s environment variables: %v", role, err)
+			return fmt.Errorf("failed to set %s environment variables: %w", role, err)
+		}
 	}
 
 	if err := crd.BuildResources(&templateSpec.Template.Spec.Containers[0],
