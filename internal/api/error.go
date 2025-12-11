@@ -23,7 +23,4 @@ var (
 
 	// ErrAlreadyExists 表示资源已存在
 	ErrAlreadyExists = errors.New("already exists")
-
-	// ErrQuotaNotEnough 表示配额不足
-	ErrQuotaNotEnough = errors.New("quota not enough")
 )

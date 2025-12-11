@@ -10,7 +10,7 @@ metadata:
     aipilot.bjuci.io/user: "{{.user_id}}"
     aipilot.bjuci.io/runtime-type: data-preprocessing
 spec:
-  backoffLimit: 1
+  backoffLimit: 0
   template:
     metadata:
       labels:

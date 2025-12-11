@@ -14,6 +14,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/common/util"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/constants"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/utils"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
@@ -141,7 +142,7 @@ func configureJobVolumes(ctx context.Context, job *batchv1.Job, jobCtx *Preproce
 
 	cfg := config.GetConfig()
 	sep := string(filepath.Separator)
-	paths := []pathInfo{}
+	var paths []pathInfo
 
 	if jobCtx.InputPath != "" {
 		paths = append(paths, pathInfo{
@@ -264,8 +265,8 @@ func addNodeAffinity(job *batchv1.Job, machineModel string) {
 // getCPUAndMemoryFromRequest 从请求中获取CPU核数和内存大小
 func getCPUAndMemoryFromRequest(computingQuota *pbcommon.ComputingQuotaItem) (int, int) {
 	// 默认值
-	cpuCores := 1
-	memoryGB := 1
+	cpuCores := constants.DefaultCPUCores
+	memoryGB := constants.DefaultMemoryGB
 
 	if computingQuota == nil || computingQuota.ComputingResourceSpec == nil {
 		return cpuCores, memoryGB
@@ -278,8 +279,8 @@ func getCPUAndMemoryFromRequest(computingQuota *pbcommon.ComputingQuotaItem) (in
 	// 获取内存大小 (MiB -> GB)
 	if memMiB := int(computingQuota.ComputingResourceSpec.HostMemMib); memMiB > 0 {
 		memoryGB = memMiB / 1024
-		if memoryGB < 1 {
-			memoryGB = 1
+		if memoryGB < constants.DefaultMemoryGB {
+			memoryGB = constants.DefaultMemoryGB
 		}
 	} else {
 		// 如果没有指定内存，默认每核1GB

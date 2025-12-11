@@ -96,9 +96,9 @@ func (pm *preprocessJobManager) CreatePreprocessJobWithVersion(
 	resp, err := job.CreatePreprocessJob(ctx, header, &jobParams.JobCtxForClient, jobItem, pm.jobClient)
 	if err != nil {
 		logger.Errorf("Failed to create preprocess job via JobManager: %v", err)
-		// Cleanup DB records
-		if cleanupErr := pm.cleanupFailedCreation(ctx, jobParams.PreprocessJobID, jobParams.NewVersionID, jobParams.CreationContext.SourceID); cleanupErr != nil {
-			logger.Errorf("Failed to cleanup DB records: %v", cleanupErr)
+		// Update status to failed instead of deleting
+		if updateErr := pm.handleFailedCreation(ctx, jobParams.PreprocessJobID, jobParams.NewVersionID); updateErr != nil {
+			logger.Errorf("Failed to update status for failed creation: %v", updateErr)
 		}
 		return nil, err
 	}
@@ -1117,26 +1117,31 @@ func (pm *preprocessJobManager) CountPreprocessJobs(
 	return result, nil
 }
 
-// cleanupFailedCreation cleans up DB records when job creation fails
-func (pm *preprocessJobManager) cleanupFailedCreation(
+// handleFailedCreation updates job and version status when creation fails
+func (pm *preprocessJobManager) handleFailedCreation(
 	ctx context.Context,
 	jobID types.UUID,
 	versionID types.UUID,
-	sourceID types.UUID,
 ) error {
 	return pm.db.Transaction(func(tx *gorm.DB) error {
-		// Delete preprocess job
-		if err := pm.preprocessRepo.Delete(ctx, tx, jobID); err != nil {
-			return err
+		// 1. Update preprocess job status to Failed
+		if _, err := pm.preprocessRepo.BatchUpdateStatus(ctx, tx, []types.UUID{jobID}, types.Failed); err != nil {
+			return fmt.Errorf("failed to update job status: %w", err)
 		}
-		// Delete version
-		if err := pm.versionRepo.Delete(ctx, tx, versionID); err != nil {
-			return err
+
+		// 2. Update version status to PreprocessFailed with lock
+		version, err := pm.versionRepo.GetByIDWithLock(ctx, tx, versionID)
+		if err != nil {
+			return fmt.Errorf("failed to get version with lock: %w", err)
 		}
-		// Delete version source
-		if err := pm.versionSourceRepo.Delete(ctx, tx, sourceID); err != nil {
-			return err
+
+		if version.Status == types.DatasetVersionStateEmpty {
+			version.Status = types.DatasetVersionStatePreprocessFailed
+			if err := pm.versionRepo.Update(ctx, tx, version); err != nil {
+				return fmt.Errorf("failed to update version status: %w", err)
+			}
 		}
+
 		return nil
 	})
 }

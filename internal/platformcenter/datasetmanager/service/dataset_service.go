@@ -11,8 +11,8 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/interceptor/timeout"
 	mqutil "gitlab.bjuci.io/platform-be/internal/common/mq"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
-	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/business"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/constants"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/workerclient"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/mq"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
@@ -123,7 +123,7 @@ func NewDatasetManagerService(
 			for {
 				// 使用预处理任务队列名
 				consumer, err = mq.RegisterPreprocessJobConsumer(
-					types.PreprocessJobQueueName,
+					constants.PreprocessJobQueueName,
 					comp.GetMQ(),
 					svc,
 					mqutil.RoutingKeyJobManagerDatasetPreprocess,
@@ -142,7 +142,7 @@ func NewDatasetManagerService(
 			svc.mqConsumer = consumer
 			zap.S().Infof(
 				"Successfully started MQ consumer for preprocess jobs on queue: %s",
-				types.PreprocessJobQueueName,
+				constants.PreprocessJobQueueName,
 			)
 		}()
 	}
