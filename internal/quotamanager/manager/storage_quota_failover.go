@@ -78,6 +78,10 @@ func (m *InternalQuotaManager) restoreStorageQuotaNode() error {
 					parentNodeID = items[0].ProjectID
 				}
 				parentNode := m.storageQuotaCache.GetCapabilityRootNode().FindNodeByID(parentNodeID.String())
+				if parentNode == nil {
+					zap.S().Panicf("parent storage quota node %s not found for entity %s of type %s",
+						parentNodeID.String(), entityID, entityType)
+				}
 				parentNode.AddChild(currentNode)
 			}
 		}

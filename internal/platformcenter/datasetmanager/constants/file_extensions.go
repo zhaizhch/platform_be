@@ -11,12 +11,16 @@ var PreTrainingExtensions = []string{"txt"}
 
 // GeneralExtensions are allowed file extensions for general/other dataset formats
 var GeneralExtensions = []string{
-	// Archives
-	"zip", "tar", "gz", "gzip", "bz2", "xz", "7z", "rar", "tgz", "tar.gz", "tar.bz2", "tar.xz",
-	// Documents
-	"pdf", "docx", "doc", "pptx", "ppt", "xlsx", "xls",
+	// Json
+	"json", "jsonl", "parquet",
+	// Text
+	"txt", "csv", "pdf", "doc", "docx", "ppt", "pptx", "xls", "xlsx",
 	// Raster Images
-	"jpg", "jpeg", "png", "gif", "bmp", "tiff", "tif", "webp", "heic", "heif",
+	"jpg", "jpeg", "png", "gif", "bmp", "tiff", "webp", "heic",
+	// Audio
+	"mp3", "mp4", "ogg", "m4a",
+	// Archives
+	"zip", "tar", "gz", "gzip", "tar.gz", "bz2", "xz", "7z", "rar",
 	// Vector Images
 	"svg", "eps", "ai", "psd",
 }

@@ -447,6 +447,7 @@ class TestProjectManager:
         print(f"验证存储未被删除时，再次添加成员失败: {res_body}")
         status, _, res_body = client.delete(f"/api/v2/storage-kept/member?id=100&organization_id={organizationID}",
         headers=header_admin)
+        print(res_body)
         assert status == 200
         status, res_body = add_member_in_orgunit(ctx,header_admin,"organization",organizationID,100,[4],0,0)
         assert status == 200
@@ -653,6 +654,7 @@ class TestProjectManager:
         # 删除成员的存储配额
         status, _, res_body = client.delete(f"/api/v2/storage-kept/member?id=6&organization_id={organizationID}", headers=header_admin)
         assert status == 200
+        print(res_body)
         print("组织成员存储配额已删除")
         # 删除项目的存储配额
         status, _, res_body = client.delete(f"/api/v2/storage-kept/project?id={projectID}", headers=header_admin)
