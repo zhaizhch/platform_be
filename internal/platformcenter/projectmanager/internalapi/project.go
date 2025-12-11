@@ -202,6 +202,9 @@ func IsMemberOfNextLevel(db *gorm.DB, userID int64, orgUnit OrgUnit) (bool, erro
 	if err != nil {
 		return false, err
 	}
+	if len(IDs) == 0 {
+		return false, nil
+	}
 
 	var memberRelations []*api.UserPeerRelation
 	memberRelations, _, err = dbModel.GetMemberRelations(&api.QueryMemberRelationParam{

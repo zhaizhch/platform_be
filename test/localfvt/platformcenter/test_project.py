@@ -364,6 +364,11 @@ class TestProjectManager:
                 print(f"队列已成功删除")
                 break
 
+        # 验证当项目下没有队列时，可以修改成员的角色为报表分析员
+        status, res_body = modify_member_in_orgunit(ctx,header_admin,"project",projectID,100,[8],False,0,0)
+        assert status == 200
+        print(f"验证当项目中没有队列时，可修改项目成员为报表分析员")
+
         print(f"✅ [9] 删除项目")
         # 删除项目
         status, _, res_body = client.delete(f"/api/v2/org-units/projects/{projectID}", headers=header_guest)
@@ -549,6 +554,7 @@ class TestProjectManager:
         status, _, res_body = client.get(f"/api/v2/projects/me", headers=header_user8)
         assert status == 200
         assert res_body.page.total=='2'
+
 
     @pytest.mark.smoke
     def test_pm_member_negative(self, ctx, platform_auth_headers):
