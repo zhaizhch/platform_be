@@ -1,6 +1,7 @@
 import pytest
 import uuid
 import json
+from test.localfvt.utils import header
 
 ORG_ID = "f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
 PROJECT_ID = "1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
@@ -165,6 +166,36 @@ class TestPreprocessManager:
         assert status == 200
         assert len(res_body.jobs) >= 1
         assert int(res_body.paging.total) >= 1
+
+        # 平台管理员但非项目管理员，获取预处理任务列表为空
+        # 添加一个平台管理员用户
+        basic_auth_header = header.get_basic_auth_header("admin","admin")
+        basic_auth_header["In-Management-Mode"] = True
+
+        create_user_body = {
+            "user_name": "test",
+            "display_name": "test",
+            "password": "dGVzdDEyMzQ=",
+            "email": "test@abc.com",
+            "role_ids": [1],
+            "phone": "",
+        }
+        status, _, res_body = client.post(
+            "/api/v2/iam/users",
+            body=create_user_body,
+            headers=basic_auth_header,
+        )
+        assert status == 200
+        # 使用该用户查询预处理任务列表
+        request_header = header.get_basic_auth_header("test","test1234")
+        request_header["In-Management-Mode"] = True
+        status, _, res_body = client.get(
+            "/api/v2/datasets/preprocessing", headers=request_header
+        )
+        print("获取预处理任务列表结果: {}".format(res_body))
+        assert status == 200
+        assert not hasattr(res_body, "jobs"), "res_body should not have jobs field"
+        assert not hasattr(res_body.paging, "total")
 
         # 获取预处理任务列表，添加priority的过滤
         status, _, res_body = client.get(
