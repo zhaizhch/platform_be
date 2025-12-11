@@ -140,7 +140,7 @@ func (h *TrainHandler) GetTaskDetail(
 	}
 	logger.Debugf("[train-service] get train origin data : %v", _task)
 	// 4，转换DTO并返回
-	detail, err := manager.ConvertToPBTrainDetail(ctx, _task, h.db)
+	detail, err := manager.ConvertToPBByTrainDetail(ctx, _task, h.db)
 	if err != nil {
 		return nil, err
 	}

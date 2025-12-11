@@ -28,11 +28,8 @@ import (
 )
 
 const (
-	// 参数结构体字段名常量
-	loraParamsField = "LoraParams"
-	sftParamsField  = "SftParams"
-	ptParamsField   = "PtParams"
-	deepspeedField  = "Deepspeed"
+	// DeepspeedField 参数结构体字段名常量
+	DeepspeedField = "Deepspeed"
 )
 
 // buildModelAndDatasets mounts model and dataset volumes
@@ -327,60 +324,6 @@ func buildRuntimeEnvVars(req *pb.CreateFinetunesTaskRequest, trainDetail *entity
 	return envVars
 }
 
-func processParams(fieldValue reflect.Value, hyperParams map[string]interface{}, processBoolFields bool) {
-	// 使用反射处理所有字段
-	elem := fieldValue.Interface()
-	// 如果是Ptr类型，获取指向的元素
-	if fieldValue.Kind() == reflect.Ptr {
-		elem = fieldValue.Elem().Interface()
-	}
-
-	elemValue := reflect.ValueOf(elem)
-	elemType := elemValue.Type()
-
-	for i := 0; i < elemValue.NumField(); i++ {
-		field := elemType.Field(i)
-		fieldValue := elemValue.Field(i)
-
-		// 获取json标签作为键名
-		jsonTag := field.Tag.Get("json")
-		if jsonTag == "" {
-			continue
-		}
-		key := strings.Split(jsonTag, ",")[0]
-
-		// 根据参数决定是否处理布尔字段
-		if processBoolFields && field.Type.Kind() == reflect.Bool {
-			hyperParams[key] = fieldValue.Interface()
-		} else if !fieldValue.IsZero() { // 其他类型只处理非零值字段
-			hyperParams[key] = fieldValue.Interface()
-		}
-	}
-}
-
-// processInlineStruct 处理内联结构体字段
-func processInlineStruct(field *reflect.StructField, fieldValue reflect.Value, hyperParams map[string]interface{}) {
-	if fieldValue.Kind() == reflect.Struct {
-		// 处理 LoraParameters 结构体
-		if field.Name == loraParamsField {
-			processParams(fieldValue, hyperParams, false)
-		}
-	} else if fieldValue.Kind() == reflect.Ptr && !fieldValue.IsNil() {
-		// 处理指针类型的结构体
-		elemValue := fieldValue.Elem()
-		if elemValue.Kind() == reflect.Struct {
-			switch field.Name {
-			case loraParamsField:
-				processParams(fieldValue, hyperParams, false)
-			case sftParamsField:
-				processParams(fieldValue, hyperParams, false)
-			case ptParamsField:
-				processParams(fieldValue, hyperParams, true)
-			}
-		}
-	}
-}
-
 // buildDLJobParamsWithBase64 构建DL_JOB_PARAMS
 func buildDLJobParamsWithBase64(
 	req *pb.CreateFinetunesTaskRequest,
@@ -400,9 +343,9 @@ func buildDLJobParamsWithBase64(
 
 		return "", errors.New("req or req.HyperParameters is nil")
 	}
-	extractHyperParamsFromRequest(req.HyperParameters, hyperParams)
+	extractHyperParamsFromRequest(&trainDetail.HyperParameters, hyperParams, req.GetDistributionMode())
 	// 合并ExtraParams
-	mergeExtraParams(req, hyperParams)
+	mergeExtraParams(req.GetHyperParameters().GetExtraParams(), hyperParams)
 
 	// 2025-04-15 增加radio
 	if req.TrainDatasets != nil {
@@ -456,15 +399,20 @@ func buildDLJobParamsWithBase64(
 }
 
 // extractHyperParamsFromRequest 从请求中提取超参数
-func extractHyperParamsFromRequest(hyperParams *pb.HyperParameters, target map[string]interface{}) {
-	hpValue := reflect.ValueOf(hyperParams)
-	// 如果是指针，获取指向的元素
-	if hpValue.Kind() == reflect.Ptr {
-		hpValue = hpValue.Elem()
+func extractHyperParamsFromRequest(hyperParams *entity.HyperParameters,
+	target map[string]interface{},
+	distributeMode string,
+) {
+	// 检查输入参数
+	if hyperParams == nil {
+		return
 	}
+
+	// 使用反射处理所有字段
+	hpValue := reflect.ValueOf(hyperParams).Elem()
 	hpType := hpValue.Type()
 
-	for i := range hpValue.NumField() {
+	for i := 0; i < hpValue.NumField(); i++ {
 		field := hpType.Field(i)
 		fieldValue := hpValue.Field(i)
 
@@ -473,163 +421,37 @@ func extractHyperParamsFromRequest(hyperParams *pb.HyperParameters, target map[s
 			continue
 		}
 
-		if handleInlineStructField(&field, fieldValue, target) {
-			continue
-		}
-
-		if handleExtraParamsField(&field, fieldValue, target) {
-			continue
-		}
-
-		if handleSpecialStructFields(&field, fieldValue, target) {
-			continue
-		}
-
-		handleRegularField(&field, fieldValue, target)
-	}
-}
-
-// handleInlineStructField 处理内联结构体字段
-func handleInlineStructField(field *reflect.StructField, fieldValue reflect.Value, target map[string]interface{}) bool {
-	if field.Anonymous || strings.Contains(field.Tag.Get("json"), ",inline") {
-		processInlineStruct(field, fieldValue, target)
-		return true
-	}
-	return false
-}
-
-// handleExtraParamsField 处理extra_params字段
-func handleExtraParamsField(field *reflect.StructField, fieldValue reflect.Value, target map[string]interface{}) bool {
-	if field.Name == "ExtraParams" {
-		// extra_params中的字段需要提升到上一级，不保留extra_params结构体本身
-		if !fieldValue.IsNil() {
-			extraParams := fieldValue.Interface().(*structpb.Struct)
-			if extraParams != nil && extraParams.Fields != nil {
-				for k, v := range extraParams.Fields {
-					target[k] = v.AsInterface()
-				}
-			}
-		}
-		return true
-	}
-	return false
-}
-
-// handleSpecialStructFields 处理特定的结构体指针字段
-func handleSpecialStructFields(
-	field *reflect.StructField,
-	fieldValue reflect.Value,
-	target map[string]interface{},
-) bool {
-	if fieldValue.Kind() == reflect.Ptr && !fieldValue.IsNil() {
-		switch field.Name {
-		case loraParamsField, sftParamsField, ptParamsField:
-			// 这些结构体的字段需要提升到上一级，不保留原结构
-			processInlineStruct(field, fieldValue, target)
-			return true
-		case deepspeedField:
-			// deepspeed结构体需要保留嵌套结构
-			jsonTag := field.Tag.Get("json")
-			if jsonTag != "" {
-				key := strings.Split(jsonTag, ",")[0]
-				target[key] = fieldValue.Interface()
-			}
-			return true
-		}
-	}
-	return false
-}
-
-// handleRegularField 处理普通字段
-func handleRegularField(field *reflect.StructField, fieldValue reflect.Value, target map[string]interface{}) {
-	if !fieldValue.IsZero() {
+		// 获取json标签
 		jsonTag := field.Tag.Get("json")
 		if jsonTag == "" {
-			return
+			continue
 		}
 		jsonKey := strings.Split(jsonTag, ",")[0]
-		// 对Template字段做特殊处理，如果值为"None"则不加入字段
-		if jsonKey == "template" {
-			if templateValue, ok := fieldValue.Interface().(string); ok && strings.EqualFold(templateValue, "None") {
-				return
-			}
+
+		// 特殊处理 Deepspeed 字段，保持嵌套结构
+		if distributeMode == api.FineTuneDistributeList[1] &&
+			field.Name == DeepspeedField &&
+			fieldValue.Kind() == reflect.Ptr &&
+			!fieldValue.IsNil() {
+			target[jsonKey] = fieldValue.Interface()
+			continue
 		}
 
-		target[jsonKey] = fieldValue.Interface()
-	}
-}
-
-// mergeExtraParams 合并额外参数
-func mergeExtraParams(req *pb.CreateFinetunesTaskRequest, hyperParams map[string]interface{}) {
-	if req.HyperParameters == nil {
-		return
-	}
-	// 处理 ExtraParams
-	handleExtraParams(req, hyperParams)
-
-	// 使用反射处理 LoraParams, SftParams, PtParams 等参数结构体
-	handleParameterStructs(req, hyperParams)
-}
-
-// handleExtraParams 处理额外参数
-func handleExtraParams(req *pb.CreateFinetunesTaskRequest, hyperParams map[string]interface{}) {
-	if req.HyperParameters.ExtraParams == nil {
-		return
-	}
-	// 将struct pb.Struct转换为map[string]interface{}
-	extraParams := make(map[string]interface{})
-	for k, v := range req.HyperParameters.ExtraParams.Fields {
-		extraParams[k] = v.AsInterface()
-	}
-	maps.Copy(hyperParams, extraParams)
-}
-
-// handleParameterStructs 使用反射处理参数结构体
-func handleParameterStructs(req *pb.CreateFinetunesTaskRequest, hyperParams map[string]interface{}) {
-	hyperParamValue := reflect.ValueOf(req.HyperParameters).Elem()
-	hyperParamType := hyperParamValue.Type()
-
-	for i := 0; i < hyperParamValue.NumField(); i++ {
-		field := hyperParamType.Field(i)
-		fieldValue := hyperParamValue.Field(i)
-
-		// 只处理指针类型的结构体字段
-		if fieldValue.Kind() == reflect.Ptr && !fieldValue.IsNil() {
-			switch field.Name {
-			case loraParamsField, sftParamsField, ptParamsField:
-				// 这些结构体的字段需要提升到上一级
-				handleParameterStructField(&field, fieldValue, hyperParams)
-			case deepspeedField:
-				// deepspeed结构体需要保留嵌套结构
-				jsonTag := field.Tag.Get("json")
-				if jsonTag != "" {
-					key := strings.Split(jsonTag, ",")[0]
-					hyperParams[key] = fieldValue.Interface()
-				}
-			}
+		// 处理其他结构体指针字段，将其字段提升到上一级
+		if fieldValue.Kind() == reflect.Ptr && !fieldValue.IsNil() && fieldValue.Elem().Kind() == reflect.Struct {
+			expandStructFields(fieldValue.Elem(), target)
+			continue
 		}
+
+		// 处理普通的非结构体字段
+		processRegularField(jsonKey, fieldValue, target)
 	}
 }
 
-// handleParameterStructField 处理特定的参数结构体字段
-func handleParameterStructField(
-	field *reflect.StructField,
-	fieldValue reflect.Value,
-	hyperParams map[string]interface{},
-) {
-	// 获取json标签作为键名前缀
-	jsonTag := field.Tag.Get("json")
-	if jsonTag == "" {
-		return
-	}
-
-	// 处理这些结构体，将其字段提升到上一级
-	elemValue := fieldValue.Elem()
-	if elemValue.Kind() != reflect.Struct {
-		return
-	}
-
+// expandStructFields 展开结构体字段到目标map中
+func expandStructFields(elemValue reflect.Value, target map[string]interface{}) {
 	elemType := elemValue.Type()
+
 	for j := 0; j < elemValue.NumField(); j++ {
 		elemField := elemType.Field(j)
 		elemFieldValue := elemValue.Field(j)
@@ -639,13 +461,48 @@ func handleParameterStructField(
 		if elemJSONTag == "" {
 			continue
 		}
-		elemKey := strings.Split(elemJSONTag, ",")[0]
+		elemJSONKey := strings.Split(elemJSONTag, ",")[0]
 
-		// 布尔值字段总是需要处理，即使是默认值
+		// 对于布尔类型字段，始终添加到结果中
 		if elemField.Type.Kind() == reflect.Bool {
-			hyperParams[elemKey] = elemFieldValue.Interface()
+			target[elemJSONKey] = elemFieldValue.Interface()
 		} else if !elemFieldValue.IsZero() { // 其他类型只处理非零值字段
-			hyperParams[elemKey] = elemFieldValue.Interface()
+			target[elemJSONKey] = elemFieldValue.Interface()
 		}
 	}
+}
+
+// processRegularField 处理普通字段
+func processRegularField(jsonKey string, fieldValue reflect.Value, target map[string]interface{}) {
+	// 对Template字段做特殊处理，如果值为"None"则不加入字段
+	if jsonKey == "template" {
+		if templateValue, ok := fieldValue.Interface().(string); ok && strings.EqualFold(templateValue, "None") {
+			return
+		}
+	}
+	// 对distribution_mode字段做特殊处理，不加入字段
+	if jsonKey == "distribution_mode" {
+		return
+	}
+
+	// 只处理非零值字段
+	if !fieldValue.IsZero() {
+		target[jsonKey] = fieldValue.Interface()
+	}
+}
+
+// mergeExtraParams 合并额外参数
+func mergeExtraParams(extraParams *structpb.Struct, hyperParams map[string]interface{}) {
+	if extraParams == nil {
+		return
+	}
+	// 将struct pb.Struct转换为map[string]interface{}
+	extraParamsMap := make(map[string]interface{})
+	for k, v := range extraParams.Fields {
+		extraParamsMap[k] = v.AsInterface()
+	}
+	maps.Copy(hyperParams, extraParamsMap)
+
+	// 删除 extra_params 结构本身，避免保留嵌套结构
+	delete(hyperParams, "extra_params")
 }

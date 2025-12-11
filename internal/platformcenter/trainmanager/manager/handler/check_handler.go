@@ -282,9 +282,26 @@ func checkLoraParameters(loraParams *pb.LoraParameters) error {
 }
 
 // checkBasicHyperParameters validates basic hyperparameters
-func checkBasicHyperParameters(hp *pb.HyperParameters, fineTuneType, distributionMode string,
+func checkBasicHyperParameters(hp *pb.HyperParameters,
+	fineTuneType, distributionMode string,
 	datasets *pb.TrainDataset,
 ) error {
+	// 检查基础数值参数
+	if err := checkBasicNumericParameters(hp); err != nil {
+		return err
+	}
+
+	// 检查模型特定参数
+	checkModelSpecificParameters(hp, fineTuneType, datasets)
+
+	// 检查分布式训练参数
+	checkDistributionParameters(hp, distributionMode)
+
+	return nil
+}
+
+// checkBasicNumericParameters 检查基础数值参数
+func checkBasicNumericParameters(hp *pb.HyperParameters) error {
 	if hp.LearningRate <= 0 {
 		return errors.New("learning rate must be positive")
 	}
@@ -310,6 +327,11 @@ func checkBasicHyperParameters(hp *pb.HyperParameters, fineTuneType, distributio
 	if hp.SaveSteps <= 0 {
 		return errors.New("saveSteps must be positive")
 	}
+	return nil
+}
+
+// checkModelSpecificParameters 检查模型特定参数
+func checkModelSpecificParameters(hp *pb.HyperParameters, fineTuneType string, datasets *pb.TrainDataset) {
 	if fineTuneType == api.FineTuneTypeList[0] {
 		hp.SftParams = nil
 	} else {
@@ -319,20 +341,19 @@ func checkBasicHyperParameters(hp *pb.HyperParameters, fineTuneType, distributio
 			datasets.ValSize = hp.GetSftParams().GetValSize()
 		}
 	}
-	if distributionMode == api.FineTuneDistributeList[1] {
-		if hp.GetDeepspeed() == nil {
-			hp.Deepspeed = &pb.Deepspeed{}
-		}
-		hp.GetDeepspeed().TrainMicroBatchSizePerGpu = "auto"
-		if hp.GetDeepspeed().GetZeroOptimization() == nil {
-			hp.GetDeepspeed().ZeroOptimization = &pb.ZeroOptimization{}
-		}
-		hp.GetDeepspeed().GetZeroOptimization().Stage = 3
-	} else {
-		hp.Deepspeed = nil
-	}
+}
 
-	return nil
+// checkDistributionParameters 检查分布式训练参数
+func checkDistributionParameters(hp *pb.HyperParameters, distributionMode string) {
+	switch distributionMode {
+	case api.FineTuneDistributeList[1]:
+		hp.FsdpParams = nil
+	case api.FineTuneDistributeList[2]:
+		hp.DeepspeedParams = nil
+	default:
+		hp.DeepspeedParams = nil
+		hp.FsdpParams = nil
+	}
 }
 
 func checkHyperParameters(hp *pb.HyperParameters, parameterStrategy, fineTuneType, distributionMode string,

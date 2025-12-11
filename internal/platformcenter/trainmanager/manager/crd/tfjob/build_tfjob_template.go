@@ -18,22 +18,25 @@ import (
 )
 
 // calculateNodeTotal 计算job节点总数
-func calculateNodeTotal(req *pb.CreateTrainingsTaskRequest, job *kubeflowv1.TFJob) int32 {
+func calculateNodeTotal(req *pb.CreateTrainingsTaskRequest, job *kubeflowv1.TFJob) (int32, error) {
 	nodeTotal := int32(0)
 	if req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.TFJobReplicaTypePS)] != nil &&
 		req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.TFJobReplicaTypePS)].GetReplica() > 0 {
 		nodeTotal += req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.TFJobReplicaTypePS)].GetReplica()
 	} else {
-		job.Spec.TFReplicaSpecs[kubeflowv1.TFJobReplicaTypePS] = nil
+		return 0, errors.New("no ps replicas")
 	}
 	if req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.TFJobReplicaTypeWorker)] != nil &&
 		req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.TFJobReplicaTypeWorker)].GetReplica() > 0 {
 		nodeTotal += req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.TFJobReplicaTypeWorker)].GetReplica()
 	} else {
-		job.Spec.TFReplicaSpecs[kubeflowv1.TFJobReplicaTypeWorker] = nil
+		return 0, errors.New("no worker replicas")
 	}
 	if req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.TFJobReplicaTypeChief)] != nil &&
 		req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.TFJobReplicaTypeChief)].GetReplica() > 0 {
+		if req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.TFJobReplicaTypeChief)].GetReplica() > 1 {
+			return 0, errors.New("chief replicas must be 1")
+		}
 		nodeTotal += req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.TFJobReplicaTypeChief)].GetReplica()
 	} else {
 		job.Spec.TFReplicaSpecs[kubeflowv1.TFJobReplicaTypeChief] = nil
@@ -44,7 +47,7 @@ func calculateNodeTotal(req *pb.CreateTrainingsTaskRequest, job *kubeflowv1.TFJo
 	} else {
 		job.Spec.TFReplicaSpecs[kubeflowv1.TFJobReplicaTypeEval] = nil
 	}
-	return nodeTotal
+	return nodeTotal, nil
 }
 
 // buildReplicaSpec 构建通用副本规范
@@ -259,7 +262,10 @@ func BuildTrainTFJobTemplate(req *pb.CreateTrainingsTaskRequest,
 	job.ObjectMeta = *jobObjectMeat
 
 	// Calculate nodeTotal first
-	nodeTotal := calculateNodeTotal(req, &job)
+	nodeTotal, err := calculateNodeTotal(req, &job)
+	if err != nil {
+		return nil, err
+	}
 
 	// Fill Spec info
 	if err := processReplicaSpec(&job, req, trainDetail, trainConfig, nodeTotal, machineModel); err != nil {

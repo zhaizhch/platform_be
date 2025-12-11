@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"testing"
 
+	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/config"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbquota "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
 
@@ -311,5 +313,63 @@ func TestBuildOutputLocation(t *testing.T) {
 			workloadID,
 			"result")
 		assert.Equal(t, expectedPath, result)
+	})
+}
+
+func TestAddStockImageEnv(t *testing.T) {
+	t.Run("nil container should not panic", func(t *testing.T) {
+		var container *corev1.Container
+		rt := &api.RuntimeImage{}
+		// Should not panic or cause any errors
+		assert.NotPanics(t, func() {
+			AddStockImageEnv(container, rt)
+		})
+	})
+
+	t.Run("nil Envs should not add env vars", func(t *testing.T) {
+		container := &corev1.Container{
+			Env: []corev1.EnvVar{},
+		}
+		rt := &api.RuntimeImage{
+			Envs: nil,
+		}
+		AddStockImageEnv(container, rt)
+		assert.Len(t, container.Env, 0)
+	})
+
+	t.Run("non-stock image should not add env vars", func(t *testing.T) {
+		container := &corev1.Container{
+			Env: []corev1.EnvVar{},
+		}
+		rt := &api.RuntimeImage{
+			Envs: map[string]string{
+				types.ImageType: types.ImageTypeCustom,
+			},
+		}
+		AddStockImageEnv(container, rt)
+		assert.Len(t, container.Env, 0)
+	})
+
+	t.Run("stock image should add DL_CONDA_ENV_NAME env var", func(t *testing.T) {
+		container := &corev1.Container{
+			Env: []corev1.EnvVar{
+				{
+					Name:  "EXISTING_VAR",
+					Value: "existing_value",
+				},
+			},
+		}
+		rt := &api.RuntimeImage{
+			Envs: map[string]string{
+				types.ImageType: types.ImageTypeStock,
+				"OTHER_KEY":     "other_value",
+			},
+		}
+		AddStockImageEnv(container, rt)
+		assert.Len(t, container.Env, 2)
+		assert.Equal(t, "EXISTING_VAR", container.Env[0].Name)
+		assert.Equal(t, "existing_value", container.Env[0].Value)
+		assert.Equal(t, "DL_CONDA_ENV_NAME", container.Env[1].Name)
+		assert.Equal(t, "dlpy3", container.Env[1].Value)
 	})
 }

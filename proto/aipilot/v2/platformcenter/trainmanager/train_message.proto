@@ -127,7 +127,7 @@ message HyperParameters {
   string template = 11 [(validate.rules).string = {max_len: 50}];
 
   // Deepspeed配置
-  Deepspeed deepspeed = 12;
+  DeepspeedParams deepspeed_params = 12;
 
   // 加速方式 fa2 / unsloth / liger_kernel
   string accelerate_mode = 13 [(validate.rules).string = {max_len: 50}];
@@ -140,6 +140,9 @@ message HyperParameters {
 
   // 其他自定义参数,以map形式存储
   google.protobuf.Struct extra_params = 16;
+
+  // FSDP 配置
+  FSDPParameters fsdp_params = 17;
 }
 
 // LoraParameters LoRA参数配置结构体
@@ -195,20 +198,68 @@ message PTParameters {
   // 覆盖输出目录(值为True)
   bool overwrite_output_dir = 7 ;
 
-  // 启用bfloat16精度(값为True)
+  // 启用bfloat16精度(值为True)
   bool bf16 = 8 ;
 
   // 分布式通信超时时间(默认为180000000)
   int64 ddp_timeout = 9 [(validate.rules).int64 = {gte: 1, ignore_empty: true}];
 }
 
+// FSDPParameters 参数
+message FSDPParameters {
+  // FSDP自动包装策略 TRANSFORMER_BASED_WRAP（默认）/SIZE_BASED_WRAP/NO_WRAP
+  string fsdp_auto_wrap_policy = 1 [(validate.rules).string = {in : [ "TRANSFORMER_BASED_WRAP", "SIZE_BASED_WRAP", "NO_WRAP" ]}];
+
+  // FSDP反向预取策略 BACKWARD_PRE（默认）/BACKWARD_POST/NO_PREFETCH
+  string fsdp_backward_prefetch = 2 [(validate.rules).string = {in : [ "BACKWARD_PRE", "BACKWARD_POST", "NO_PREFETCH" ]}];
+
+  // FSDP前向预取 false/true
+  bool fsdp_forward_prefetch = 3;
+
+  // FSDP CPU RAM高效加载 true/false
+  bool fsdp_cpu_ram_efficient_loading = 4;
+
+  // FSDP卸载参数 true/false
+  bool fsdp_offload_params = 5;
+
+  // FSDP分片策略 FULL_SHARD（默认）/SHARD_GRAD_OP/NO_SHARD
+  string fsdp_sharding_strategy = 6 [(validate.rules).string = {in : [ "FULL_SHARD", "SHARD_GRAD_OP", "NO_SHARD" ]}];
+
+  // FSDP状态字典类型 FULL_STATE_DICT（默认）/SHARDED_STATE_DICT/LOCAL_STATE_DICT
+  string fsdp_state_dict_type = 7 [(validate.rules).string = {in : [ "FULL_STATE_DICT", "SHARDED_STATE_DICT", "LOCAL_STATE_DICT" ]}];
+
+  // FSDP同步模块状态 true/false
+  bool fsdp_sync_module_states = 8;
+
+  // FSDP使用原始参数 true/false
+  bool fsdp_use_orig_params = 9;
+}
+
 // Zero优化配置 DeepSpeed使用
-message Deepspeed {
+message DeepspeedParams {
   // train_micro_batch_size_per_gpu : auto
   string train_micro_batch_size_per_gpu = 1; //
 
   // zero_optimization
   ZeroOptimization zero_optimization = 2;
+
+  // 量化位数 4/8
+  int32 quantization_bit = 3;
+
+  // 优化器offload配置
+  OffloadConfig offload_optimizer = 4;
+
+  // 参数offload配置
+  OffloadConfig offload_param = 5;
+}
+
+// Offload配置
+message OffloadConfig {
+  // 卸载设备 cpu/nvme
+  string device = 1 [(validate.rules).string = {in : [ "cpu", "gpu" ]}];
+
+  // 是否锁定内存
+  bool pin_memory = 2;
 }
 
 message ZeroOptimization {
