@@ -351,6 +351,17 @@ func (s *DatasetManagerService) ListPreprocessJobs(
 		logger.Errorf("Failed to build list preprocess jobs params: %v", err)
 		return nil, err
 	}
+	// 该用户不在任何项目中为项目管理员，则直接返回空列表
+	if params.OrganizationID.IsEmpty() && len(params.ProjectIDs) == 0 {
+		return &pb.ListPreprocessJobsResponse{
+			Paging: &pbcommon.PagingInfo{
+				Page:     params.Page,
+				PageSize: params.PageSize,
+				Total:    0,
+			},
+			Jobs: []*pb.PreprocessJobListItem{},
+		}, nil
+	}
 
 	logger.Debugf("ListPreprocessJobs params: %+v", params)
 
