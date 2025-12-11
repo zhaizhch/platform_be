@@ -1,0 +1,101 @@
+prometheus_query_map:
+  # GPU util rate
+  DCGM_FI_DEV_GPU_UTIL:
+    - DCGM_FI_DEV_GPU_UTIL{_HOSTNAME_}
+    - IXGPU_GPU_UTILIZATION_RATES{_HOSTNAME_}
+  # GPU memory util rate
+  DCGM_FI_DEV_MEM_COPY_UTIL:
+    - DCGM_FI_DEV_MEM_COPY_UTIL{_HOSTNAME_}
+    - IXGPU_MEMORY_UTILIZATION_RATES{_HOSTNAME_}
+  # GPU power usage
+  DCGM_FI_DEV_POWER_USAGE:
+    - DCGM_FI_DEV_POWER_USAGE{_HOSTNAME_}
+    - IXGPU_POWER_USAGE{_HOSTNAME_}
+  # GPU temperature
+  DCGM_FI_DEV_GPU_TEMP:
+    - DCGM_FI_DEV_GPU_TEMP{_HOSTNAME_}
+    - IXGPU_TEMP{_HOSTNAME_}
+  # GPU SM clock
+  DCGM_FI_DEV_SM_CLOCK:
+    - DCGM_FI_DEV_SM_CLOCK{_HOSTNAME_}
+    - IXGPU_GPU_CLOCK{_HOSTNAME_}
+  # GPU NVLink received bytes
+  DCGM_FI_PROF_NVLINK_RX_BYTES:
+    - DCGM_FI_PROF_NVLINK_RX_BYTES{_HOSTNAME_}
+  # GPU NVLink transmitted bytes
+  DCGM_FI_PROF_NVLINK_TX_BYTES:
+    - DCGM_FI_PROF_NVLINK_TX_BYTES{_HOSTNAME_}
+  # CPU util rate
+  instance:node_cpu_utilisation:rate5m:
+    - instance:node_cpu_utilisation:rate5m{_HOSTNAME_,job="node-exporter"}
+  # Memory util rate
+  instance:node_memory_utilisation:ratio:
+    - instance:node_memory_utilisation:ratio{_HOSTNAME_,job="node-exporter"}
+  # CPU temperature
+  node_hwmon_temp_celsius:
+    - node_hwmon_temp_celsius{_HOSTNAME_,job="node-exporter"}
+  # Machine IB received bytes
+  node_infiniband_port_data_received_bytes_total:
+    - node_infiniband_port_data_received_bytes_total{_HOSTNAME_,job="node-exporter"}
+  # Machine IB transmitted bytes
+  node_infiniband_port_data_transmitted_bytes_total:
+    - node_infiniband_port_data_transmitted_bytes_total{_HOSTNAME_,job="node-exporter"}
+  # Machine IB discards transmitted bytes
+  rate(node_infiniband_port_discards_transmitted_total):
+    - rate(node_infiniband_port_discards_transmitted_total{_HOSTNAME_,job="node-exporter"}[5m])
+  # Machine IB temperature
+  ipmi_temperature_celsius:
+    - ipmi_temperature_celsius{_HOSTNAME_,job="node-exporter"}
+  # Aggregated node load
+  agg_node_load:
+    - avg(instance:node_load1_per_cpu:ratio{_HOSTNAME_,job="node-exporter"})
+  # Aggregated gpu memory util rate
+  agg_gpu_mem_util_rate:
+    - >
+      (
+        avg(DCGM_FI_DEV_FB_USED{_HOSTNAME_}) / (
+        avg(DCGM_FI_DEV_FB_USED{_HOSTNAME_})
+          +
+          avg(DCGM_FI_DEV_FB_FREE{_HOSTNAME_})
+        ) * 100 * count(DCGM_FI_DEV_FB_USED{_HOSTNAME_})
+        +
+        avg(IXGPU_MEMORY_UTILIZATION_RATES{_HOSTNAME_})
+        *
+        count(IXGPU_MEMORY_UTILIZATION_RATES{_HOSTNAME_})
+      ) / (
+        count(DCGM_FI_DEV_FB_USED{_HOSTNAME_})
+        +
+        count(IXGPU_MEMORY_UTILIZATION_RATES{_HOSTNAME_})
+      )
+  # Aggregated GPU util rate
+  agg_gpu_util_rate:
+    - >
+      (
+        avg(DCGM_FI_DEV_GPU_UTIL{_HOSTNAME_})
+        *
+        count(DCGM_FI_DEV_GPU_UTIL{_HOSTNAME_})
+        +
+        avg(IXGPU_GPU_UTILIZATION_RATES{_HOSTNAME_})
+        *
+        count(IXGPU_GPU_UTILIZATION_RATES{_HOSTNAME_})
+      ) / (
+        count(DCGM_FI_DEV_GPU_UTIL{_HOSTNAME_})
+        +
+        count(IXGPU_GPU_UTILIZATION_RATES{_HOSTNAME_})
+      )
+  # Aggregated memory util rate
+  agg_mem_util_rate:
+    - >
+      (
+        1 - avg(
+          node_memory_MemAvailable_bytes{_HOSTNAME_,job="node-exporter"}
+          /
+          node_memory_MemTotal_bytes{_HOSTNAME_,job="node-exporter"}
+        )
+      ) * 100
+  # Aggregated CPU util rate
+  agg_cpu_util_rate:
+    - >
+      (
+        1 - avg(rate(node_cpu_seconds_total{_HOSTNAME_,job="node-exporter",mode="idle"}[5m]))
+      ) * 100

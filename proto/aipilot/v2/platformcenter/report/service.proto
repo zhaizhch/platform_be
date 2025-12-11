@@ -8,6 +8,7 @@ import "aipilot/v2/platformcenter/report/scopes/message.proto";
 import "aipilot/v2/platformcenter/report/machines/message.proto";
 import "aipilot/v2/platformcenter/report/priorities/message.proto";
 import "aipilot/v2/platformcenter/report/usages/message.proto";
+import "aipilot/v2/platformcenter/report/prometheus/message.proto";
 
 import "google/api/annotations.proto";
 
@@ -57,6 +58,24 @@ service ReportService {
   rpc UsagesHistory (usages.History.Request) returns (usages.History.Response) {
     option (google.api.http) = {
       get: "/api/v2/report/usages/history"
+    };
+  }
+
+  rpc PrometheusHostnames (prometheus.Hostnames.Request) returns (prometheus.Hostnames.Response) {
+    option (google.api.http) = {
+      get: "/api/v2/report/prometheus/hostnames"
+    };
+  }
+
+  rpc PrometheusQuery (prometheus.Query.Request) returns (prometheus.Query.Response) {
+    option (google.api.http) = {
+      get: "/api/v2/report/prometheus/query"
+    };
+  }
+
+  rpc PrometheusQrange (prometheus.Qrange.Request) returns (prometheus.Qrange.Response) {
+    option (google.api.http) = {
+      get: "/api/v2/report/prometheus/query_range"
     };
   }
 }

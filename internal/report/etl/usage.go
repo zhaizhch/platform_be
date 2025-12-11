@@ -1,20 +1,15 @@
 package etl
 
 import (
-	"context"
-	"fmt"
-	"io"
 	"math"
-	"net/http"
-	"net/url"
 	"slices"
 	"strconv"
 	"time"
 
-	"gitlab.bjuci.io/platform-be/internal/common/env"
 	"gitlab.bjuci.io/platform-be/internal/report/db"
 	"gitlab.bjuci.io/platform-be/internal/report/helper"
 	"gitlab.bjuci.io/platform-be/internal/report/model"
+	"gitlab.bjuci.io/platform-be/internal/report/prometheus"
 )
 
 // Usage ETL.
@@ -164,13 +159,8 @@ func etlFromPrometheus() _Data {
 		target := targets[i]
 		queries := targetQueries[target]
 		for i := range queries {
-			body := getFromPrometheus(queries[i])
-			if body == nil {
-				continue
-			}
-			results := (*helper.ParseJSON(body, &helper.M{}))["data"].(helper.M)["result"].([]any)
-			for j := range results {
-				result := results[j].(helper.M)
+			results := prometheus.SimpleQuery(queries[i], nil)
+			for _, result := range results {
 				if podName, ok := result["metric"].(helper.M)["pod"].(string); ok {
 					if _, ok := data[podName]; !ok {
 						data[podName] = map[string]float64{}
@@ -198,29 +188,6 @@ func gpuMemSizes() map[string]int64 {
 type _IDMap = map[string]int32
 
 type _Data = map[any]map[string]float64
-
-func getFromPrometheus(query string) []byte {
-	baseURL := env.GetEnvOrDefault("PROMETHEUS_BASE_URL", "http://localhost:9090")
-	url := fmt.Sprintf("%s/api/v1/query?%s", baseURL, url.Values{"query": {query}}.Encode())
-	request, err := http.NewRequestWithContext(context.Background(), http.MethodGet, url, http.NoBody)
-	if err != nil {
-		return nil
-	}
-	response, err := http.DefaultClient.Do(request)
-	if err != nil {
-		return nil
-	}
-	defer func() {
-		if err := response.Body.Close(); err != nil {
-			return
-		}
-	}()
-	body, err := io.ReadAll(response.Body)
-	if err != nil {
-		return nil
-	}
-	return body
-}
 
 func (item *_QuotaItem) toUsage(
 	now time.Time,
