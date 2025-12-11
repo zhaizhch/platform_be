@@ -47,25 +47,25 @@ CREATE TABLE IF NOT EXISTS batch_jobs (
 
 -- 创建索引优化查询
 -- 单字段索引
-CREATE INDEX IF NOT EXISTS idx_batch_jobs_job_id ON batch_jobs(job_id);
-CREATE INDEX IF NOT EXISTS idx_batch_jobs_project_id ON batch_jobs(project_id);
-CREATE INDEX IF NOT EXISTS idx_batch_jobs_user_id ON batch_jobs(user_id);
-CREATE INDEX IF NOT EXISTS idx_batch_jobs_organization_id ON batch_jobs(organization_id);
-CREATE INDEX IF NOT EXISTS idx_batch_jobs_job_type ON batch_jobs(job_type);
-CREATE INDEX IF NOT EXISTS idx_batch_jobs_status ON batch_jobs(status);
-CREATE INDEX IF NOT EXISTS idx_batch_jobs_created_at ON batch_jobs(created_at);
+CREATE INDEX IF NOT EXISTS idx_batch_jobs_job_id ON batch_jobs(job_id) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_batch_jobs_project_id ON batch_jobs(project_id) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_batch_jobs_user_id ON batch_jobs(user_id) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_batch_jobs_organization_id ON batch_jobs(organization_id) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_batch_jobs_job_type ON batch_jobs(job_type) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_batch_jobs_status ON batch_jobs(status) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_batch_jobs_created_at ON batch_jobs(created_at) WHERE deleted_at IS NULL;
 
 -- 组合索引以支持PRD中的排序需求
 -- 按项目和状态排序
-CREATE INDEX IF NOT EXISTS idx_batch_jobs_project_status ON batch_jobs(project_id, status);
+CREATE INDEX IF NOT EXISTS idx_batch_jobs_project_status ON batch_jobs(project_id, status) WHERE deleted_at IS NULL;
 -- 按用户和状态排序
-CREATE INDEX IF NOT EXISTS idx_batch_jobs_user_status ON batch_jobs(user_id, status);
+CREATE INDEX IF NOT EXISTS idx_batch_jobs_user_status ON batch_jobs(user_id, status) WHERE deleted_at IS NULL;
 -- 按任务类型和状态排序
-CREATE INDEX IF NOT EXISTS idx_batch_jobs_type_status ON batch_jobs(job_type, status);
+CREATE INDEX IF NOT EXISTS idx_batch_jobs_type_status ON batch_jobs(job_type, status) WHERE deleted_at IS NULL;
 
 -- 函数索引以支持对JSON字段中的优先级排序
-CREATE INDEX IF NOT EXISTS idx_batch_jobs_priority ON batch_jobs((runtime_config->>'priority'));
+CREATE INDEX IF NOT EXISTS idx_batch_jobs_priority ON batch_jobs((runtime_config->>'priority')) WHERE deleted_at IS NULL;
 
--- 添加project_id、user_id和job_name三个字段的联合唯一索引
+-- 添加project_id、user_id和job_name 3个字段的联合唯一索引
 -- 确保在同一个项目下同一用户的作业名称唯一
-CREATE UNIQUE INDEX IF NOT EXISTS idx_batch_jobs_project_user_job_name ON batch_jobs (project_id, user_id, job_name);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_batch_jobs_project_user_job_name ON batch_jobs (project_id, user_id, job_name) WHERE deleted_at IS NULL;

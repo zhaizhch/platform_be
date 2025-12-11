@@ -32,30 +32,32 @@ CREATE TABLE IF NOT EXISTS train_detail (
 );
 
 -- 为 train_id 创建索引
-CREATE INDEX IF NOT EXISTS idx_train_detail_train_id ON train_detail (train_id);
-CREATE INDEX IF NOT EXISTS idx_train_detail_project_id ON train_detail (project_id);
+CREATE INDEX IF NOT EXISTS idx_train_detail_train_id ON train_detail (train_id) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_train_detail_project_id ON train_detail (project_id) WHERE deleted_at IS NULL;
 
 -- 为 train_status 创建索引
-CREATE INDEX IF NOT EXISTS idx_train_detail_train_status ON train_detail (train_status);
+CREATE INDEX IF NOT EXISTS idx_train_detail_train_status ON train_detail (train_status) WHERE deleted_at IS NULL;
 
 -- 添加组合索引以支持PRD中的排序需求
 -- 按状态和创建时间排序
-CREATE INDEX IF NOT EXISTS idx_train_detail_train_status_created_at ON train_detail (train_status, created_at);
+CREATE INDEX IF NOT EXISTS idx_train_detail_train_status_created_at ON train_detail (train_status, created_at) WHERE
+    deleted_at IS NULL;
 -- 按状态和开始时间排序
-CREATE INDEX IF NOT EXISTS idx_train_detail_train_status_begin_time ON train_detail (train_status, begin_time);
+CREATE INDEX IF NOT EXISTS idx_train_detail_train_status_begin_time ON train_detail (train_status, begin_time) WHERE deleted_at IS NULL;
 -- 按微调类型和状态排序
-CREATE INDEX IF NOT EXISTS idx_train_detail_fine_tune_type_train_status ON train_detail (fine_tune_type, train_status);
+CREATE INDEX IF NOT EXISTS idx_train_detail_fine_tune_type_train_status ON train_detail (fine_tune_type, train_status) WHERE deleted_at IS NULL;
 -- 按微调策略和状态排序
-CREATE INDEX IF NOT EXISTS idx_train_detail_fine_tune_parameter_strategy_train_status ON train_detail (fine_tune_parameter_strategy, train_status);
+CREATE INDEX IF NOT EXISTS idx_train_detail_fine_tune_parameter_strategy_train_status ON train_detail
+    (fine_tune_parameter_strategy, train_status) WHERE deleted_at IS NULL;
 -- 按项目和状态排序
-CREATE INDEX IF NOT EXISTS idx_train_detail_project_id_train_status ON train_detail (project_id, train_status);
+CREATE INDEX IF NOT EXISTS idx_train_detail_project_id_train_status ON train_detail (project_id, train_status) WHERE deleted_at IS NULL;
 -- 按用户和状态排序
-CREATE INDEX IF NOT EXISTS idx_train_detail_user_id_train_status ON train_detail (user_id, train_status);
+CREATE INDEX IF NOT EXISTS idx_train_detail_user_id_train_status ON train_detail (user_id, train_status) WHERE deleted_at IS NULL;
 -- 按任务类型和状态排序
-CREATE INDEX IF NOT EXISTS idx_train_detail_job_type_train_status ON train_detail (job_type, train_status);
+CREATE INDEX IF NOT EXISTS idx_train_detail_job_type_train_status ON train_detail (job_type, train_status) WHERE deleted_at IS NULL;
 -- 函数索引以支持对JSON字段中的优先级排序
-CREATE INDEX IF NOT EXISTS idx_train_detail_priority ON train_detail((runtime_config->>'priority'));
+CREATE INDEX IF NOT EXISTS idx_train_detail_priority ON train_detail((runtime_config->>'priority')) WHERE deleted_at IS NULL;
 
--- 添加project_id、user_id和name三个字段的联合唯一索引
+-- 添加project_id、user_id和name 3个字段的联合唯一索引
 -- 确保在同一个项目下同一用户的作业名称唯一
-CREATE UNIQUE INDEX IF NOT EXISTS idx_train_detail_project_user_name ON train_detail (project_id, user_id, name);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_train_detail_project_user_name ON train_detail (project_id, user_id, name) WHERE deleted_at IS NULL;
