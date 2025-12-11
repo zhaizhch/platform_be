@@ -103,10 +103,10 @@ INSERT INTO permissions (id, name, display_name, description) VALUES (59, 'Modif
 INSERT INTO permissions (id, name, display_name, description) VALUES (60, 'UseQueueQuota', '使用队列配额', 'permission to use a queue''s mid-low quota') ON CONFLICT (name) DO NOTHING;
 INSERT INTO permissions (id, name, display_name, description) VALUES (61, 'UseQueueHighPriorityQuota', '使用队列高优先级配额', 'permission to use a queue''s high-priority quota') ON CONFLICT (name) DO NOTHING;
 
--- 报表查看与工单权限
+-- 报表查看、监控查看与工单权限
 INSERT INTO permissions (id, name, display_name, description) VALUES (62, 'ViewAnalytics', '查看分析', 'permission to view analytics') ON CONFLICT (name) DO NOTHING;
 INSERT INTO permissions (id, name, display_name, description) VALUES (63, 'ProcessTicket', '处理工单', 'permission to process tickets') ON CONFLICT (name) DO NOTHING;
-
+INSERT INTO permissions (id, name, display_name, description) VALUES (64, 'ViewMetrics', '查看监控', 'permission to view metrics') ON CONFLICT (name) DO NOTHING;
 
 -- 为内置角色的创建权限关联
 
@@ -133,8 +133,8 @@ WHERE r.name = 'Admin'
         p.name = 'ViewRole' OR
     -- 平台级别的共享资源管理权限
         p.name LIKE '%Shared%' OR
-    -- 报表与工单权限
-        p.name IN ('ViewAnalytics', 'ProcessTicket') OR
+    -- 报表、监控与工单权限
+        p.name IN ('ViewAnalytics', 'ProcessTicket', 'ViewMetrics') OR
     -- 运行时权限
         p.name ='ManageRuntime'
     )
