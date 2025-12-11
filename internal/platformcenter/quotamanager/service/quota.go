@@ -97,11 +97,6 @@ func (s *QuotaManagerService) GetQuota(ctx context.Context,
 func (s *QuotaManagerService) ListPhysicalMachineModel(ctx context.Context,
 	request *pbcenter.ListPhysicalMachineModelRequest,
 ) (reply *pbcenter.ListPhysicalMachineModelResponse, err error) {
-	// 只有平台管理员拥有这个权限
-	if !s.auth(request.GetHeader(), types.UUID{}, types.PlatformLevel, ViewAction) {
-		return nil, errors.NewRPCErrorf(codes.PermissionDenied,
-			"user has no permission to list physicalMachineModel")
-	}
 	reply, err = s.quotaManager.ListPhysicalMachineModel(ctx, request)
 	if err != nil {
 		return nil, errors.NewRPCErrorf(codes.PhysicalMachineQueryErr, "list physical machine model failed: %v", err)
