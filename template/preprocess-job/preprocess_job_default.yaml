@@ -10,8 +10,7 @@ metadata:
     aipilot.bjuci.io/user: "{{.user_id}}"
     aipilot.bjuci.io/runtime-type: data-preprocessing
 spec:
-  backoffLimit: 1
-  ttlSecondsAfterFinished: 86400
+  backoffLimit: 0
   template:
     metadata:
       labels:
@@ -24,12 +23,12 @@ spec:
       schedulerName: volcano
       automountServiceAccountToken: false
       serviceAccountName: default
-      restartPolicy: OnFailure
+      restartPolicy: Never
       containers:
       - name: preprocessor
-        image: hub.bjuci.io/dev/aipilot-dataset-worker:0.1.0-amd64
+        image: hub.bjuci.io/ai-platform/aipilot-data-worker:2.0.0-amd64
         imagePullPolicy: Always
-        command: ["python dataset-worker-py/processors/factory.py"]
+        command: ["/bin/sh", "-c", "cd /app/worker && python processors/factory.py"]
         env:
         - name: INPUT_PATH
           value: "{{.input_path}}"
@@ -37,8 +36,6 @@ spec:
           value: "{{.output_path}}"
         - name: SOFT_LINK_PATH
           value: "{{.soft_link_path}}"
-        - name: SIZE_PATH
-          value: "/temp-output/preprocess/{{.preprocess_id}}"
         - name: FORMAT
           value: "{{.format}}"
         - name: CPU_CORES
@@ -50,10 +47,3 @@ spec:
           limits:
             cpu: "{{.cpu_cores}}"
             memory: "{{.memory_gb}}Gi"
-        volumeMounts:
-        - name: nfs-volume
-          mountPath: /mnt/uci-dataset-worker/
-      volumes:
-      - name: nfs-volume
-        persistentVolumeClaim:
-          claimName: aipilot-data-pvc

@@ -33,6 +33,20 @@ func (r *PreprocessJobRepository) GetByID(ctx context.Context, tx *gorm.DB, id t
 	return &preprocessJob, nil
 }
 
+// GetByTargetVersionID 根据目标版本ID获取预处理任务
+func (r *PreprocessJobRepository) GetByTargetVersionID(
+	ctx context.Context,
+	tx *gorm.DB,
+	versionID types.UUID,
+) (*api.PreprocessJob, error) {
+	var preprocessJob api.PreprocessJob
+	err := tx.WithContext(ctx).Where("target_version_id = ?", versionID).First(&preprocessJob).Error
+	if err != nil {
+		return nil, err
+	}
+	return &preprocessJob, nil
+}
+
 // BatchGetByID 根据ID列表批量获取预处理任务
 func (r *PreprocessJobRepository) BatchGetByID(
 	ctx context.Context,
@@ -115,9 +129,7 @@ func (r *PreprocessJobRepository) List(
 
 // Update 更新预处理任务
 func (r *PreprocessJobRepository) Update(ctx context.Context, tx *gorm.DB, task *api.PreprocessJob) error {
-	// TODO: 实现更新预处理任务逻辑
-	_, _, _ = ctx, tx, task
-	return nil
+	return tx.WithContext(ctx).Save(task).Error
 }
 
 // Delete 删除预处理任务

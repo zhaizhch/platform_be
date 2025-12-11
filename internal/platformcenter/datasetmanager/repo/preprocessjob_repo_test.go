@@ -64,7 +64,7 @@ func (suite *PreprocessJobRepoSuite) createTestPreprocessJob() *api.PreprocessJo
 			`{"computing_resource_spec": {"machine_model": "A100", "accelerator_count": 8}}`,
 		),
 		QueueID:        types.NewUUID(),
-		JobStatus:      "COMPLETED",
+		JobStatus:      1,
 		PreprocessMsg:  "Preprocessing completed successfully",
 		InputSizeBytes: 2147483648,
 		TotalSizeBytes: &totalSize,

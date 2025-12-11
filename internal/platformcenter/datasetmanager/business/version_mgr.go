@@ -20,6 +20,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/repo"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/utils"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
+	"gitlab.bjuci.io/platform-be/internal/quotamanager/cache/node"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbjob "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
 	pbtm "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/ticketmanager"
@@ -34,6 +35,7 @@ type versionManager struct {
 	datasetRepo       repo.DatasetRepoInterface
 	versionRepo       repo.DatasetVersionRepoInterface
 	versionSourceRepo repo.DatasetVersionSourceRepoInterface
+	preprocessRepo    repo.PreprocessJobRepoInterface
 	quotaClient       pbqm.QuotaManagerServiceClient
 	ticketClient      pbtm.TicketManagerServiceClient
 	jobManagerClient  pbjob.JobManagerServiceClient
@@ -54,6 +56,7 @@ func NewVersionManager(
 		datasetRepo:       repo.NewDatasetRepository(),
 		versionRepo:       repo.NewDatasetVersionRepository(),
 		versionSourceRepo: repo.NewDatasetVersionSourceRepository(),
+		preprocessRepo:    repo.NewPreprocessJobRepository(),
 	}
 }
 
@@ -983,39 +986,49 @@ func (vm *versionManager) handleManualUploadImportMethod(version *api.DatasetVer
 func (vm *versionManager) updateVersionAndDatasetToAvailable(ctx context.Context, version *api.DatasetVersion) error {
 	// Use a transaction to ensure consistency between version and dataset updates
 	return vm.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// Update version to available status
-		version.Status = types.DatasetVersionStateAvailable
-		availableAt := time.Now()
-		version.AvailableAt = &availableAt
-		if err := vm.versionRepo.Update(ctx, tx, version); err != nil {
-			return NewErrInternal(fmt.Errorf("failed to update version status to available: %w", err))
-		}
-
-		// Get the dataset associated with this version
-		dataset, err := vm.datasetRepo.GetByID(ctx, tx, version.DatasetID)
-		if err != nil {
-			// If we can't get the dataset, return an error
-			return NewErrInternal(fmt.Errorf(
-				"failed to get dataset %s for version %s when updating to available: %w",
-				version.DatasetID.String(), version.ID.String(), err,
-			))
-		}
-
-		// Check if dataset is already available
-		if dataset.AvailableAt != nil {
-			// Dataset is already available, no need to update
-			return nil
-		}
-
-		// Update dataset to available status
-		dataset.AvailableAt = &availableAt
-		if err := vm.datasetRepo.Update(ctx, tx, dataset); err != nil {
-			return NewErrInternal(fmt.Errorf("failed to update dataset %s to available status: %w",
-				version.DatasetID.String(), err))
-		}
-
-		return nil
+		return vm.updateVersionAndDatasetToAvailableWithTx(ctx, tx, version)
 	})
+}
+
+// updateVersionAndDatasetToAvailableWithTx updates both a version and its associated dataset to available status
+// using an existing transaction
+func (vm *versionManager) updateVersionAndDatasetToAvailableWithTx(
+	ctx context.Context,
+	tx *gorm.DB,
+	version *api.DatasetVersion,
+) error {
+	// Update version to available status
+	version.Status = types.DatasetVersionStateAvailable
+	availableAt := time.Now()
+	version.AvailableAt = &availableAt
+	if err := vm.versionRepo.Update(ctx, tx, version); err != nil {
+		return NewErrInternal(fmt.Errorf("failed to update version status to available: %w", err))
+	}
+
+	// Get the dataset associated with this version
+	dataset, err := vm.datasetRepo.GetByID(ctx, tx, version.DatasetID)
+	if err != nil {
+		// If we can't get the dataset, return an error
+		return NewErrInternal(fmt.Errorf(
+			"failed to get dataset %s for version %s when updating to available: %w",
+			version.DatasetID.String(), version.ID.String(), err,
+		))
+	}
+
+	// Check if dataset is already available
+	if dataset.AvailableAt != nil {
+		// Dataset is already available, no need to update
+		return nil
+	}
+
+	// Update dataset to available status
+	dataset.AvailableAt = &availableAt
+	if err := vm.datasetRepo.Update(ctx, tx, dataset); err != nil {
+		return NewErrInternal(fmt.Errorf("failed to update dataset %s to available status: %w",
+			version.DatasetID.String(), err))
+	}
+
+	return nil
 }
 
 // checkVersionOwnershipAndFinalState validates ownership and checks if version is in final state
@@ -1671,7 +1684,8 @@ func (vm *versionManager) CheckUploadPrerequisites(
 		return false, fmt.Errorf("quota check failed: %w", err)
 	}
 	if !quotaCheckSuccess {
-		return false, NewErrQuotaNotEnough(
+		return false, NewErrValidation(
+			"quota",
 			fmt.Sprintf("insufficient storage quota: required %d bytes, current size %d bytes, new file size %d bytes",
 				totalSize, currentSize, fileSize),
 		)
@@ -3103,20 +3117,49 @@ func (vm *versionManager) handlePreprocessJobSuccess(
 	}
 
 	// Fake call worker to get directory size
-	dirSizeResp, err := vm.getDirectorySize(ctx, header, version.StoragePath)
+	fullStoragePath := fmt.Sprintf("%s/%s", constants.PlatformAssetsRoot, version.StoragePath)
+	log.Infof("Calling getDirectorySize with path: %s", fullStoragePath)
+	dirSizeResp, err := vm.getDirectorySize(ctx, header, fullStoragePath)
 	if err != nil {
 		return vm.handleDirectorySizeError(ctx, version, err)
 	}
 
-	// Handle quota deduction similar to handleSaveAsQuota
-	if err := vm.handlePreprocessQuota(ctx, header, version, dirSizeResp); err != nil {
-		// Quota handling failed, status already updated in handlePreprocessQuota
-		return err
-	}
+	// Try to execute quota deduction and status update synchronously first
+	// If either fails, we fall back to retry handler
+	err = func() error {
+		// Handle quota deduction
+		if err := vm.handlePreprocessQuota(ctx, header, version, dirSizeResp); err != nil {
+			return err
+		}
+		// Complete the preprocess process
+		return vm.completePreprocessJobAndVersion(ctx, header, version, dirSizeResp)
+	}()
+	if err != nil {
+		log.Warnf(
+			"Preprocess completion failed for version %s, falling back to retry handler: %v",
+			version.ID.String(),
+			err,
+		)
 
-	// Complete the preprocess process similar to completeSaveAsProcess
-	if err := vm.completePreprocessProcess(ctx, header, version, dirSizeResp); err != nil {
-		return err
+		// Create a new context with trace info for the async task to avoid context cancellation issues
+		traceInfo, _ := trace.GetTraceInfo(ctx)
+		asyncCtx := trace.SetTraceInfo(context.Background(), traceInfo.ID, traceInfo.User)
+
+		retryhandler.AddReq(retryhandler.Apply(
+			func() error {
+				// Retry quota deduction
+				if err := vm.handlePreprocessQuota(asyncCtx, header, version, dirSizeResp); err != nil {
+					return err
+				}
+				// Complete the preprocess process
+				return vm.completePreprocessJobAndVersion(asyncCtx, header, version, dirSizeResp)
+			},
+			retryhandler.Key(fmt.Sprintf("preprocess-version-quota-%s", version.ID.String())),
+			retryhandler.Type(retryhandler.StorageRetryType),
+			retryhandler.Attempts(0),
+		))
+
+		return nil
 	}
 
 	return nil
@@ -3161,23 +3204,20 @@ func (vm *versionManager) handlePreprocessQuota(
 					ProjectId: projectID.String(),
 				},
 			},
-			AssetType:  "data",
+			AssetType:  node.AssetTypeData,
 			AssetId:    version.ID.String(),
 			UsageBytes: dirSizeResp.TotalSize, // Use bytes as required by the field
-			Enforce:    false,
+			Enforce:    true,
 			Precheck:   false,
 		},
 	}
+
+	log.Infof("Storage quota usage list: %+v", storageQuotaUsageList)
 
 	// Call quota manager to update storage quota usage
 	response, err := qmclient.PutStorageQuotaUsage(ctx, header, storageQuotaUsageList, vm.quotaClient)
 	if err != nil {
 		log.Errorf("Storage quota usage update failed: %v", err)
-		// Update status to COMPLETE_FAILED
-		version.Status = types.DatasetVersionStateCompleteFailed
-		if updateErr := vm.versionRepo.Update(ctx, vm.db, version); updateErr != nil {
-			log.Errorf("Failed to update version status to preprocess failed: %v", updateErr)
-		}
 		return NewErrInternal(fmt.Errorf("storage quota usage update failed: %w", err))
 	}
 
@@ -3195,19 +3235,14 @@ func (vm *versionManager) handlePreprocessQuota(
 
 	if !quotaSuccess {
 		log.Errorf("Quota deduction failed for version %s", version.ID.String())
-		// Update status to COMPLETE_FAILED
-		version.Status = types.DatasetVersionStateCompleteFailed
-		if updateErr := vm.versionRepo.Update(ctx, vm.db, version); updateErr != nil {
-			log.Errorf("Failed to update version status to preprocess failed: %v", updateErr)
-		}
 		return NewErrQuotaNotEnough("insufficient storage quota")
 	}
 
 	return nil
 }
 
-// completePreprocessProcess completes the preprocess process
-func (vm *versionManager) completePreprocessProcess(
+// completePreprocessJobAndVersion completes the preprocess process and updates job size
+func (vm *versionManager) completePreprocessJobAndVersion(
 	ctx context.Context,
 	header *pbcommon.Header,
 	version *api.DatasetVersion,
@@ -3215,17 +3250,66 @@ func (vm *versionManager) completePreprocessProcess(
 ) error {
 	log := trace.GetLogger(ctx)
 	_ = header
-	// Update version with actual size
-	version.TotalSizeBytes = &dirSizeResp.TotalSize
 
-	// Update status to AVAILABLE after successful quota deduction and size update
-	log.Infof("Updating status to AVAILABLE after successful preprocess")
-	version.Status = types.DatasetVersionStateAvailable
-	if err := vm.versionRepo.Update(ctx, vm.db, version); err != nil {
-		log.Errorf("Failed to update version status to available: %v", err)
-		return NewErrInternal(fmt.Errorf("failed to update version status to available: %w", err))
+	return vm.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Lock the version record to ensure status consistency
+		currentVersion, err := vm.versionRepo.GetByIDWithLock(ctx, tx, version.ID)
+		if err != nil {
+			log.Errorf("Failed to lock version record %s: %v", version.ID.String(), err)
+			return err
+		}
+
+		// Check if status is PREPROCESS_COMPLETE
+		if currentVersion.Status != types.DatasetVersionStatePreprocessComplete {
+			log.Warnf("Version %s is not in PREPROCESS_COMPLETE state (current: %s), skipping completion",
+				version.ID.String(), currentVersion.Status)
+			return nil
+		}
+
+		// Update version with actual size
+		version.TotalSizeBytes = &dirSizeResp.TotalSize
+
+		// Update job size
+		// Find job by target version ID
+		job, err := vm.preprocessRepo.GetByTargetVersionID(ctx, tx, version.ID)
+		if err != nil {
+			log.Errorf("Failed to get preprocess job by target version ID %s: %v", version.ID.String(), err)
+			return err
+		}
+
+		job.TotalSizeBytes = &dirSizeResp.TotalSize
+		if err := vm.preprocessRepo.Update(ctx, tx, job); err != nil {
+			log.Errorf("Failed to update preprocess job size: %v", err)
+			return err
+		}
+
+		// Check if size is 0
+		if dirSizeResp.TotalSize == 0 {
+			log.Warnf("Preprocess result size is 0 for version %s, marking as COMPLETE_FAILED", version.ID.String())
+			return vm.handlePreprocessZeroSize(ctx, tx, version)
+		}
+
+		// Update status to AVAILABLE after successful quota deduction and size update
+		log.Infof("Updating status to AVAILABLE after successful preprocess")
+		if err := vm.updateVersionAndDatasetToAvailableWithTx(ctx, tx, version); err != nil {
+			log.Errorf("Failed to update version and dataset status to available: %v", err)
+			return err
+		}
+
+		return nil
+	})
+}
+
+// handlePreprocessZeroSize updates version status to COMPLETE_FAILED when preprocess result size is 0
+func (vm *versionManager) handlePreprocessZeroSize(
+	ctx context.Context,
+	tx *gorm.DB,
+	version *api.DatasetVersion,
+) error {
+	version.Status = types.DatasetVersionStateCompleteFailed
+	if err := vm.versionRepo.Update(ctx, tx, version); err != nil {
+		return NewErrInternal(fmt.Errorf("failed to update version status to complete failed: %w", err))
 	}
-
 	return nil
 }
 

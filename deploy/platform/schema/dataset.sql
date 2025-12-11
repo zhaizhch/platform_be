@@ -74,7 +74,7 @@ CREATE TABLE IF NOT EXISTS preprocess_job (
     queue_id UUID NOT NULL, -- 队列ID，标识任务执行的队列
     input_size_bytes BIGINT DEFAULT 0, -- 输入文件大小（字节），冗余字段，方便list
     total_size_bytes BIGINT DEFAULT 0, -- 实际文件大小（字节），冗余字段，方便list
-    job_status VARCHAR (50), -- 从jobmanager获取的任务状态
+    job_status SMALLINT NOT NULL DEFAULT 0, -- 从jobmanager获取的任务状态
     preprocess_msg VARCHAR (255) -- 预处理结果(成功或者失败的信息)
 );
 

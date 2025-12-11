@@ -78,6 +78,9 @@ type DatasetVersionRepoInterface interface {
 	// GetByID 根据ID获取版本
 	GetByID(ctx context.Context, tx *gorm.DB, id types.UUID) (*api.DatasetVersion, error)
 
+	// GetByIDWithLock 根据ID获取版本并加锁
+	GetByIDWithLock(ctx context.Context, tx *gorm.DB, id types.UUID) (*api.DatasetVersion, error)
+
 	// GetByDatasetID 根据数据集ID获取版本列表
 	GetByDatasetID(
 		ctx context.Context,
@@ -204,4 +207,7 @@ type PreprocessJobRepoInterface interface {
 
 	// Count 统计预处理任务数量
 	Count(ctx context.Context, tx *gorm.DB, params *api.PreprocessCountParams) (int64, error)
+
+	// GetByTargetVersionID 根据目标版本ID获取预处理任务
+	GetByTargetVersionID(ctx context.Context, tx *gorm.DB, versionID types.UUID) (*api.PreprocessJob, error)
 }

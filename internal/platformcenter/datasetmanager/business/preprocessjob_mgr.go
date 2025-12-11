@@ -15,7 +15,6 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/auth"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/job"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/repo"
-	pathutils "gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/utils"
 	projectAPI "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/internalapi"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
@@ -32,10 +31,15 @@ type preprocessJobManager struct {
 	versionSourceRepo repo.DatasetVersionSourceRepoInterface
 	datasetRepo       repo.DatasetRepoInterface
 	jobClient         pbjm.JobManagerServiceClient
+	versionManager    DatasetVersionManager
 }
 
 // NewPreprocessJobManager 创建预处理任务管理业务实例
-func NewPreprocessJobManager(db *gorm.DB, jobClient pbjm.JobManagerServiceClient) PreprocessJobManager {
+func NewPreprocessJobManager(
+	db *gorm.DB,
+	jobClient pbjm.JobManagerServiceClient,
+	versionManager DatasetVersionManager,
+) PreprocessJobManager {
 	return &preprocessJobManager{
 		db:                db,
 		preprocessRepo:    repo.NewPreprocessJobRepository(),
@@ -43,6 +47,7 @@ func NewPreprocessJobManager(db *gorm.DB, jobClient pbjm.JobManagerServiceClient
 		versionSourceRepo: repo.NewDatasetVersionSourceRepository(),
 		datasetRepo:       repo.NewDatasetRepository(),
 		jobClient:         jobClient,
+		versionManager:    versionManager,
 	}
 }
 
@@ -53,7 +58,6 @@ func (pm *preprocessJobManager) CreatePreprocessJobWithVersion(
 	req *PreprocessJobCreationRequest,
 ) (*JobCreationResult, error) {
 	logger := trace.GetLogger(ctx)
-	_ = header
 
 	// 1. 获取原始数据集和版本信息
 	originalDataset, originalVersion, err := pm.getOriginalDatasetAndVersion(ctx, req)
@@ -69,7 +73,10 @@ func (pm *preprocessJobManager) CreatePreprocessJobWithVersion(
 	inputSizeBytes := pm.calculateInputSizeBytes(req, originalVersion)
 
 	// 3. 准备K8s作业参数
-	jobParams := pm.prepareK8sJobParams(ctx, req, originalDataset, originalVersion, inputSizeBytes)
+	jobParams, err := pm.prepareK8sJobParams(ctx, header, req, originalDataset, originalVersion, inputSizeBytes)
+	if err != nil {
+		return nil, err
+	}
 
 	// 4. 构建K8s作业对象
 	jobItem, buildErr := BuildPreprocessK8sJob(ctx, jobParams.K8sJobCtx)
@@ -78,17 +85,21 @@ func (pm *preprocessJobManager) CreatePreprocessJobWithVersion(
 		return nil, NewErrInternal(fmt.Errorf("failed to build K8s job: %w", buildErr))
 	}
 
-	// 5. 调用JobManager创建预处理作业
-	resp, err := job.CreatePreprocessJob(ctx, header, &jobParams.JobCtxForClient, jobItem, pm.jobClient)
-	if err != nil {
-		logger.Errorf("Failed to create preprocess job via JobManager: %v", err)
-		return nil, err
-	}
-
-	// 6. 在同一个事务中创建新版本和预处理任务
+	// 5. 在同一个事务中创建新版本和预处理任务，状态Init
 	err = pm.createVersionAndJobInTransaction(jobParams.CreationContext, jobParams.NewVersionID)
 	if err != nil {
 		logger.Errorf("Failed to create preprocess job in transaction: %v", err)
+		return nil, err
+	}
+
+	// 6. 调用JobManager创建预处理作业
+	resp, err := job.CreatePreprocessJob(ctx, header, &jobParams.JobCtxForClient, jobItem, pm.jobClient)
+	if err != nil {
+		logger.Errorf("Failed to create preprocess job via JobManager: %v", err)
+		// Update status to failed instead of deleting
+		if updateErr := pm.handleFailedCreation(ctx, jobParams.PreprocessJobID, jobParams.NewVersionID); updateErr != nil {
+			logger.Errorf("Failed to update status for failed creation: %v", updateErr)
+		}
 		return nil, err
 	}
 
@@ -121,11 +132,12 @@ type K8sJobParams struct {
 // prepareK8sJobParams prepares all parameters needed for K8s job creation
 func (pm *preprocessJobManager) prepareK8sJobParams(
 	ctx context.Context,
+	header *pbcommon.Header,
 	req *PreprocessJobCreationRequest,
 	originalDataset *DatasetDetailResult,
 	originalVersion *api.DatasetVersion,
 	inputSizeBytes int64,
-) *K8sJobParams {
+) (*K8sJobParams, error) {
 	sourceID := types.NewUUID()
 	preprocessJobID := types.NewUUID()
 	newVersionID := types.NewUUID()
@@ -133,17 +145,21 @@ func (pm *preprocessJobManager) prepareK8sJobParams(
 	// 获取输入路径（预处理前版本的存储路径）
 	inputPath := originalVersion.StoragePath
 
-	// 生成目标存储路径
-	outputPath := pathutils.GenerateTargetStoragePath(sourceID)
-
-	// 生成软链接路径
-	softLinkPath := pathutils.GenerateSoftLinkPath(
-		req.OrgID,
-		req.ProjID,
-		req.UserID,
+	// 调用VersionManager创建数据目录
+	createDirResp, err := pm.versionManager.CreateDataDirectories(
+		ctx,
+		header,
 		req.OriginalDatasetID,
-		req.OriginalVersionID,
+		newVersionID,
+		sourceID,
+		originalDataset.Dataset.OwnerType,
 	)
+	if err != nil {
+		return nil, err
+	}
+
+	outputPath := createDirResp.StoragePath
+	softLinkPath := createDirResp.SoftLinkPath
 
 	// Build the K8s job context
 	k8sJobCtx := &PreprocessK8sJobCreationContext{
@@ -198,7 +214,7 @@ func (pm *preprocessJobManager) prepareK8sJobParams(
 		CreationContext: creationContext,
 		PreprocessJobID: preprocessJobID,
 		NewVersionID:    newVersionID,
-	}
+	}, nil
 }
 
 // getOriginalDatasetAndVersion 获取原始数据集和版本信息
@@ -400,6 +416,7 @@ func (pm *preprocessJobManager) createPreprocessJobInTransaction(
 		Format:             api.DatasetFormat(ptx.OriginalDataset.Dataset.Format),
 		Purpose:            string(ptx.OriginalDataset.Dataset.Purpose),
 		Status:             types.Init, // 初始状态为Init
+		JobStatus:          types.Init, // 初始状态为Init
 		ComputingQuotaItem: computingQuotaBytes,
 		QueueID:            queueID,
 		InputSizeBytes:     ptx.InputSizeBytes, // Use the correct inputSizeBytes value
@@ -1098,4 +1115,33 @@ func (pm *preprocessJobManager) CountPreprocessJobs(
 
 	logger.Debugf("CountPreprocessJobs result: total=%d", count)
 	return result, nil
+}
+
+// handleFailedCreation updates job and version status when creation fails
+func (pm *preprocessJobManager) handleFailedCreation(
+	ctx context.Context,
+	jobID types.UUID,
+	versionID types.UUID,
+) error {
+	return pm.db.Transaction(func(tx *gorm.DB) error {
+		// 1. Update preprocess job status to Failed
+		if _, err := pm.preprocessRepo.BatchUpdateStatus(ctx, tx, []types.UUID{jobID}, types.Failed); err != nil {
+			return fmt.Errorf("failed to update job status: %w", err)
+		}
+
+		// 2. Update version status to PreprocessFailed with lock
+		version, err := pm.versionRepo.GetByIDWithLock(ctx, tx, versionID)
+		if err != nil {
+			return fmt.Errorf("failed to get version with lock: %w", err)
+		}
+
+		if version.Status == types.DatasetVersionStateEmpty {
+			version.Status = types.DatasetVersionStatePreprocessFailed
+			if err := pm.versionRepo.Update(ctx, tx, version); err != nil {
+				return fmt.Errorf("failed to update version status: %w", err)
+			}
+		}
+
+		return nil
+	})
 }
