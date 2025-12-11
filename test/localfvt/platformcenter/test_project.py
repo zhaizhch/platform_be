@@ -240,6 +240,7 @@ class TestProjectManager:
             "owner_id":100,
         }
         status, _, res_body = client.post(f"/api/v2/org-units/organizations/{organizationID}", body=modify_organization_body, headers=header_admin)
+        print(f"res_body {res_body}")
         assert status == 200
         status, _, res_body = client.get(f"/api/v2/org-units/organizations/{organizationID}/members?name=guest", headers=header_admin)
         assert status == 200
@@ -422,7 +423,9 @@ class TestProjectManager:
 
         print(f"✅ [2] 删除空组织中的成员并查询用户保留存储")
         # 创建组织
-        organizationID = create_simple_organization(ctx, header_admin,"test-empty-org1",1,1,0,1,0)
+        status, res_body = create_simple_orgunit(ctx, header_admin,"test-empty-org1",1,1,0,1,0)
+        assert status == 200
+        organizationID = res_body.id
 
         # 新增组织成员
         status, res_body = add_member_in_orgunit(ctx,header_admin,"organization",organizationID,100,[4],0,0)
@@ -455,11 +458,14 @@ class TestProjectManager:
 
         print(f"✅ [3] 删除组织后再次创建重名组织")
         # 创建组织
-        organizationID = create_simple_organization(ctx,header_admin,"test-duplicated-org",1,0,0,0,0)
+        status, res_body = create_simple_orgunit(ctx,header_admin,"test-duplicated-org",1,0,0,0,0)
+        assert status == 200
+        organizationID = res_body.id
         # 删除组织
         delete_empty_organization(ctx,header_admin,organizationID)
         # 创建组织
-        organizationID = create_simple_organization(ctx,header_admin,"test-duplicated-org",1,0,0,0,0)
+        status, res_body = create_simple_orgunit(ctx,header_admin,"test-duplicated-org",1,0,0,0,0)
+        assert status == 200
 
     @pytest.mark.smoke
     def test_pm_member(self, ctx, platform_auth_headers):
@@ -1039,6 +1045,44 @@ class TestProjectManager:
         print(f"✅冻结项目后查询组织1的项目状态统计成功: {res_body}")
         assert res_body.statusNumCount.frozen=='2'
 
+    @pytest.mark.smoke
+    def test_pm_update(self, ctx, platform_auth_headers):
+        client,header_admin_global,header_guest_global= start_and_init(ctx,platform_auth_headers)
+
+        header_admin = header.get_request_header(in_management_mode=True)
+        header_admin.update(header_admin_global)
+        header_user3_global=platform_auth_headers["testuser-3"]
+        header_user3 = header.get_request_header(in_management_mode=True)
+        header_user3.update(header_user3_global)
+
+        # 将项目负责人更新为上级组织中用户，但不是项目中用户
+        print(f"✅将项目负责人更新为上级组织中用户")
+        projectID="f6a7b8c9-d0e1-4f23-abcd-ef1234567890"
+        upd_project_body = {
+            "description": "update project description",
+            "owner_id": 5
+        }
+        status, _, res_body = client.post(f"/api/v2/org-units/projects/{projectID}",body=upd_project_body,
+        headers=header_admin)
+        assert status == 200
+
+        status, _, res_body = client.get(f"/api/v2/storage_quota/{projectID}/user/5",
+        headers=header_user3)
+        assert status == 200
+        print(f"成功获取项目新负责人的存储配额信息{res_body}")
+
+    @pytest.mark.smoke
+    def test_pm_negative(self, ctx, platform_auth_headers):
+        client,header_admin,header_guest = start_and_init(ctx,platform_auth_headers)
+
+        # 创建项目时指定一个非组织成员作为负责人
+        print(f"✅创建项目负时将责人指定为非组织用户")
+        organizationID="a1b2c3d4-e5f6-4890-abcd-ef1234567890"
+        status, res_body = create_simple_orgunit(ctx, header_admin,"test-project-with-bad-owner",4,0,0,0,0,True,
+        organizationID)
+        assert status == 400
+
+
 def validate_my_projects(got_org_projs, expected_data):
     # 验证组织信息
     organization_info = got_org_projs.organization_info
@@ -1212,8 +1256,8 @@ def validate_user_storage_quota(quotamanager, project_id, user_id, expect_user_q
     res_body = qm_grpc_client.ListUserStorageQuota(request)
     assert len(res_body.storage_quota_map[project_id].user_storage_quota_map) == expect_user_quota_num
 
-def create_simple_organization(ctx, header, org_name, owner_id, dev_total_quota, dev_share_quota,
-asset_total_quota, asset_share_quota):
+def create_simple_orgunit(ctx, header, org_name, owner_id, dev_total_quota, dev_share_quota,
+asset_total_quota, asset_share_quota, is_project=False, parent_id=""):
         rest_client = ctx.grpc_server("PlatformCenter").client(endpoint="restful")
         create_org_body = {
             "name": org_name,
@@ -1237,10 +1281,12 @@ asset_total_quota, asset_share_quota):
                 }
             }
         }
-        status, _, res_body = rest_client.post("/api/v2/org-units/organizations", body=create_org_body, headers=header)
-        assert status == 200
-        organizationID = res_body.id
-        return organizationID
+        if is_project:
+            endpoint="/api/v2/org-units/projects"
+        else:
+            endpoint="/api/v2/org-units/organizations"
+        status, _, res_body = rest_client.post(endpoint, body=create_org_body, headers=header)
+        return status, res_body
 
 def delete_empty_organization(ctx,header,organizationID):
         rest_client = ctx.grpc_server("PlatformCenter").client(endpoint="restful")

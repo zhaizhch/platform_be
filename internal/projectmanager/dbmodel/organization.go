@@ -56,15 +56,9 @@ func (dbm *pmcDBModel) UpdateOrganization(
 
 	return dbm.db.Transaction(func(tx *gorm.DB) error {
 		if newOwner, exist := updatedValues[string(Owner)]; exist {
-			newOwnerID, _ := newOwner.(int64)
-			oldOwnerID, err := dbm.lockAndGetOrgUnitOwner(tx, types.OrganizationLevel, id)
+			err := dbm.handleOwnerChange(tx, types.OrganizationLevel, id, newOwner.(int64), false)
 			if err != nil {
 				return err
-			}
-			if newOwnerID != oldOwnerID {
-				if err := dbm.updateOwnerRoles(tx, types.OrganizationLevel, id, newOwnerID); err != nil {
-					return err
-				}
 			}
 		}
 		if !isDeleted {

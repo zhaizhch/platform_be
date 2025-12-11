@@ -48,6 +48,7 @@ func (dbm *pmcDBModel) UpdateProject(
 	id types.UUID,
 	columnValues map[OrgUnitCommonColumn]interface{},
 	isDeleted bool,
+	deleteOldOwner bool,
 ) error {
 	updatedValues := make(map[string]interface{})
 	for key, value := range columnValues {
@@ -56,16 +57,9 @@ func (dbm *pmcDBModel) UpdateProject(
 
 	return dbm.db.Transaction(func(tx *gorm.DB) error {
 		if newOwner, exist := updatedValues[string(Owner)]; exist {
-			newOwnerID, _ := newOwner.(int64)
-			oldOwnerID, err := dbm.lockAndGetOrgUnitOwner(tx, types.ProjectLevel, id)
+			err := dbm.handleOwnerChange(tx, types.ProjectLevel, id, newOwner.(int64), deleteOldOwner)
 			if err != nil {
 				return err
-			}
-			if newOwnerID != oldOwnerID {
-				err = dbm.updateOwnerRoles(tx, types.ProjectLevel, id, newOwnerID)
-				if err != nil {
-					return err
-				}
 			}
 		}
 		if !isDeleted {
@@ -77,6 +71,28 @@ func (dbm *pmcDBModel) UpdateProject(
 			UpdateColumns(updatedValues).
 			Error
 	})
+}
+
+func (dbm *pmcDBModel) handleOwnerChange(tx *gorm.DB, orgUnitType string, orgUnitID types.UUID, newOwnerID int64,
+	deleteOldOwner bool,
+) error {
+	oldOwnerID, err := dbm.lockAndGetOrgUnitOwner(tx, orgUnitType, orgUnitID)
+	if err != nil {
+		return err
+	}
+
+	if newOwnerID == oldOwnerID {
+		return nil
+	}
+
+	if deleteOldOwner {
+		err = dbm.RemoveMember(oldOwnerID, orgUnitType, []types.UUID{orgUnitID})
+		if err != nil {
+			return err
+		}
+	}
+
+	return dbm.updateOwnerRoles(tx, orgUnitType, orgUnitID, newOwnerID)
 }
 
 func (dbm *pmcDBModel) DeleteProject(id types.UUID) error {

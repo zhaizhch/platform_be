@@ -284,7 +284,7 @@ func (m *PMCManager) DeleteProject(
 		map[dbmodel.OrgUnitCommonColumn]interface{}{
 			dbmodel.OrgUnitStatus:       apicommon.DELETING,
 			dbmodel.KeepStorageOnDelete: keepStorage,
-		}, false)
+		}, false, false)
 	if err != nil {
 		errMsg := fmt.Sprintf("failed on update project status DB operations, detail: %s", err)
 		logger.Errorf(errMsg)
@@ -650,17 +650,41 @@ func (m *PMCManager) UpdateOrgUnit(
 	logger.Debugf("start update %s %v", request.OrgUnitType, request.OrgUnitId)
 
 	var err error
+	var projectSnapshot *api.Project
+
 	updatedColumns := map[dbmodel.OrgUnitCommonColumn]interface{}{
 		dbmodel.Owner:       request.OwnerId,
 		dbmodel.Description: request.Description,
 	}
+	orgUnit := internalapi.OrgUnit{
+		Type: types.ProjectLevel,
+		ID:   types.MustParseUUIDContainEmptyStr(request.OrgUnitId),
+	}
+	isOwnerAnOldMember := true
 	switch request.OrgUnitType {
 	case api.OrgUnitTypeOrganizations:
 		err = m.pmcDBModel.UpdateOrganization(types.MustParseUUIDContainEmptyStr(request.OrgUnitId),
 			updatedColumns, false)
 	case api.OrgUnitTypeProjects:
-		err = m.pmcDBModel.UpdateProject(types.MustParseUUIDContainEmptyStr(request.OrgUnitId),
-			updatedColumns, false)
+		isOwnerAnOldMember, err = internalapi.IsMemberOfOrgUnit(m.pmDBModel.GetDB(), request.OwnerId, orgUnit)
+		if err != nil {
+			logger.Errorf("failed on query owner %d membership with project %v", request.OwnerId, orgUnit.ID)
+			return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
+				fmt.Sprintf("failed on query membership DB operations: %s", err))
+		}
+		if !isOwnerAnOldMember {
+			// get project's snapshot before update, in case needs roll back later
+			projects, _, err := m.pmDBModel.GetProjects(&api.QueryOrgUnitsParam{
+				IDs: []types.UUID{orgUnit.ID},
+			})
+			if err != nil || len(projects) == 0 {
+				return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
+					fmt.Sprintf("failed on query project snapshot DB operations: %s", err.Error()))
+			}
+			projectSnapshot = projects[0]
+		}
+		err = m.pmcDBModel.UpdateProject(orgUnit.ID,
+			updatedColumns, false, false)
 	}
 	if err != nil {
 		if errors.Is(err, dbmodel.ErrOperationConstraintFailed) {
@@ -673,6 +697,33 @@ func (m *PMCManager) UpdateOrgUnit(
 			fmt.Sprintf("failed on update %s %v DB operations: %s",
 				request.OrgUnitType, request.OrgUnitId, err))
 	}
+
+	if !isOwnerAnOldMember {
+		// the new owner is a new member in the project, need to create storage quota item
+		ancestorOrgUnits, err := internalapi.GetAncestorOrgUnits(m.pmDBModel.GetDB(), &orgUnit)
+		if err != nil {
+			return nil, errorrpc.NewRPCError(codes.FailOnDBOperations, err.Error())
+		}
+
+		_, rpcErr := m.qmcClient.SaveUserStorageQuota(ctx, &pbqm.UserStorageQuotaRequest{
+			Header: request.Header,
+			UserStorageQuota: &pbqm.UserStorageQuota{
+				UserId:                     request.OwnerId,
+				DevelopmentStorageQuotaGib: 0,
+				AssetStorageQuotaGib:       0,
+				ProjectId:                  orgUnit.ID.String(),
+				OrganizationId:             ancestorOrgUnits[0].ID.String(),
+			},
+		})
+		if rpcErr != nil {
+			logger.Errorf("failed to add storage quota for new owner %d of project %v: %s",
+				request.OwnerId, orgUnit.ID, rpcErr)
+
+			m.rollBackUpdatedProject(logger, projectSnapshot)
+			return nil, rpcErr
+		}
+	}
+
 	return &pbcommon.SuccessResponse{}, nil
 }
 
@@ -707,7 +758,7 @@ func (m *PMCManager) DeleteOrgUnitStorageQuota(
 	if request.Type == types.OrganizationLevel {
 		err = m.pmcDBModel.UpdateOrganization(orgUnitID, updateColumns, true)
 	} else {
-		err = m.pmcDBModel.UpdateProject(orgUnitID, updateColumns, true)
+		err = m.pmcDBModel.UpdateProject(orgUnitID, updateColumns, true, false)
 	}
 	if err != nil {
 		errMsg := fmt.Sprintf("failed on update %s columns DB operations: %s", dbmodel.KeepStorageOnDelete, err)
@@ -971,4 +1022,27 @@ func (m *PMCManager) DeleteUserFromAllOrgUnits(ctx context.Context, request *pb.
 
 	logger.Infof("start delete user %d from all org-units", request.UserId)
 	m.orgUnitsDelHandler.AddOrgMemberDelItem(types.PlatformLevel, apicommon.GetPlatformID(), request.UserId, false)
+}
+
+// rollBackUpdatedProject rollback the updated project to its snapshot 'projectSnapshot'
+// Only support rollback the owner and description
+func (m *PMCManager) rollBackUpdatedProject(logger *zap.SugaredLogger, projectSnapshot *api.Project) {
+	retryCount := 0
+	var err error
+	for retryCount < 3 {
+		updatedColumns := map[dbmodel.OrgUnitCommonColumn]interface{}{
+			dbmodel.Owner:       projectSnapshot.Owner,
+			dbmodel.Description: projectSnapshot.Description,
+		}
+		err = m.pmcDBModel.UpdateProject(projectSnapshot.ID,
+			updatedColumns, false, true)
+		if err == nil {
+			break
+		}
+		retryCount++
+		time.Sleep(time.Millisecond * 500)
+	}
+	if retryCount == 3 {
+		logger.Fatalf("failed to rollback project %d with its snapshot after 3 retires", projectSnapshot.ID)
+	}
 }

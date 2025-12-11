@@ -24,7 +24,8 @@ type PMCDBModel interface {
 	// CreateProject create a project
 	CreateProject(project *api.Project) error
 	// UpdateProject update an project's multiple attributes
-	UpdateProject(id types.UUID, columnValues map[OrgUnitCommonColumn]interface{}, isDeleted bool) error
+	UpdateProject(id types.UUID, columnValues map[OrgUnitCommonColumn]interface{}, isDeleted bool,
+		deleteOldOwner bool) error
 	// DeleteProject delete a project by id
 	DeleteProject(id types.UUID) error
 
