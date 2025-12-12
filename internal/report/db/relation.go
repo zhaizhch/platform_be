@@ -171,13 +171,11 @@ func (relation *Relation[T]) FindInBatches(fn func(slice []T)) *Relation[T] {
 	return relation
 }
 
-// MapInBatches finds records in batches as slice of maps from the relation.
+// MapInBatches finds records in batches as slice of maps from the relation. [DEPRECATED]
 func (relation *Relation[T]) MapInBatches(fn func(ms []helper.M)) *Relation[T] {
-	ms := []helper.M{}
-	relation.db.FindInBatches(&ms, BATCHSIZE, func(_ *gorm.DB, _ int) error {
-		fn(ms)
-		return nil
-	})
+	for offset := 0; offset < int(relation.Count()); offset += BATCHSIZE {
+		fn(relation.Order("id").Offset(offset).Limit(BATCHSIZE).Give())
+	}
 	return relation
 }
 
