@@ -509,7 +509,7 @@ func AddStockImageEnv(container *corev1.Container, rt *api.RuntimeImage) {
 	}
 
 	// 内置镜像标记
-	if rt.Envs != nil && rt.Envs[types.ImageType] != types.ImageTypeStock {
+	if rt.Envs != nil && rt.Envs[types.ImageType] == types.ImageTypeStock {
 		container.Env = append(container.Env,
 			corev1.EnvVar{
 				Name:  "DL_CONDA_ENV_NAME",

@@ -40,6 +40,7 @@ spec:
             - name: pytorch
               resources: {}
               limits: {}
+              imagePullPolicy: Always
               command:
                 - /opt/uci/ai-platform/launcher/dlrun.sh
               volumeMounts:
@@ -96,11 +97,12 @@ spec:
                   mountPath: /opt/uci/ai-platform
                 - name: tmp-volume
                   mountPath: /tmp
+              imagePullPolicy: Always
               command:
                 - /opt/uci/ai-platform/launcher/dlrun.sh
           initContainers:
             - name: install
-              image: hub.bjuci.io/ai-platform/aipilot-worker:2.0.0-amd64-dev
+              image: hub.bjuci.io/ai-platform/aipilot-worker:2.0.0-amd64
               imagePullPolicy: Always
               command:
                 - "sh"
