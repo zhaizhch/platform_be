@@ -48,12 +48,12 @@ func buildMasterReplicaSpec(job *kubeflowv1.PyTorchJob, req *pb.CreateFinetunesT
 
 	if err := crd.BuildResources(&job.Spec.PyTorchReplicaSpecs[kubeflowv1.PyTorchJobReplicaTypeMaster].Template.Spec.
 		Containers[0], req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.PyTorchJobReplicaTypeMaster)].
-		GetComputingResourceSpec(), machineModel); err != nil {
+		GetComputingResourceSpec(), machineModel, totalReplicas); err != nil {
 		zap.S().Errorf("[Kubeflow Template] Failed to set Master resources: %v", err)
 		return fmt.Errorf("failed to set Master resources: %w", err)
 	}
 
-	if req.RuntimeConfig.Strategy == api.DeployStrategyList[1] {
+	if totalReplicas > 1 {
 		if err := crd.BuildAffinity(&job.Spec.PyTorchReplicaSpecs[kubeflowv1.PyTorchJobReplicaTypeMaster].Template.Spec.
 			Affinity, trainDetail.TrainID.String()); err != nil {
 			zap.S().Errorf("[Kubeflow Template] Failed to set Master affinity: %v", err)
@@ -102,7 +102,7 @@ func buildWorkerReplicaSpec(job *kubeflowv1.PyTorchJob, req *pb.CreateFinetunesT
 
 	if err := crd.BuildResources(&job.Spec.PyTorchReplicaSpecs[kubeflowv1.PyTorchJobReplicaTypeWorker].Template.Spec.
 		Containers[0], req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.PyTorchJobReplicaTypeWorker)].
-		GetComputingResourceSpec(), machineModel); err != nil {
+		GetComputingResourceSpec(), machineModel, totalReplicas); err != nil {
 		zap.S().Errorf("[Kubeflow Template] Failed to set Worker resources: %v", err)
 		return fmt.Errorf("failed to set Worker resources: %w", err)
 	}

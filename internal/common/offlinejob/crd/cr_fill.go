@@ -76,6 +76,7 @@ func BuildResources(
 	jobContainer *corev1.Container,
 	resources *pbcommon.ComputingResourceSpec,
 	model *pbquota.PhysicalMachineModel,
+	nodeTotal int32,
 ) error {
 	// 检查 req 是否为空
 	if resources == nil {
@@ -101,7 +102,7 @@ func BuildResources(
 
 	// 如果有GPU资源，添加GPU请求和限制
 	if resources.GetAcceleratorCount() > 0 {
-		return buildGPUResources(jobContainer, resources, model)
+		return buildGPUResources(jobContainer, resources, model, nodeTotal)
 	}
 
 	return nil
@@ -112,6 +113,7 @@ func buildGPUResources(
 	jobContainer *corev1.Container,
 	resources *pbcommon.ComputingResourceSpec,
 	model *pbquota.PhysicalMachineModel,
+	nodeTotal int32,
 ) error {
 	// 获取加速器类型，这里假设通过machine_model判断
 	vendor := model.GetResourceDetail().GetVendor()
@@ -149,6 +151,15 @@ func buildGPUResources(
 
 		}
 	}
+
+	if nodeTotal > 1 {
+		// 如果是多节点训练，则添加显存资源请求和限制
+		conf := config.GetConfig().Common
+		// 如果是多节点训练，则添加RDMA资源请求和限制
+		jobContainer.Resources.Requests[corev1.ResourceName(conf.RDMA.Resource)] = resource.MustParse(fmt.Sprintf("%d",
+			conf.RDMA.Unit))
+	}
+
 	return nil
 }
 
