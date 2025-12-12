@@ -10,8 +10,8 @@ import (
 	"github.com/spf13/viper"
 )
 
-// Config reads configuration from a YAML file.
-func Config(name string) *viper.Viper {
+// Configer reads configuration from a YAML file.
+func Configer(name string) *viper.Viper {
 	configer := viper.New()
 	paths, _ := filepath.Glob(config.Flags().ConfigPath)
 	// Re-glob using absolute path when the working directory is not the root of the project, e.g. in test.
@@ -31,9 +31,12 @@ func Config(name string) *viper.Viper {
 	return configer
 }
 
-// ConfigAs reads configuration from a YAML file as a struct of type T.
-func ConfigAs[T any](name string) *T {
-	configer := Config(name)
+// Configure reads configuration from a YAML file as a struct of type T.
+func Configure[T any](name string, keys ...string) *T {
+	configer := Configer(name)
+	if key := strings.Join(keys, "."); key != "" {
+		configer = configer.Sub(key)
+	}
 	as := new(T)
 	if err := configer.Unmarshal(as); err != nil {
 		panic(err)

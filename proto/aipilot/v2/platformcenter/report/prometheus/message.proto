@@ -40,7 +40,7 @@ message Qrange {
     repeated string hostnames = 12 [(validate.rules).repeated = { items: { string: { min_len: 1 } } }];
     google.protobuf.Timestamp start = 13;
     google.protobuf.Timestamp end = 14;
-    double step = 15 [(validate.rules).double = { gt: 0 }];
+    int32 step = 15 [(validate.rules).int32 = { gt: 0 }];
   }
 
   message Response {

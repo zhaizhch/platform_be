@@ -343,22 +343,13 @@ func (p *HealthPoller) parseInstances(vector model.Vector) []InstanceHealth {
 
 // initHealthPoller 初始化健康状态轮询器
 func (s *Service) initHealthPoller(cfg *config.Configuration) error {
-	if cfg == nil || cfg.InferCenter.Prometheus.Endpoint == "" {
-		zap.S().Info("Prometheus endpoint not configured, skipping health poller initialization")
-		return nil
-	}
-
 	pollingPeriod := cfg.InferCenter.Prometheus.PollingPeriod
 	if pollingPeriod == 0 {
 		pollingPeriod = 30 * time.Second // 默认30秒
 	}
 
 	s.healthPoller = NewHealthPoller(
-		client.NewPrometheusClient(client.PrometheusClientConfig{
-			Endpoint: cfg.InferCenter.Prometheus.Endpoint,
-			Username: cfg.InferCenter.Prometheus.Username,
-			Password: cfg.InferCenter.Prometheus.Password,
-		}),
+		client.NewPrometheusClient(),
 		s.taskMgr,
 		cfg.InferCenter.Prometheus.Job,
 		pollingPeriod,

@@ -60,7 +60,7 @@ func (relation *Relation[T]) Match(q any, cols ...string) *Relation[T] {
 			cols = append(cols, relation.Col("name"))
 		}
 		for i := range cols {
-			relation.db.Where(cols[i]+" ILIKE ?", "%"+regexp.MustCompile(`(%_)`).ReplaceAllString(s, "\\\\\\0")+"%")
+			relation.db.Where(cols[i]+" ILIKE ?", "%"+regexp.MustCompile(`([%_])`).ReplaceAllString(s, "\\$0")+"%")
 		}
 	}
 	return relation

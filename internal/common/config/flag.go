@@ -27,10 +27,11 @@ type Arguments struct {
 
 var arguments = Arguments{}
 
+var flag = pflag.NewFlagSet("arguments", pflag.ExitOnError)
+
 // Flags parsed for Arguments.
 func Flags() *Arguments {
-	if !pflag.CommandLine.Parsed() {
-		flag := pflag.CommandLine
+	if !flag.Parsed() {
 		flag.StringVar(
 			&arguments.BindingHost, "binding-host",
 			"", "Bind servers to the specified IP.",
