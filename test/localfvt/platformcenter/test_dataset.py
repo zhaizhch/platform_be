@@ -1084,6 +1084,41 @@ class TestDatasetManager:
         assert list_shared_res_body.dataset_items[0].organization_id == organizationID
         assert list_shared_res_body.dataset_items[0].project_id == projectID
 
+        # 查看归属项目的共享数据集列表
+        list_shared_status, _, list_shared_res_body = client.get(
+            "/api/v2/datasets?list_type=2&tab_type=1&ownership=2",
+            headers=test_shared_auth_headers,
+        )
+        # print(f"查看归属项目的共享数据集列表成功: {list_shared_res_body}")
+        assert list_shared_status == 200
+        assert len(list_shared_res_body.dataset_items) == 3
+
+        # 查看归属组织的共享数据集列表
+        list_shared_status, _, list_shared_res_body = client.get(
+            "/api/v2/datasets?list_type=2&tab_type=1&ownership=3",
+            headers=test_shared_auth_headers,
+        )
+        print(f"查看归属组织的共享数据集列表成功: {list_shared_res_body}")
+        assert list_shared_status == 200
+        assert len(list_shared_res_body.dataset_items) == 2
+
+         # 查看归属平台的共享数据集列表
+        list_shared_status, _, list_shared_res_body = client.get(
+            "/api/v2/datasets?list_type=2&tab_type=1&ownership=4",
+            headers=test_shared_auth_headers,
+        )
+        print(f"查看归属平台的共享数据集列表成功: {list_shared_res_body}")
+        assert list_shared_status == 200
+        assert len(list_shared_res_body.dataset_items) == 4
+
+         # 查看归属项目和组织的共享数据集列表
+        list_shared_status, _, list_shared_res_body = client.get(
+            "/api/v2/datasets?list_type=2&tab_type=1&ownership=2&ownership=3",
+            headers=test_shared_auth_headers,
+        )
+        assert list_shared_status == 200
+        assert len(list_shared_res_body.dataset_items) == 5
+
         # 测试列出版本文件
         list_files_status, _, list_files_res_body = client.get(
             f"/api/v2/datasets/{dataset_id}/versions/{version_id}/files",

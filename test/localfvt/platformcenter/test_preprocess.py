@@ -343,7 +343,7 @@ class TestPreprocessManager:
             "queue_id": queue_id,
             "size_bytes": 4096,
             "version_name": "newversion",
-            "job_name": "preprocess",
+            "job_name": "preprocess—dw_预处理",
             "description": "This is a preprocess job",
         }
 

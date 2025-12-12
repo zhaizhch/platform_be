@@ -21,7 +21,7 @@ message CreatePreprocessJobRequest {
   string queue_id = 14 [(validate.rules).string = {uuid: true}]; // 队列id
   int64 size_bytes = 15; // 预估生成版本大小 (Bytes)，用户填入或者继承上一个版本size
   string version_name = 16 [(validate.rules).string = {pattern: "^[A-Za-z0-9.]+$",min_len: 1,max_len: 100}]; // 新版本版本名称
-  string job_name = 17 [(validate.rules).string = {pattern: "^[A-Za-z0-9.]+$", min_len: 1,max_len: 100}]; // 任务名称
+  string job_name = 17 [(validate.rules).string = {min_len: 1,max_len: 255}]; // 任务名称
   string description = 18 [(validate.rules).string = {max_len: 1000}]; // 预处理任务描述
 }
 
