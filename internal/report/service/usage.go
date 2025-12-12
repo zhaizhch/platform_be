@@ -23,7 +23,7 @@ func (*ReportService) UsagesLatest(_ context.Context, req *pb.Latest_Request) (*
 		return nil, err
 	}
 	only := []string{"scope_id", "machine_id", "priority_id"}
-	now := model.Usages().Where(params(req, only...)).Order("created_at DESC").Pick1("created_at").(time.Time)
+	now, _ := model.Usages().Where(params(req, only...)).Order("created_at DESC").Pick1("created_at").(time.Time)
 	sums := helper.Map(factCols, func(i int) string { return "sum(" + factCols[i] + ") " + factCols[i] })
 	usages, err := model.Usages().Wherekv("created_at", now).Where(params(req, only...)).Select(sums).Takes()
 	if err != nil {
