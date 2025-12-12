@@ -307,8 +307,14 @@ func (r *DatasetRepository) ListSharedByScopeWithParams(
 	query := tx.WithContext(ctx).Model(&api.Dataset{})
 
 	// Filter for shared datasets (owner_type 2, 3, or 4)
-	query = query.Where("owner_type IN ?", []int{2, 3, 4})
-
+	if len(params.Ownerships) == 0 {
+		query = query.Where("owner_type IN ?", []int{
+			int(types.OwnerTypeProject), int(types.OwnerTypeOrganization),
+			int(types.OwnerTypePlatform),
+		})
+	} else {
+		query = query.Where("owner_type IN ?", params.Ownerships)
+	}
 	// Apply scope-based filtering
 	query = r.applySharedScopeFilter(query, params)
 
