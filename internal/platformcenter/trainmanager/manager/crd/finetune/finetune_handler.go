@@ -444,7 +444,7 @@ func extractHyperParamsFromRequest(hyperParams *entity.HyperParameters,
 		}
 
 		// 处理普通的非结构体字段
-		processRegularField(jsonKey, fieldValue, target)
+		processRegularField(jsonKey, distributeMode, fieldValue, target)
 	}
 }
 
@@ -473,7 +473,10 @@ func expandStructFields(elemValue reflect.Value, target map[string]interface{}) 
 }
 
 // processRegularField 处理普通字段
-func processRegularField(jsonKey string, fieldValue reflect.Value, target map[string]interface{}) {
+func processRegularField(jsonKey, distributeMode string,
+	fieldValue reflect.Value,
+	target map[string]interface{},
+) {
 	// 对Template字段做特殊处理，如果值为"None"则不加入字段
 	if jsonKey == "template" {
 		if templateValue, ok := fieldValue.Interface().(string); ok && strings.EqualFold(templateValue, "None") {
@@ -483,6 +486,13 @@ func processRegularField(jsonKey string, fieldValue reflect.Value, target map[st
 	// 对distribution_mode字段做特殊处理，不加入字段
 	if jsonKey == "distribution_mode" {
 		return
+	}
+
+	// 仅deepspeed模式下处理quantization_bit字段 未来可能都用
+	if distributeMode != api.FineTuneDistributeList[1] {
+		if jsonKey == "quantization_bit" {
+			return
+		}
 	}
 
 	// 只处理非零值字段

@@ -158,6 +158,8 @@ func buildGPUResources(
 		// 如果是多节点训练，则添加RDMA资源请求和限制
 		jobContainer.Resources.Requests[corev1.ResourceName(conf.RDMA.Resource)] = resource.MustParse(fmt.Sprintf("%d",
 			conf.RDMA.Unit))
+		jobContainer.Resources.Limits[corev1.ResourceName(conf.RDMA.Resource)] = resource.MustParse(fmt.Sprintf("%d",
+			conf.RDMA.Unit))
 	}
 
 	return nil
@@ -528,4 +530,28 @@ func AddStockImageEnv(container *corev1.Container, rt *api.RuntimeImage) {
 			},
 		)
 	}
+}
+
+// AddCommonEnv 添加通用环境变量
+func AddCommonEnv(container *corev1.Container, datasetID, modelID, userName string) {
+	if container == nil {
+		return
+	}
+
+	container.Env = append(container.Env,
+		corev1.EnvVar{
+			Name: "DL_DATASET_PATH",
+			Value: filepath.Join(Sep, hierarchy.WORKSPACE,
+				hierarchy.JobDatasetsPath, datasetID),
+		},
+		corev1.EnvVar{
+			Name: "DL_MODEL_PATH",
+			Value: filepath.Join(Sep, hierarchy.WORKSPACE,
+				hierarchy.JobModelPath, modelID),
+		},
+		corev1.EnvVar{
+			Name:  "DL_WORK_RESULT_DIR",
+			Value: filepath.Join(Sep, hierarchy.WORKSPACE, userName, hierarchy.JobResultPath),
+		},
+	)
 }

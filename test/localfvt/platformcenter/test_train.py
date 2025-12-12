@@ -236,6 +236,7 @@ class TestTrainManager:
                 "logging_steps" : 10,
                 "save_steps" : 1000,
                 "template": "none",
+                "quantization_bit": 4,
                 "lora_params": {
                     "lora_rank": 8,
                     "lora_alpha": 32,
@@ -279,7 +280,6 @@ class TestTrainManager:
                     "zero_optimization": {
                         "stage": 3
                     },
-                    "quantization_bit": 4,
                     "offload_optimizer": {
                         "device": "cpu",
                         "pin_memory": True
@@ -483,6 +483,7 @@ class TestTrainManager:
                 "logging_steps" : 10,
                 "save_steps" : 1000,
                 "template": "none",
+                "quantization_bit": 4,
                 "lora_params": {
                     "lora_rank": 8,
                     "lora_alpha": 32,
@@ -526,7 +527,6 @@ class TestTrainManager:
                     "zero_optimization": {
                         "stage": 3
                     },
-                    "quantization_bit": 4,
                     "offload_optimizer": {
                         "device": "cpu",
                         "pin_memory": True

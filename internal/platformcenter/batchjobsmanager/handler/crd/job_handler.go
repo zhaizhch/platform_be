@@ -37,12 +37,16 @@ func buildModelAndDatasets(jobVolumes *[]corev1.Volume, jobVolumesMounts *[]core
 		zap.S().Error("[Kubeflow Template] Failed to build volume", zap.Error(err))
 		return fmt.Errorf("failed to build volume: %w", err)
 	}
-	// 处理模型挂载路径，去除modelId层级
-	modelPath := filepath.Join(crdCommnon.Sep, hierarchy.WORKSPACE, hierarchy.JobModelPath)
-	for i := range *volumesMounts {
-		if strings.HasPrefix((*volumesMounts)[i].Name, "model-") {
-			// 将/workspace/model/modelId/改为/workspace/model/
-			(*volumesMounts)[i].MountPath = modelPath
+
+	// 仅低代码模式下使用
+	if !req.GetIsExpertMode() {
+		// 添加模型挂载路径，去除modelId层级
+		modelPath := filepath.Join(crdCommnon.Sep, hierarchy.WORKSPACE, hierarchy.JobModelPath)
+		for i := range *volumesMounts {
+			if strings.HasPrefix((*volumesMounts)[i].Name, "model-") {
+				// 将/workspace/model/modelId/改为/workspace/model/
+				(*volumesMounts)[i].MountPath = modelPath
+			}
 		}
 	}
 
@@ -90,9 +94,8 @@ func buildEnv(
 	// 添加配置环境变量
 	// DL_WORK_DIR -- the path which contains the user code
 	jobContainer.Env = append(jobContainer.Env, corev1.EnvVar{
-		Name: types.EnvDLWorkDir,
-		Value: filepath.Join(crdCommnon.Sep, hierarchy.WORKSPACE, req.GetHeader().GetUser().Username,
-			hierarchy.JobResultPath),
+		Name:  types.EnvDLWorkDir,
+		Value: filepath.Join(crdCommnon.Sep, hierarchy.WORKSPACE, req.GetHeader().GetUser().Username),
 	})
 
 	// 音频模型增加环境变量
@@ -101,6 +104,14 @@ func buildEnv(
 			Name:  types.EnvVLLMWorkerMultiProcMethod,
 			Value: types.DefaultVLLMWorkerMultiProcMethod,
 		})
+	}
+
+	// 专家模式增加如下公共环境变量
+	if req.GetIsExpertMode() {
+		crdCommnon.AddCommonEnv(jobContainer,
+			req.GetDatasetsConfig()[0].GetId(),
+			req.GetModelConfig()[0].GetId(),
+			req.GetHeader().GetUser().GetUsername())
 	}
 
 	return nil
