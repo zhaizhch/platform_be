@@ -37,7 +37,7 @@ func scrapeFromQuota(now time.Time) {
 			}
 		}
 		if len(usages) > 0 {
-			db.Report().Save(usages)
+			db.Report().Create(usages)
 		}
 	})
 }
