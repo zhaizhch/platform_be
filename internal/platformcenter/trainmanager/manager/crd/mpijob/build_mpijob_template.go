@@ -76,7 +76,7 @@ func buildReplicaSpec(
 	}
 
 	if err := crd.BuildResources(&templateSpec.Template.Spec.Containers[0],
-		req.GetRuntimeConfig().GetResourceGroups()[role].GetComputingResourceSpec(), machineModel); err != nil {
+		req.GetRuntimeConfig().GetResourceGroups()[role].GetComputingResourceSpec(), machineModel, nodeTotal); err != nil {
 		zap.S().Errorf("[Kubeflow Template] Failed to set %s resources: %v", role, err)
 		return fmt.Errorf("failed to set %s resources: %w", role, err)
 	}

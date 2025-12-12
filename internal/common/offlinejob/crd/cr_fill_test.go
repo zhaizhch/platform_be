@@ -92,7 +92,7 @@ func TestBuildMetadata(t *testing.T) {
 func TestBuildResources(t *testing.T) {
 	t.Run("nil resources should return error", func(t *testing.T) {
 		container := &corev1.Container{}
-		err := BuildResources(container, nil, nil)
+		err := BuildResources(container, nil, nil, 1)
 		assert.Error(t, err)
 		assert.Equal(t, "req is nil", err.Error())
 	})
@@ -104,7 +104,7 @@ func TestBuildResources(t *testing.T) {
 			HostMemMib: 4096,
 		}
 
-		err := BuildResources(container, resources, nil)
+		err := BuildResources(container, resources, nil, 1)
 		assert.NoError(t, err)
 
 		// Check CPU resources
@@ -133,7 +133,7 @@ func TestBuildResources(t *testing.T) {
 			},
 		}
 
-		err := BuildResources(container, resources, model)
+		err := BuildResources(container, resources, model, 1)
 		assert.NoError(t, err)
 
 		// Check CPU resources
@@ -170,7 +170,7 @@ func TestBuildResources(t *testing.T) {
 			},
 		}
 
-		err := BuildResources(container, resources, model)
+		err := BuildResources(container, resources, model, 1)
 		assert.NoError(t, err)
 
 		// Check CPU resources
@@ -195,6 +195,129 @@ func TestBuildResources(t *testing.T) {
 		gpuMemResourceName := corev1.ResourceName("iluvatar.ai/BI-V150.vMem")
 		assert.Equal(t, expectedGPUMem, container.Resources.Requests[gpuMemResourceName])
 		assert.Equal(t, expectedGPUMem, container.Resources.Limits[gpuMemResourceName])
+	})
+
+	t.Run("multi-node nvidia gpu resources should be set correctly", func(t *testing.T) {
+		container := &corev1.Container{}
+		resources := &pbcommon.ComputingResourceSpec{
+			CpuCores:         8,
+			HostMemMib:       16384,
+			AcceleratorCount: 4,
+		}
+
+		model := &pbquota.PhysicalMachineModel{
+			ResourceDetail: &pbcommon.ComputingResourceDetail{
+				Vendor:                  "NVIDIA",
+				AcceleratorResourceName: "nvidia.com/gpu",
+			},
+		}
+
+		// Test with 3 nodes
+		nodeTotal := int32(3)
+		err := BuildResources(container, resources, model, nodeTotal)
+		assert.NoError(t, err)
+
+		// Check CPU resources
+		expectedCPU := resource.MustParse("8000m")
+		assert.Equal(t, expectedCPU, container.Resources.Requests[corev1.ResourceCPU])
+		assert.Equal(t, expectedCPU, container.Resources.Limits[corev1.ResourceCPU])
+
+		// Check memory resources
+		expectedMemory := resource.MustParse("16Gi")
+		assert.Equal(t, expectedMemory, container.Resources.Requests[corev1.ResourceMemory])
+		assert.Equal(t, expectedMemory, container.Resources.Limits[corev1.ResourceMemory])
+
+		// Check GPU resources
+		expectedGPU := resource.MustParse("4")
+		gpuResourceName := corev1.ResourceName("nvidia.com/gpu")
+		assert.Equal(t, expectedGPU, container.Resources.Requests[gpuResourceName])
+		assert.Equal(t, expectedGPU, container.Resources.Limits[gpuResourceName])
+
+		// Check RDMA resources for multi-node
+		conf := config.GetConfig().Common
+		expectedRDMA := resource.MustParse(fmt.Sprintf("%d", conf.RDMA.Unit))
+		rdmaResourceName := corev1.ResourceName(conf.RDMA.Resource)
+		assert.Equal(t, expectedRDMA, container.Resources.Requests[rdmaResourceName])
+	})
+
+	t.Run("multi-node iluvatar gpu resources should be set correctly", func(t *testing.T) {
+		container := &corev1.Container{}
+		resources := &pbcommon.ComputingResourceSpec{
+			CpuCores:         8,
+			HostMemMib:       16384,
+			AcceleratorCount: 4,
+		}
+
+		model := &pbquota.PhysicalMachineModel{
+			ResourceDetail: &pbcommon.ComputingResourceDetail{
+				Vendor:                  "ILUVATAR",
+				AcceleratorResourceName: "iluvatar.ai/BI-V150.vCore",
+				DeviceMemResourceName:   "iluvatar.ai/BI-V150.vMem",
+				DeviceMemUnitMib:        64 * 1024, // 64 GiB in MiB
+			},
+		}
+
+		// Test with 2 nodes
+		nodeTotal := int32(2)
+		err := BuildResources(container, resources, model, nodeTotal)
+		assert.NoError(t, err)
+
+		// Check CPU resources
+		expectedCPU := resource.MustParse("8000m")
+		assert.Equal(t, expectedCPU, container.Resources.Requests[corev1.ResourceCPU])
+		assert.Equal(t, expectedCPU, container.Resources.Limits[corev1.ResourceCPU])
+
+		// Check memory resources
+		expectedMemory := resource.MustParse("16Gi")
+		assert.Equal(t, expectedMemory, container.Resources.Requests[corev1.ResourceMemory])
+		assert.Equal(t, expectedMemory, container.Resources.Limits[corev1.ResourceMemory])
+
+		// Check GPU core resources - ILUVATAR GPU cores should be multiplied by 100
+		expectedGPUCore := resource.MustParse("400")
+		gpuCoreResourceName := corev1.ResourceName("iluvatar.ai/BI-V150.vCore")
+		assert.Equal(t, expectedGPUCore, container.Resources.Requests[gpuCoreResourceName])
+		assert.Equal(t, expectedGPUCore, container.Resources.Limits[gpuCoreResourceName])
+
+		// Check GPU memory resources
+		expectedGPUMem := resource.MustParse("262144") // 4 (accelerator count) * 64 * 1024 (MiB)
+		gpuMemResourceName := corev1.ResourceName("iluvatar.ai/BI-V150.vMem")
+		assert.Equal(t, expectedGPUMem, container.Resources.Requests[gpuMemResourceName])
+		assert.Equal(t, expectedGPUMem, container.Resources.Limits[gpuMemResourceName])
+
+		// Check RDMA resources for multi-node
+		conf := config.GetConfig().Common
+		expectedRDMA := resource.MustParse(fmt.Sprintf("%d", conf.RDMA.Unit))
+		rdmaResourceName := corev1.ResourceName(conf.RDMA.Resource)
+		assert.Equal(t, expectedRDMA, container.Resources.Requests[rdmaResourceName])
+	})
+
+	t.Run("single node should not have RDMA resources", func(t *testing.T) {
+		container := &corev1.Container{}
+		resources := &pbcommon.ComputingResourceSpec{
+			CpuCores:         4,
+			HostMemMib:       8192,
+			AcceleratorCount: 2,
+		}
+
+		model := &pbquota.PhysicalMachineModel{
+			ResourceDetail: &pbcommon.ComputingResourceDetail{
+				Vendor:                  "NVIDIA",
+				AcceleratorResourceName: "nvidia.com/gpu",
+			},
+		}
+
+		// Single node case
+		nodeTotal := int32(1)
+		err := BuildResources(container, resources, model, nodeTotal)
+		assert.NoError(t, err)
+
+		// RDMA resources should not be present for single node
+		conf := config.GetConfig().Common
+		rdmaResourceName := corev1.ResourceName(conf.RDMA.Resource)
+		_, rdmaRequested := container.Resources.Requests[rdmaResourceName]
+		_, rdmaLimited := container.Resources.Limits[rdmaResourceName]
+		assert.False(t, rdmaRequested, "Single node should not request RDMA resources")
+		assert.False(t, rdmaLimited, "Single node should not limit RDMA resources")
 	})
 }
 
