@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"sort"
 	"strconv"
 
 	"gitlab.bjuci.io/platform-be/internal/common/hierarchy"
@@ -117,8 +118,12 @@ func (m *InternalQuotaManager) deleteComputingQuota(request *pb.DeleteQuotaReque
 	}
 	retryhandler.AddReq(retryhandler.Apply(func() error {
 		// 2 volcano queue的操作
-		for _, entityID := range entityIDs {
-			err = m.resourceClient.DeleteQueue(context.Background(), entityID.String(), false)
+		// 按照创建时间排序，子队列排在父队列的前面，防止删除失败。
+		sort.SliceStable(bindings, func(i, j int) bool {
+			return bindings[i].CreatedAt.After(bindings[j].CreatedAt)
+		})
+		for _, binding := range bindings {
+			err = m.resourceClient.DeleteQueue(context.Background(), binding.OwnerID.String(), false)
 			if err != nil {
 				logger.Errorf("DeleteQueue failed, err: %v", err)
 				return err
