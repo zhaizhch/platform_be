@@ -143,6 +143,10 @@ message HyperParameters {
 
   // FSDP 配置
   FSDPParameters fsdp_params = 17;
+
+  // 量化位数 4/8
+  // 暂时只在deepspeed时激活该参数
+  int32 quantization_bit = 18;
 }
 
 // LoraParameters LoRA参数配置结构体
@@ -243,14 +247,11 @@ message DeepspeedParams {
   // zero_optimization
   ZeroOptimization zero_optimization = 2;
 
-  // 量化位数 4/8
-  int32 quantization_bit = 3;
-
   // 优化器offload配置
-  OffloadConfig offload_optimizer = 4;
+  OffloadConfig offload_optimizer = 3;
 
   // 参数offload配置
-  OffloadConfig offload_param = 5;
+  OffloadConfig offload_param = 4;
 }
 
 // Offload配置
@@ -431,6 +432,9 @@ message TrainDetailResponse {
 
   // 训练作业所使用的镜像配置
   aipilot.v2.common.ResourceIdentifier image = 30;
+
+  // 模型量化信息
+  int32 quantization_bit = 31;
 }
 
 // ListTasksRequest 获取任务列表请求

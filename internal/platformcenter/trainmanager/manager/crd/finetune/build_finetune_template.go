@@ -8,7 +8,6 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/offlinejob/crd"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
 	crdinternal "gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/manager/crd"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/trainutils"
@@ -107,7 +106,7 @@ func buildWorkerReplicaSpec(job *kubeflowv1.PyTorchJob, req *pb.CreateFinetunesT
 		return fmt.Errorf("failed to set Worker resources: %w", err)
 	}
 
-	if req.RuntimeConfig.Strategy == api.DeployStrategyList[1] {
+	if totalReplicas > 1 {
 		if err := crd.BuildAffinity(&job.Spec.PyTorchReplicaSpecs[kubeflowv1.PyTorchJobReplicaTypeWorker].Template.Spec.
 			Affinity, trainDetail.TrainID.String()); err != nil {
 			zap.S().Errorf("[Kubeflow Template] Failed to set Master affinity: %v", err)

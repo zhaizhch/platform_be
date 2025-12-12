@@ -25,7 +25,8 @@ func TestExtractHyperParamsFromRequest(t *testing.T) {
 		LoggingSteps:              10,
 		SaveSteps:                 1000,
 		Template:                  "none",
-		DistributionMode:          "fsdp",
+		DistributionMode:          "deepspeed",
+		QuantizationBit:           4,
 		LoraParams: &entity.LoraParameters{
 			LoraRank:         8,
 			LoraAlpha:        32,
@@ -77,14 +78,12 @@ func TestExtractHyperParamsFromRequest(t *testing.T) {
 					PinMemory: true,
 				},
 			},
-
-			QuantizationBit: 4,
 		},
 	}
 
 	// 调用函数
 	target := make(map[string]interface{})
-	extractHyperParamsFromRequest(hyperParams, target, "fsdp")
+	extractHyperParamsFromRequest(hyperParams, target, "deepspeed")
 
 	// 打印输出结果
 	fmt.Println("Output:")

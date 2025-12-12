@@ -496,3 +496,80 @@ func TestAddStockImageEnv(t *testing.T) {
 		assert.Equal(t, "dlpy3", container.Env[1].Value)
 	})
 }
+
+func TestAddCommonEnv(t *testing.T) {
+	t.Run("nil container should not panic", func(t *testing.T) {
+		var container *corev1.Container
+		datasetID := "test-dataset-id"
+		modelID := "test-model-id"
+		userName := "test-user"
+
+		// Should not panic or cause any errors
+		assert.NotPanics(t, func() {
+			AddCommonEnv(container, datasetID, modelID, userName)
+		})
+	})
+
+	t.Run("should add common environment variables correctly", func(t *testing.T) {
+		container := &corev1.Container{
+			Env: []corev1.EnvVar{
+				{
+					Name:  "EXISTING_VAR",
+					Value: "existing_value",
+				},
+			},
+		}
+
+		datasetID := "test-dataset-id"
+		modelID := "test-model-id"
+		userName := "test-user"
+
+		AddCommonEnv(container, datasetID, modelID, userName)
+
+		// Should have 4 environment variables now (1 existing + 3 added)
+		assert.Len(t, container.Env, 4)
+
+		// Check existing variable is still there
+		assert.Equal(t, "EXISTING_VAR", container.Env[0].Name)
+		assert.Equal(t, "existing_value", container.Env[0].Value)
+
+		// Check DL_DATASET_PATH
+		assert.Equal(t, "DL_DATASET_PATH", container.Env[1].Name)
+		assert.Equal(t, "/workspace/datasets/test-dataset-id", container.Env[1].Value)
+
+		// Check DL_MODEL_PATH
+		assert.Equal(t, "DL_MODEL_PATH", container.Env[2].Name)
+		assert.Equal(t, "/workspace/model/test-model-id", container.Env[2].Value)
+
+		// Check DL_WORK_RESULT_DIR
+		assert.Equal(t, "DL_WORK_RESULT_DIR", container.Env[3].Name)
+		assert.Equal(t, "/workspace/test-user/result", container.Env[3].Value)
+	})
+
+	t.Run("should handle empty IDs correctly", func(t *testing.T) {
+		container := &corev1.Container{
+			Env: []corev1.EnvVar{},
+		}
+
+		datasetID := ""
+		modelID := ""
+		userName := ""
+
+		AddCommonEnv(container, datasetID, modelID, userName)
+
+		// Should have 3 environment variables
+		assert.Len(t, container.Env, 3)
+
+		// Check DL_DATASET_PATH with empty datasetID
+		assert.Equal(t, "DL_DATASET_PATH", container.Env[0].Name)
+		assert.Equal(t, "/workspace/datasets", container.Env[0].Value)
+
+		// Check DL_MODEL_PATH with empty modelID
+		assert.Equal(t, "DL_MODEL_PATH", container.Env[1].Name)
+		assert.Equal(t, "/workspace/model", container.Env[1].Value)
+
+		// Check DL_WORK_RESULT_DIR with empty userName
+		assert.Equal(t, "DL_WORK_RESULT_DIR", container.Env[2].Name)
+		assert.Equal(t, "/workspace/result", container.Env[2].Value)
+	})
+}

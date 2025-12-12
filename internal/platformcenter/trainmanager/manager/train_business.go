@@ -397,6 +397,7 @@ func buildHyperParametersFromRequest(req *pb.CreateFinetunesTaskRequest, result 
 		AccelerateMode:            req.GetHyperParameters().GetAccelerateMode(),
 		DistributionMode:          req.GetDistributionMode(),
 		Template:                  req.GetHyperParameters().GetTemplate(),
+		QuantizationBit:           req.GetHyperParameters().GetQuantizationBit(),
 	}
 
 	// 处理sft/pt专属字段
@@ -476,7 +477,6 @@ func buildDeepspeedParameters(req *pb.CreateFinetunesTaskRequest, result *entity
 	}
 
 	result.HyperParameters.Deepspeed = &entity.Deepspeed{
-		QuantizationBit:           req.GetHyperParameters().GetDeepspeedParams().GetQuantizationBit(),
 		TrainMicroBatchSizePerGpu: types.DefaultTrainMicroBatchSizePerGpu,
 	}
 	result.HyperParameters.Deepspeed.ZeroOptimization = &entity.ZeroOptimization{
@@ -871,6 +871,7 @@ func buildHyperParameters(entity *entity.TrainDetailEntity) *pb.HyperParameters 
 		LoggingSteps:              entity.HyperParameters.LoggingSteps,
 		SaveSteps:                 entity.HyperParameters.SaveSteps,
 		AccelerateMode:            entity.HyperParameters.AccelerateMode,
+		QuantizationBit:           entity.HyperParameters.QuantizationBit,
 	}
 
 	// 检查 PTParams 是否为 nil 指针，避免在反射时发生 panic
@@ -920,10 +921,9 @@ func buildHyperParameters(entity *entity.TrainDetailEntity) *pb.HyperParameters 
 			PinMemory: entity.HyperParameters.Deepspeed.ZeroOptimization.OffloadParam.PinMemory,
 		}
 		deepspeed := &pb.DeepspeedParams{
-			QuantizationBit: entity.HyperParameters.Deepspeed.QuantizationBit,
+			OffloadOptimizer: offloadOptimizer,
+			OffloadParam:     offloadParam,
 		}
-		deepspeed.OffloadOptimizer = offloadOptimizer
-		deepspeed.OffloadParam = offloadParam
 		result.DeepspeedParams = deepspeed
 	}
 

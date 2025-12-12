@@ -168,6 +168,8 @@ type HyperParameters struct {
 	FSDPParams *FSDPParams `json:"fsdp_params,omitempty"`
 	// 其他自定义参数,以map形式存储
 	ExtraParams map[string]interface{} `json:"extra_params,omitempty"`
+	// 量化位数
+	QuantizationBit int32 `json:"quantization_bit,omitempty"`
 }
 
 // isEmpty 检查 HyperParameters 是否为空值
@@ -242,8 +244,6 @@ type Deepspeed struct {
 	TrainMicroBatchSizePerGpu string `json:"train_micro_batch_size_per_gpu,omitempty"`
 	// zero_optimization
 	ZeroOptimization *ZeroOptimization `json:"zero_optimization,omitempty"`
-	// 量化位数
-	QuantizationBit int32 `json:"quantization_bit,omitempty"`
 }
 
 // ZeroOptimization Zero优化配置
