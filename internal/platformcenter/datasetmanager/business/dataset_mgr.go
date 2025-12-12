@@ -1358,7 +1358,7 @@ func (dm *datasetManager) updateDatasetParamsWithHeader(
 	case types.OwnerTypePlatform:
 		return dm.handlePlatformScope(ctx, userID, mgmtMode)
 	case types.OwnerTypeOrganization:
-		return dm.handleOrganizationScope(ctx, userID, mgmtMode, organizationID, visibleOrgs)
+		return dm.handleOrganizationScope(ctx, userID, mgmtMode, organizationID)
 	case types.OwnerTypeProject:
 		return dm.handleProjectScope(ctx, userID, projectID, visibleProjects)
 	default:
@@ -1411,10 +1411,19 @@ func (dm *datasetManager) handleOrganizationScope(
 	userID int64,
 	mgmtMode bool,
 	organizationID types.UUID,
-	visibleOrgs []types.UUID,
 ) (updatedVisibleOrgs []types.UUID, updatedVisibleProjects []types.UUID, err error) {
 	logger := trace.GetLogger(ctx)
 	logger.Debugf("Processing organization scope type with organizationID=%s", organizationID.String())
+
+	// For platform scope, get all accessible organizations and projects for the user
+	visibleOrgs, err := auth.GetUserVisibleOrganizations(ctx, dm.db, userID, mgmtMode)
+	if err != nil {
+		logger.Errorf("Failed to get visible organizations for user %d: %v", userID, err)
+		return nil, nil, fmt.Errorf("failed to get visible organizations: %w", err)
+	}
+
+	updatedVisibleOrgs = append(updatedVisibleOrgs, visibleOrgs...)
+	logger.Debugf("Found %d visible organizations for user %d", len(visibleOrgs), userID)
 
 	// For organization scope, use the provided visible orgs and get all accessible projects within those orgs
 	if organizationID.IsEmpty() {
