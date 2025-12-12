@@ -55,7 +55,6 @@ func buildModelAndDatasets(jobVolumes *[]corev1.Volume, jobVolumesMounts *[]core
 // buildContainers modifies container image for batch jobs
 func buildContainers(jobContainer *corev1.Container,
 	trainDetail *entity.BatchJobsEntity,
-	req *pb.CreateBatchJobRequest,
 ) error {
 	if trainDetail == nil {
 		zap.S().Error("[Batch Job] trainDetail is nil")
@@ -67,13 +66,6 @@ func buildContainers(jobContainer *corev1.Container,
 	}
 
 	jobContainer.Image = trainDetail.RunResult.RuntimeInfo.Image
-	// 添加launcher命令
-	if req.GetIsExpertMode() {
-		jobContainer.Command = []string{"sh", "-c", trainDetail.RunResult.RuntimeInfo.Launcher}
-	} else {
-		jobContainer.Command = []string{trainDetail.RunResult.RuntimeInfo.Launcher}
-	}
-
 	return nil
 }
 
@@ -121,10 +113,17 @@ func buildJobParamsEnvVars(
 ) ([]corev1.EnvVar, error) {
 	var envVars []corev1.EnvVar
 
+	var trainCodeAddr string
+	if req.GetTrainCodeConfig().GetCodeSource() == types.CodeSourceList[2] {
+		trainCodeAddr = types.DefaultDLTrainCode
+	} else {
+		trainCodeAddr = req.GetTrainCodeConfig().GetCodeAddress()
+	}
+
 	envVars = append(envVars, []corev1.EnvVar{
 		{
 			Name:  types.EnvDLTrainCode,
-			Value: types.DefaultDLTrainCode,
+			Value: trainCodeAddr,
 		},
 		{
 			Name:  types.EnvDLJobRole,
@@ -149,6 +148,13 @@ func buildJobParamsEnvVars(
 			{
 				Name:  types.EnvDLUserCmd,
 				Value: cmd,
+			},
+		}...)
+	} else {
+		envVars = append(envVars, []corev1.EnvVar{
+			{
+				Name:  types.EnvDLUserCmd,
+				Value: req.GetTrainCodeConfig().GetLaunchCmd(),
 			},
 		}...)
 	}

@@ -844,9 +844,10 @@ class TestBatchJobService:
             },
             "is_expert_mode": True,
             "train_code_config" : {
-                "code_address": "git://github.com/test/repo.git#v1.0.0",
+                "code_address": "git://github.com/test/repo.git",
                 "launch_cmd": "start.py",
-                "code_source": "git"
+                "code_source": "git",
+                "branch": "main",
             }
         }
 

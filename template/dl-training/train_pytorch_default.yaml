@@ -41,6 +41,7 @@ spec:
               imagePullPolicy: Always
               resources: {}
               limits: {}
+              imagePullPolicy: Always
               command:
                 - /opt/uci/ai-platform/launcher/dlrun.sh
               volumeMounts:
@@ -98,6 +99,7 @@ spec:
                   mountPath: /opt/uci/ai-platform
                 - name: tmp-volume
                   mountPath: /tmp
+              imagePullPolicy: Always
               command:
                 - /opt/uci/ai-platform/launcher/dlrun.sh
           initContainers:
