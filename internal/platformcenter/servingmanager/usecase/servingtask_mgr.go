@@ -1248,11 +1248,27 @@ func (s *servingTaskMgr) UpdateTaskStateToScaling(
 	task *api.ServingTaskPO,
 	cancel bool,
 ) error {
+	logger := trace.GetLogger(ctx)
+	// 需要先校验配额是否合理，如果不合理，则返回错误
+	if !cancel {
+		header, _ := types.HeaderFromContext(ctx)
+		if header == nil {
+			return api.NewErrInternalWithMessage("header not found in context")
+		}
+
+		ok, err := s.client.PreCheckQuota(ctx, header, task.Resources, task.DesiredReplicas)
+		if !ok {
+			if errors.Is(err, api.ErrValidation) {
+				return err
+			}
+			return api.NewErrInternal(err)
+		}
+	}
+
 	return executeInTx(ctx, s.db, func(tx *gorm.DB) error {
 		_ = cancel // TODO - 后续优化update性能时需要区分是否cancel
 		// 对于扩缩容场景，需要更新Resources字段（包含P/D副本数）
 		// 使用UpdateStatus只更新指定字段，优化性能
-		logger := trace.GetLogger(ctx)
 
 		// 获取并锁定任务记录
 		existingTask, err := s.taskRepo.GetForUpdate(ctx, tx, task.ID)
