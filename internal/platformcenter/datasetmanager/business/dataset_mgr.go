@@ -1229,8 +1229,6 @@ func (dm *datasetManager) updateDatasetCountParams(
 		header,
 		params.ScopeType,
 		params.OwnerID,
-		params.VisibleOrgs,
-		params.VisibleProjects,
 		params.ProjectID,
 		params.OrganizationID,
 	)
@@ -1308,8 +1306,6 @@ func (dm *datasetManager) updateDatasetListParams(
 		header,
 		params.ScopeType,
 		params.OwnerID,
-		params.VisibilityFilter.Organizations,
-		params.VisibilityFilter.Projects,
 		params.ProjectID,
 		params.OrganizationID,
 	)
@@ -1329,8 +1325,6 @@ func (dm *datasetManager) updateDatasetParamsWithHeader(
 	header *pbcommon.Header,
 	scopeType types.OwnerType,
 	userID int64,
-	visibleOrgs []types.UUID,
-	visibleProjects []types.UUID,
 	projectID types.UUID,
 	organizationID types.UUID,
 ) (updatedVisibleOrgs []types.UUID, updatedVisibleProjects []types.UUID, err error) {
@@ -1344,14 +1338,12 @@ func (dm *datasetManager) updateDatasetParamsWithHeader(
 	logger := trace.GetLogger(ctx)
 	logger.Debugf(
 		"updateDatasetParamsWithHeader called with: scopeType=%v, userID=%d, mgmtMode=%t, "+
-			"projectID=%s, organizationID=%s, visibleOrgsCount=%d, visibleProjectsCount=%d",
+			"projectID=%s, organizationID=%s",
 		scopeType,
 		userID,
 		mgmtMode,
 		projectID.String(),
 		organizationID.String(),
-		len(visibleOrgs),
-		len(visibleProjects),
 	)
 
 	switch scopeType {

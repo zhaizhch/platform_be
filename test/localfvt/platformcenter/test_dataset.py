@@ -993,6 +993,7 @@ class TestDatasetManager:
         )
         assert status == 200
         print(f"Organization-ID header test result: {res_body}")
+        assert len(res_body.dataset_items) == 1
 
         # Case 2: Header with Project-ID
         headers_proj = {
@@ -1007,6 +1008,25 @@ class TestDatasetManager:
         )
         assert status == 200
         print(f"Project-ID header test result: {res_body}")
+        assert len(res_body.dataset_items) == 1
+
+        # Case 3: Header with Organization-ID (Shared Tab)
+        status, _, res_body = client.get(
+            "/api/v2/datasets?tab_type=SHARE&list_type=WORK&paging.page=1&paging.page_size=20",
+            headers=headers_org,
+        )
+        assert status == 200
+        print(f"Organization-ID header (Shared) test result: {res_body}")
+        assert len(res_body.dataset_items) == 3
+
+        # Case 4: Header with Project-ID (Shared Tab)
+        status, _, res_body = client.get(
+            "/api/v2/datasets?tab_type=SHARE&list_type=WORK&paging.page=1&paging.page_size=20",
+            headers=headers_proj,
+        )
+        assert status == 200
+        print(f"Project-ID header (Shared) test result: {res_body}")
+        assert len(res_body.dataset_items) == 1
 
     @pytest.mark.smoke
     def test_share_listfiles_version(self, ctx, platform_auth_headers):
