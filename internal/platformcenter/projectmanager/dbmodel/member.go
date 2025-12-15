@@ -299,7 +299,7 @@ func (dbm *pmDBModel) GetMemberList(orgUnitType string, orgUnitID types.UUID, qu
 		Where("user_peer_relations.peer_type = ? AND user_peer_relations.peer_id = ?", orgUnitType, orgUnitID)
 
 	if queryParams.UserName != "" {
-		likeStr := fmt.Sprintf("%%%s%%", queryParams.UserName)
+		likeStr := fmt.Sprintf("%%%s%%", util.EscapeLikePattern(queryParams.UserName))
 		tx = tx.Where("users.username LIKE ? OR display_name LIKE ?", likeStr, likeStr)
 	}
 

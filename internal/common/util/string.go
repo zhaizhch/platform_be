@@ -190,3 +190,15 @@ func SanitizeK8sName(name, defaultValue string) string {
 
 	return name
 }
+
+// EscapeLikePattern 转义字符串“pattern"中被“Postgres LIKE"设定为通配符的字符
+func EscapeLikePattern(pattern string) string {
+	if pattern == "" {
+		return pattern
+	}
+	// 转义 PostgresSQL LIKE 的特殊字符'%', '\' 和'_'
+	pattern = strings.ReplaceAll(pattern, "\\", "\\\\")
+	pattern = strings.ReplaceAll(pattern, "%", "\\%")
+	pattern = strings.ReplaceAll(pattern, "_", "\\_")
+	return pattern
+}

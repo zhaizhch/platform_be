@@ -138,6 +138,22 @@ func (s *OrganizationTestSuite) TestOrganization() {
 		{
 			query: api.OrganizationQuery{
 				CommonQueryParam: api.CommonQueryParam{
+					Name: "Test_org",
+				},
+			},
+			expectTotal: 0,
+		},
+		{
+			query: api.OrganizationQuery{
+				CommonQueryParam: api.CommonQueryParam{
+					Name: "Test%",
+				},
+			},
+			expectTotal: 0,
+		},
+		{
+			query: api.OrganizationQuery{
+				CommonQueryParam: api.CommonQueryParam{
 					Name: "-1",
 				},
 			},

@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
 )
 
@@ -37,7 +38,8 @@ func (dbm *pmDBModel) GetQueueList(queryParams *api.QueueQuery) ([]*api.QueueInf
 		tx = tx.Where("queues.id IN ?", commonQuery.IDs)
 	}
 	if commonQuery.Name != "" {
-		tx = tx.Where("queues.name like ?", fmt.Sprintf("%%%s%%", commonQuery.Name))
+		tx = tx.Where("queues.name LIKE ?", fmt.Sprintf("%%%s%%",
+			util.EscapeLikePattern(commonQuery.Name)))
 	}
 
 	if len(commonQuery.Status) > 0 {
