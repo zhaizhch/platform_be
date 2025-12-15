@@ -20,18 +20,21 @@ INSERT INTO report_scopes (id, created_at, updated_at, status, code, name, level
 (19, '2025-10-24 00:18:00', '2025-10-24 00:18:00', 2, '019a5d88-8e11-7ae4-b0f9-1ebc8f35376e', 'train-019a5d88-2a83-786c-bca8-e5ad25296bb9-worker-0', 7, 16),
 (20, '2025-10-24 00:19:00', '2025-10-24 00:19:00', 2, '019a6b65-4da3-7c55-aef3-c24b9f3bf0f2', 'serving-20251110013521-019a6b67-3750-7cda-b233-0734c900689msds2', 7, 18)
 ON CONFLICT (id) DO NOTHING;
+SELECT setval(pg_get_serial_sequence('report_scopes', 'id'), (SELECT max(id) FROM report_scopes));
 
 INSERT INTO report_machines (id, created_at, updated_at, status, code, name) VALUES
 (1, '2025-10-24 00:00:00', '2025-10-24 00:00:00', 2, 'A100-1', 'A100-1'),
 (2, '2025-10-24 00:01:00', '2025-10-24 00:01:00', 2, 'V100-1', 'V100-1'),
 (3, '2025-10-24 00:02:00', '2025-10-24 00:02:00', 2, 'A100-2', 'A100-2')
 ON CONFLICT (id) DO NOTHING;
+SELECT setval(pg_get_serial_sequence('report_machines', 'id'), (SELECT max(id) FROM report_machines));
 
 INSERT INTO report_priorities (id, created_at, updated_at, status, code, name) VALUES
 (1, '2025-10-24 00:00:00', '2025-10-24 00:00:00', 2, 'high', 'high'),
 (2, '2025-10-24 00:01:00', '2025-10-24 00:01:00', 2, 'guaranteed', 'guaranteed'),
 (3, '2025-10-24 00:02:00', '2025-10-24 00:02:00', 2, 'nonguaranteed', 'nonguaranteed')
 ON CONFLICT (id) DO NOTHING;
+SELECT setval(pg_get_serial_sequence('report_priorities', 'id'), (SELECT max(id) FROM report_priorities));
 
 INSERT INTO report_usages (created_at, scope_id, machine_id, priority_id, cpu_core_num, mem_size, gpu_num, gpu_mem_size, used_cpu_core_num, used_mem_size, used_gpu_num, used_gpu_mem_size, sub_cpu_core_num, sub_mem_size, sub_gpu_num, sub_gpu_mem_size, leaf_cpu_core_num, leaf_mem_size, leaf_gpu_num, leaf_gpu_mem_size) VALUES
 ('2025-10-24 00:00:00', 1, 1, 1, 480, 134217728000, 16, 687194767360, 0.0, 0.0, 0.0, 0.0, 240, 67108864000, 8, 343597383680, 0, 0, 0, 0),

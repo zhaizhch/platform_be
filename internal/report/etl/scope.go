@@ -9,9 +9,14 @@ import (
 
 // Scope ETL.
 func Scope() {
-	platformScope := &model.Scope{Basedime: model.Basedime{Code: api.GetPlatformID().String()}, Level: model.PLATFORM}
-	platformAttrs := model.Scope{Basedime: model.Basedime{Status: model.ACTIVE, Name: "-"}}
-	model.Scopes().Where(platformScope).Then().Attrs(&platformAttrs).FirstOrCreate(platformScope)
+	platformCode := api.GetPlatformID().String()
+	platformScope := model.Scopes().Wherekv("code", platformCode, "level", model.PLATFORM).Find()
+	if platformScope == nil {
+		platformScope = &model.Scope{Basedime: model.Basedime{Code: platformCode}, Level: model.PLATFORM}
+	}
+	platformScope.Basedime.Status = model.ACTIVE
+	platformScope.Basedime.Name = "PLATFORM"
+	db.Report().Save(platformScope)
 
 	etl[_Organization](model.ORGANIZATION, "name, '' parent_id", func(_ string) int32 { return platformScope.ID })
 
@@ -22,7 +27,7 @@ func Scope() {
 	etl[_Queue](model.QUEUE, "name, project_id parent_id", func(code string) int32 { return codeIDs[code] })
 
 	codeIDs = helper.Mapify[int32](model.Scopes().Wherekv("level", model.QUEUE).Pluck("code", "id"))
-	etl[_Job](model.JOB, "'-' name, queue_id parent_id", func(code string) int32 { return codeIDs[code] })
+	etl[_Job](model.JOB, "'JOB' name, queue_id parent_id", func(code string) int32 { return codeIDs[code] })
 
 	codeIDs = helper.Mapify[int32](model.Scopes().Wherekv("level", model.JOB).Pluck("code", "id"))
 	etl[_Pod](model.POD, "name, job_id parent_id", func(code string) int32 { return codeIDs[code] })

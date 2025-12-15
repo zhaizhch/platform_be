@@ -25,13 +25,13 @@ func (*ReportService) UsagesLatest(_ context.Context, req *pb.Latest_Request) (*
 	only := []string{"scope_id", "machine_id", "priority_id"}
 	now, _ := model.Usages().Where(params(req, only...)).Order("created_at DESC").Pick1("created_at").(time.Time)
 	sums := helper.Map(factCols, func(i int) string { return "sum(" + factCols[i] + ") " + factCols[i] })
-	usages, err := model.Usages().Wherekv("created_at", now).Where(params(req, only...)).Select(sums).Takes()
+	usage, err := model.Usages().Wherekv("created_at", now).Where(params(req, only...)).Select(sums).Finds()
 	if err != nil {
 		return nil, errors.NewRPCError(codes.DBConnectionFailed, err.Error())
-	} else if len(usages) == 0 {
+	} else if usage == nil {
 		return nil, nil
 	}
-	pbUsage := msg[pb.Latest_Usage](usages[0])
+	pbUsage := msg[pb.Latest_Usage](usage)
 	pbUsage.CreatedAt = timestamppb.New(now)
 	pbUsage.UsedCpuCoreRatio = divide(pbUsage.UsedCpuCoreNum, pbUsage.CpuCoreNum)
 	pbUsage.UsedMemRatio = divide(pbUsage.UsedMemSize, pbUsage.MemSize)
