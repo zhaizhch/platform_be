@@ -483,7 +483,7 @@ func (s *DatasetManagerService) batchPreprocessJobOperation(
 	opType batchPreprocessJobOpType,
 ) (*pb.BatchPreprocessOpResponse, error) {
 	// 1. 校验并解析请求对象
-	if err := types.ValidateHeader(request.Header, true, true, false, true); err != nil {
+	if err := types.ValidateHeader(request.Header, true, true, false, false); err != nil {
 		return nil, err
 	}
 
