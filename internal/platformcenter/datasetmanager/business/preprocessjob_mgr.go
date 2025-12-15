@@ -527,6 +527,7 @@ func (pm *preprocessJobManager) GetPreprocessJob(
 	datasetName := ""
 	versionName := ""
 	targetVersionName := ""
+	queueName := ""
 
 	// 通过datasetRepo获取数据集名称
 	dataset, err := pm.datasetRepo.GetByID(ctx, pm.db, preprocessJob.DatasetID)
@@ -562,8 +563,9 @@ func (pm *preprocessJobManager) GetPreprocessJob(
 
 	// Get organization and project names
 	orgUnits := []*projectAPI.OrgUnit{
-		{Type: "organization", ID: preprocessJob.OrganizationID},
-		{Type: "project", ID: preprocessJob.ProjectID},
+		{Type: types.OrganizationLevel, ID: preprocessJob.OrganizationID},
+		{Type: types.ProjectLevel, ID: preprocessJob.ProjectID},
+		{Type: types.QueueLevel, ID: preprocessJob.QueueID},
 	}
 	orgUnitMap, err := auth.GetNamesByTypeIDs(ctx, pm.db, orgUnits)
 	if err != nil {
@@ -578,6 +580,11 @@ func (pm *preprocessJobManager) GetPreprocessJob(
 		if orgUnit, exists := orgUnitMap[preprocessJob.ProjectID.String()]; exists {
 			projectName = orgUnit.Name
 		}
+
+		// Extract queue name
+		if orgUnit, exists := orgUnitMap[preprocessJob.QueueID.String()]; exists {
+			queueName = orgUnit.Name
+		}
 	}
 
 	result := &PreprocessJobWithNames{
@@ -588,6 +595,7 @@ func (pm *preprocessJobManager) GetPreprocessJob(
 		DatasetName:       datasetName,
 		VersionName:       versionName,
 		TargetVersionName: targetVersionName,
+		QueueName:         queueName,
 	}
 
 	return result, nil
