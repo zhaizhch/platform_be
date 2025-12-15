@@ -236,6 +236,15 @@ func (m *PMCManager) DeleteOrganization(
 	// put the organization to list to do async deleting
 	m.orgUnitsDelHandler.AddOrgUnitDelItem(types.OrganizationLevel, id, keepStorage)
 
+	// update organization related kept-storage flag
+	err = m.updateOrgUnitRelatedKeepStorageToFalse(types.OrganizationLevel, id)
+	if err != nil {
+		errMsg := fmt.Sprintf("failed on update organization members' and projects' kept-storage DB operations, "+
+			"detail: %s", err)
+		logger.Errorf(errMsg)
+		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
+	}
+
 	return &pbcommon.SuccessResponse{}, nil
 }
 
@@ -293,6 +302,14 @@ func (m *PMCManager) DeleteProject(
 
 	// put the project into list to do async deleting
 	m.orgUnitsDelHandler.AddOrgUnitDelItem(types.ProjectLevel, id, keepStorage)
+
+	// update organization related kept-storage flag
+	err = m.updateOrgUnitRelatedKeepStorageToFalse(types.ProjectLevel, id)
+	if err != nil {
+		errMsg := fmt.Sprintf("failed on update project members' kept-storage DB operations, detail: %s", err)
+		logger.Errorf(errMsg)
+		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
+	}
 
 	return &pbcommon.SuccessResponse{}, nil
 }
@@ -449,6 +466,13 @@ func (m *PMCManager) RemoveMembers(ctx context.Context, request *pbcenter.Manage
 		} else {
 			// put the member to list to do async deleting
 			m.orgUnitsDelHandler.AddOrgMemberDelItem(orgUnitType, orgUnitID, member.UserId, request.KeepStorage)
+
+			err = m.updateUserRelatedKeepStorage(orgUnitType, orgUnitID, member.UserId)
+			if err != nil {
+				errMsg := fmt.Sprintf("failed to update user %d keep storage flag in related org-units of %s %v: %s",
+					member.UserId, orgUnitType, orgUnitID, err.Error())
+				logger.Errorf(errMsg)
+			}
 		}
 	}
 	if len(failedUserIDs) > 0 {
@@ -679,7 +703,7 @@ func (m *PMCManager) UpdateOrgUnit(
 			})
 			if err != nil || len(projects) == 0 {
 				return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
-					fmt.Sprintf("failed on query project snapshot DB operations: %s", err.Error()))
+					fmt.Sprintf("failed on query project snapshot DB operations: %s", err))
 			}
 			projectSnapshot = projects[0]
 		}
@@ -755,6 +779,7 @@ func (m *PMCManager) DeleteOrgUnitStorageQuota(
 	updateColumns := map[dbmodel.OrgUnitCommonColumn]interface{}{
 		dbmodel.KeepStorageOnDelete: false,
 	}
+
 	if request.Type == types.OrganizationLevel {
 		err = m.pmcDBModel.UpdateOrganization(orgUnitID, updateColumns, true)
 	} else {
@@ -806,6 +831,21 @@ func (m *PMCManager) DeleteMemberStorageQuota(
 		orgUnitType = types.OrganizationLevel
 		orgUnitID = types.MustParseUUIDContainEmptyStr(request.OrganizationId)
 	}
+
+	err = m.updateMemberKeepStorageFlagToFalse(orgUnitType, orgUnitID, memberID)
+	if err != nil {
+		logger.Errorf("failed to remove user %d storage quota from %s %v: %s",
+			memberID, orgUnitType, orgUnitID, err)
+		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations, err.Error())
+	}
+
+	return &pbcommon.SuccessResponse{}, nil
+}
+
+// updateMemberKeepStorageFlagToFalse update the memberID's keepStorage flag in the org-unit to "false", including both
+// deleted and not-deleted items
+func (m *PMCManager) updateMemberKeepStorageFlagToFalse(orgUnitType string, orgUnitID types.UUID, memberID int64,
+) error {
 	updateMemberParam := &dbmodel.UpdMemberParam{
 		OrgUnitType: orgUnitType,
 		OrgUnitID:   orgUnitID,
@@ -815,14 +855,104 @@ func (m *PMCManager) DeleteMemberStorageQuota(
 	updateColNames := []dbmodel.MemberColumn{dbmodel.KeepStorage}
 	var updateColValues []interface{}
 	updateColValues = append(updateColValues, false)
-	err = m.pmcDBModel.UpdateMember(updateMemberParam, updateColNames, updateColValues, true)
-	if err != nil {
-		logger.Errorf("failed to remove user %d storage quota from %s %v: %s",
-			memberID, orgUnitType, orgUnitID, err)
-		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations, err.Error())
+	if err := m.pmcDBModel.UpdateMember(updateMemberParam, updateColNames, updateColValues, false); err != nil {
+		return errorrpc.NewRPCError(codes.FailOnDBOperations, err.Error())
+	}
+	if err := m.pmcDBModel.UpdateMember(updateMemberParam, updateColNames, updateColValues, true); err != nil {
+		return errorrpc.NewRPCError(codes.FailOnDBOperations, err.Error())
 	}
 
-	return &pbcommon.SuccessResponse{}, nil
+	return nil
+}
+
+// updateOrgUnitRelatedKeepStorageToFalse update the organization / project related kept storage to false
+// For organization type, update following items if there is "true" kept-storage flag:
+//   - update organization's deleted members' kept storage flag to "false"
+//   - update its deleted projects' kept storage flag to "false"
+//   - update its deleted projects' deleted members' kept storage flag to "false"
+//
+// For project's type, update following items if there is "true" kept-storage flag:
+//   - update its deleted members' kept storage flag to "false"
+func (m *PMCManager) updateOrgUnitRelatedKeepStorageToFalse(orgUnitType string, orgUnitID types.UUID) error {
+	if orgUnitType != types.OrganizationLevel && orgUnitType != types.ProjectLevel {
+		return nil
+	}
+	err := m.updateMemberKeepStorageFlagToFalse(orgUnitType, orgUnitID, 0)
+	if err != nil {
+		return fmt.Errorf("failed on update all members' keep storage flag with %s %v DB operations: %w",
+			orgUnitType, orgUnitID, err)
+	}
+
+	if orgUnitType == types.OrganizationLevel {
+		var projectIDs []types.UUID
+		projectIDs, err = m.pmDBModel.GetProjectsInOrg(context.Background(),
+			orgUnitID, true)
+		if err != nil {
+			return fmt.Errorf("failed on get projects in organization %v DB operations: %s",
+				orgUnitID, err.Error())
+		}
+
+		// update user's keepStorage in all projects under the organization to "false"
+		for _, projectID := range projectIDs {
+			err = m.updateMemberKeepStorageFlagToFalse(types.ProjectLevel, projectID, 0)
+			if err != nil {
+				return fmt.Errorf("failed on update all members' keep storage flag with project %v DB operations: %w",
+					orgUnitID, err)
+			}
+
+			updateColumns := map[dbmodel.OrgUnitCommonColumn]interface{}{
+				dbmodel.KeepStorageOnDelete: false,
+			}
+			err = m.pmcDBModel.UpdateProject(projectID, updateColumns, true, false)
+			if err != nil {
+				return fmt.Errorf(
+					"failed on update project %v keep storage flag DB operations: %s",
+					projectID,
+					err.Error(),
+				)
+			}
+		}
+
+	}
+	return nil
+}
+
+// updateUserRelatedKeepStorage when a user's or organization member's kept storage is cleaned up,
+// update its related items' kept storage if there is.
+//
+// For user's kept-storage clean up, update following items if there is "true" kept-storage flag:
+//   - update the user's kept storage flag in all peers' to "false"
+//
+// For organization member's  kept-storage clean up, update following items if there is "true" kept-storage flag:
+//   - update this member's kept storage flag in sub-projects to "false"
+func (m *PMCManager) updateUserRelatedKeepStorage(orgUnitType string, orgUnitID types.UUID, userID int64) error {
+	if orgUnitType != types.OrganizationLevel && orgUnitType != types.PlatformLevel {
+		return nil
+	}
+
+	if orgUnitType == types.PlatformLevel {
+		err := m.updateMemberKeepStorageFlagToFalse("", types.UUID{}, userID)
+		if err != nil {
+			return fmt.Errorf("failed on update user %d keep storage flag DB operations: %w",
+				userID, err)
+		}
+	} else {
+		projectIDs, err := m.pmDBModel.GetProjectsInOrg(context.Background(),
+			orgUnitID, true)
+		if err != nil {
+			return fmt.Errorf("failed on get projects in organization %v DB operations: %s",
+				orgUnitID, err.Error())
+		}
+
+		for _, projectID := range projectIDs {
+			err = m.updateMemberKeepStorageFlagToFalse(types.ProjectLevel, projectID, userID)
+			if err != nil {
+				return fmt.Errorf("failed on update user %d keep storage flag with project %v DB operations: %w",
+					userID, orgUnitID, err)
+			}
+		}
+	}
+	return nil
 }
 
 func (m *PMCManager) validateNoKeptStorage(
@@ -1022,6 +1152,13 @@ func (m *PMCManager) DeleteUserFromAllOrgUnits(ctx context.Context, request *pb.
 
 	logger.Infof("start delete user %d from all org-units", request.UserId)
 	m.orgUnitsDelHandler.AddOrgMemberDelItem(types.PlatformLevel, apicommon.GetPlatformID(), request.UserId, false)
+
+	err := m.updateUserRelatedKeepStorage(types.PlatformLevel, apicommon.GetPlatformID(), request.UserId)
+	if err != nil {
+		errMsg := fmt.Sprintf("failed to update user %d keep storage flag in all related org-units: %s",
+			request.UserId, err.Error())
+		logger.Errorf(errMsg)
+	}
 }
 
 // rollBackUpdatedProject rollback the updated project to its snapshot 'projectSnapshot'

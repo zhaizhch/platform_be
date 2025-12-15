@@ -195,7 +195,7 @@ func IsMemberOfNextLevel(db *gorm.DB, userID int64, orgUnit OrgUnit) (bool, erro
 	dbModel := dbmodel.NewDBModel(db)
 	switch orgUnit.Type {
 	case types.OrganizationLevel:
-		IDs, err = dbModel.GetProjectsInOrg(context.Background(), orgUnit.ID)
+		IDs, err = dbModel.GetProjectsInOrg(context.Background(), orgUnit.ID, false)
 	case types.ProjectLevel:
 		IDs, err = dbModel.GetQueuesInOrg(types.UUID{}, orgUnit.ID)
 	}
@@ -721,7 +721,7 @@ func GetProjectIDsByOrganization(ctx context.Context, db *gorm.DB, orgID types.U
 	dbModel := dbmodel.NewDBModel(db)
 
 	// 使用 Model(&api.Project{}) 以便 GORM 自动过滤软删除的记录
-	projectIDs, err := dbModel.GetProjectsInOrg(ctx, orgID)
+	projectIDs, err := dbModel.GetProjectsInOrg(ctx, orgID, false)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get projects in organization %s: %w", orgID.String(), err)
 	}

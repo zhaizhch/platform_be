@@ -85,13 +85,19 @@ func (dbm *pmDBModel) GetProjectsWithIDs(ids []types.UUID) ([]*api.SimplifiedOrg
 func (dbm *pmDBModel) GetProjectsInOrg(
 	ctx context.Context,
 	organizationID types.UUID,
+	includingDeleted bool,
 ) (projectIDs []types.UUID, err error) {
 	// 使用 Model(&api.Project{}) 以便 GORM 自动过滤软删除的记录
-	err = dbm.db.WithContext(ctx).
+	tx := dbm.db.WithContext(ctx).
 		Model(&api.Project{}).
 		Select("id").
-		Where("organization_id = ?", organizationID).
-		Pluck("id", &projectIDs).Error
+		Where("organization_id = ?", organizationID)
+
+	if includingDeleted {
+		tx = tx.Unscoped()
+	}
+
+	err = tx.Pluck("id", &projectIDs).Error
 	if err != nil {
 		return nil, fmt.Errorf("failed to get projects in organization %s: %w", organizationID.String(), err)
 	}

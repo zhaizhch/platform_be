@@ -19,7 +19,6 @@ import (
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/projectmanager"
 	pbqmc "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
-	"github.com/bytedance/gopkg/util/logger"
 	"go.uber.org/zap"
 )
 
@@ -838,7 +837,7 @@ func (s *PlatformPMService) GetUserManageableOrgUnitTree(
 		return internalapi.GetFullOrgUnitTree(s.pmDBModel.GetDB())
 	}
 
-	organizations, projects, err := s.getManageableOrgUnits(userID)
+	organizations, projects, err := s.getManageableOrgUnits(userID, logger)
 	if err != nil {
 		logger.Errorf("failed to get user %d manageable organizations and projects, err: %v", userID, err)
 		return nil, err
@@ -850,7 +849,7 @@ func (s *PlatformPMService) GetUserManageableOrgUnitTree(
 }
 
 // getManageableOrgUnits get user manageable organizations and projects
-func (s *PlatformPMService) getManageableOrgUnits(userID int64) (
+func (s *PlatformPMService) getManageableOrgUnits(userID int64, logger *zap.SugaredLogger) (
 	organizations []*api.Organization,
 	projects []*api.Project,
 	err error,

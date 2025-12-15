@@ -25,7 +25,8 @@ type ProjectManagementDBModel interface {
 	// GetProjectsWithIDs get project list with ID list
 	GetProjectsWithIDs(ids []types.UUID) ([]*api.SimplifiedOrgUnitInfo, error)
 	// GetProjectsInOrg get project list with organization id
-	GetProjectsInOrg(ctx context.Context, organizationID types.UUID) (projectIDs []types.UUID, err error)
+	GetProjectsInOrg(ctx context.Context, organizationID types.UUID, includingDeleted bool) (projectIDs []types.UUID,
+		err error)
 	GetProjectsStatusCount(organizationID types.UUID) (map[string]int64, error)
 
 	// GetUserLocatedOrganizations get user located organizations
