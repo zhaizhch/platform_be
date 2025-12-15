@@ -113,3 +113,20 @@ const (
 
 // AcceleratorCacheSize 加速卡资源元信息缓存大小
 const AcceleratorCacheSize int32 = 20
+
+// ContainerHealthInfo 容器级别的健康状态信息
+type ContainerHealthInfo struct {
+	ContainerName  string
+	HealthyCount   int
+	UnhealthyCount int
+}
+
+// WorkloadHealthInfo 工作负载的健康状态信息
+type WorkloadHealthInfo struct {
+	WorkloadID     string
+	JobID          string
+	HealthyCount   int
+	UnhealthyCount int
+	// ContainerHealth 按容器名统计的健康状态
+	ContainerHealth map[string]*ContainerHealthInfo
+}

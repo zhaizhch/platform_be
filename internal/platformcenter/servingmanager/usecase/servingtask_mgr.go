@@ -2077,8 +2077,7 @@ func (s *servingTaskMgr) ClearJobForTasks(ctx context.Context, tasks map[string]
 func (s *servingTaskMgr) UpdateInstanceHealthStatus(
 	ctx context.Context,
 	servingID types.UUID,
-	healthyCount int,
-	unhealthyCount int,
+	healthInfo *api.WorkloadHealthInfo,
 ) error {
 	logger := trace.GetLogger(ctx)
 
@@ -2092,6 +2091,15 @@ func (s *servingTaskMgr) UpdateInstanceHealthStatus(
 		return fmt.Errorf("failed to get serving task: %w", err)
 	}
 
+	if task.JobID.String() != healthInfo.JobID {
+		logger.Warnw("JobID mismatch, ignore health status update",
+			"servingID", servingID,
+			"taskJobID", task.JobID,
+			"healthJobID", healthInfo.JobID,
+		)
+		return nil
+	}
+
 	desiredReplicas := int(task.DesiredReplicas)
 	if desiredReplicas <= 0 {
 		logger.Warnw("Invalid desired_replicas, ignore health status update",
@@ -2101,33 +2109,72 @@ func (s *servingTaskMgr) UpdateInstanceHealthStatus(
 		)
 		return nil
 	}
+	// 需要获取PD分离模式下的实际副本数
+	if task.Resources != nil && task.Resources.Roleset != nil {
+		actualReplicas := task.Resources.Roleset.PReplicas + task.Resources.Roleset.DReplicas
+		desiredReplicas = int(actualReplicas) * desiredReplicas
+	}
 
 	// 根据健康实例数量和期望副本数确定整体健康状态
 	// 规则：
 	// - 如果没有任何实例：未知 (0)
-	// - 如果健康实例数 >= 期望副本数
+	// - 如果健康实例数 >= 期望副本数，且所有 role 都有健康实例：健康 (1)
 	// - 如果健康实例数 < 期望副本数 或 有不健康实例：
-	//   - 如果有健康实例：降级 (3)
-	//   - 如果无健康实例：不健康 (2)
-	var healthStatus int32
-
-	totalInstances := healthyCount + unhealthyCount
+	//   - 如果所有 role 的 HealthyCount > 0：降级 (3)
+	//   - 如果某个 role 的 HealthyCount = 0：不健康 (2)
+	totalInstances := healthInfo.HealthyCount + healthInfo.UnhealthyCount
 	if totalInstances == 0 {
-		healthStatus = int32(api.ServingHealthStatusUnknown)
-	} else if healthyCount >= desiredReplicas {
-		// 健康实例数达到或超过期望副本数
-		healthStatus = int32(api.ServingHealthStatusHealthy)
-	} else {
-		// 健康实例数不足或有不健康实例
-		if healthyCount > 0 {
-			// 部分健康，视为降级
-			healthStatus = int32(api.ServingHealthStatusDegraded)
-		} else {
-			// 全部不健康
-			healthStatus = int32(api.ServingHealthStatusUnhealthy)
-		}
+		return s.updateHealthStatusToDB(
+			ctx,
+			logger,
+			servingID,
+			int32(api.ServingHealthStatusUnknown),
+			healthInfo,
+			desiredReplicas,
+		)
 	}
 
+	// 检查所有 role 是否都有健康实例
+	allRolesHealthy := s.checkAllRolesHealthy(healthInfo.ContainerHealth)
+
+	// 确定健康状态
+	healthStatus := s.determineHealthStatus(healthInfo, desiredReplicas, allRolesHealthy)
+
+	return s.updateHealthStatusToDB(ctx, logger, servingID, healthStatus, healthInfo, desiredReplicas)
+}
+
+// determineHealthStatus 根据健康实例数量和 role 状态确定健康状态
+func (s *servingTaskMgr) determineHealthStatus(
+	healthInfo *api.WorkloadHealthInfo,
+	desiredReplicas int,
+	allRolesHealthy bool,
+) int32 {
+	// 默认状态为不健康
+	healthStatus := int32(api.ServingHealthStatusUnhealthy)
+
+	// 健康实例数达到或超过期望副本数
+	if healthInfo.HealthyCount >= desiredReplicas {
+		if allRolesHealthy {
+			healthStatus = int32(api.ServingHealthStatusHealthy)
+		}
+		// 如果某个 role 没有健康实例，保持不健康状态
+	} else if healthInfo.HealthyCount > 0 && allRolesHealthy {
+		// 所有 role 都有健康实例，但总数不足，视为降级
+		healthStatus = int32(api.ServingHealthStatusDegraded)
+	}
+
+	return healthStatus
+}
+
+// updateHealthStatusToDB 更新健康状态到数据库
+func (s *servingTaskMgr) updateHealthStatusToDB(
+	ctx context.Context,
+	logger *zap.SugaredLogger,
+	servingID types.UUID,
+	healthStatus int32,
+	healthInfo *api.WorkloadHealthInfo,
+	desiredReplicas int,
+) error {
 	// 更新数据库
 	updates := map[string]interface{}{
 		"health_status":     healthStatus,
@@ -2138,9 +2185,10 @@ func (s *servingTaskMgr) UpdateInstanceHealthStatus(
 		logger.Errorw("Failed to update instance health status",
 			"servingID", servingID,
 			"healthStatus", healthStatus,
-			"healthyCount", healthyCount,
-			"unhealthyCount", unhealthyCount,
+			"healthyCount", healthInfo.HealthyCount,
+			"unhealthyCount", healthInfo.UnhealthyCount,
 			"desiredReplicas", desiredReplicas,
+			"jobID", healthInfo.JobID,
 			"error", err,
 		)
 		return fmt.Errorf("failed to update instance health status: %w", err)
@@ -2149,10 +2197,33 @@ func (s *servingTaskMgr) UpdateInstanceHealthStatus(
 	logger.Debugw("Updated instance health status",
 		"servingID", servingID,
 		"healthStatus", healthStatus,
-		"healthyCount", healthyCount,
-		"unhealthyCount", unhealthyCount,
+		"healthyCount", healthInfo.HealthyCount,
+		"unhealthyCount", healthInfo.UnhealthyCount,
 		"desiredReplicas", desiredReplicas,
+		"jobID", healthInfo.JobID,
+		"containerHealth", healthInfo.ContainerHealth,
 	)
 
 	return nil
+}
+
+// checkAllRolesHealthy 检查所有 role（容器）是否都有健康实例
+// 如果 ContainerHealth 为空，返回 true（表示没有 role 需要检查）
+// 如果所有 role 的 HealthyCount > 0，返回 true
+// 如果任何一个 role 的 HealthyCount = 0，返回 false
+func (s *servingTaskMgr) checkAllRolesHealthy(containerHealth map[string]*api.ContainerHealthInfo) bool {
+	if len(containerHealth) == 0 {
+		// 如果没有容器健康信息，认为所有 role 都健康（可能是单容器模式）
+		return true
+	}
+
+	// 检查每个 role 是否都有健康实例
+	for _, containerInfo := range containerHealth {
+		if containerInfo.HealthyCount == 0 {
+			// 如果某个 role 的健康实例数为 0，返回 false
+			return false
+		}
+	}
+
+	return true
 }

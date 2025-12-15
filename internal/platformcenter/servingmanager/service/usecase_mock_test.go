@@ -185,10 +185,9 @@ func (m *MockServingTaskUsecase) ClearJobForTasks(ctx context.Context, tasks map
 func (m *MockServingTaskUsecase) UpdateInstanceHealthStatus(
 	ctx context.Context,
 	servingID types.UUID,
-	healthyCount int,
-	unhealthyCount int,
+	healthInfo *api.WorkloadHealthInfo,
 ) error {
-	args := m.Called(ctx, servingID, healthyCount, unhealthyCount)
+	args := m.Called(ctx, servingID, healthInfo)
 	return args.Error(0)
 }
 

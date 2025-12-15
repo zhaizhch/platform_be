@@ -75,8 +75,7 @@ type ServingTaskUsecase interface {
 	UpdateInstanceHealthStatus(
 		ctx context.Context,
 		servingID types.UUID,
-		healthyCount int,
-		unhealthyCount int,
+		healthInfo *api.WorkloadHealthInfo,
 	) error
 }
 

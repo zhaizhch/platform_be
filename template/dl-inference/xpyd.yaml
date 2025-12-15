@@ -60,7 +60,7 @@ spec:
                         fieldRef:
                           fieldPath: status.podIP
                     - name: VLLM_NIXL_SIDE_CHANNEL_PORT
-                      value: "5558"
+                      value: "5600"
                     - name: VLLM_WORKER_MULTIPROC_METHOD
                       value: spawn
                     - name: VLLM_ENABLE_V1_MULTIPROCESSING
@@ -96,6 +96,9 @@ spec:
                     capabilities:
                       add:
                         - IPC_LOCK
+                  ports:
+                    - containerPort: 8000
+                      protocol: TCP
                   volumeMounts:
                     - mountPath: /opt/uci/ai-platform
                       name: aipilot-tools
@@ -157,7 +160,7 @@ spec:
                         fieldRef:
                           fieldPath: status.podIP
                     - name: VLLM_NIXL_SIDE_CHANNEL_PORT
-                      value: "5558"
+                      value: "5600"
                     - name: VLLM_WORKER_MULTIPROC_METHOD
                       value: spawn
                     - name: VLLM_ENABLE_V1_MULTIPROCESSING
@@ -193,6 +196,9 @@ spec:
                     capabilities:
                       add:
                         - IPC_LOCK
+                  ports:
+                    - containerPort: 8000
+                      protocol: TCP
                   volumeMounts:
                     - mountPath: /opt/uci/ai-platform
                       name: aipilot-tools
