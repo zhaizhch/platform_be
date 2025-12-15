@@ -128,6 +128,7 @@ class TestPreprocessManager:
         # 验证计算资源配额项
         assert res_body.computing_quota is not None
         assert res_body.queue_id == queue_id
+        assert res_body.queue_name is not None
 
         # 使用一个不存在的 job_id
         non_existent_job_id = str(uuid.uuid4())

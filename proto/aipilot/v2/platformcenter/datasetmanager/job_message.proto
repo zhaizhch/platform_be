@@ -47,6 +47,7 @@ message PreprocessJob {
   string queue_id = 6; //队列id
   string job_status = 7; // 从jobmanager获得的任务状态
   string preprocess_msg = 8; // 预处理结果
+  string queue_name = 9; // 队列名称
 }
 
 // 获取预处理任务列表请求

@@ -123,6 +123,7 @@ type PreprocessJobWithNames struct {
 	CreatorName       string
 	OrganizationName  string
 	ProjectName       string
+	QueueName         string
 	DatasetName       string
 	VersionName       string
 	TargetVersionName string
