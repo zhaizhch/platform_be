@@ -10,6 +10,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/client"
 	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/usecase"
 
 	"github.com/prometheus/common/model"
@@ -28,10 +29,12 @@ type HealthPollerConfig struct {
 
 // InstanceHealth represents the health status of an instance from Prometheus
 type InstanceHealth struct {
-	WorkloadID string
-	InstanceID string
-	IsHealthy  bool
-	Timestamp  time.Time
+	WorkloadID    string
+	InstanceID    string
+	JobID         string
+	ContainerName string
+	IsHealthy     bool
+	Timestamp     time.Time
 }
 
 // HealthPoller 健康状态轮询器
@@ -132,62 +135,166 @@ func (p *HealthPoller) pollOnce() {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	// 构建 PromQL 查询
-	query := fmt.Sprintf(`up{job=%q}`, p.job)
+	// 查询 Prometheus
+	vector, err := p.queryPrometheus(ctx)
+	if err != nil {
+		return
+	}
+	if len(vector) == 0 {
+		return
+	}
 
-	// 查询 Prometheus 获取所有实例的健康状态
+	// 解析实例
+	instances := p.parseInstances(vector)
+
+	// 聚合健康统计数据
+	workloadHealth := p.aggregateHealthStats(instances)
+
+	// 更新健康状态
+	p.updateHealthStatuses(ctx, workloadHealth)
+
+	zap.S().Debugw("Health poll completed",
+		"total_instances", len(instances),
+		"workload_job_combinations", len(workloadHealth))
+}
+
+// queryPrometheus 查询 Prometheus 获取健康状态数据
+func (p *HealthPoller) queryPrometheus(ctx context.Context) (model.Vector, error) {
+	query := fmt.Sprintf(`up{job=%q}`, p.job)
 	vector, err := p.promClient.Query(ctx, query)
 	if err != nil {
 		zap.S().Errorw("Failed to query Prometheus for instance health",
 			"error", err,
 			"job", p.job,
 		)
-		return
+		return nil, err
 	}
 
 	if len(vector) == 0 {
 		zap.S().Debugw("No instances found in Prometheus query",
 			"job", p.job,
 		)
-		return
 	}
 
-	// 解析结果
-	instances := p.parseInstances(vector)
+	return vector, nil
+}
 
-	// 按 workload_id 分组统计健康实例数量
-	// 注意：parseInstances 已经过滤掉了没有 workload_id 的实例，这里不需要再次检查
-	workloadHealth := make(map[string]*workloadHealthInfo)
+// aggregateHealthStats 按 workload_id + job_id 分组，并按 container_name 统计健康状态
+func (p *HealthPoller) aggregateHealthStats(instances []InstanceHealth) map[string]*api.WorkloadHealthInfo {
+	workloadHealth := make(map[string]*api.WorkloadHealthInfo)
+
 	for _, instance := range instances {
-		if _, ok := workloadHealth[instance.WorkloadID]; !ok {
-			workloadHealth[instance.WorkloadID] = &workloadHealthInfo{
-				workloadID:     instance.WorkloadID,
-				healthyCount:   0,
-				unhealthyCount: 0,
-			}
-		}
+		key := p.getWorkloadJobKey(instance.WorkloadID, instance.JobID)
+		healthInfo := p.getOrCreateHealthInfo(workloadHealth, key, instance.WorkloadID, instance.JobID)
 
-		if instance.IsHealthy {
-			workloadHealth[instance.WorkloadID].healthyCount++
-		} else {
-			workloadHealth[instance.WorkloadID].unhealthyCount++
+		// 更新总体计数
+		p.updateOverallCount(healthInfo, instance.IsHealthy)
+
+		// 按容器名单独计数
+		if instance.ContainerName != "" {
+			p.updateContainerCount(healthInfo, instance.ContainerName, instance.IsHealthy)
 		}
 	}
 
-	// 更新数据库中的健康状态
-	for workloadIDStr, healthInfo := range workloadHealth {
-		workloadID, err := types.ParseUUID(workloadIDStr)
+	return workloadHealth
+}
+
+// getWorkloadJobKey 生成 workload_id + job_id 的组合 key
+func (p *HealthPoller) getWorkloadJobKey(workloadID, jobID string) string {
+	return fmt.Sprintf("%s:%s", workloadID, jobID)
+}
+
+// getOrCreateHealthInfo 获取或创建健康信息
+func (p *HealthPoller) getOrCreateHealthInfo(
+	workloadHealth map[string]*api.WorkloadHealthInfo,
+	key, workloadID, jobID string,
+) *api.WorkloadHealthInfo {
+	if _, ok := workloadHealth[key]; !ok {
+		workloadHealth[key] = &api.WorkloadHealthInfo{
+			WorkloadID:      workloadID,
+			JobID:           jobID,
+			HealthyCount:    0,
+			UnhealthyCount:  0,
+			ContainerHealth: make(map[string]*api.ContainerHealthInfo),
+		}
+	}
+	return workloadHealth[key]
+}
+
+// updateOverallCount 更新总体健康计数
+func (p *HealthPoller) updateOverallCount(healthInfo *api.WorkloadHealthInfo, isHealthy bool) {
+	if isHealthy {
+		healthInfo.HealthyCount++
+	} else {
+		healthInfo.UnhealthyCount++
+	}
+}
+
+// updateContainerCount 更新容器级别的健康计数
+func (p *HealthPoller) updateContainerCount(healthInfo *api.WorkloadHealthInfo, containerName string, isHealthy bool) {
+	if _, ok := healthInfo.ContainerHealth[containerName]; !ok {
+		healthInfo.ContainerHealth[containerName] = &api.ContainerHealthInfo{
+			ContainerName:  containerName,
+			HealthyCount:   0,
+			UnhealthyCount: 0,
+		}
+	}
+
+	containerInfo := healthInfo.ContainerHealth[containerName]
+	if isHealthy {
+		containerInfo.HealthyCount++
+	} else {
+		containerInfo.UnhealthyCount++
+	}
+}
+
+// updateHealthStatuses 批量更新健康状态
+func (p *HealthPoller) updateHealthStatuses(ctx context.Context, workloadHealth map[string]*api.WorkloadHealthInfo) {
+	for key, healthInfo := range workloadHealth {
+		workloadID, err := types.ParseUUID(healthInfo.WorkloadID)
 		if err != nil {
-			zap.S().Warnw("Failed to parse workload_id, ignore", "workload_id", workloadIDStr, "error", err)
+			zap.S().Warnw("Failed to parse workload_id, ignore",
+				"key", key,
+				"workload_id", healthInfo.WorkloadID,
+				"job_id", healthInfo.JobID,
+				"error", err)
 			continue
 		}
 
-		if err := p.updateHealthStatus(ctx, workloadID, healthInfo); err != nil {
-			zap.S().Errorw("Failed to update health status", "workload_id", workloadIDStr, "error", err)
+		p.logHealthStats(healthInfo)
+
+		// 通过 usecase 层更新健康状态
+		if err := p.taskUsecase.UpdateInstanceHealthStatus(
+			ctx,
+			workloadID,
+			healthInfo,
+		); err != nil {
+			zap.S().Errorw("Failed to update health status",
+				"key", key,
+				"workload_id", healthInfo.WorkloadID,
+				"job_id", healthInfo.JobID,
+				"error", err)
+			continue
+		}
+	}
+}
+
+// logHealthStats 记录健康统计信息
+func (p *HealthPoller) logHealthStats(healthInfo *api.WorkloadHealthInfo) {
+	containerStats := make(map[string]map[string]int)
+	for containerName, containerInfo := range healthInfo.ContainerHealth {
+		containerStats[containerName] = map[string]int{
+			"healthy":   containerInfo.HealthyCount,
+			"unhealthy": containerInfo.UnhealthyCount,
 		}
 	}
 
-	zap.S().Debugw("Health poll completed", "total_instances", len(instances), "workloads_checked", len(workloadHealth))
+	zap.S().Debugw("Updating health status for workload+job",
+		"workload_id", healthInfo.WorkloadID,
+		"job_id", healthInfo.JobID,
+		"total_healthy", healthInfo.HealthyCount,
+		"total_unhealthy", healthInfo.UnhealthyCount,
+		"container_stats", containerStats)
 }
 
 // parseInstances 解析 Prometheus 查询结果为 InstanceHealth 列表
@@ -203,12 +310,23 @@ func (p *HealthPoller) parseInstances(vector model.Vector) []InstanceHealth {
 			continue
 		}
 		instance.WorkloadID = string(workloadID)
+		// 提取 job_id
+		if jobID, ok := sample.Metric["job_id"]; ok {
+			instance.JobID = string(jobID)
+		}
+		if instance.JobID == "" {
+			continue
+		}
 
-		// 提取 instance_id (可能是 pod 名称或其他标识)
 		if pod, ok := sample.Metric["pod"]; ok {
 			instance.InstanceID = string(pod)
 		} else if instanceID, ok := sample.Metric["instance"]; ok {
 			instance.InstanceID = string(instanceID)
+		}
+
+		// 提取容器名
+		if container, ok := sample.Metric["container"]; ok {
+			instance.ContainerName = string(container)
 		}
 
 		// 解析健康状态值
@@ -221,31 +339,6 @@ func (p *HealthPoller) parseInstances(vector model.Vector) []InstanceHealth {
 		instances = append(instances, instance)
 	}
 	return instances
-}
-
-type workloadHealthInfo struct {
-	workloadID     string
-	healthyCount   int
-	unhealthyCount int
-}
-
-// updateHealthStatus 更新推理任务的健康状态
-func (p *HealthPoller) updateHealthStatus(
-	ctx context.Context,
-	workloadID types.UUID,
-	healthInfo *workloadHealthInfo,
-) error {
-	// 通过 usecase 层更新健康状态
-	if err := p.taskUsecase.UpdateInstanceHealthStatus(
-		ctx,
-		workloadID,
-		healthInfo.healthyCount,
-		healthInfo.unhealthyCount,
-	); err != nil {
-		return fmt.Errorf("failed to update health status: %w", err)
-	}
-
-	return nil
 }
 
 // initHealthPoller 初始化健康状态轮询器
