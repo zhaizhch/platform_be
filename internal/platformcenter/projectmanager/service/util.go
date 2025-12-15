@@ -437,7 +437,7 @@ func getOrgUnitIDsWithPermission(
 		// 处理需要获取下级的情况
 		switch {
 		case orgUnitHasPermission.Type == types.OrganizationLevel && returnType == types.ProjectLevel:
-			ids, err = dbModel.GetProjectsInOrg(context.Background(), orgUnitHasPermission.ID)
+			ids, err = dbModel.GetProjectsInOrg(context.Background(), orgUnitHasPermission.ID, false)
 		case orgUnitHasPermission.Type == types.OrganizationLevel && returnType == types.QueueLevel:
 			ids, err = dbModel.GetQueuesInOrg(orgUnitHasPermission.ID, types.UUID{})
 		case orgUnitHasPermission.Type == types.ProjectLevel && returnType == types.QueueLevel:
@@ -715,16 +715,23 @@ func getUserQuotaInOrgUnits(
 	for _, userOrgUnit := range userOrgUnits {
 		if userOrgUnit.orgUnit.Type == types.OrganizationLevel {
 			orgID := userOrgUnit.orgUnit.ID
-			projIDMap, err := internalapi.GetProjectIDsByOrganization(ctx, db, orgID)
-			if err != nil {
-				return nil, errorrpc.NewRPCError(codes.FailOnDBOperations, err.Error())
+			projectIDs, exist := projsInOrg[orgID]
+			if !exist {
+				projIDMap, err := internalapi.GetProjectIDsByOrganization(ctx, db, orgID)
+				if err != nil {
+					return nil, errorrpc.NewRPCError(codes.FailOnDBOperations, err.Error())
+				}
+				for projectID := range projIDMap {
+					projsInOrg[orgID] = append(projsInOrg[orgID], projectID)
+				}
+				projectIDs = projsInOrg[orgID]
 			}
-			for projectID := range projIDMap {
+
+			for _, projectID := range projectIDs {
 				userStorageInfoList = append(userStorageInfoList, &common.UserStorageInfo{
 					UserId:    userOrgUnit.userID,
 					ProjectId: projectID.String(),
 				})
-				projsInOrg[orgID] = append(projsInOrg[orgID], projectID)
 			}
 		} else {
 			userStorageInfoList = append(userStorageInfoList, &common.UserStorageInfo{
@@ -755,6 +762,7 @@ func getUserQuotaInOrgUnits(
 			assetQuota, devQuota := getUserQuotaInProjects(quotaMap.StorageQuotaMap, userOrgUnit.userID, projectIDs)
 			mapKey := fmt.Sprintf("%d_%s", userOrgUnit.userID, userOrgUnit.orgUnit.ID)
 			userQuotaMap[mapKey] = [2]int64{assetQuota, devQuota}
+			zap.S().Debugf("mapKey %v quotas are: assetQuota %d, devQuota %d", mapKey, assetQuota, devQuota)
 		}
 	}
 
@@ -833,6 +841,9 @@ func getUserQuotaInProjects(
 			if userQuotaInfo != nil {
 				totalAssetQuota += userQuotaInfo.AssetStorageQuotaGib
 				totalDevelopmentQuota += userQuotaInfo.DevelopmentStorageQuotaGib
+				zap.S().Debugf("total quotas after adding project %v: assetQuota %d, devQuota %d", projectID,
+					totalAssetQuota,
+					totalDevelopmentQuota)
 			}
 		}
 	}

@@ -685,6 +685,68 @@ class TestProjectManager:
         assert not hasattr(res_body, 'total')
         print(f"查询项目已删除存储配额成功 {res_body}")
 
+    @pytest.mark.smoke
+    def test_storage_kept_complex(self, ctx, platform_auth_headers):
+        client,header_admin,header_guest = start_and_init(ctx,platform_auth_headers)
+
+        # 项目中删除成员并保留存储->上级组织中删除成员并保留存储-> 查询用户的保留存储
+        print(f"✅ 验证成员分别从项目和组织删除并选择保留存储后，查询用户的保留存储")
+        organizationID="f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
+        projectID="a1b2c3d4-e5f6-4789-b0c1-d2e3f4a5b6c7"
+        status, res_body = rm_member_in_orgunit(ctx,header_admin,"project",projectID,12,True)
+        assert status == 200
+        status, res_body = rm_member_in_orgunit(ctx,header_admin,"organization",organizationID,12,True)
+        assert status == 200
+        validate_member_deleted(ctx,header_admin,"organization",organizationID,"testuser-10",True)
+        # 查询该用户的保留存储
+        status, _, res_body = client.get(f"/api/v2/storage-kept?type=member&name=testuser-10", headers=header_admin)
+        assert status == 200
+        print(f"res_body {res_body}")
+        assert res_body.storage_kept_item_list[0].development_quota=='100'
+        assert res_body.storage_kept_item_list[0].asset_quota=='200'
+
+        # 项目中删除成员并保留存储->上级组织中删除成员并保留存储-> 查询用户的保留存储
+        print(f"✅ 验证成员从项目删除并选择保留存储后，再次从组织删除并不保留存储，查询用户的保留存储")
+        status, res_body = rm_member_in_orgunit(ctx,header_admin,"project",projectID,11,True)
+        assert status == 200
+        status, res_body = rm_member_in_orgunit(ctx,header_admin,"organization",organizationID,11,False)
+        assert status == 200
+        validate_member_deleted(ctx,header_admin,"organization",organizationID,"testuser-9",True)
+        # 查询该用户的保留存储
+        status, _, res_body = client.get(f"/api/v2/storage-kept?type=member&name=testuser-9", headers=header_admin)
+        assert status == 200
+        print(f"res_body {res_body}")
+        assert not hasattr(res_body.page, 'total')
+
+
+        # 项目中删除成员并不保留存储->上级组织中删除成员并保留存储-> 查询用户的保留存储
+        print(f"✅ 验证成员从项目删除并不保留存储，再次从组织删除并保留存储，查询用户的保留存储")
+        organizationID="a1b2c3d4-e5f6-4890-abcd-ef1234567890"
+        projectID="f6a7b8c9-d0e1-4f23-abcd-ef1234567890"
+        status, res_body = rm_member_in_orgunit(ctx,header_admin,"project",projectID,7,False)
+        assert status == 200
+        status, res_body = rm_member_in_orgunit(ctx,header_admin,"organization",organizationID,7,True)
+        assert status == 200
+        validate_member_deleted(ctx,header_admin,"organization",organizationID,"testuser-5",True)
+        # 查询该用户的保留存储
+        status, _, res_body = client.get(f"/api/v2/storage-kept?type=member&name=testuser-5", headers=header_admin)
+        assert status == 200
+        print(f"res_body {res_body}")
+        assert res_body.storage_kept_item_list[0].development_quota=='100'
+        assert res_body.storage_kept_item_list[0].asset_quota=='200'
+
+        # 组织中删除成员并保留存储->平台删除用户-> 查询用户的保留存储
+        print(f"✅ 验证成员从组织删除并选择保留存储后，再次从平台删除用户，查询用户的保留存储")
+        status, res_body = rm_member_in_orgunit(ctx,header_admin,"organization",organizationID,8,True)
+        assert status == 200
+        validate_member_deleted(ctx,header_admin,"organization",organizationID,"testuser-6",True)
+        status,_, res_body = client.delete(f"/api/v2/iam/users/8", headers=header_admin)
+        assert status == 200
+        validate_user_deleted(ctx,header_admin,8,True)
+        # 查询该用户的保留存储
+        status, _, res_body = client.get(f"/api/v2/storage-kept?type=member&name=testuser-6", headers=header_admin)
+        assert status == 200
+        assert not hasattr(res_body.page, 'total')
 
     @pytest.mark.smoke
     def test_pm_normal_user_angle(self, ctx, platform_auth_headers):
