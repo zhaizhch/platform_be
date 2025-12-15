@@ -378,3 +378,31 @@ class TestPreprocessManager:
         assert get_res_body.version_item.import_method == "PREPROCESS"
         assert get_res_body.version_item.input_size_bytes == "4096"
         assert get_res_body.description == "This is a preprocess job"
+
+        create_request = {
+            "dataset_id": dataset_id,
+            "version_id": version_id,
+            "computing_quota": {
+                "computing_resource_spec": {
+                    "machine_model": "A100-2",
+                    "accelerator_count": 1,
+                    "cpu_cores": 1,
+                    "host_mem_mib": 4096,
+                },
+                "replica": 1,
+                "priority": "high",
+            },
+            "queue_id": queue_id,
+            "size_bytes": 4096000000000000,
+            "version_name": "newversion",
+            "job_name": "preprocess—dw_预处理",
+            "description": "This is a preprocess job",
+        }
+
+        status, _, res_body = client.post(
+            "/api/v2/datasets/preprocessing",
+            headers=headers,
+            body=json.dumps(create_request),
+        )
+        print(f"创建预处理任务详情结果：{res_body}")
+        assert status == 400

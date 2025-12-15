@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	stderrors "errors"
+	"fmt"
 
 	platformapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
@@ -12,6 +13,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/business"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/auth"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/qmclient"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/internalapi"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
@@ -136,6 +138,23 @@ func (s *DatasetManagerService) checkJobQuota(
 		return errors.NewRPCErrorf(codes.QuotaNotEnough, "job quota not enough: %s", quotaResp.Message)
 	}
 
+	// add storage quota check
+	quotaCheckSuccess, err := qmclient.QuotaCheck(
+		ctx,
+		request.Header,
+		types.MustParseUUID(request.VersionId),
+		request.SizeBytes,
+		request.Header.User.Id,
+		request.Header.Context.ProjectId,
+		s.quotaClient,
+	)
+	if err != nil && !errors.IsError(err, codes.QuotaNotEnough) {
+		return fmt.Errorf("quota check failed: %w", err)
+	}
+	if !quotaCheckSuccess {
+		logger.Errorf("Job's storage quota is not enough: %s", err)
+		return err
+	}
 	return nil
 }
 
