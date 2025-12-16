@@ -99,6 +99,16 @@ type (
 		LatestOpID types.UUID
 	}
 
+	// JobStateExt 封装了任务状态、状态原因和状态消息
+	JobStateExt struct {
+		// State 任务状态
+		State JobState
+		// StateReason 任务状态原因
+		StateReason string
+		// StateMessage 任务状态消息
+		StateMessage string
+	}
+
 	// WorkloadType 负载类型，以同名proto定义为准
 	WorkloadType string
 	// JobPriority 任务优先级，以同名proto定义为准
@@ -184,6 +194,15 @@ var StaticJobStates = []JobState{
 	JobStateStopped,
 	JobStateFailed,
 	JobStateSucceeded,
+}
+
+// NewStateExt 创建新的StateExt
+func NewStateExt(status *JobStatus) JobStateExt {
+	return JobStateExt{
+		State:        status.State,
+		StateReason:  status.StateReason,
+		StateMessage: status.StateMessage,
+	}
 }
 
 // BeforeSave Gorm hook

@@ -2,6 +2,7 @@ package operations
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/controller/scheduler"
@@ -75,10 +76,19 @@ func (s *completeOpHandler) doPostResourceDeletedAndFinish(op *domain.JobOperati
 		return err
 	}
 
+	var stateExt domain.JobStateExt
+	if op.Spec.Type == domain.OperationTypeFail && op.Spec.Description != "" {
+		if err := json.Unmarshal([]byte(op.Spec.Description), &stateExt); err != nil {
+			return err
+		}
+	}
+
 	now := time.Now()
 	return s.UpdateStatusTx(op,
 		func(job *domain.Job) {
 			job.Status.State = s.JobCompleteState()
+			job.Status.StateReason = stateExt.StateReason
+			job.Status.StateMessage = stateExt.StateMessage
 			job.Status.FinishedAt = &now
 		},
 		func(opStatus *domain.OperationStatus) {

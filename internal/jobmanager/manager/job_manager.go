@@ -3,6 +3,7 @@ package manager
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 
@@ -29,8 +30,8 @@ type (
 		// 强制指无论任务处于什么状态都删除
 		DeleteJob(ctx context.Context, job *domain.Job, forced bool) error
 		// CompleteJob 完成任务，指k8s中的pods进入complete阶段，须完成一些处理事项
-		// jobFailed 为true，表示pod以Failed的状态结束执行；为false，表示pod正常结束执行
-		CompleteJob(ctx context.Context, job *domain.Job, jobFailed bool) error
+		// stateExt 任务完成时的状态、状态原因及状态消息
+		CompleteJob(ctx context.Context, job *domain.Job, stateExt domain.JobStateExt) error
 		// UpdateJobForTest 更新任务状态(测试用)
 		UpdateJobForTest(ctx context.Context, job *domain.Job, newState *domain.JobState, newReplicas *int32) error
 	}
@@ -120,12 +121,20 @@ func (j *JobManager) StopJob(ctx context.Context, job *domain.Job) error {
 }
 
 // CompleteJob implements JobManagerInterface.
-func (j *JobManager) CompleteJob(ctx context.Context, job *domain.Job, jobFailed bool) error {
-	jobType := domain.OperationTypeSucceed
-	if jobFailed {
-		jobType = domain.OperationTypeFail
+func (j *JobManager) CompleteJob(ctx context.Context, job *domain.Job, stateExt domain.JobStateExt) error {
+	opType := domain.OperationTypeSucceed
+	var descriptionBytes []byte
+	var err error
+
+	if stateExt.State == domain.JobStateFailed {
+		opType = domain.OperationTypeFail
+		descriptionBytes, err = json.Marshal(stateExt)
+		if err != nil {
+			return err
+		}
 	}
-	op := domain.NewOperation(&domain.OperationSpec{Type: jobType}, job)
+
+	op := domain.NewOperation(&domain.OperationSpec{Type: opType, Description: string(descriptionBytes)}, job)
 	return j.insertOperationSimply(ctx, job, op)
 }
 

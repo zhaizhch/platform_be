@@ -349,7 +349,7 @@ func TestCompleteJob_Transition(t *testing.T) {
 		// 执行测试方法
 		job, err = repo.JobRepo.GetJob(ctx, repo.DB(), job.ID)
 		assert.Nil(t, err)
-		err = mng.CompleteJob(ctx, job, true)
+		err = mng.CompleteJob(ctx, job, domain.JobStateExt{State: domain.JobStateFailed, StateReason: "test reason"})
 
 		// 验证结果
 		assert.True(t, errors.Is(err, tt.want), tt.name)
@@ -548,7 +548,7 @@ func TestSucceedJob(t *testing.T) {
 	job, err = repo.JobRepo.GetJob(ctx, repo.DB(), job.ID)
 	assert.Nil(t, err)
 	oldOp := job.Status.LatestOp
-	err = mng.CompleteJob(ctx, job, false)
+	err = mng.CompleteJob(ctx, job, domain.JobStateExt{State: domain.JobStateSucceeded})
 	assert.Nil(t, err)
 	newOp := job.Status.LatestOp
 
@@ -572,7 +572,7 @@ func TestFailJob(t *testing.T) {
 	job, err = repo.JobRepo.GetJob(ctx, repo.DB(), job.ID)
 	assert.Nil(t, err)
 	oldOp := job.Status.LatestOp
-	err = mng.CompleteJob(ctx, job, true)
+	err = mng.CompleteJob(ctx, job, domain.JobStateExt{State: domain.JobStateFailed, StateReason: "test reason"})
 	assert.Nil(t, err)
 	newOp := job.Status.LatestOp
 
