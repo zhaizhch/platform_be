@@ -8,6 +8,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	commonerrors "gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/business"
 )
 
 // handleError converts business layer errors to appropriate RPC errors
@@ -45,6 +46,12 @@ func handleError(ctx context.Context, err error, resourceType string) error {
 	case errors.Is(err, api.ErrAlreadyExists):
 		logger.Infof("%s already exists error: %v", resourceType, err)
 		return commonerrors.NewRPCErrorf(codes.DatasetAlreadyExists, "%s", err.Error())
+	case errors.Is(err, business.ErrDatasetInUse):
+		logger.Infof("%s in use error: %v", resourceType, err)
+		return commonerrors.NewRPCErrorf(codes.DatasetInUse, "%s", err.Error())
+	case errors.Is(err, business.ErrVersionInUse):
+		logger.Infof("%s in use error: %v", resourceType, err)
+		return commonerrors.NewRPCErrorf(codes.VersionInUse, "%s", err.Error())
 	case errors.Is(err, api.ErrInternal):
 		logger.Errorf("Internal error: %v", err)
 		// Log full error details for debugging while returning generic message to frontend

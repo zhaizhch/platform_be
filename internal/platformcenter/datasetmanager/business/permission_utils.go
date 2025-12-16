@@ -254,7 +254,7 @@ func checkDeletePersonalDatasetPermission(
 ) error {
 	_ = header
 	// First check if user is the owner
-	if dataset.OwnerID != userID {
+	if !inManagementMode && dataset.OwnerID != userID {
 		return NewErrPermissionDenied("dataset", strconv.FormatInt(userID, 10))
 	}
 

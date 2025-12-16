@@ -3074,3 +3074,62 @@ class TestDatasetManager:
         assert found_d1_full, "Dataset1 should be returned"
         assert found_d2_full, "Dataset2 should be returned"
         print("exclude_preprocess=false test passed")
+
+        """测试管理员删除普通用户创建的数据集"""
+        # 准备testuser-8的请求头
+        user8_headers = {
+            **platform_auth_headers["testuser-8"],
+            "Content-Type": "application/json",
+            "Organization-ID": ORG_ID,
+            "Project-ID": PROJECT_ID,
+        }
+
+        # testuser-8创建数据集
+        create_dataset_request = {
+            "dataset": {
+                "name": f"User8Dataset_{uuid.uuid4().hex[:8]}",
+                "source_name": "test_source",
+                "description": "Dataset created by testuser-8",
+                "category": "LLM_FT",
+                "format": "ALPACA_FT",
+                "purpose": "TRAINING",
+            },
+            "version": {
+                "name": "v1.0",
+                "description": "Initial version",
+                "import_method": "UPLOAD",
+                "size": 1024,
+            },
+        }
+
+        status, _, res_body = client.post(
+            "/api/v2/datasets", body=create_dataset_request, headers=user8_headers
+        )
+        assert status == 200
+        dataset_id = res_body.id
+        version_id = res_body.version_id
+        print(f"testuser-8创建数据集成功: {dataset_id}")
+
+        # 准备testuser-7的请求头 (管理员权限)
+        user7_headers = {
+            **platform_auth_headers["testuser-7"],
+            "Content-Type": "application/json",
+            "Organization-ID": ORG_ID,
+            "Project-ID": PROJECT_ID,
+            "In-Management-Mode": "true",
+        }
+
+        # testuser-7删除该数据集
+        status, _, _ = client.delete(
+            f"/api/v2/datasets/{dataset_id}", headers=user7_headers
+        )
+        assert status == 200
+        print(f"testuser-7删除数据集成功: {dataset_id}")
+
+        # 验证数据集已被删除
+        status, _, res_body = client.get(
+            f"/api/v2/datasets/{dataset_id}/versions/{version_id}", headers=user8_headers
+        )
+        assert status == 200
+        assert res_body.version_item.status == "VERSION_DELETING"
+

@@ -2,9 +2,18 @@
 package business
 
 import (
+	"errors"
 	"fmt"
 
 	"gitlab.bjuci.io/platform-be/internal/api"
+)
+
+var (
+	// ErrDatasetInUse 表示数据集正在被使用
+	ErrDatasetInUse = errors.New("dataset in use")
+
+	// ErrVersionInUse 表示版本正在被使用
+	ErrVersionInUse = errors.New("version in use")
 )
 
 // NewErrNotFound creates an error for a resource that was not found.
@@ -46,6 +55,16 @@ func NewErrPermissionDenied(resourceType string, id string) error {
 		resourceType,
 		id,
 	)
+}
+
+// NewErrDatasetInUse creates an error for a dataset that is in use.
+func NewErrDatasetInUse(message string) error {
+	return fmt.Errorf("%s: %w", message, ErrDatasetInUse)
+}
+
+// NewErrVersionInUse creates an error for a version that is in use.
+func NewErrVersionInUse(message string) error {
+	return fmt.Errorf("%s: %w", message, ErrVersionInUse)
 }
 
 // NewErrQuotaNotEnough creates an error for when quota is not enough

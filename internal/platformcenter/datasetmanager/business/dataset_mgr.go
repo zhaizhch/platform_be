@@ -946,7 +946,7 @@ func (dm *datasetManager) DeleteDataset(
 			return NewErrInternal(fmt.Errorf("failed to check dataset reference: %w", err))
 		}
 		if hasReference {
-			return NewErrValidation("dataset_in_use", "dataset is referenced by jobs and cannot be deleted")
+			return NewErrDatasetInUse("dataset is referenced by jobs and cannot be deleted")
 		}
 	}
 
