@@ -114,6 +114,13 @@ service ModelService {
     };
   }
   
+  // 获取模型版本下载进度
+  rpc GetModelRevisionDownloadProgress(GetModelRevisionDownloadProgressRequest) returns (GetModelRevisionDownloadProgressResponse) {
+    option (google.api.http) = {
+      get: "/api/v2/models/{model_id}/revisions/{revision_id}/download-progress"
+    };
+  }
+  
   // 批量删除模型版本
   rpc BatchDeleteModelRevisions(BatchDeleteModelRevisionsRequest) returns (BatchDeleteModelRevisionsResponse) {
     option (google.api.http) = {

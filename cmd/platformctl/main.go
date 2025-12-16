@@ -77,6 +77,7 @@ func main() {
 	}
 
 	cli.commands["init"] = &InitCommand{}
+	cli.commands["model"] = &ModelCommand{}
 
 	if len(os.Args) < 2 {
 		printUsage(cli)
@@ -103,7 +104,7 @@ func main() {
 	}
 
 	if err := cmd.Run(); err != nil {
-		zap.S().Panicf("Error running command: %v", err)
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)
 	}
 }

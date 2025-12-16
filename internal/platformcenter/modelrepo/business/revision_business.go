@@ -2218,6 +2218,94 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 	}, nil
 }
 
+// GetModelRevisionDownloadProgress 获取模型版本下载进度
+// 调用 worker 服务获取指定模型版本的下载进度
+//
+
+func (b *modelRevisionBusiness) GetModelRevisionDownloadProgress(
+	ctx context.Context,
+	req *api.GetModelRevisionDownloadProgressRequest,
+) (*api.GetModelRevisionDownloadProgressResponse, error) {
+	if req == nil {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "get download progress request is nil")
+	}
+
+	if req.ModelID == "" {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "model id is empty")
+	}
+	if req.RevisionID == "" {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "revision id is empty")
+	}
+
+	// 解析UUID并验证格式
+	revisionUUID, parseRevisionUUIDErr := types.ParseUUID(req.RevisionID)
+	if parseRevisionUUIDErr != nil {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid revision id: %v", parseRevisionUUIDErr)
+	}
+
+	modelUUID, parseModelUUIDErr := types.ParseUUID(req.ModelID)
+	if parseModelUUIDErr != nil {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid model id: %v", parseModelUUIDErr)
+	}
+
+	// 检查模型版本是否存在
+	entity, getRevisionErr := b.revisionRepo.GetModelRevisionByID(ctx, b.db, &revisionUUID)
+	if getRevisionErr != nil {
+		if stderrors.Is(getRevisionErr, domain.ErrEntityNotFound) {
+			return nil, errors.NewRPCErrorf(codes.ModelRepoRevisionNotFound, "model revision not found")
+		}
+		return nil, errors.NewRPCErrorf(
+			codes.ModelRepoRevisionGetFailed,
+			"failed to get model revision: %v",
+			getRevisionErr,
+		)
+	}
+
+	// 验证revision是否属于指定的model
+	if entity.ModelID != modelUUID {
+		return nil, errors.NewRPCErrorf(
+			codes.ModelRepoRevisionNotFound,
+			"revision %s does not belong to model %s",
+			req.RevisionID,
+			req.ModelID,
+		)
+	}
+
+	// 检查版本状态：只有 IMPORTING 状态的版本才能查询下载进度
+	if entity.State != string(types.RevisionStateImporting) {
+		return nil, errors.NewRPCErrorf(
+			codes.ModelRepoRevisionStateInvalid,
+			"revision is not in IMPORTING state. Current state: %s",
+			entity.State,
+		)
+	}
+
+	// 获取用户信息
+	header, ok := types.HeaderFromContext(ctx)
+	if !ok {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
+	}
+
+	// 调用 worker 服务获取下载进度
+	progress, currentSize, totalSize, err := b.workerClient.GetDownloadProgress(ctx, header, &modelUUID, &revisionUUID)
+	if err != nil {
+		logger := trace.GetLogger(ctx)
+		logger.Errorf("Failed to get download progress from worker: revisionID=%s, error=%v",
+			revisionUUID.String(), err)
+		return nil, errors.NewRPCErrorf(
+			codes.ModelRepoRevisionDownloadProgressFailed,
+			"failed to get download progress: %v",
+			err,
+		)
+	}
+
+	return &api.GetModelRevisionDownloadProgressResponse{
+		Progress:    progress,
+		CurrentSize: currentSize,
+		TotalSize:   totalSize,
+	}, nil
+}
+
 // RedownloadRevision 重新下载版本
 //
 //nolint:gocyclo,funlen // 函数包含复杂的版本重新下载逻辑，包括状态检查和下载处理，复杂度较高但逻辑清晰

@@ -230,6 +230,48 @@ func (c *workerClient) GetDownloadModelSize(
 	return response.TotalSize, nil
 }
 
+// GetDownloadProgress 获取模型版本下载进度
+// 用于download模式，调用worker服务获取指定模型版本的下载进度
+func (c *workerClient) GetDownloadProgress(
+	ctx context.Context,
+	header *common.Header,
+	modelID, revisionID *types.UUID,
+) (float64, int64, int64, error) {
+	logger := trace.GetLogger(ctx)
+	logger.Infof("Calling worker service to get download progress: modelID=%s, revisionID=%s",
+		modelID.String(), revisionID.String())
+
+	// 构建请求URL
+	requestURL := fmt.Sprintf("%s/internalapi/v2/models/%s/revisions/%s/download-progress",
+		c.baseURL, modelID.String(), revisionID.String())
+
+	// 使用通用函数执行GET请求
+	body, err := c.doRequest(ctx, http.MethodGet, requestURL, http.NoBody, header, "", "")
+	if err != nil {
+		return 0, 0, 0, err
+	}
+
+	// 解析响应
+	var response struct {
+		Progress    float64 `json:"progress"`
+		CurrentSize int64   `json:"current_size"`
+		TotalSize   int64   `json:"total_size"`
+	}
+	if err := json.Unmarshal(body, &response); err != nil {
+		return 0, 0, 0, fmt.Errorf("failed to unmarshal response: %w", err)
+	}
+
+	logger.Infof(
+		"Download progress obtained: progress=%.2f%%, currentSize=%d bytes (%.2f MB), totalSize=%d bytes (%.2f MB)",
+		response.Progress*100,
+		response.CurrentSize,
+		float64(response.CurrentSize)/(1024*1024),
+		response.TotalSize,
+		float64(response.TotalSize)/(1024*1024),
+	)
+	return response.Progress, response.CurrentSize, response.TotalSize, nil
+}
+
 // CopyModel 复制模型文件
 // 用于save as模式，调用worker的copy作业接口异步复制模型版本文件
 // 注意：targetPath由worker服务根据revisionID自动计算，无需传入

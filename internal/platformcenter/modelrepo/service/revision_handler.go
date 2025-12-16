@@ -468,6 +468,102 @@ func (s *ModelRepoService) GetModelRevision(
 	return &pb.GetModelRevisionResponse{Revision: pbRev}, nil
 }
 
+// GetModelRevisionDownloadProgress 获取模型版本下载进度
+// 根据模型ID和版本ID获取指定版本的下载进度信息
+//
+// 业务流程:
+// 1. 参数验证 - 验证请求参数的完整性和有效性
+// 2. 权限检查 - 验证用户对指定模型的读取权限
+// 3. 协议转换 - 将 gRPC protobuf 请求转换为内部 API 层请求
+// 4. 业务处理 - 调用业务逻辑层获取下载进度
+// 5. 响应转换 - 将业务层响应转换为 gRPC protobuf 响应格式
+//
+// 参数:
+//   - ctx: 请求上下文，包含用户认证信息和超时控制
+//   - req: gRPC 获取下载进度请求，包含模型ID和版本ID
+//
+// 返回:
+//   - *pb.GetModelRevisionDownloadProgressResponse: 下载进度响应
+//   - error: 操作失败时的错误信息
+func (s *ModelRepoService) GetModelRevisionDownloadProgress(
+	ctx context.Context,
+	req *pb.GetModelRevisionDownloadProgressRequest,
+) (*pb.GetModelRevisionDownloadProgressResponse, error) {
+	// 第一步：参数验证
+	// 确保请求参数的完整性，防止空指针异常
+	if req == nil {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "request cannot be empty")
+	}
+
+	// 将请求头写入上下文，供业务层通过 HeaderFromContext 获取
+	if req.Header != nil {
+		ctx = types.WithHeader(ctx, req.Header)
+	} else {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "header is required")
+	}
+
+	// 第二步：使用GetHeaderInfo一步解析用户信息、组织ID和项目ID
+	header, ok := types.HeaderFromContext(ctx)
+	if !ok {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
+	}
+
+	userID, orgUUID, projectUUID, traceID := types.GetHeaderInfo(header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+
+	// 获取管理模式
+	inManagementMode := false
+	if header.Context != nil {
+		inManagementMode = header.Context.GetInManagementMode()
+	}
+
+	// 转换UUID为字符串
+	orgID := orgUUID.String()
+	projectID := projectUUID.String()
+
+	trace.GetLogger(ctx).
+		Infof("GetModelRevisionDownloadProgress: userID=%d, orgID=%s, projectID=%s, modelID=%s, revisionID=%s, inManagementMode=%v",
+			userID, orgID, projectID, req.ModelId, req.RevisionId, inManagementMode)
+
+	// 第三步：基本权限检查
+	// 非管理模式时允许 orgUUID 和 projectUUID 为空（可能是平台或组织级别）
+	// 管理模式时跳过成员关系检查
+	// 使用与 GetModelRevision 相同的权限检查
+	if err := s.checkGetModelRevisionPermissions(userID, orgUUID, projectUUID, inManagementMode); err != nil {
+		return nil, err
+	}
+
+	// 第四步：协议转换
+	// 将 gRPC protobuf 请求转换为内部 API 层请求结构
+	apiReq := &api.GetModelRevisionDownloadProgressRequest{
+		ModelRevisionIdentifier: api.ModelRevisionIdentifier{ModelID: req.ModelId, RevisionID: req.RevisionId},
+	}
+
+	// 第五步：业务处理
+	// 调用业务逻辑层获取下载进度
+	apiResp, err := s.revisionBusiness.GetModelRevisionDownloadProgress(ctx, apiReq)
+	if err != nil {
+		// 检查是否已经是RPC Error
+		if errors.IsRPCError(err) {
+			return nil, err
+		}
+		// 如果不是RPC Error，包装成RPC Error
+		return nil, errors.NewRPCErrorf(
+			codes.ModelRepoRevisionDownloadProgressFailed,
+			"failed to get download progress: %v",
+			err,
+		)
+	}
+
+	// 第六步：响应转换
+	// 将业务层响应转换为 gRPC protobuf 响应格式
+	return &pb.GetModelRevisionDownloadProgressResponse{
+		Progress:    apiResp.Progress,
+		CurrentSize: apiResp.CurrentSize,
+		TotalSize:   apiResp.TotalSize,
+	}, nil
+}
+
 // BatchDeleteModelRevisions 批量删除模型版本
 // 批量删除指定模型的多个版本，支持部分成功的场景，返回删除失败的版本信息
 //

@@ -45,6 +45,24 @@ type WorkerClient interface {
 		sourceInfo map[string]interface{},
 	) (int64, error)
 
+	// GetDownloadProgress 获取模型版本下载进度
+	// 用于download模式，调用worker服务获取指定模型版本的下载进度
+	// 参数:
+	//   - ctx: 上下文
+	//   - header: 请求头信息
+	//   - modelID: 模型ID
+	//   - revisionID: 版本ID
+	// 返回:
+	//   - progress: 下载进度，范围 0.0-1.0
+	//   - currentSize: 当前已下载大小（字节）
+	//   - totalSize: 总大小（字节）
+	//   - error: 错误信息，如果成功则为nil
+	GetDownloadProgress(
+		ctx context.Context,
+		header *common.Header,
+		modelID, revisionID *types.UUID,
+	) (progress float64, currentSize, totalSize int64, err error)
+
 	// CopyModel 复制模型文件
 	// 用于save as模式，调用worker的copy作业接口异步复制模型版本文件
 	// 注意：targetPath由worker服务根据revisionID自动计算，无需传入

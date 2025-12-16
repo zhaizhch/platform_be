@@ -120,6 +120,12 @@ type ModelRevisionBusiness interface {
 	// RedownloadRevision 重新下载版本
 	RedownloadRevision(ctx context.Context, req *api.RedownloadRevisionRequest) error
 
+	// GetModelRevisionDownloadProgress 获取模型版本下载进度
+	GetModelRevisionDownloadProgress(
+		ctx context.Context,
+		req *api.GetModelRevisionDownloadProgressRequest,
+	) (*api.GetModelRevisionDownloadProgressResponse, error)
+
 	// RemanualUpload 重新手动上传
 	// 将 revision 的状态改为 IMPORTING，用于重新触发手动上传流程
 	RemanualUpload(ctx context.Context, req *api.RemanualUploadRequest) (*api.RemanualUploadResponse, error)
