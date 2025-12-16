@@ -29,6 +29,7 @@ type PreprocessJobContext struct {
 	ComputingQuota    *pbcommon.ComputingQuotaItem
 	PreprocessJobID   types.UUID
 	SizeBytes         int64
+	JobName           string
 }
 
 // CreatePreprocessJob JobManager 提交预处理任务
@@ -104,6 +105,7 @@ func buildPreprocessJobSpecAndMeta(
 		OrganizationId: jobCtx.OrgID.String(),
 		ProjectId:      jobCtx.ProjID.String(),
 		QueueId:        jobCtx.QueueID.String(),
+		Name:           jobCtx.JobName,
 	}
 
 	// Build resource references (dataset and version)

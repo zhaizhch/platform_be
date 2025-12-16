@@ -276,7 +276,9 @@ type BriefDatasetListItem struct {
 
 // BriefDatasetVersionListItem 简化版数据集版本摘要
 type BriefDatasetVersionListItem struct {
-	ID     string                    `json:"id"`
-	Name   string                    `json:"name"`
-	Status types.DatasetVersionState `json:"status"`
+	ID             string                    `json:"id"`
+	Name           string                    `json:"name"`
+	Status         types.DatasetVersionState `json:"status"`
+	TotalSizeBytes *int64                    `json:"total_size_bytes"`
+	InputSizeBytes int64                     `json:"input_size_bytes"`
 }

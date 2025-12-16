@@ -522,25 +522,7 @@ func (r *DatasetRepository) ListPersonalByScopeWithParams(
 	query = query.Where("owner_type = ? AND owner_id = ?", 1, params.OwnerID)
 
 	// Apply additional filters from params
-	if params.Name != nil && *params.Name != "" {
-		query = query.Where("name LIKE ?", "%"+*params.Name+"%")
-	}
-
-	if len(params.Category) > 0 {
-		query = query.Where("category IN ?", params.Category)
-	}
-
-	if len(params.Format) > 0 {
-		query = query.Where("format IN ?", params.Format)
-	}
-
-	if params.Available != nil {
-		if *params.Available {
-			query = query.Where("available_at IS NOT NULL")
-		} else {
-			query = query.Where("available_at IS NULL")
-		}
-	}
+	r.applyAdditionalFilters(query, params)
 
 	if len(params.VisibilityFilter.Projects) > 0 {
 		query = query.Where("project_id IN ?", params.VisibilityFilter.Projects)

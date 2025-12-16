@@ -149,6 +149,7 @@ type DatasetVersionRepoInterface interface {
 		ctx context.Context,
 		tx *gorm.DB,
 		datasetID types.UUID,
+		excludePreprocess bool,
 	) ([]*api.DatasetVersion, error)
 
 	// GetVersionsByStatusesAndImportMethods 根据状态和导入方法获取版本列表

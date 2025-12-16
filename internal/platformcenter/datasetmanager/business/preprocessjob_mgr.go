@@ -192,6 +192,7 @@ func (pm *preprocessJobManager) prepareK8sJobParams(
 		PreprocessJobID:   preprocessJobID,
 		SizeBytes:         req.SizeBytes,
 		NewVersionID:      newVersionID,
+		JobName:           req.JobName,
 	}
 
 	// Build the creation context

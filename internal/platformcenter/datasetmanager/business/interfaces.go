@@ -43,6 +43,7 @@ type DatasetManager interface {
 		header *pbcommon.Header,
 		tabType pb.TabTypeFilter,
 		category pb.DatasetCategory,
+		excludePreprocess bool,
 	) (*[]BriefDatasetListItem, int64, error)
 
 	// GetDataset 获取数据集详情
