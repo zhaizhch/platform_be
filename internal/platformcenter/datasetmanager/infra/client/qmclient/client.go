@@ -6,6 +6,8 @@ import (
 	"fmt"
 
 	platformapi "gitlab.bjuci.io/platform-be/internal/api"
+	"gitlab.bjuci.io/platform-be/internal/common/codes"
+	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
@@ -172,15 +174,14 @@ func QuotaCheck(
 	// Call quota manager to check quota
 	response, err := PutStorageQuotaUsage(ctx, h, storageQuotaUsageList, quotaManagerClient)
 	if err != nil {
-		return false, fmt.Errorf("failed to check quota: %w", err)
+		return false, errors.NewRPCErrorf(codes.QuotaCheckErr, "failed to check quota: %v", err)
 	}
 
 	// Check if the quota check was successful
-	if len(response.Items) > 0 {
-		for _, item := range response.Items {
-			if !item.Pass {
-				return false, fmt.Errorf("quota check failed for asset %s: %s", item.AssetId, item.Message)
-			}
+	for _, item := range response.Items {
+		if !item.Pass {
+			return false, errors.NewRPCErrorf(codes.QuotaNotEnough, "quota check failed for asset %s: %s",
+				item.AssetId, item.Message)
 		}
 	}
 
