@@ -479,7 +479,8 @@ func processRegularField(jsonKey, distributeMode string,
 ) {
 	// 对Template字段做特殊处理，如果值为"None"则不加入字段
 	if jsonKey == "template" {
-		if templateValue, ok := fieldValue.Interface().(string); ok && strings.EqualFold(templateValue, "None") {
+		if templateValue, ok := fieldValue.Interface().(string); ok &&
+			strings.EqualFold(strings.ToLower(templateValue), "none") {
 			return
 		}
 	}

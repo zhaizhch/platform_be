@@ -9,6 +9,8 @@ const (
 	EnvDLWorkDir                 = "DL_WORK_DIR"
 	EnvVLLMWorkerMultiProcMethod = "VLLM_WORKER_MULTIPROC_METHOD"
 	EnvTFUseLegacyKeras          = "TF_USE_LEGACY_KERAS"
+	EnvCodeSSLIgnore             = "DL_CODE_SSL_IGNORE"
+	EnvDLCodeBranch              = "DL_CODE_BRANCH"
 )
 
 // Default values
@@ -20,6 +22,7 @@ const (
 	DefaultTFUseLegacyKeras          = "1"
 	DefaultDeepspeedStage            = 3
 	DefaultTrainMicroBatchSizePerGpu = "auto"
+	DefaultTrue                      = "true"
 )
 
 // JSON parameter keys for DL_JOB_PARAMS

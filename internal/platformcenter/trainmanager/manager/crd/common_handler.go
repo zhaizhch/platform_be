@@ -30,9 +30,6 @@ func BuildMetricsVolumeAndMount(
 		return nil, nil, fmt.Errorf("req is nil")
 	}
 
-	if len(trainDetail.TrainResults.ModelRevisions) == 0 {
-		return nil, nil, nil
-	}
 	secretVolumes := corev1.Volume{
 		Name: api.SecretVolumeName,
 		VolumeSource: corev1.VolumeSource{
