@@ -84,6 +84,10 @@ message JobEvent {
   google.protobuf.Timestamp published_at = 7;
   // (更详细的)任务副本状况
   optional JobReplicaStatus replica_status = 8;
+  // 任务状态原因
+  optional string job_state_reason = 9;
+  // 任务状态消息
+  optional string job_state_message = 10;
 }
 
 // JobReplicaStatus 任务副本状况

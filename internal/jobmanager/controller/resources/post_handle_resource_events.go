@@ -57,9 +57,9 @@ func (j *JobResourceEventPostHandler) postHandleEventUpdated(event *ResourceEven
 			zap.S().Infof("postHandleEventUpdated %s started", op)
 		}
 	case domain.JobStateFailed:
-		j.completeJob(event.Job, true)
+		j.completeJob(event.Job, domain.NewStateExt(&newStatus))
 	case domain.JobStateSucceeded:
-		j.completeJob(event.Job, false)
+		j.completeJob(event.Job, domain.NewStateExt(&newStatus))
 	default:
 		// ignore it
 	}
@@ -104,9 +104,10 @@ func (j *JobResourceEventPostHandler) updateJobStatusOthers(job *domain.Job, new
 		newStatus.ReadyReplicas, newStatus.ReplicaStatus)
 }
 
-func (j *JobResourceEventPostHandler) completeJob(job *domain.Job, jobFailed bool) {
+func (j *JobResourceEventPostHandler) completeJob(job *domain.Job, stateExt domain.JobStateExt) {
 	mInstance := &manager.JobManager{}
-	err := mInstance.CompleteJob(context.Background(), job, jobFailed)
+	jobFailed := stateExt.State == domain.JobStateFailed
+	err := mInstance.CompleteJob(context.Background(), job, stateExt)
 	if err != nil {
 		if gerrors.Is(err, domain.ErrInvalidJobTransition) {
 			// 此种情况下，已有其他complete op在执行，忽略报错
@@ -143,7 +144,10 @@ func (j *JobResourceEventPostHandler) postHandleEventDeleted(event *ResourceEven
 		op.Status.ResourceDeleted = true
 		operations.Handle(op)
 	} else {
-		j.completeJob(event.Job, true)
+		stateExt := domain.JobStateExt{
+			StateReason: "K8sResourcesDisappeared",
+		}
+		j.completeJob(event.Job, stateExt)
 	}
 
 	zap.S().Infof("postHandleEventDeleted %s resources deleted", op)

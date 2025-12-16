@@ -179,7 +179,8 @@ func (rc *ResourceController) failover() {
 
 func (rc *ResourceController) failDisappearedJob(job *domain.Job) {
 	mInstance := &manager.JobManager{}
-	if err2 := mInstance.CompleteJob(context.Background(), job, true); err2 != nil {
+	if err2 := mInstance.CompleteJob(context.Background(), job,
+		domain.JobStateExt{State: domain.JobStateFailed, StateReason: "K8sResourcesDisappeared"}); err2 != nil {
 		if gerrors.Is(err2, domain.ErrInvalidJobTransition) {
 			// 此种情况下，已有其他complete op在执行，忽略报错
 			return

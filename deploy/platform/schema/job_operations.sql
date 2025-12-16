@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS job_operations (
    scheduled_at    TIMESTAMP WITH TIME ZONE,
    executed_at     TIMESTAMP WITH TIME ZONE,
    -- spec --
-   description              VARCHAR(63),    
+   description              TEXT,    
    type                     VARCHAR(15) NOT NULL,
    k8s_objects              JSONB,
    job_quota_request_detail JSONB

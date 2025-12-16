@@ -17,12 +17,14 @@ import (
 func NotifyJobState(mqClient mq.PlatformMQ, job *domain.Job) error {
 	state := commonpb.JobState(commonpb.JobState_value[string(job.Status.State)])
 	event := &commonpb.JobEvent{
-		Type:         commonpb.JobEventType_STATE,
-		JobId:        job.ID.String(),
-		WorkloadId:   job.Metadata.WorkloadID.String(),
-		WorkloadType: commonpb.WorkloadType(commonpb.WorkloadType_value[string(job.Metadata.WorkloadType)]),
-		JobState:     &state,
-		PublishedAt:  timestamppb.Now(),
+		Type:            commonpb.JobEventType_STATE,
+		JobId:           job.ID.String(),
+		WorkloadId:      job.Metadata.WorkloadID.String(),
+		WorkloadType:    commonpb.WorkloadType(commonpb.WorkloadType_value[string(job.Metadata.WorkloadType)]),
+		JobState:        &state,
+		JobStateReason:  &job.Status.StateReason,
+		JobStateMessage: &job.Status.StateMessage,
+		PublishedAt:     timestamppb.Now(),
 	}
 	return sendJobEvent(mqClient, event)
 }
@@ -88,7 +90,8 @@ func NotifyJobStateAsync(mqClient mq.PlatformMQ, job *domain.Job) {
 			return false
 		}),
 		retryhandler.AfterSucceed(func() {
-			zap.S().Infof("NotifyJobStateAsync %s ok, state: %s", job, job.Status.State)
+			zap.S().Infof("NotifyJobStateAsync %s ok, state: %s, reason: %s, message: %s", job, job.Status.State,
+				job.Status.StateReason, job.Status.StateMessage)
 		}),
 	))
 }
