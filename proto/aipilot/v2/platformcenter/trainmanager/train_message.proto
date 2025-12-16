@@ -257,7 +257,7 @@ message DeepspeedParams {
 // Offload配置
 message OffloadConfig {
   // 卸载设备 cpu/nvme
-  string device = 1 [(validate.rules).string = {in : [ "cpu", "gpu" ]}];
+  string device = 1 [(validate.rules).string = {in : [ "cpu", "none"]}];
 
   // 是否锁定内存
   bool pin_memory = 2;

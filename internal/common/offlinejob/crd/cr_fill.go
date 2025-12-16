@@ -482,12 +482,16 @@ func AddDLCodeEnvVar(container *corev1.Container, code, branch string) error {
 	// DL_TRAIN_CODE -- the path which contains the user code
 	container.Env = append(container.Env,
 		corev1.EnvVar{
-			Name:  "DL_TRAIN_CODE",
+			Name:  types.EnvDLTrainCode,
 			Value: code,
 		},
 		corev1.EnvVar{
-			Name:  "DL_CODE_BRANCH",
+			Name:  types.EnvDLCodeBranch,
 			Value: branch,
+		},
+		corev1.EnvVar{
+			Name:  types.EnvCodeSSLIgnore,
+			Value: types.DefaultTrue,
 		},
 	)
 
@@ -532,26 +536,66 @@ func AddStockImageEnv(container *corev1.Container, rt *api.RuntimeImage) {
 	}
 }
 
-// AddCommonEnv 添加通用环境变量
-func AddCommonEnv(container *corev1.Container, datasetID, modelID, userName string) {
+// AddCommonEnv 构建通用环境变量
+func AddCommonEnv(container *corev1.Container,
+	datasets, models []*pbcommon.ResourceIdentifier,
+	userName string,
+	extraMap map[string]string,
+) {
 	if container == nil {
 		return
 	}
 
+	AddUserOutputEnv(container, datasets, models, userName)
+	AddEnvByExtraMap(container, extraMap)
+}
+
+// AddUserOutputEnv 添加用户通用环境变量
+func AddUserOutputEnv(container *corev1.Container, datasets, models []*pbcommon.ResourceIdentifier,
+	userName string,
+) {
+	if container == nil {
+		return
+	}
+
+	if len(datasets) > 0 {
+		container.Env = append(container.Env,
+			corev1.EnvVar{
+				Name: "DL_DATASET_PATH",
+				Value: filepath.Join(Sep, hierarchy.WORKSPACE,
+					hierarchy.JobDatasetsPath, datasets[0].GetId()),
+			},
+		)
+	}
+	if len(models) > 0 {
+		container.Env = append(container.Env,
+			corev1.EnvVar{
+				Name: "DL_MODEL_PATH",
+				Value: filepath.Join(Sep, hierarchy.WORKSPACE,
+					hierarchy.JobModelPath, models[0].GetId()),
+			},
+		)
+	}
 	container.Env = append(container.Env,
-		corev1.EnvVar{
-			Name: "DL_DATASET_PATH",
-			Value: filepath.Join(Sep, hierarchy.WORKSPACE,
-				hierarchy.JobDatasetsPath, datasetID),
-		},
-		corev1.EnvVar{
-			Name: "DL_MODEL_PATH",
-			Value: filepath.Join(Sep, hierarchy.WORKSPACE,
-				hierarchy.JobModelPath, modelID),
-		},
 		corev1.EnvVar{
 			Name:  "DL_WORK_RESULT_DIR",
 			Value: filepath.Join(Sep, hierarchy.WORKSPACE, userName, hierarchy.JobResultPath),
 		},
 	)
+}
+
+// AddEnvByExtraMap 根据额外的键值对添加环境变量
+func AddEnvByExtraMap(container *corev1.Container, extraMap map[string]string) {
+	if container == nil {
+		return
+	}
+
+	if len(extraMap) > 0 {
+		for key, value := range extraMap {
+			container.Env = append(container.Env, corev1.EnvVar{
+				Name:  key,
+				Value: value,
+			})
+		}
+	}
 }

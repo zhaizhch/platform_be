@@ -122,6 +122,17 @@ func buildEnv(
 	tfJobParamsEnvVars := buildTFJobParamsEnvVars()
 	jobContainer.Env = append(jobContainer.Env, tfJobParamsEnvVars...)
 
+	// 添加自定义环境变量
+	if len(req.GetRuntimeConfig().GetEnvs()) > 0 {
+		crdCommnon.AddEnvByExtraMap(jobContainer, req.GetRuntimeConfig().GetEnvs())
+	}
+
+	// 增加公共环境变量
+	crdCommnon.AddCommonEnv(jobContainer,
+		req.GetTrainDatasets().GetDatasets(),
+		req.GetModel(),
+		req.GetHeader().GetUser().GetUsername(), req.GetRuntimeConfig().GetEnvs())
+
 	return nil
 }
 

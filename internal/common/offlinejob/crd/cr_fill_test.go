@@ -500,13 +500,14 @@ func TestAddStockImageEnv(t *testing.T) {
 func TestAddCommonEnv(t *testing.T) {
 	t.Run("nil container should not panic", func(t *testing.T) {
 		var container *corev1.Container
-		datasetID := "test-dataset-id"
-		modelID := "test-model-id"
+		datasets := []*pbcommon.ResourceIdentifier{{Id: "test-dataset-id"}}
+		models := []*pbcommon.ResourceIdentifier{{Id: "test-model-id"}}
 		userName := "test-user"
+		extraMap := map[string]string{}
 
 		// Should not panic or cause any errors
 		assert.NotPanics(t, func() {
-			AddCommonEnv(container, datasetID, modelID, userName)
+			AddCommonEnv(container, datasets, models, userName, extraMap)
 		})
 	})
 
@@ -520,11 +521,12 @@ func TestAddCommonEnv(t *testing.T) {
 			},
 		}
 
-		datasetID := "test-dataset-id"
-		modelID := "test-model-id"
+		datasets := []*pbcommon.ResourceIdentifier{{Id: "test-dataset-id"}}
+		models := []*pbcommon.ResourceIdentifier{{Id: "test-model-id"}}
 		userName := "test-user"
+		extraMap := map[string]string{}
 
-		AddCommonEnv(container, datasetID, modelID, userName)
+		AddCommonEnv(container, datasets, models, userName, extraMap)
 
 		// Should have 4 environment variables now (1 existing + 3 added)
 		assert.Len(t, container.Env, 4)
@@ -551,25 +553,135 @@ func TestAddCommonEnv(t *testing.T) {
 			Env: []corev1.EnvVar{},
 		}
 
-		datasetID := ""
-		modelID := ""
+		datasets := make([]*pbcommon.ResourceIdentifier, 0)
+		models := make([]*pbcommon.ResourceIdentifier, 0)
 		userName := ""
+		extraMap := map[string]string{}
 
-		AddCommonEnv(container, datasetID, modelID, userName)
+		AddCommonEnv(container, datasets, models, userName, extraMap)
 
-		// Should have 3 environment variables
-		assert.Len(t, container.Env, 3)
-
-		// Check DL_DATASET_PATH with empty datasetID
-		assert.Equal(t, "DL_DATASET_PATH", container.Env[0].Name)
-		assert.Equal(t, "/workspace/datasets", container.Env[0].Value)
-
-		// Check DL_MODEL_PATH with empty modelID
-		assert.Equal(t, "DL_MODEL_PATH", container.Env[1].Name)
-		assert.Equal(t, "/workspace/model", container.Env[1].Value)
+		// Should have 1 environment variable (only DL_WORK_RESULT_DIR)
+		assert.Len(t, container.Env, 1)
 
 		// Check DL_WORK_RESULT_DIR with empty userName
-		assert.Equal(t, "DL_WORK_RESULT_DIR", container.Env[2].Name)
-		assert.Equal(t, "/workspace/result", container.Env[2].Value)
+		assert.Equal(t, "DL_WORK_RESULT_DIR", container.Env[0].Name)
+		assert.Equal(t, "/workspace/result", container.Env[0].Value)
+	})
+	t.Run("should add extra environment variables correctly", func(t *testing.T) {
+		container := &corev1.Container{
+			Env: []corev1.EnvVar{
+				{
+					Name:  "EXISTING_VAR",
+					Value: "existing_value",
+				},
+			},
+		}
+
+		datasets := []*pbcommon.ResourceIdentifier{{Id: "test-dataset-id"}}
+		models := []*pbcommon.ResourceIdentifier{{Id: "test-model-id"}}
+		userName := "test-user"
+		extraMap := map[string]string{
+			"EXTRA_KEY1": "extra_value1",
+			"EXTRA_KEY2": "extra_value2",
+		}
+
+		AddCommonEnv(container, datasets, models, userName, extraMap)
+
+		// Should have 6 environment variables now (1 existing + 3 common + 2 extra)
+		assert.Len(t, container.Env, 6)
+		// Check that extra environment variables are added
+		envMap := make(map[string]string)
+		for _, env := range container.Env {
+			envMap[env.Name] = env.Value
+		}
+		assert.Equal(t, "extra_value1", envMap["EXTRA_KEY1"])
+		assert.Equal(t, "extra_value2", envMap["EXTRA_KEY2"])
+	})
+}
+
+func TestAddEnvByExtraMap(t *testing.T) {
+	t.Run("nil container should not panic", func(t *testing.T) {
+		var container *corev1.Container
+		extraMap := map[string]string{
+			"KEY1": "VALUE1",
+			"KEY2": "VALUE2",
+		}
+		// Should not panic
+		assert.NotPanics(t, func() {
+			AddEnvByExtraMap(container, extraMap)
+		})
+	})
+
+	t.Run("nil extraMap should not change env", func(t *testing.T) {
+		container := &corev1.Container{
+			Env: []corev1.EnvVar{
+				{
+					Name:  "EXISTING_KEY",
+					Value: "existing_value",
+				},
+			},
+		}
+		AddEnvByExtraMap(container, nil)
+		assert.Len(t, container.Env, 1)
+		assert.Equal(t, "EXISTING_KEY", container.Env[0].Name)
+		assert.Equal(t, "existing_value", container.Env[0].Value)
+	})
+
+	t.Run("empty extraMap should not change env", func(t *testing.T) {
+		container := &corev1.Container{
+			Env: []corev1.EnvVar{
+				{
+					Name:  "EXISTING_KEY",
+					Value: "existing_value",
+				},
+			},
+		}
+		AddEnvByExtraMap(container, map[string]string{})
+		assert.Len(t, container.Env, 1)
+		assert.Equal(t, "EXISTING_KEY", container.Env[0].Name)
+		assert.Equal(t, "existing_value", container.Env[0].Value)
+	})
+
+	t.Run("add extraMap to empty env", func(t *testing.T) {
+		container := &corev1.Container{
+			Env: []corev1.EnvVar{},
+		}
+		extraMap := map[string]string{
+			"KEY1": "VALUE1",
+			"KEY2": "VALUE2",
+		}
+		AddEnvByExtraMap(container, extraMap)
+		assert.Len(t, container.Env, 2)
+		// Environment variables can be in any order
+		envMap := make(map[string]string)
+		for _, envVar := range container.Env {
+			envMap[envVar.Name] = envVar.Value
+		}
+		assert.Equal(t, "VALUE1", envMap["KEY1"])
+		assert.Equal(t, "VALUE2", envMap["KEY2"])
+	})
+
+	t.Run("add extraMap to existing env", func(t *testing.T) {
+		container := &corev1.Container{
+			Env: []corev1.EnvVar{
+				{
+					Name:  "EXISTING_KEY",
+					Value: "existing_value",
+				},
+			},
+		}
+		extraMap := map[string]string{
+			"KEY1": "VALUE1",
+			"KEY2": "VALUE2",
+		}
+		AddEnvByExtraMap(container, extraMap)
+		assert.Len(t, container.Env, 3)
+		envMap := make(map[string]string)
+		for _, envVar := range container.Env {
+			envMap[envVar.Name] = envVar.Value
+		}
+		assert.Equal(t, "existing_value", envMap["EXISTING_KEY"])
+		assert.Equal(t, "VALUE1", envMap["KEY1"])
+		assert.Equal(t, "VALUE2", envMap["KEY2"])
 	})
 }

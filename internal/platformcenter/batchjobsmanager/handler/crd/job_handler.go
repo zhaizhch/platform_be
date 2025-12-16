@@ -109,9 +109,9 @@ func buildEnv(
 	// 专家模式增加如下公共环境变量
 	if req.GetIsExpertMode() {
 		crdCommnon.AddCommonEnv(jobContainer,
-			req.GetDatasetsConfig()[0].GetId(),
-			req.GetModelConfig()[0].GetId(),
-			req.GetHeader().GetUser().GetUsername())
+			req.GetDatasetsConfig(),
+			req.GetModelConfig(),
+			req.GetHeader().GetUser().GetUsername(), req.GetRuntimeConfig().GetEnvs())
 	}
 
 	return nil
