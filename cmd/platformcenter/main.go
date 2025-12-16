@@ -3,6 +3,7 @@ package main
 
 import (
 	"fmt"
+	"path/filepath"
 
 	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
@@ -12,7 +13,17 @@ import (
 )
 
 func main() {
-	args := config.Flags()
+	args := (&config.Arguments{
+		BindingHost:                "",
+		ServicePort:                21111,
+		MonitorPort:                21112,
+		GatewayPort:                21113,
+		ConfigPath:                 filepath.Join("configs", "*", "*", "*.yaml"),
+		TemplatePath:               "template",
+		QuotaManagerEndpoint:       "localhost:31111",
+		InternalJobManagerEndpoint: "localhost:21111",
+		DataWorkerEndpoint:         "http://localhost:8081",
+	}).Parse()
 
 	authBuilder := authFuncBuilder
 	if args.DisableAuth {

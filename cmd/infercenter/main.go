@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/client"
@@ -18,14 +19,13 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	infsvc "gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/service"
 
-	"github.com/spf13/pflag"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"google.golang.org/grpc"
 )
 
 // mergeConfigWithArgs 将配置文件中的配置与命令行参数合并
-func mergeConfigWithArgs(args *Arguments, cfg *config.Configuration) {
+func mergeConfigWithArgs(args *config.Arguments, cfg *config.Configuration) {
 	if cfg == nil {
 		return
 	}
@@ -53,7 +53,7 @@ func authFuncBuilder(comps components.PlatformComponents) (authn.AuthFunc, error
 
 // setupLeaderElection 设置选主管理器
 func setupLeaderElection(
-	args *Arguments,
+	args *config.Arguments,
 	platformServer server.PlatformServer,
 	leaderMgr *leaderElectionManager,
 	cfg *config.Configuration,
@@ -157,7 +157,7 @@ func createConnectionOrDie(copts *client.ResourceClientOptions) *grpc.ClientConn
 }
 
 // buildServerOptions 构建服务器选项
-func buildServerOptions(args *Arguments) server.Options {
+func buildServerOptions(args *config.Arguments) server.Options {
 	authBuilder := authFuncBuilder
 	if args.DisableAuth {
 		authBuilder = nil
@@ -214,9 +214,17 @@ func setupShutdownHandler(leaderMgr *leaderElectionManager) {
 }
 
 func main() {
-	args := NewServerOptions()
-	args.AddFlags(pflag.CommandLine)
-	pflag.Parse()
+	args := (&config.Arguments{
+		BindingHost:    "",
+		ServicePort:    22111,
+		MonitorPort:    22112,
+		GatewayPort:    22113,
+		ConfigPath:     filepath.Join("configs", "*", "*", "*.yaml"),
+		TemplatePath:   "template",
+		LogLevel:       0,
+		CenterEndpoint: "localhost:21111",
+		QMEndpoint:     "localhost:31111",
+	}).Parse()
 
 	opts := buildServerOptions(args)
 	platformConn := createConnectionOrDie(opts.ResourceClientOptions)
@@ -236,7 +244,7 @@ func main() {
 		zap.S().Panic("failed to initialize template factory: %v", err)
 	}
 
-	qmEndpoint := args.QuotaManagerEndpoint
+	qmEndpoint := args.QMEndpoint
 	if args.FakeQuotaManagerClient {
 		qmEndpoint = ""
 	}
@@ -272,7 +280,7 @@ func main() {
 		"gateway-port", args.GatewayPort,
 		"monitor-port", args.MonitorPort,
 		"center-endpoint", args.CenterEndpoint,
-		"qm-endpoint", args.QuotaManagerEndpoint,
+		"qm-endpoint", args.QMEndpoint,
 		"leader-election-enabled", !args.DisableLeaderElection,
 	).Info("starting infercenter with arguments")
 
