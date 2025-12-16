@@ -522,7 +522,7 @@ func (vm *versionManager) BatchDeleteVersions(
 				return nil, NewErrInternal(fmt.Errorf("failed to check version reference: %w", err))
 			}
 			if hasReference {
-				return nil, NewErrValidation("version_in_use",
+				return nil, NewErrVersionInUse(
 					fmt.Sprintf("version %s is referenced by jobs and cannot be deleted", versionID.String()))
 			}
 		}

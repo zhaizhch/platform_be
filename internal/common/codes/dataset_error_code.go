@@ -116,4 +116,20 @@ var (
 		codes.Unknown,
 		http.StatusServiceUnavailable,
 	)
+
+	// DatasetInUse means dataset is referenced by other resources
+	DatasetInUse = Factory.RegisterCode(
+		"080016",
+		"DatasetInUse",
+		codes.FailedPrecondition,
+		http.StatusConflict,
+	)
+
+	// VersionInUse means version is referenced by other resources
+	VersionInUse = Factory.RegisterCode(
+		"080017",
+		"VersionInUse",
+		codes.FailedPrecondition,
+		http.StatusConflict,
+	)
 )

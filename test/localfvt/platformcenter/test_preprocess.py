@@ -109,8 +109,21 @@ class TestPreprocessManager:
         )
 
         # 删除无法成功，数据集被引用
-        assert delete_status == 400
+        assert delete_status == 409
+        assert delete_res_body.reason == "DatasetInUse"
         print(f"删除数据集详情结果: {delete_res_body}")
+
+        # 批量删除版本接口，dataset_id+version_id删除报错
+        # 删除版本，测试引用情况
+        delete_status, _, delete_res_body = client.delete(
+            f"/api/v2/datasets/{dataset_id}/versions?version_id={target_version_id}",
+            headers=headers,
+        )
+
+        # 删除无法成功，数据集被引用
+        assert delete_status == 409
+        assert delete_res_body.reason == "VersionInUse"
+        print(f"删除数据集版本详情结果: {delete_res_body}")
 
         # 获取特定预处理任务详情
         status, _, res_body = client.get(
