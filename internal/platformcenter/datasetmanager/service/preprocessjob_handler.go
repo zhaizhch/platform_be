@@ -327,9 +327,9 @@ func (s *DatasetManagerService) checkUserProjectPermissions(
 	}
 	logger.Infof("User has access to %d projects", len(projectIDs))
 
-	// 3. If not in management mode and a specific projectID is provided,
+	// 3. If a specific projectID is provided,
 	// check if user has access to this project
-	if !mgmtMode && !projectID.IsEmpty() {
+	if !projectID.IsEmpty() {
 		hasAccess := false
 		for _, id := range projectIDs {
 			if id == projectID {
@@ -365,13 +365,13 @@ func (s *DatasetManagerService) ListPreprocessJobs(
 	}
 
 	// 3. 构建查询参数
-	params, err := s.buildListPreprocessJobsParams(request, projectIDs)
+	params, err := s.buildListPreprocessJobsParams(ctx, request, projectIDs)
 	if err != nil {
 		logger.Errorf("Failed to build list preprocess jobs params: %v", err)
 		return nil, err
 	}
-	// 该用户不在任何项目中为项目管理员，则直接返回空列表
-	if params.OrganizationID.IsEmpty() && len(params.ProjectIDs) == 0 {
+	// 用户没有任何有权限访问的项目，返回空列表
+	if len(params.ProjectIDs) == 0 {
 		return &pb.ListPreprocessJobsResponse{
 			Paging: &pbcommon.PagingInfo{
 				Page:     params.Page,
@@ -396,7 +396,10 @@ func (s *DatasetManagerService) ListPreprocessJobs(
 }
 
 // buildListPreprocessJobsParams 构建预处理任务列表查询参数
+//
+//nolint:gocyclo // logic is clear, do not optimize complexity
 func (s *DatasetManagerService) buildListPreprocessJobsParams(
+	ctx context.Context,
 	request *pb.ListPreprocessJobsRequest,
 	projectIDs []types.UUID,
 ) (*api.PreprocessJobQueryParams, error) {
@@ -454,8 +457,14 @@ func (s *DatasetManagerService) buildListPreprocessJobsParams(
 		// 如果header有项目，只过滤项目和creator
 		params.ProjectIDs = append(params.ProjectIDs, projectID)
 	} else if !orgID.IsEmpty() {
-		// 如果header没有项目但有组织，只过滤组织和creator
+		// 如果header没有项目但有组织，获取组织下的所有项目，并与用户有权限访问的项目取交集
+		intersection, err := s.getAccessibleProjectsInOrg(ctx, orgID, projectIDs)
+		if err != nil {
+			return nil, err
+		}
+
 		params.OrganizationID = orgID
+		params.ProjectIDs = intersection
 	} else {
 		// header 没有提供组织和项目，默认展示用户可以访问的所有项目(CreatorID已设置)
 		params.ProjectIDs = projectIDs
@@ -675,4 +684,70 @@ func (s *DatasetManagerService) CountPreprocessJobs(
 // handleJobBusinessError converts business layer errors to appropriate RPC errors
 func (s *DatasetManagerService) handleJobBusinessError(ctx context.Context, err error) error {
 	return handlePreprocessJobError(ctx, err)
+}
+
+// intersectProjectIDs computes the intersection of two project ID slices
+// Returns project IDs that exist in both slices
+func intersectProjectIDs(slice1, slice2 []types.UUID) []types.UUID {
+	if len(slice1) == 0 || len(slice2) == 0 {
+		return []types.UUID{}
+	}
+
+	// Use the smaller slice to build the set for better performance
+	var setSource, checkSource []types.UUID
+	if len(slice1) <= len(slice2) {
+		setSource = slice1
+		checkSource = slice2
+	} else {
+		setSource = slice2
+		checkSource = slice1
+	}
+
+	// Build set from smaller slice
+	projectSet := make(map[types.UUID]struct{}, len(setSource))
+	for _, id := range setSource {
+		projectSet[id] = struct{}{}
+	}
+
+	// Find intersection
+	intersection := make([]types.UUID, 0)
+	for _, id := range checkSource {
+		if _, exists := projectSet[id]; exists {
+			intersection = append(intersection, id)
+		}
+	}
+
+	return intersection
+}
+
+// getAccessibleProjectsInOrg gets the intersection of projects in an organization and user's accessible projects
+// Returns the list of project IDs that the user can access within the specified organization
+func (s *DatasetManagerService) getAccessibleProjectsInOrg(
+	ctx context.Context,
+	orgID types.UUID,
+	userAccessibleProjects []types.UUID,
+) ([]types.UUID, error) {
+	logger := trace.GetLogger(ctx)
+
+	// Get all projects in the organization
+	orgProjectIDs, err := auth.GetProjectIDsByOrganization(ctx, s.db, orgID)
+	if err != nil {
+		logger.Errorf("Failed to get projects for organization %s: %v", orgID.String(), err)
+		return nil, errors.NewRPCErrorf(
+			codes.PreprocessJobExternalServiceError,
+			"failed to get projects for organization",
+		)
+	}
+	logger.Debugf("Found %d projects in organization %s", len(orgProjectIDs), orgID.String())
+
+	// Calculate intersection: organization projects ∩ user accessible projects
+	intersection := intersectProjectIDs(orgProjectIDs, userAccessibleProjects)
+	logger.Infof(
+		"User has access to %d projects in organization %s, IDs: %v",
+		len(intersection),
+		orgID.String(),
+		intersection,
+	)
+
+	return intersection, nil
 }

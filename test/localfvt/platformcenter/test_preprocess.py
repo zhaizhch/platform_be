@@ -220,6 +220,34 @@ class TestPreprocessManager:
         # 修改判断，应该是res_body没有jobs这个字段
         assert not hasattr(res_body, "jobs"), "res_body should not have jobs field"
 
+        # 使用testuser-2以管理员模式查看预处理任务列表，应该为空
+        testuser2_auth_header = platform_auth_headers["testuser-2"]
+        testuser2_admin_header = {
+            **testuser2_auth_header,
+            "In-Management-Mode": "true",
+        }
+        status, _, res_body = client.get(
+            "/api/v2/datasets/preprocessing", headers=testuser2_admin_header
+        )
+        print("testuser-2管理员模式获取预处理任务列表结果: {}".format(res_body))
+        assert status == 200
+        assert not hasattr(res_body, "jobs"), "res_body should not have jobs field for testuser-2 admin"
+        assert not hasattr(res_body.paging, "total")
+
+        # 使用testuser-2以管理员模式并添加组织ID后查看预处理任务列表，应该也为空
+        testuser2_admin_with_org_header = {
+            **testuser2_auth_header,
+            "In-Management-Mode": "true",
+            "Organization-ID": ORG_ID,
+        }
+        status, _, res_body = client.get(
+            "/api/v2/datasets/preprocessing", headers=testuser2_admin_with_org_header
+        )
+        print("testuser-2管理员模式(带组织ID)获取预处理任务列表结果: {}".format(res_body))
+        assert status == 200
+        assert not hasattr(res_body, "jobs"), "res_body should not have jobs field for testuser-2 admin with org ID"
+        assert not hasattr(res_body.paging, "total")
+
         # 统计预处理任务
         status, _, res_body = client.get(
             "/api/v2/datasets/preprocessing/statistic", headers=headers
