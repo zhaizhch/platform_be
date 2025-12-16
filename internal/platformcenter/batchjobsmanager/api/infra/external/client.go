@@ -3,17 +3,20 @@ package external
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/offlinejob/crd"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/entity"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/batchmanager"
 	pbjob "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
 
 	"go.uber.org/zap"
+	corev1 "k8s.io/api/core/v1"
 )
 
 /*************************************  jm 相关接口 **/
@@ -23,9 +26,10 @@ func CreateTrainingJob(ctx context.Context,
 	req *pb.CreateBatchJobRequest,
 	batchJobEntity *entity.BatchJobsEntity,
 	jobManagerClient pbjob.JobManagerServiceClient,
+	secret *corev1.Secret,
 	workLoadType pbcommon.WorkloadType,
 ) (*pbjob.CreateJobResponse, error) {
-	JobSpec, jobMeta := buildTrainingJobSpecAndMeta(req, batchJobEntity, workLoadType)
+	JobSpec, jobMeta := buildTrainingJobSpecAndMeta(req, batchJobEntity, secret, workLoadType)
 	resp, err := jobManagerClient.CreateJob(
 		ctx,
 		&pbjob.CreateJobRequest{
@@ -49,6 +53,7 @@ func CreateTrainingJob(ctx context.Context,
 // buildTrainingJobSpec 构建任务
 func buildTrainingJobSpecAndMeta(req *pb.CreateBatchJobRequest,
 	trainEntity *entity.BatchJobsEntity,
+	secret *corev1.Secret,
 	workloadType pbcommon.WorkloadType,
 ) (*pbjob.JobSpec, *pbjob.JobMeta) {
 	resourceList := make([]*pbjob.VersionedResource, 0)
@@ -90,10 +95,26 @@ func buildTrainingJobSpecAndMeta(req *pb.CreateBatchJobRequest,
 		return nil, nil
 	}
 
-	k8sObjects := &pbjob.WrappedK8SObject{
+	k8sObjects := make([]*pbjob.WrappedK8SObject, 0, 2)
+
+	// job cr
+	jobCrObject := &pbjob.WrappedK8SObject{
 		Type:      pbjob.JobK8SObjectType_PYTORCH_JOB,
 		IsCrucial: true,
 		K8SObject: []byte(fmt.Sprintf("%s", trainEntity.RunResult.Yaml)),
+	}
+	k8sObjects = append(k8sObjects, jobCrObject)
+
+	if req.GetTrainCodeConfig().GetCodeSource() == types.CodeSourceList[1] {
+		// 添加Secret CR
+		secretJSON, _ := json.Marshal(secret)
+		zap.S().Debugf("buildFinetuneJobSpecAndMeta secret: %s", secretJSON)
+		secretObject := &pbjob.WrappedK8SObject{
+			Type:      pbjob.JobK8SObjectType_SECRET,
+			IsCrucial: false,
+			K8SObject: secretJSON,
+		}
+		k8sObjects = append(k8sObjects, secretObject)
 	}
 
 	jobSpec := &pbjob.JobSpec{
@@ -103,7 +124,7 @@ func buildTrainingJobSpecAndMeta(req *pb.CreateBatchJobRequest,
 			Priority:   req.GetRuntimeConfig().GetPriority(),
 			QuotaItems: resourceGroups,
 		},
-		K8SObjects: []*pbjob.WrappedK8SObject{k8sObjects},
+		K8SObjects: k8sObjects,
 	}
 
 	return jobSpec, jobMeta

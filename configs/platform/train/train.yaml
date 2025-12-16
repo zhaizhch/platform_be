@@ -6,6 +6,7 @@ train:
     mode: debug # debug or release
     is_failover : false
     train_expired : 365D
+    storage_url: http://aipilot-minio.svc:9000"
 
   service:
     key: 123456

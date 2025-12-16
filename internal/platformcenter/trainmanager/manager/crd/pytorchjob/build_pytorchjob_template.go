@@ -76,6 +76,10 @@ func buildReplicaSpec(
 		return fmt.Errorf("failed to set %s init container environment variables: %w", role, err)
 	}
 
+	// 如果代码来源为网盘 则挂载网盘
+	crd.AddCloudStorageCR(&templateSpec.Template,
+		req.GetTrainCode().GetCodeSource(), trainDetail.TrainID.String())
+
 	return nil
 }
 
@@ -179,19 +183,20 @@ func BuildTrainPyTorchJobTemplate(req *pb.CreateTrainingsTaskRequest,
 	jobObjectMeat := buildMetadata(req, &job.ObjectMeta, job.Namespace, trainDetail)
 	job.ObjectMeta = *jobObjectMeat
 
-	// Calculate nodeTotal first
+	// 4 Calculate nodeTotal first
 	nodeTotal, err := crdinternal.CalculateNodeTotal(req.GetRuntimeConfig())
 	if err != nil {
 		zap.S().Errorf("[Kubeflow Template] Failed to calculate nodeTotal: %v", err)
 		return nil, fmt.Errorf("failed to calculate nodeTotal: %w", err)
 	}
 
-	// Fill Spec info
+	// 5 Fill Spec info
 	if err := processReplicaSpec(&job, req, trainDetail, trainConfig, nodeTotal, machineModel); err != nil {
 		return nil, err
 	}
 
-	// RunPolicy
+	// 6 整体策略
+	// 6.1 RunPolicy
 	if err := crd.BuildRunPolicy(&job.Spec.RunPolicy,
 		req.GetRuntimeConfig().GetQueueId(), req.GetRuntimeConfig().GetPriority()); err != nil {
 		zap.S().Errorf("[Kubeflow Template] Failed to set RunPolicy: %v", err)

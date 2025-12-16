@@ -27,6 +27,19 @@ spec:
         spec:
           schedulerName: volcano
           automountServiceAccountToken: false
+          env:
+            - name: DL_JOB_ID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.labels['aipilot.bjuci.io/id']
+            - name: DL_PROJECT_ID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.labels['aipilot.bjuci.io/project']
+            - name: DL_USER_ID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.labels['aipilot.bjuci.io/user']
           serviceAccountName: default # should be norabc
           volumes:
             - name: aipilot-tools
@@ -88,6 +101,19 @@ spec:
           containers:
             - name: pytorch
               imagePullPolicy: Always
+              env:
+                - name: DL_JOB_ID
+                  valueFrom:
+                    fieldRef:
+                      fieldPath: metadata.labels['aipilot.bjuci.io/id']
+                - name: DL_PROJECT_ID
+                  valueFrom:
+                    fieldRef:
+                      fieldPath: metadata.labels['aipilot.bjuci.io/project']
+                - name: DL_USER_ID
+                  valueFrom:
+                    fieldRef:
+                      fieldPath: metadata.labels['aipilot.bjuci.io/user']
               resources:
                 requests: {}
                 limits: {}

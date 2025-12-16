@@ -14,6 +14,7 @@ import (
 
 	kubeflowv1 "github.com/kubeflow/training-operator/pkg/apis/kubeflow.org/v1"
 	"go.uber.org/zap"
+	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/yaml"
 )
 
@@ -97,6 +98,15 @@ func buildReplicaSpec(
 		req.GetTrainCode()); err != nil {
 		zap.S().Errorf("[Kubeflow Template] Failed to set %s init container environment variables: %v", role, err)
 		return fmt.Errorf("failed to set %s init container environment variables: %w", role, err)
+	}
+
+	// 如果代码来源为网盘 则挂载网盘
+	crd.AddCloudStorageCR(&templateSpec.Template,
+		req.GetTrainCode().GetCodeSource(), trainDetail.TrainID.String())
+
+	// 清理worker角色的环境变量 使用Launcher
+	if role == string(kubeflowv1.MPIJobReplicaTypeWorker) {
+		templateSpec.Template.Spec.Containers[0].Env = []corev1.EnvVar{}
 	}
 
 	return nil

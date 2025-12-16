@@ -108,6 +108,10 @@ func buildReplicaSpec(
 		return fmt.Errorf("failed to set %s init container environment variables: %w", role, err)
 	}
 
+	// 如果代码来源为网盘 则挂载网盘
+	crd.AddCloudStorageCR(&templateSpec.Template,
+		req.GetTrainCode().GetCodeSource(), trainDetail.TrainID.String())
+
 	return nil
 }
 

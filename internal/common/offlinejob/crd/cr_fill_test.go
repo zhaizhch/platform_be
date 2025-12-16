@@ -763,3 +763,116 @@ func TestAddAllResource(t *testing.T) {
 		assert.Contains(t, resourceGroups, item2)
 	})
 }
+
+func TestAddCloudStorageCR(t *testing.T) {
+	t.Run("nil template spec should not panic", func(t *testing.T) {
+		// 测试templateSpec为nil的情况
+		assert.NotPanics(t, func() {
+			AddCloudStorageCR(nil, types.CodeSourceList[1], "test-train-id")
+		})
+	})
+
+	t.Run("non-cloud storage code source should not modify template", func(t *testing.T) {
+		// 测试非网盘代码源的情况
+		templateSpec := &corev1.PodTemplateSpec{
+			ObjectMeta: metav1.ObjectMeta{
+				Name: "test-pod",
+			},
+			Spec: corev1.PodSpec{
+				Containers: []corev1.Container{
+					{
+						Name:  "test-container",
+						Image: "test-image",
+						Env: []corev1.EnvVar{
+							{
+								Name:  "TEST_ENV",
+								Value: "test-value",
+							},
+						},
+					},
+				},
+			},
+		}
+
+		originalSpec := templateSpec.DeepCopy()
+		AddCloudStorageCR(templateSpec, types.CodeSourceList[0], "test-train-id")
+
+		// 验证templateSpec没有被修改
+		assert.Equal(t, originalSpec, templateSpec)
+	})
+
+	t.Run("cloud storage code source should add env vars and mounts", func(t *testing.T) {
+		// 测试网盘代码源的情况
+		templateSpec := &corev1.PodTemplateSpec{
+			ObjectMeta: metav1.ObjectMeta{
+				Name: "test-pod",
+			},
+			Spec: corev1.PodSpec{
+				Containers: []corev1.Container{
+					{
+						Name:  "test-container",
+						Image: "test-image",
+						Env: []corev1.EnvVar{
+							{
+								Name:  "TEST_ENV",
+								Value: "test-value",
+							},
+						},
+					},
+				},
+			},
+		}
+
+		trainID := "test-train-id"
+		AddCloudStorageCR(templateSpec, types.CodeSourceList[1], trainID)
+
+		container := &templateSpec.Spec.Containers[0]
+		// 验证添加了云存储相关的环境变量
+		hasAwsAccessKeyID := false
+		hasAwsSecretAccessKey := false
+
+		for _, env := range container.Env {
+			switch env.Name {
+			case types.EnvAwsAccessKeyID:
+				hasAwsAccessKeyID = true
+				assert.NotNil(t, env.ValueFrom)
+				assert.NotNil(t, env.ValueFrom.SecretKeyRef)
+				expectedSecretName := fmt.Sprintf("train-secret-%s", trainID)
+				assert.Equal(t, expectedSecretName, env.ValueFrom.SecretKeyRef.LocalObjectReference.Name)
+				assert.Equal(t, types.ParamAccessKeyID, env.ValueFrom.SecretKeyRef.Key)
+			case types.EnvAwsSecretAccessKey:
+				hasAwsSecretAccessKey = true
+				assert.NotNil(t, env.ValueFrom)
+				assert.NotNil(t, env.ValueFrom.SecretKeyRef)
+				expectedSecretName := fmt.Sprintf("train-secret-%s", trainID)
+				assert.Equal(t, expectedSecretName, env.ValueFrom.SecretKeyRef.LocalObjectReference.Name)
+				assert.Equal(t, types.ParamSecretAccessKey, env.ValueFrom.SecretKeyRef.Key)
+			}
+		}
+
+		// 验证所有必要的环境变量都已添加
+		assert.True(t, hasAwsAccessKeyID)
+		assert.True(t, hasAwsSecretAccessKey)
+
+		// 验证添加了卷挂载
+		hasVolume := false
+		for _, volume := range templateSpec.Spec.Volumes {
+			if volume.Name == types.ParamMinioMountName {
+				hasVolume = true
+				assert.NotNil(t, volume.VolumeSource.EmptyDir)
+				break
+			}
+		}
+		assert.True(t, hasVolume)
+
+		// 验证容器卷挂载点已添加
+		hasVolumeMount := false
+		for _, mount := range container.VolumeMounts {
+			if mount.Name == types.ParamMinioMountName && mount.MountPath == types.DefaultDLPersonalDriveMount {
+				hasVolumeMount = true
+				break
+			}
+		}
+		assert.True(t, hasVolumeMount)
+	})
+}

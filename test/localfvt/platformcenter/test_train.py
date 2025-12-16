@@ -153,7 +153,7 @@ class TestTrainManager:
         assert status == 404
         assert hasattr(res_body, 'reason') and res_body.reason == 'GetTrainDetailFailed'
 
-    # 创建任务
+    # 创建任务deepspeed
     @pytest.mark.smoke
     def test_create_finetune_task_deepspeed(self, ctx, platform_auth_headers):
         """Test creating a fine-tune task"""
@@ -400,7 +400,7 @@ class TestTrainManager:
         else:
             print("未找到fine_tune_type为pretrain的训练任务")
 
-    # 创建任务
+    # 创建任务fsdp
     @pytest.mark.smoke
     def test_create_finetune_task_fsdp(self, ctx, platform_auth_headers):
         """Test creating a fine-tune task"""
@@ -1346,6 +1346,117 @@ class TestTrainManager:
         print("缺少必填字段train_framework的响应体: {}".format(res_body))
         # 验证返回错误码
         assert status == 400
+
+    # 创建自由训练任务
+    @pytest.mark.smoke
+    def test_create_free_train_storage_mode(self, ctx, platform_auth_headers):
+        """Test creating a free training task"""
+
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        jobmanager = ctx.grpc_server("JobManagerServer")
+        jobmanager.start()
+
+        quotamanager = ctx.grpc_server("QuotaManagerServer")
+        quotamanager.start()
+
+        traincenter = ctx.grpc_server("TrainCenter")
+        traincenter.start()
+
+        # 准备测试数据
+        db = ctx.pgsql_database("PlatformPgsqlDB")
+
+        client_platformcenter = platformcenter.client(endpoint="restful")
+        client = traincenter.client(endpoint="restful")
+
+        # 准备请求头
+        basic_auth_header = header.get_basic_auth_header("testuser-8", "testuser-8")
+        headers = header.get_request_header(project=self.project_id, organization=self.organization)
+        headers.update(basic_auth_header)
+
+        # 正常创建自由训练任务
+        create_request = {
+            "header": {
+                "user": {"id": self.user_id, "username": "testuser-8"},
+                "context": {"project_id": self.project_id, "organization_id": self.organization}
+            },
+            "job_type": "trainings",
+            "name": "test_free_train_task",
+            "description": "Test free train task description",
+            "train_framework": "PyTorchJob",
+            "image": {
+                "id": "6c1e5e7f-1c65-4a3c-9bbf-47144c3a5a03",
+                "name": "org2-proja-notebook",
+                "rev": "6c1e5e7f-1c65-4a3c-9bbf-47144c3a5a03"
+            },
+            "model": [
+                {
+                    "id": "e95bc8dc-625b-4476-83e0-f405cbd76599",
+                    "name": "test_model",
+                    "rev": "33a1afa6-955e-44f2-bdfd-bd0cacb3be31"
+                }
+            ],
+            "train_datasets": {
+                "datasets": [
+                    {
+                        "id": "2eab4d84-7cfd-b474-4334-80e3447e7f4f",
+                        "name": "test_dataset",
+                        "rev": "d1e2f3a4-b5c6-7890-1234-567890123450"
+                    }
+                ],
+                "val_size": 10
+            },
+            "runtime_config": {
+                "queue_id": self.queue_id,
+                "priority": self.priority,
+                "strategy": "single",
+                "resource_groups": {
+                    "Worker": {
+                        "replica": 1,
+                        "priority": "low",
+                        "computing_resource_spec": {
+                            "accelerator_count": 1,
+                            "machine_model": "A100-2",
+                            "cpu_cores": 4,
+                            "host_mem_mib": 2048
+                        }
+                    },
+                    "Master": {
+                        "replica": 1,
+                        "priority": "low",
+                        "computing_resource_spec": {
+                            "accelerator_count": 1,
+                            "machine_model": "A100-2",
+                            "cpu_cores": 4,
+                            "host_mem_mib": 2048
+                        }
+                    }
+                },
+                "envs": {
+                    "TRAIN_EPOCHS": "3",
+                    "LEARNING_RATE": "0.001",
+                    "BATCH_SIZE": "4",
+                    "MAX_SEQ_LENGTH": "512",
+                    "SAVE_STEPS": "1000",
+                    "LOGGING_STEPS": "10",
+                    "WARMUP_STEPS": "1000",
+                    "GRADIENT_ACCUMULATION_STEPS": "1",
+                    "MAX_GRAD_NORM": "1.0"
+                },
+            },
+            "train_code": {
+                "launch_cmd": "python train.py",
+                "code_source": "personal_storage",
+            }
+        }
+
+        client_platformcenter.post("/api/v2/cloudstorage/user", body={}, headers=headers)
+        # 测试正常创建自由训练任务
+        status, _, res_body = client.post("/api/v2/trainings", body=create_request, headers=headers)
+        print("创建自由训练任务响应状态码: {}".format(status))
+        print("创建自由训练任务响应体: {}".format(res_body))
+        assert status == 200
 
     # 获取自由训练详情
     @pytest.mark.smoke

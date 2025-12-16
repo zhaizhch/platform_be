@@ -38,6 +38,19 @@ spec:
                 medium: "Memory"
           containers:
             - name: mpi
+              env:
+                - name: DL_JOB_ID
+                  valueFrom:
+                    fieldRef:
+                      fieldPath: metadata.labels['aipilot.bjuci.io/id']
+                - name: DL_PROJECT_ID
+                  valueFrom:
+                    fieldRef:
+                      fieldPath: metadata.labels['aipilot.bjuci.io/project']
+                - name: DL_USER_ID
+                  valueFrom:
+                    fieldRef:
+                      fieldPath: metadata.labels['aipilot.bjuci.io/user']
               resources: {}
               limits: {}
               volumeMounts:

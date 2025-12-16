@@ -115,7 +115,8 @@ func buildEnv(
 	crdCommnon.AddCommonEnv(jobContainer,
 		req.GetTrainDatasets().GetDatasets(),
 		req.GetModel(),
-		req.GetHeader().GetUser().GetUsername(), req.GetRuntimeConfig().GetEnvs())
+		req.GetHeader().GetUser().GetUsername(),
+		req.GetRuntimeConfig().GetEnvs())
 
 	return nil
 }

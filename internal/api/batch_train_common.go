@@ -385,3 +385,9 @@ type CheckAuthParams struct {
 	ProjectIDList  types.UUIDList
 	OrganizationID string
 }
+
+// TaskKeyInfo 任务密钥信息
+type TaskKeyInfo struct {
+	ID         string `json:"id"`
+	TaskAPIKey string `json:"task_api_key"`
+}

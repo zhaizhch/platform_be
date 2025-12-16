@@ -433,15 +433,17 @@ type TrainResults struct {
 	// 结果存储位置,必填
 	Location string `json:"location"`
 	// 模型版本信息,训练任务中可选，支持多个模型
-	ModelRevisions []api.ModelRevision `json:"model_revisions,omitempty" gorm:"type:json"`
+	ModelRevisions []api.ModelRevision `json:"model_revisions,omitempty"    gorm:"type:json"`
 	// 数据集版本信息,必填
-	DatasetVersionInfo []api.DatasetVersion `json:"dataset_version_info"      gorm:"type:json" binding:"required"`
+	DatasetVersionInfo []api.DatasetVersion `json:"dataset_version_info"         gorm:"type:json" binding:"required"`
 	// RuntimeInfo 运行时信息,必填
-	RuntimeInfo api.RuntimeImage `json:"runtime_info"                               binding:"required"`
+	RuntimeInfo api.RuntimeImage `json:"runtime_info"                                  binding:"required"`
 	// 训练生成的yaml
-	Yaml interface{} `json:"yaml"                                       binding:"required"`
+	Yaml interface{} `json:"yaml"                                          binding:"required"`
 	// TaskJoBID 任务ID, 选填
-	TaskKeyInfo TaskKeyInfo `json:"task_key_info,omitempty"`
+	TaskKeyInfo api.TaskKeyInfo `json:"task_key_info,omitempty"`
+	// StorageTokenInfo 存储凭证,可选
+	StorageTokenInfo api.TaskKeyInfo `json:"storage_token_info,omitempty"`
 }
 
 // ModelRevision 模型信息 从模型仓库拿到进行填充
@@ -464,12 +466,6 @@ type DatasetVersion struct {
 	StoragePath string `json:"storage_path" binding:"required"`
 	// 数据集的版本 必填
 	VersionID string `json:"version_id"   binding:"required"`
-}
-
-// TaskKeyInfo 任务密钥信息
-type TaskKeyInfo struct {
-	ID         string `json:"id"`
-	TaskAPIKey string `json:"task_api_key"`
 }
 
 // GPUResource GPU资源结构体

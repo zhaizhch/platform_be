@@ -134,6 +134,7 @@ type BasicConfig struct {
 	Mode         string `mapstructure:"mode"          validate:"required"`
 	IsFailover   bool   `mapstructure:"is_failover"   validate:"required"`
 	TrainExpired string `mapstructure:"train_expired" validate:"required"`
+	StorageURL   string `mapstructure:"storage_url"   validate:"required"`
 }
 
 // ServiceConfig 训练服务配置

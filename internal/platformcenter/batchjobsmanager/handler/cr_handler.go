@@ -5,14 +5,18 @@ import (
 	"sync"
 
 	"gitlab.bjuci.io/platform-be/internal/common/runtime"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/entity"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/handler/crd"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/trainutils"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/batchmanager"
 	pbquota "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
 
 	kubeflowv1 "github.com/kubeflow/training-operator/pkg/apis/kubeflow.org/v1"
 	"go.uber.org/zap"
+	corev1 "k8s.io/api/core/v1"
+	"sigs.k8s.io/yaml"
 )
 
 var (
@@ -70,12 +74,13 @@ func BuildBatchJobCR(req *pb.CreateBatchJobRequest,
 	result *entity.BatchJobsEntity,
 	factory *runtime.FactoryWithAdapter,
 	machineModel *pbquota.PhysicalMachineModel,
-) (*kubeflowv1.PyTorchJob, error) {
+) (*kubeflowv1.PyTorchJob, *corev1.Secret, error) {
 	// 获取单例工厂实例
+	var secret *corev1.Secret
 	adapter, err := getFactory(factory)
 	if err != nil {
 		zap.S().Errorf("Failed to create factory: %v", err)
-		return nil, err
+		return nil, nil, err
 	}
 
 	// 训练参数
@@ -93,15 +98,72 @@ func BuildBatchJobCR(req *pb.CreateBatchJobRequest,
 	job, err := factory.GenerateCR("dl-training/train_pytorch_default", adapter.GetResourceType(), batchJobParams)
 	if err != nil {
 		zap.S().Errorf("Failed to generate job CR: %v", err)
-		return nil, err
+		return nil, nil, err
 	}
 
 	// 填充数据
 	pytorchJob, err := crd.BuildOfflineInferPyTorchJobTemplate(req, result, job, machineModel)
 	if err != nil {
 		zap.S().Errorf("Failed to build pytorch job template: %v", err)
-		return nil, err
+		return nil, nil, err
 	}
 
-	return pytorchJob, nil
+	// 挂载网盘
+	secret, err = handlePersonalStorageCodeSource(req, result, factory, adapter)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return pytorchJob, secret, nil
+}
+
+// handlePersonalStorageCodeSource 处理个人存储代码源的情况
+func handlePersonalStorageCodeSource(req *pb.CreateBatchJobRequest,
+	result *entity.BatchJobsEntity,
+	factory *runtime.FactoryWithAdapter,
+	adapter *BatchJobAdapter,
+) (*corev1.Secret, error) {
+	var secret *corev1.Secret
+
+	// 只有当代码源是个人存储时才处理
+	if req.GetTrainCodeConfig().GetCodeSource() != types.CodeSourceList[1] {
+		return nil, nil
+	}
+
+	config := trainutils.GetTrainConfig()
+	storageID := result.RunResult.StorageTokenInfo.ID
+	storageKey := result.RunResult.StorageTokenInfo.TaskAPIKey
+	// secret参数
+	secretParams := map[string]any{
+		"train_id":          result.JobID.String(),
+		"project_id":        result.ProjectID.String(),
+		"user_id":           fmt.Sprintf("%d", req.GetHeader().GetUser().GetId()),
+		"namespace":         config.Pod.Namespace,
+		"task_api_key":      storageKey,
+		"access_key_id":     storageID,
+		"secret_access_key": storageKey,
+	}
+
+	// 生成secret CR
+	secretOrigin, err := factory.GenerateCR("dl-training/secret_default",
+		adapter.GetResourceType(), secretParams)
+	if err != nil {
+		zap.S().Errorf("Failed to generate secret CR: %v", err)
+		return nil, fmt.Errorf("failed to generate secret CR: %w", err)
+	}
+
+	// 将返回的YAML字节数据转换为Kubernetes Secret对象
+	secretBytes, ok := secretOrigin.([]byte)
+	if !ok {
+		zap.S().Error("Failed to convert secretOrigin to []byte")
+		return nil, fmt.Errorf("failed to convert secretOrigin to []byte")
+	}
+
+	secret = &corev1.Secret{}
+	if err := yaml.Unmarshal(secretBytes, secret); err != nil {
+		zap.S().Errorf("Failed to unmarshal secret YAML to Secret object: %v", err)
+		return nil, fmt.Errorf("failed to unmarshal secret YAML to Secret object: %w", err)
+	}
+
+	return secret, nil
 }

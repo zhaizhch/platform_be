@@ -120,7 +120,7 @@ func buildJobParamsEnvVars(
 	var envVars []corev1.EnvVar
 
 	var trainCodeAddr string
-	if req.GetTrainCodeConfig().GetCodeSource() == types.CodeSourceList[2] {
+	if req.GetTrainCodeConfig().GetCodeSource() != types.CodeSourceList[0] {
 		trainCodeAddr = types.DefaultDLTrainCode
 	} else {
 		trainCodeAddr = req.GetTrainCodeConfig().GetCodeAddress()
