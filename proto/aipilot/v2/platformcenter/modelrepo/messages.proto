@@ -208,6 +208,20 @@ message GetModelRevisionResponse {
   ModelRevision revision = 1; // 版本详情
 }
 
+// 获取模型版本下载进度请求
+message GetModelRevisionDownloadProgressRequest {
+  aipilot.v2.common.Header header = 1 [(validate.rules).message.required = true];
+  string model_id = 11 [(validate.rules).string = {uuid: true}]; // 模型ID
+  string revision_id = 12 [(validate.rules).string = {uuid: true}]; // 版本ID
+}
+
+// 获取模型版本下载进度响应
+message GetModelRevisionDownloadProgressResponse {
+  double progress = 1; // 下载进度，范围 0.0-1.0
+  int64 current_size = 2; // 当前已下载大小（字节）
+  int64 total_size = 3; // 总大小（字节）
+}
+
 // 批量删除模型版本请求
 message BatchDeleteModelRevisionsRequest {
   aipilot.v2.common.Header header = 1 [(validate.rules).message.required = true];

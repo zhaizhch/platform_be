@@ -90,6 +90,18 @@ type RedownloadRevisionRequest struct {
 	ModelRevisionIdentifier
 }
 
+// GetModelRevisionDownloadProgressRequest 获取模型版本下载进度请求
+type GetModelRevisionDownloadProgressRequest struct {
+	ModelRevisionIdentifier
+}
+
+// GetModelRevisionDownloadProgressResponse 获取模型版本下载进度响应
+type GetModelRevisionDownloadProgressResponse struct {
+	Progress    float64 `json:"progress"`     // 下载进度，范围 0.0-1.0
+	CurrentSize int64   `json:"current_size"` // 当前已下载大小（字节）
+	TotalSize   int64   `json:"total_size"`   // 总大小（字节）
+}
+
 // RemanualUploadRequest 重新手动上传请求
 type RemanualUploadRequest struct {
 	ModelRevisionIdentifier

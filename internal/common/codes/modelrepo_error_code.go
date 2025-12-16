@@ -102,10 +102,15 @@ var (
 	ModelRepoRevisionDownloadFailed = Factory.RegisterCode(
 		"130124", "ModelRepoRevisionDownloadFailed", codes.Internal, http.StatusInternalServerError)
 
+	// ModelRepoRevisionDownloadProgressFailed revision download progress failed error
+	// 当获取版本下载进度失败时返回
+	ModelRepoRevisionDownloadProgressFailed = Factory.RegisterCode(
+		"130134", "ModelRepoRevisionDownloadProgressFailed", codes.Internal, http.StatusInternalServerError)
+
 	// ModelRepoRevisionSaveAsFailed revision save as failed error
 	// 当版本另存为操作失败时返回
 	ModelRepoRevisionSaveAsFailed = Factory.RegisterCode(
-		"130125", "ModelRepoRevisionSaveAsFailed", codes.Internal, http.StatusInternalServerError)
+		"130126", "ModelRepoRevisionSaveAsFailed", codes.Internal, http.StatusInternalServerError)
 
 	// ModelRepoRevisionManualUploadFailed revision manual upload failed error
 	// 当版本手动复制操作失败时返回

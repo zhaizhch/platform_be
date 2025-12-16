@@ -50,6 +50,21 @@ func (f *fakeWorkerClient) GetDownloadModelSize(
 	return DefaultDownloadModelSize, nil
 }
 
+// GetDownloadProgress 在测试环境中返回模拟的下载进度
+func (f *fakeWorkerClient) GetDownloadProgress(
+	ctx context.Context,
+	_ *common.Header,
+	modelID, revisionID *types.UUID,
+) (float64, int64, int64, error) {
+	logger := trace.GetLogger(ctx)
+	logger.Debugf("[FAKE] GetDownloadProgress called: modelID=%s, revisionID=%s",
+		modelID.String(), revisionID.String())
+	// 返回模拟进度：65% 完成
+	progress := 0.65
+	currentSize := int64(float64(DefaultDownloadModelSize) * progress)
+	return progress, currentSize, DefaultDownloadModelSize, nil
+}
+
 // CopyModel 在测试环境中模拟模型复制
 func (f *fakeWorkerClient) CopyModel(
 	ctx context.Context,
