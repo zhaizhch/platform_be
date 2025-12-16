@@ -38,6 +38,10 @@ func upsertAll[T any](ms []helper.M, fn func(m helper.M) *T) {
 		return fn(ms[i])
 	})
 	db.Report().Save(&records)
+	// NOTE: The maxID for setval in the database may be greater if multi-threaded, but it is not a problem because:
+	// 1. The ETL is run in single process (thread).
+	// 2. The maxID is manually incremented and refetched every time.
+	db.Report().Exec("SELECT setval(pg_get_serial_sequence(?, 'id'), ?)", db.From[T](db.Report()).Table, maxID)
 }
 
 func newBasedime(m helper.M) *model.Basedime {

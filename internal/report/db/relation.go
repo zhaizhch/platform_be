@@ -16,7 +16,7 @@ import (
 // Relation for database executions.
 type Relation[T any] struct {
 	db    *gorm.DB
-	table string
+	Table string
 }
 
 // From returns a relation with specified db and type.
@@ -32,7 +32,7 @@ func From[T any](dbs ...*gorm.DB) *Relation[T] {
 	if err := statement.Parse(new(T)); err == nil {
 		table = statement.Table
 	}
-	return &Relation[T]{db: db.Model(new(T)), table: table}
+	return &Relation[T]{db: db.Model(new(T)), Table: table}
 }
 
 // Where filters the relation with conditions.
@@ -180,20 +180,25 @@ func (relation *Relation[T]) MapInBatches(fn func(ms []helper.M)) *Relation[T] {
 }
 
 // Find finds a record by id.
-func (relation *Relation[T]) Find(id any) *T {
-	record, _ := relation.Finds(id)
+func (relation *Relation[T]) Find(id ...any) *T {
+	record, _ := relation.Finds(id...)
 	return record
 }
 
 // Finds behaves like Find with an additional error if occurred.
-func (relation *Relation[T]) Finds(id any) (*T, error) {
-	if id == nil {
-		return nil, fmt.Errorf("id is required")
+func (relation *Relation[T]) Finds(id ...any) (*T, error) {
+	if len(id) > 0 {
+		if id[0] == nil {
+			return nil, fmt.Errorf("id is required")
+		}
+		relation.Wherekv("id", id[0])
+	} else {
+		relation.Limit(1)
 	}
-	if records, err := relation.Wherekv("id", id).Takes(); err == nil && len(records) > 0 {
+	if records, err := relation.Takes(); err == nil && len(records) > 0 {
 		return &records[0], nil
 	}
-	return nil, fmt.Errorf("id is not found")
+	return nil, fmt.Errorf("record is not found")
 }
 
 // Take finds records as slice of structs from the relation.
@@ -276,7 +281,7 @@ func (relation *Relation[T]) SQLVars() (string, []any) {
 
 // Col returns the column prefixed with table name.
 func (relation *Relation[T]) Col(col string) string {
-	return relation.table + "." + col
+	return relation.Table + "." + col
 }
 
 // TAKELIMIT for limited retrieval.

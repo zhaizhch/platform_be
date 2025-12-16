@@ -19,6 +19,9 @@ func TestRelation(t *testing.T) {
 	ast.Equal(int64(1), From[Foo]().Find(1).ID)
 	ast.Nil(From[Foo]().Find(0))
 	ast.Nil(From[Foo]().Find(nil))
+	ast.Equal(int64(1), From[Foo]().Wherekv("id", 1).Find().ID)
+	ast.Nil(From[Foo]().Wherekv("id", 0).Find())
+	ast.Nil(From[Foo]().Wherekv("id", nil).Find())
 
 	ast.Equal(int64(1), From[Foo]().Order().Take()[0].ID)
 	ast.Equal(int64(1), From[Foo]().Order().Take(1)[0].ID)
