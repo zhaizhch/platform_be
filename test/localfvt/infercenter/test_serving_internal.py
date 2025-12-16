@@ -505,6 +505,7 @@ class TestServingInternalManager:
         response = rpc_client.ListInferenceServiceByOpenai(request)
         assert type(response).__name__ == 'ListInferenceServiceByOpenaiResponse', str(response)
         assert len(response.data) == 1, f"管理员查询推理服务列表失败: {request}\n{response}"
+        assert response.data[0].health_status == 1, f"管理员查询推理服务列表失败: {request}\n{response}"
 
         # 按组织查看
         org_headers = get_request_header(organization=organization)
