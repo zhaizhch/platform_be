@@ -1376,6 +1376,115 @@ class TestTicketManagerStats:
         )
         assert status == 200
 
+        # 测试fixed bug: 平台管理员，非admin 账号，触发工单完成操作，报错
+        header_admin = platform_auth_headers["admin"]
+        header_admin["In-Management-Mode"] = True
+        # 1. 创建一个非admin的平台管理员账号 testuser-admin
+        create_user_body = {
+            "user_name": "testuser-admin",
+            "display_name": "testuser-admin",
+            "password": "dGVzdHVzZXItYWRtaW4=",  # base64 for "testuser-admin"
+            "email": "testuser-admin@test.com",
+            "role_ids": [1],
+            "phone": "",
+        }
+
+        status, _, res_body = client.post(
+            "/api/v2/iam/users",
+            body=create_user_body,
+            headers=header_admin,
+        )
+        assert status == 200
+        user_id = res_body.user_id
+        print(f"创建管理员用户成功，用户ID：{user_id}")
+
+        # 2. 创建数据集
+        basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
+        headers = header.get_request_header(
+            project="1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7",
+            organization="f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6",
+        )
+        headers.update(basic_auth_header)
+        create_dataset_request = {
+            "dataset": {
+                "name": "TestDataset",
+                "source_name": "test_source",
+                "description": "This is a test dataset",
+                "category": "LLM_FT",
+                "format": "ALPACA_FT",
+                "purpose": "TRAINING",
+                "tags": {"environment": "test", "project": "dataset_test"},
+            },
+            "version": {
+                "name": "v1.0_bugfix",
+                "description": "Initial version",
+                "import_method": "UPLOAD",
+                "size": 1024,
+            },
+        }
+        status, _, res_body = client.post(
+            "/api/v2/datasets", body=create_dataset_request, headers=headers
+        )
+
+        # 验证创建成功
+        assert status == 200
+        print(f"创建数据集成功: {res_body}")
+        datasetID = res_body.id
+        versionID = res_body.version_id
+
+        # 3. 创建数据导入工单，不指定ticket_id
+        data_import_ticket = {
+            "title": "Data Import Without Ref Ticket",
+            "description": "Test data import ticket creation without reference ticket ID",
+            "type": "DATA_IMPORT",
+            "comment": "数据导入工单测试 - 无参考工单",
+            "data_import_info": {
+                "dataset_id": datasetID,
+                "version_id": versionID,
+                "category": "LLM_FT",
+                "format": "ALPACA_FT",
+                "path": "/test/data/import/without_ref",
+                "size": 1024000,
+            },
+        }
+
+        status, _, first_res = client.post(
+            "/api/v2/tickets", body=data_import_ticket, headers=headers
+        )
+        assert status == 200
+        first_ticket_id = first_res.id
+        print(f"第一个工单创建成功 - ID: {first_ticket_id}")
+
+        # 4. testuser-admin接收工单
+        admin_auth_header = header.get_basic_auth_header(
+            "testuser-admin", "testuser-admin"
+        )
+        admin_headers = header.get_request_header(
+            project="1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7",
+            organization="f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6",
+        )
+        admin_headers.update(admin_auth_header)
+        admin_headers["In-Management-Mode"] = "true"
+        accept_body = {"action": "ACCEPT", "comment": "管理员接单"}
+        status, _, _res_body = client.put(
+            f"/api/v2/tickets/{first_ticket_id}",
+            body=accept_body,
+            headers=admin_headers,
+        )
+        print("管理员接单成功:", res_body)
+        assert status == 200
+
+        # 5. 管理员testuser-admin完成工单
+        complete_body = {"action": "COMPLETE", "comment": "已导入"}
+        status, _, res_body = client.put(
+            f"/api/v2/tickets/{first_ticket_id}",
+            body=complete_body,
+            headers=admin_headers,
+        )
+        print("管理员完成工单成功：", res_body)
+        assert status == 200
+
+
     @pytest.mark.smoke
     def test_model_import_acceptance_workflow(self, ctx, platform_auth_headers):
         """测试模型导入工单验收流程：

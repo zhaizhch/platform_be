@@ -1308,8 +1308,8 @@ func (dm *datasetManager) updateDatasetListParams(
 		header,
 		params.ScopeType,
 		params.OwnerID,
-		params.VisibleOrgs,
-		params.VisibleProjects,
+		params.VisibilityFilter.Organizations,
+		params.VisibilityFilter.Projects,
 		params.ProjectID,
 		params.OrganizationID,
 	)
@@ -1317,8 +1317,8 @@ func (dm *datasetManager) updateDatasetListParams(
 		return nil, err
 	}
 
-	params.VisibleOrgs = updatedVisibleOrgs
-	params.VisibleProjects = updatedVisibleProjects
+	params.VisibilityFilter.Organizations = updatedVisibleOrgs
+	params.VisibilityFilter.Projects = updatedVisibleProjects
 
 	return params, nil
 }
@@ -1494,8 +1494,8 @@ func (dm *datasetManager) listDatasetsInAssetCenter(
 
 	// 基于项目id和组织id，更新filter字段
 	assetParams := filter
-	assetParams.ScopeType = types.OwnerTypePlatform              // 资产中心，需要展示平台共享+组织共享+项目共享，类似工作台的平台级别的展示，只是项目和组织范围不同
-	assetParams.VisibleProjects = []types.UUID{filter.ProjectID} // Only this project
+	assetParams.ScopeType = types.OwnerTypePlatform                        // 资产中心，需要展示平台共享+组织共享+项目共享，类似工作台的平台级别的展示，只是项目和组织范围不同
+	assetParams.VisibilityFilter.Projects = []types.UUID{filter.ProjectID} // Only this project
 	if filter.ProjectID.IsEmpty() {
 		return nil, 0, NewErrValidation("project_id", "project_id is required")
 	}
@@ -1533,8 +1533,7 @@ func (dm *datasetManager) listDatasetsInAssetCenter(
 	}
 
 	if !orgID.IsEmpty() {
-		filter.VisibleOrgs = []types.UUID{orgID}
-		filter.VisibleOrgs = []types.UUID{orgID}
+		filter.VisibilityFilter.Organizations = []types.UUID{orgID}
 	}
 	filter.ScopeType = types.OwnerTypePlatform // 资产中心，需要展示平台共享+组织共享+项目共享，类似工作台的平台级别的展示，只是项目和组织范围不同
 
@@ -1620,13 +1619,19 @@ func (dm *datasetManager) listDatasetsInManagementMode(
 		if !adminScope.HasProject(headerProjID) {
 			return nil, 0, platformapi.ErrPermissionDenied
 		}
-		filter.VisibleProjects = []types.UUID{headerProjID}
+		filter.VisibilityFilter.Projects = []types.UUID{headerProjID}
 	} else {
-		filter.VisibleProjects = projectIDs // only contains projects user can manage
+		filter.VisibilityFilter.Projects = projectIDs // only contains projects user can manage
 	}
 
 	if headerProjID.IsEmpty() && !headerOrgID.IsEmpty() {
-		filter.VisibleOrgs = []types.UUID{headerOrgID}
+		filter.VisibilityFilter.Organizations = []types.UUID{headerOrgID}
+		filter.VisibilityFilter.Op = api.VisibilityOpAnd
+	}
+
+	if headerProjID.IsEmpty() && headerOrgID.IsEmpty() {
+		filter.VisibilityFilter.Organizations = organizationIDs // only contains orgs user can manage
+		filter.VisibilityFilter.Op = api.VisibilityOpOr
 	}
 
 	log.Infof("Calling datasetRepo.List with filter: %+v", filter)
@@ -1877,13 +1882,15 @@ func (dm *datasetManager) ListBriefDatasetsWithVersions(
 	// Build filter parameters similar to listDatasetsInAssetCenter
 	available := true
 	filter := &api.DatasetFilter{
-		OwnerID:         header.User.Id,
-		ProjectID:       projectID,
-		VisibleProjects: []types.UUID{types.MustParseUUID(header.Context.ProjectId)},
-		ScopeType:       types.OwnerTypePlatform, // Asset center mode
-		TabTypeFilter:   api.TabTypeFilter(tabType),
-		Available:       &available, // 选择数据集使用，只筛选available的数据集
-		OrganizationID:  orgID,
+		OwnerID:   header.User.Id,
+		ProjectID: projectID,
+		VisibilityFilter: api.VisibilityFilter{
+			Projects: []types.UUID{types.MustParseUUID(header.Context.ProjectId)},
+		},
+		ScopeType:      types.OwnerTypePlatform, // Asset center mode
+		TabTypeFilter:  api.TabTypeFilter(tabType),
+		Available:      &available, // 选择数据集使用，只筛选available的数据集
+		OrganizationID: orgID,
 	}
 
 	if !projectID.IsEmpty() {
@@ -1904,10 +1911,10 @@ func (dm *datasetManager) ListBriefDatasetsWithVersions(
 
 	// Get organization ID for this project
 	if !projectID.IsEmpty() {
-		filter.VisibleProjects = []types.UUID{projectID}
+		filter.VisibilityFilter.Projects = []types.UUID{projectID}
 	}
 	if !orgID.IsEmpty() {
-		filter.VisibleOrgs = []types.UUID{orgID}
+		filter.VisibilityFilter.Organizations = []types.UUID{orgID}
 	}
 
 	// Add category filter if specified
