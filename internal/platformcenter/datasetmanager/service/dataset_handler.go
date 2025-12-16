@@ -253,9 +253,10 @@ func (s *DatasetManagerService) ListBriefDatasetsWithVersions(
 	logger := trace.GetLogger(ctx)
 
 	logger.Debugf(
-		"request to list brief datasets with versions: tab_type=%v, category=%v",
+		"request to list brief datasets with versions: tab_type=%v, category=%v, exclude_preprocess=%v",
 		request.GetTabType(),
 		request.GetCategory(),
+		request.GetExcludePreprocess(),
 	)
 
 	// Call business layer to list brief datasets with versions
@@ -264,6 +265,7 @@ func (s *DatasetManagerService) ListBriefDatasetsWithVersions(
 		request.Header,
 		request.GetTabType(),
 		request.GetCategory(),
+		request.GetExcludePreprocess(),
 	)
 	if err != nil {
 		logger.Error(err)
@@ -281,10 +283,11 @@ func (s *DatasetManagerService) ListBriefDatasetsWithVersions(
 		versionItems := make([]*pb.BriefDatasetVersionListItem, len(item.VersionItems))
 		for j, version := range item.VersionItems {
 			versionItems[j] = &pb.BriefDatasetVersionListItem{
-				Id:     version.ID,
-				Name:   version.Name,
-				Status: convertDatasetVersionStatusToProto(version.Status),
-				// Status: pb.DatasetVersionStatus(pb.DatasetVersionStatus_value[version.Status]),
+				Id:             version.ID,
+				Name:           version.Name,
+				Status:         convertDatasetVersionStatusToProto(version.Status),
+				InputSizeBytes: version.InputSizeBytes,
+				TotalSizeBytes: *version.TotalSizeBytes,
 			}
 		}
 

@@ -149,6 +149,7 @@ message ListBriefDatasetsRequest {
   aipilot.v2.common.Header header = 1;
   TabTypeFilter tab_type = 11 [(validate.rules).enum = {defined_only: true, not_in: [0]}]; // 用户查看的tab类型，共享还是个人tab页　
   DatasetCategory category = 12 [(validate.rules).enum = {defined_only: true}]; // 分类，LLM_FT或者OTHERS
+  bool exclude_preprocess = 13; // 是否过滤掉preprocess为importmethod的版本，如果没有版本，不返回对应的数据集
 }
 
 // 简化版列出数据集响应（带版本信息）
@@ -174,6 +175,8 @@ message BriefDatasetVersionListItem {
   string id = 1; // 版本ID
   string name = 2; // 版本名称
   DatasetVersionStatus status = 3; // 状态
+  int64 input_size_bytes = 4; // 数据集总输入大小
+  int64 total_size_bytes = 5; // 数据集实际总大小
 }
 
 // 数据集详细信息

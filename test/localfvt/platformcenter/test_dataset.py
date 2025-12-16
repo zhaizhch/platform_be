@@ -2836,6 +2836,12 @@ class TestDatasetManager:
         quotamanager = ctx.grpc_server("QuotaManagerServer")
         quotamanager.start()
 
+        jobmanager = ctx.grpc_server("JobManagerServer")
+        jobmanager.start()
+
+        # 获取数据库连接
+        db = ctx.pgsql_database("PlatformPgsqlDB")
+
         client = platformcenter.client(endpoint="restful")
 
         # 准备请求头
@@ -2875,3 +2881,196 @@ class TestDatasetManager:
         assert status == 200
         print(f"创建数据集成功: {res_body}")
 
+        """测试ListBriefDatasetsWithVersions的exclude_preprocess过滤功能"""
+        # 准备请求头
+        auth_headers = platform_auth_headers["testuser-7"]
+        headers = {
+            **auth_headers,
+            "Content-Type": "application/json",
+            "Organization-ID": ORG_ID,
+            "Project-ID": PROJECT_ID,
+        }
+
+        queue_id = "7a8b9c0d-1e2f-4345-a6b7-c8d9e0f1a2b3"
+
+        # 1. 创建数据集1：包含PREPROCESS和SAVE_AS版本
+        # 先创建SAVE_AS版本 (Available)
+        dataset1_name = f"BriefTest1_{uuid.uuid4().hex[:8]}"
+        create_req1 = {
+            "dataset": {
+                "name": dataset1_name,
+                "source_name": "test_source",
+                "description": "Mixed versions",
+                "category": "LLM_FT",
+                "format": "ALPACA_FT",
+                "purpose": "TRAINING",
+                "tags": {"environment": "test", "project": "dataset_test"},
+            },
+            "version": {
+                "name": "v1_saveas",
+                "import_method": "SAVE_AS",
+                "size": 1024,
+                "saveas_storage_path": "pvc://batch:/test/data/saveas_source_path",
+            },
+        }
+        status, _, res1 = client.post("/api/v2/datasets", body=create_req1, headers=headers)
+        assert status == 200
+        dataset1_id = res1.id
+        version1_id = res1.version_id
+        
+        # 添加PREPROCESS版本 (通过创建预处理任务)
+        preprocess_req1 = {
+            "dataset_id": dataset1_id,
+            "version_id": version1_id,
+            "computing_quota": {
+                "computing_resource_spec": {
+                    "machine_model": "A100-2",
+                    "accelerator_count": 1,
+                    "cpu_cores": 1,
+                    "host_mem_mib": 4096,
+                },
+                "replica": 1,
+                "priority": "high",
+            },
+            "queue_id": queue_id,
+            "size_bytes": 4096,
+            "version_name": "v2preprocess",
+            "job_name": "preprocessjob1",
+        }
+        status, _, res_body = client.post(
+            "/api/v2/datasets/preprocessing",
+            headers=headers,
+            body=json.dumps(preprocess_req1),
+        )
+
+        # 验证创建成功
+        assert status == 200
+        print(f"创建预处理数据集成功: {res_body}")
+
+        # 直接修改数据库，将预处理版本状态改为AVAILABLE
+        db.execute(
+            f"UPDATE dataset_version SET status = 'AVAILABLE', total_size_bytes = 4096 WHERE dataset_id = '{dataset1_id}'",
+            False,
+        )
+
+        # 2. 创建数据集2：只包含PREPROCESS版本
+        # 先创建SAVE_AS版本作为基础
+        dataset2_name = f"BriefTest2_{uuid.uuid4().hex[:8]}"
+        create_req2 = {
+            "dataset": {
+                "name": dataset2_name,
+                "source_name": "test_source",
+                "description": "Only preprocess version",
+                "category": "LLM_FT",
+                "format": "ALPACA_FT",
+                "purpose": "TRAINING",
+                "tags": {"environment": "test", "project": "dataset_test"},
+            },
+            "version": {
+                "name": "v1_temp",
+                "import_method": "SAVE_AS",
+                "size": 1024,
+                "saveas_storage_path": "pvc://batch:/test/data/saveas_source_path",
+            },
+        }
+        status, _, res2 = client.post("/api/v2/datasets", body=create_req2, headers=headers)
+        assert status == 200
+        dataset2_id = res2.id
+        version2_temp_id = res2.version_id
+
+        # 添加PREPROCESS版本
+        preprocess_req2 = {
+            "dataset_id": dataset2_id,
+            "version_id": version2_temp_id,
+            "computing_quota": {
+                "computing_resource_spec": {
+                    "machine_model": "A100-2",
+                    "accelerator_count": 1,
+                    "cpu_cores": 1,
+                    "host_mem_mib": 4096,
+                },
+                "replica": 1,
+                "priority": "high",
+            },
+            "queue_id": queue_id,
+            "size_bytes": 4096,
+            "version_name": "v2preprocess",
+            "job_name": "preprocessjob2",
+        }
+        status, _, _ = client.post(
+            "/api/v2/datasets/preprocessing",
+            headers=headers,
+            body=json.dumps(preprocess_req2),
+        )
+        assert status == 200
+
+        # 直接修改数据库，将预处理版本状态改为AVAILABLE
+        db.execute(
+            f"UPDATE dataset_version SET status = 'AVAILABLE', total_size_bytes = 4096 WHERE dataset_id = '{dataset2_id}'",
+            False,
+        )
+
+        # 删除临时的SAVE_AS版本，使数据集只包含PREPROCESS版本
+        status, _, res_body = client.delete(
+            f"/api/v2/datasets/{dataset2_id}/versions?version_id={version2_temp_id}&force=true",
+            headers=headers,
+        )
+        assert status == 200
+        if hasattr(res_body, "all_success"):
+            assert res_body.all_success, f"Failed to delete version: {res_body.failures}"
+
+        # 3. 测试 exclude_preprocess=true
+        # tab_type=2 (PERSONAL), category=1 (LLM_FT)
+        params = "?tab_type=2&category=1&exclude_preprocess=true"
+        status, _, body = client.get(f"/api/v2/datasetsBrief{params}", headers=headers)
+        assert status == 200
+        
+        # 验证结果
+        found_d1 = False
+        found_d2 = False
+        
+        if hasattr(body, "dataset_items"):
+            for item in body.dataset_items:
+                if item.id == dataset1_id:
+                    found_d1 = True
+                    # 验证v2_preprocess不在版本列表中
+                    for v in item.version_items:
+                        assert v.name != "v2preprocess"
+                        if v.name == "v1_saveas":
+                            print("Found v1_saveas as expected")
+                            # Verify size fields are present
+                            assert hasattr(v, "input_size_bytes"), "input_size_bytes missing"
+                            assert hasattr(v, "total_size_bytes"), "total_size_bytes missing"
+                            print(f"Size fields check passed: input={v.input_size_bytes}, total={v.total_size_bytes}")
+                elif item.id == dataset2_id:
+                    found_d2 = True
+
+        assert found_d1, "Dataset1 should be returned because it has SAVE_AS version"
+        assert not found_d2, "Dataset2 should NOT be returned because it only has PREPROCESS version"
+        print("exclude_preprocess=true test passed")
+
+        # 4. 测试 exclude_preprocess=false
+        params = "?tab_type=2&category=1&exclude_preprocess=false"
+        status, _, body = client.get(f"/api/v2/datasetsBrief{params}", headers=headers)
+        assert status == 200
+        print(f"exclude_preprocess=false列表结果: {body}")
+
+        found_d1_full = False
+        found_d2_full = False
+        
+        if hasattr(body, "dataset_items"):
+            for item in body.dataset_items:
+                if item.id == dataset1_id:
+                    found_d1_full = True
+                    # 验证v2_preprocess在版本列表中
+                    has_preprocess = False
+                    for v in item.version_items:
+                        if v.name == "v2preprocess":
+                            has_preprocess = True
+                    assert has_preprocess, "Dataset1 should have PREPROCESS version when not excluded"
+                elif item.id == dataset2_id:
+                    found_d2_full = True
+
+        assert found_d1_full, "Dataset1 should be returned"
+        assert found_d2_full, "Dataset2 should be returned"
+        print("exclude_preprocess=false test passed")

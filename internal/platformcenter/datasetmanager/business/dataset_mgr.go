@@ -1874,6 +1874,7 @@ func (dm *datasetManager) ListBriefDatasetsWithVersions(
 	header *pbcommon.Header,
 	tabType pb.TabTypeFilter,
 	category pb.DatasetCategory,
+	excludePreprocess bool,
 ) (*[]BriefDatasetListItem, int64, error) {
 	log := trace.GetLogger(ctx)
 	log.Debugf("ListBriefDatasetsWithVersions called with tabType: %v, category: %v", tabType, category)
@@ -1928,20 +1929,18 @@ func (dm *datasetManager) ListBriefDatasetsWithVersions(
 
 	// Get datasets based on tab type
 	var datasets []*api.Dataset
-	var total int
-
 	var err error
 
 	switch tabType {
 	case pb.TabTypeFilter_SHARE: // Shared tab
 		// List all shared datasets (platform, organization, project shared)
-		datasets, total, err = dm.datasetRepo.ListSharedByScopeWithParams(ctx, dm.db, paging, filter)
+		datasets, _, err = dm.datasetRepo.ListSharedByScopeWithParams(ctx, dm.db, paging, filter)
 		if err != nil {
 			return nil, 0, NewErrInternal(fmt.Errorf("failed to list shared datasets: %w", err))
 		}
 	case pb.TabTypeFilter_PERSONAL: // Personal tab
 		// List personal datasets for this project only
-		datasets, total, err = dm.datasetRepo.ListPersonalByScopeWithParams(ctx, dm.db, paging, filter)
+		datasets, _, err = dm.datasetRepo.ListPersonalByScopeWithParams(ctx, dm.db, paging, filter)
 		if err != nil {
 			return nil, 0, NewErrInternal(fmt.Errorf("failed to list personal datasets: %w", err))
 		}
@@ -1950,27 +1949,48 @@ func (dm *datasetManager) ListBriefDatasetsWithVersions(
 	}
 
 	// Convert datasets to brief dataset list items with available versions
-	items := make([]BriefDatasetListItem, len(datasets))
-	for i, dataset := range datasets {
+	items, err := dm.convertDatasetsToBriefItems(ctx, datasets, excludePreprocess)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	return &items, int64(len(items)), nil
+}
+
+// convertDatasetsToBriefItems converts datasets to brief items with versions
+func (dm *datasetManager) convertDatasetsToBriefItems(
+	ctx context.Context,
+	datasets []*api.Dataset,
+	excludePreprocess bool,
+) ([]BriefDatasetListItem, error) {
+	items := make([]BriefDatasetListItem, 0, len(datasets))
+	for _, dataset := range datasets {
 		// Get all available versions for this dataset
-		versions, err := dm.versionRepo.GetAvailableVersionsByDatasetID(ctx, dm.db, dataset.ID)
+		versions, err := dm.versionRepo.GetAvailableVersionsByDatasetID(ctx, dm.db, dataset.ID, excludePreprocess)
 		if err != nil {
-			return nil, 0, NewErrInternal(
+			return nil, NewErrInternal(
 				fmt.Errorf("failed to get available versions for dataset %s: %w", dataset.ID.String(), err),
 			)
+		}
+
+		// If excludePreprocess is true and no versions remain, skip this dataset
+		if excludePreprocess && len(versions) == 0 {
+			continue
 		}
 
 		// Convert versions to brief version items
 		versionItems := make([]BriefDatasetVersionListItem, len(versions))
 		for j, version := range versions {
 			versionItems[j] = BriefDatasetVersionListItem{
-				ID:     version.ID.String(),
-				Name:   version.Name,
-				Status: version.Status,
+				ID:             version.ID.String(),
+				Name:           version.Name,
+				Status:         version.Status,
+				InputSizeBytes: version.InputSizeBytes,
+				TotalSizeBytes: version.TotalSizeBytes,
 			}
 		}
 
-		items[i] = BriefDatasetListItem{
+		items = append(items, BriefDatasetListItem{
 			ID:             dataset.ID.String(),
 			Name:           dataset.Name,
 			ProjectID:      dataset.ProjectID.String(),
@@ -1980,8 +2000,8 @@ func (dm *datasetManager) ListBriefDatasetsWithVersions(
 			Purpose:        string(dataset.Purpose),
 			ScopeType:      int32(dataset.OwnerType),
 			VersionItems:   versionItems,
-		}
+		})
 	}
 
-	return &items, int64(total), nil
+	return items, nil
 }

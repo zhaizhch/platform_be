@@ -265,13 +265,18 @@ func (r *DatasetVersionRepository) GetAvailableVersionsByDatasetID(
 	ctx context.Context,
 	tx *gorm.DB,
 	datasetID types.UUID,
+	excludePreprocess bool,
 ) ([]*api.DatasetVersion, error) {
 	var versions []*api.DatasetVersion
 
 	// Query for available versions of the dataset, only selecting the fields we need
 	query := tx.WithContext(ctx).Model(&api.DatasetVersion{}).
-		Select("id", "name", "status").
+		Select("id", "name", "status", "import_method", "input_size_bytes", "total_size_bytes").
 		Where("dataset_id = ? AND status = ? AND deleted_at IS NULL", datasetID, types.DatasetVersionStateAvailable)
+
+	if excludePreprocess {
+		query = query.Where("import_method != ?", types.DatasetImportMethodPreprocess)
+	}
 
 	// Execute query
 	if err := query.Find(&versions).Error; err != nil {
