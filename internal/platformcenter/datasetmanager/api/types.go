@@ -18,13 +18,29 @@ type DatasetFilter struct {
 	OrganizationID types.UUID
 	ProjectID      types.UUID
 
-	VisibleOrgs     []types.UUID
-	VisibleProjects []types.UUID
+	VisibilityFilter VisibilityFilter
 
 	OwnerID int64
 
 	ListTypeFilter ListTypeFilter // 区分工作台还是资产中心
 	TabTypeFilter  TabTypeFilter  // 区分查看共享tab还是个人tab
+}
+
+// VisibilityOp 可见性操作符类型
+type VisibilityOp string
+
+const (
+	// VisibilityOpOr 表示组织或项目满足其一即可
+	VisibilityOpOr VisibilityOp = "or"
+	// VisibilityOpAnd 表示组织和项目需同时满足
+	VisibilityOpAnd VisibilityOp = "and"
+)
+
+// VisibilityFilter 可见性过滤条件
+type VisibilityFilter struct {
+	Organizations []types.UUID `json:"organizations,omitempty"`
+	Projects      []types.UUID `json:"projects,omitempty"`
+	Op            VisibilityOp `json:"op,omitempty"`
 }
 
 // DatasetCountResult 数据集统计结果

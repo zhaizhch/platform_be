@@ -330,6 +330,55 @@ class TestDatasetManager:
         # 验证创建成功
         assert status == 200
         print(f"创建数据集成功: {res_body}")
+        # 测试fixed bug：数据集管理列表页，同时为组织管理员+项目管理员时，应该展示组织+项目+个人共享数据集
+        test_auth_headers = platform_auth_headers["testuser-8"]
+
+        new_headers = {
+            **test_auth_headers,
+            "Content-Type": "application/json",
+            "In-Management-Mode": "true",
+
+        }
+        # 获取数据集列表
+        status, _, res_body = client.get(
+            "/api/v2/datasets?paging.page=1&paging.page_size=20", headers=new_headers
+        )
+        # 验证获取成功
+        print("获取数据集列表响应体:", res_body)
+        print(f"获取数据集列表成功，共 {res_body.paging.total} 个数据集")
+        assert status == 200
+        # 查看归属类型
+        owner_types = set()
+        for dataset in res_body.dataset_items:
+            owner_types.add(dataset.ownership)
+        print(f"数据集归属类型: {owner_types}")
+
+        # 输出归属组织的数据集id列表
+        org_owned_dataset_ids = [
+            dataset.id
+            for dataset in res_body.dataset_items
+            if dataset.ownership == "organization"
+        ]
+        print(f"归属组织的数据集ID列表: {org_owned_dataset_ids}")
+        assert len(org_owned_dataset_ids) == 2
+
+        # 输出归属项目的数据集id列表
+        project_owned_dataset_ids = [
+            dataset.id
+            for dataset in res_body.dataset_items
+            if dataset.ownership == "project"
+        ]
+        print(f"归属项目的数据集ID列表: {project_owned_dataset_ids}")
+        assert len(project_owned_dataset_ids) == 1
+
+        # 输出归属个人的数据集id列表
+        personal_owned_dataset_ids = [
+            dataset.id
+            for dataset in res_body.dataset_items
+            if dataset.ownership == "user"
+        ]
+        print(f"归属个人的数据集ID列表: {personal_owned_dataset_ids}")
+        assert len(personal_owned_dataset_ids) == 5
 
         # =========================================================================
         # 测试列出简化版数据集及版本 - 个人tab
@@ -1102,7 +1151,7 @@ class TestDatasetManager:
         assert list_shared_status == 200
         assert len(list_shared_res_body.dataset_items) == 2
 
-         # 查看归属平台的共享数据集列表
+        # 查看归属平台的共享数据集列表
         list_shared_status, _, list_shared_res_body = client.get(
             "/api/v2/datasets?list_type=2&tab_type=1&ownership=4",
             headers=test_shared_auth_headers,
@@ -1111,7 +1160,7 @@ class TestDatasetManager:
         assert list_shared_status == 200
         assert len(list_shared_res_body.dataset_items) == 4
 
-         # 查看归属项目和组织的共享数据集列表
+        # 查看归属项目和组织的共享数据集列表
         list_shared_status, _, list_shared_res_body = client.get(
             "/api/v2/datasets?list_type=2&tab_type=1&ownership=2&ownership=3",
             headers=test_shared_auth_headers,
@@ -2825,3 +2874,4 @@ class TestDatasetManager:
         # 验证创建成功
         assert status == 200
         print(f"创建数据集成功: {res_body}")
+

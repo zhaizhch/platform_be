@@ -5,6 +5,7 @@ package repo
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
@@ -121,16 +122,52 @@ func (r *DatasetRepository) applyFilters(query *gorm.DB, filter *api.DatasetFilt
 		query = query.Where("owner_id = ?", filter.OwnerID)
 	}
 
-	// Apply visible organizations filter
-	if len(filter.VisibleOrgs) > 0 {
-		query = query.Where("organization_id IN ?", filter.VisibleOrgs)
+	// Apply visibility filter
+	query = r.applyVisibilityFilter(query, &filter.VisibilityFilter)
+
+	return query
+}
+
+// applyVisibilityFilter applies the visibility filter to the query
+func (r *DatasetRepository) applyVisibilityFilter(query *gorm.DB, v *api.VisibilityFilter) *gorm.DB {
+	hasOrgs := len(v.Organizations) > 0
+	hasProjs := len(v.Projects) > 0
+
+	if !hasOrgs && !hasProjs {
+		return query
 	}
 
-	// Apply visible projects filter
-	if len(filter.VisibleProjects) > 0 {
-		query = query.Where("project_id IN ?", filter.VisibleProjects)
+	op := v.Op
+	if op == "" {
+		op = api.VisibilityOpAnd // Default to AND operation
 	}
 
+	switch op {
+	case api.VisibilityOpOr:
+		var conditions []string
+		var args []interface{}
+
+		if hasOrgs {
+			conditions = append(conditions, "organization_id IN (?)")
+			args = append(args, v.Organizations)
+		}
+		if hasProjs {
+			conditions = append(conditions, "project_id IN (?)")
+			args = append(args, v.Projects)
+		}
+
+		if len(conditions) > 0 {
+			whereClause := "(" + strings.Join(conditions, " OR ") + ")"
+			query = query.Where(whereClause, args...)
+		}
+	case api.VisibilityOpAnd:
+		if hasOrgs {
+			query = query.Where("organization_id IN ?", v.Organizations)
+		}
+		if hasProjs {
+			query = query.Where("project_id IN ?", v.Projects)
+		}
+	}
 	return query
 }
 
@@ -377,15 +414,15 @@ func (r *DatasetRepository) applyPlatformScopeFilter(query *gorm.DB, params *api
 	conditions = append(conditions, "owner_type = 4")
 
 	// Organization shared (owner_type = 3) with visible orgs
-	if len(params.VisibleOrgs) > 0 {
+	if len(params.VisibilityFilter.Organizations) > 0 {
 		conditions = append(conditions, "(owner_type = 3 AND organization_id IN ?)")
-		values = append(values, params.VisibleOrgs)
+		values = append(values, params.VisibilityFilter.Organizations)
 	}
 
 	// Project shared (owner_type = 2) with visible projects
-	if len(params.VisibleProjects) > 0 {
+	if len(params.VisibilityFilter.Projects) > 0 {
 		conditions = append(conditions, "(owner_type = 2 AND project_id IN ?)")
-		values = append(values, params.VisibleProjects)
+		values = append(values, params.VisibilityFilter.Projects)
 	}
 
 	if len(conditions) > 0 {
@@ -408,15 +445,15 @@ func (r *DatasetRepository) applyOrganizationScopeFilter(query *gorm.DB, params 
 	var values []interface{}
 
 	// Organization shared (owner_type = 3) with visible orgs
-	if len(params.VisibleOrgs) > 0 {
+	if len(params.VisibilityFilter.Organizations) > 0 {
 		conditions = append(conditions, "(owner_type = 3 AND organization_id IN ?)")
-		values = append(values, params.VisibleOrgs)
+		values = append(values, params.VisibilityFilter.Organizations)
 	}
 
 	// Project shared (owner_type = 2) with visible projects
-	if len(params.VisibleProjects) > 0 {
+	if len(params.VisibilityFilter.Projects) > 0 {
 		conditions = append(conditions, "(owner_type = 2 AND project_id IN ?)")
-		values = append(values, params.VisibleProjects)
+		values = append(values, params.VisibilityFilter.Projects)
 	}
 
 	if len(conditions) > 0 {
@@ -435,8 +472,8 @@ func (r *DatasetRepository) applyOrganizationScopeFilter(query *gorm.DB, params 
 // applyProjectScopeFilter applies filtering for project scope
 func (r *DatasetRepository) applyProjectScopeFilter(query *gorm.DB, params *api.DatasetFilter) *gorm.DB {
 	// For project scope, filter by visible project IDs
-	if len(params.VisibleProjects) > 0 {
-		query = query.Where("(owner_type = 2 AND project_id IN ?)", params.VisibleProjects)
+	if len(params.VisibilityFilter.Projects) > 0 {
+		query = query.Where("(owner_type = 2 AND project_id IN ?)", params.VisibilityFilter.Projects)
 	} else {
 		// If no visible projects, add a condition that will return empty result
 		query = query.Where("1 = 0") // This will ensure no results
@@ -505,8 +542,8 @@ func (r *DatasetRepository) ListPersonalByScopeWithParams(
 		}
 	}
 
-	if len(params.VisibleProjects) > 0 {
-		query = query.Where("project_id IN ?", params.VisibleProjects)
+	if len(params.VisibilityFilter.Projects) > 0 {
+		query = query.Where("project_id IN ?", params.VisibilityFilter.Projects)
 	}
 
 	// Count personal datasets
