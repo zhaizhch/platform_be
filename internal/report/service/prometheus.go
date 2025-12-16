@@ -6,7 +6,8 @@ import (
 	"slices"
 	"strings"
 
-	"gitlab.bjuci.io/platform-be/internal/report/helper"
+	"gitlab.bjuci.io/platform-be/internal/common/config"
+	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/report/prometheus"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/report/prometheus"
 
@@ -60,7 +61,7 @@ func merge(
 	hostnames []string,
 	fn func(query string) ([]any, string, error),
 ) (*structpb.Struct, error) {
-	dataset := helper.M{}
+	dataset := util.M{}
 	allHostnames := prometheus.Hostnames()
 	if len(hostnames) == 0 {
 		hostnames = allHostnames
@@ -71,14 +72,14 @@ func merge(
 			}
 		}
 	}
-	queryMap := helper.Configer("prometheus/query_map.yaml")
+	queryMap := config.Reader("prometheus/query_map.yaml")
 	for i := range queries {
 		rawQuery := queries[i]
 		allowedQueries := queryMap.GetStringSlice("prometheus_query_map." + rawQuery)
 		if len(allowedQueries) == 0 {
 			return nil, fmt.Errorf("query %s is malformed", rawQuery)
 		}
-		data := helper.M{"result": []any{}, "dataType": ""}
+		data := util.M{"result": []any{}, "dataType": ""}
 		for j := range allowedQueries {
 			allowedQuery := allowedQueries[j]
 			hostnameExpression := fmt.Sprintf(`Hostname=~%q`, strings.Join(hostnames, "|"))

@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"time"
 
-	"gitlab.bjuci.io/platform-be/internal/report/helper"
+	"gitlab.bjuci.io/platform-be/internal/common/config"
 
 	"github.com/prometheus/client_golang/api"
 	v1 "github.com/prometheus/client_golang/api/prometheus/v1"
@@ -137,5 +137,5 @@ func NewPrometheusAPI() (v1.API, error) {
 }
 
 func readConfig() *PrometheusClientConfig {
-	return helper.Configure[PrometheusClientConfig]("prometheus/client.yaml", "prometheus_client")
+	return config.Read[PrometheusClientConfig]("prometheus/client.yaml", "prometheus_client")
 }

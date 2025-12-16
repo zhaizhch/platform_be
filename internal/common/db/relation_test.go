@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"gitlab.bjuci.io/platform-be/internal/report/helper"
+	"gitlab.bjuci.io/platform-be/internal/common/util"
 
 	"github.com/stretchr/testify/assert"
 	"gorm.io/gorm"
@@ -28,7 +28,7 @@ func TestRelation(t *testing.T) {
 	ast.Equal(int64(1), From[Foo]().Order().Take(1, 0)[0].ID)
 	ast.Equal(int64(2), From[Foo]().Order().Take(1, 1)[0].ID)
 	ast.Equal(int64(1), From[Foo]().Order().Take(1, 0, "id")[0].ID)
-	ast.Equal(int64(1), From[Foo]().Order().Take(helper.Ptr(int32(1)))[0].ID)
+	ast.Equal(int64(1), From[Foo]().Order().Take(util.Ptr(int32(1)))[0].ID)
 	var limitp *int32
 	ast.Equal(int64(1), From[Foo]().Order().Take(limitp)[0].ID)
 	ast.Equal(int64(1), From[Foo]().Order().Limit(1).Take()[0].ID)
@@ -70,7 +70,7 @@ func TestRelation(t *testing.T) {
 		ast.Equal(int64(1), foos[0].ID)
 	})
 
-	From[Foo]().MapInBatches(func(ms []helper.M) {
+	From[Foo]().MapInBatches(func(ms []util.M) {
 		ast.GreaterOrEqual(BATCHSIZE, len(ms))
 		ast.Equal(int64(1), ms[0]["id"])
 	})

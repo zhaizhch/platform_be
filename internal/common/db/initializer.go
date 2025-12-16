@@ -6,7 +6,6 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/components"
 	"gitlab.bjuci.io/platform-be/internal/common/config"
-	"gitlab.bjuci.io/platform-be/internal/report/helper"
 
 	"gorm.io/gorm"
 )
@@ -19,7 +18,7 @@ var once1, once2 sync.Once
 func Primary() *gorm.DB {
 	if primaryDb == nil {
 		once1.Do(func() {
-			primaryDb = initialize(helper.Configure[config.DBConfig]("pgsql/pgsql-client.yaml", "db.master"))
+			primaryDb = initialize(config.Read[config.DBConfig]("pgsql/pgsql-client.yaml", "db.master"))
 		})
 	}
 	return primaryDb
@@ -29,7 +28,7 @@ func Primary() *gorm.DB {
 func Report() *gorm.DB {
 	if reportDb == nil {
 		once2.Do(func() {
-			reportDb = initialize(helper.Configure[config.DBConfig]("pgsql/reportdb.yaml", "reportdb.master"))
+			reportDb = initialize(config.Read[config.DBConfig]("pgsql/reportdb.yaml", "reportdb.master"))
 		})
 	}
 	return reportDb

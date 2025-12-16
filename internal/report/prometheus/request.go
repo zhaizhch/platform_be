@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/client"
-	"gitlab.bjuci.io/platform-be/internal/report/helper"
+	"gitlab.bjuci.io/platform-be/internal/common/util"
 
 	v1 "github.com/prometheus/client_golang/api/prometheus/v1"
 	pmodel "github.com/prometheus/common/model"
@@ -18,7 +18,7 @@ import (
 // Query calls a Prometheus query at a specific time, returning results, result type.
 func Query[T any](query string, at *time.Time) ([]T, string, error) {
 	if at == nil {
-		at = helper.Ptr(time.Now())
+		at = util.Ptr(time.Now())
 	}
 	return fetch[T](query, func() (pmodel.Value, v1.Warnings, error) {
 		return prometheusAPI.Query(context.Background(), query, *at)
@@ -28,13 +28,13 @@ func Query[T any](query string, at *time.Time) ([]T, string, error) {
 // Qrange calls a Prometheus query_range in a specific time range with a step in seconds
 func Qrange[T any](query string, start *time.Time, end *time.Time, step *int) ([]T, string, error) {
 	if end == nil {
-		end = helper.Ptr(time.Now())
+		end = util.Ptr(time.Now())
 	}
 	if start == nil {
-		start = helper.Ptr(end.Add(-time.Hour))
+		start = util.Ptr(end.Add(-time.Hour))
 	}
 	if step == nil {
-		step = helper.Ptr(10 * 60)
+		step = util.Ptr(10 * 60)
 	}
 	v1range := v1.Range{Start: *start, End: *end, Step: time.Duration(*step) * time.Second}
 	return fetch[T](query, func() (pmodel.Value, v1.Warnings, error) {
@@ -43,19 +43,19 @@ func Qrange[T any](query string, start *time.Time, end *time.Time, step *int) ([
 }
 
 // SimpleQuery behaves like Query but returns only the results.
-func SimpleQuery(query string, at *time.Time) []helper.M {
-	if results, _, err := Query[helper.M](query, at); err == nil {
+func SimpleQuery(query string, at *time.Time) []util.M {
+	if results, _, err := Query[util.M](query, at); err == nil {
 		return results
 	}
-	return []helper.M{}
+	return []util.M{}
 }
 
 // SimpleQrange behaves like Qrange but returns only the results.
-func SimpleQrange(query string, start *time.Time, end *time.Time, step *int) []helper.M {
-	if results, _, err := Qrange[helper.M](query, start, end, step); err == nil {
+func SimpleQrange(query string, start *time.Time, end *time.Time, step *int) []util.M {
+	if results, _, err := Qrange[util.M](query, start, end, step); err == nil {
 		return results
 	}
-	return []helper.M{}
+	return []util.M{}
 }
 
 // Hostnames of nodes.
@@ -68,7 +68,7 @@ func Hostnames() []string {
 	results := SimpleQuery("up{job='node-exporter'}", nil)
 	hostnames = make([]string, len(results))
 	for i, result := range results {
-		hostnames[i] = result["metric"].(helper.M)["Hostname"].(string)
+		hostnames[i] = result["metric"].(util.M)["Hostname"].(string)
 	}
 	slices.Sort(hostnames)
 	return hostnames

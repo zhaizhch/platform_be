@@ -1,5 +1,4 @@
-// Package helper stuffs.
-package helper
+package util
 
 import (
 	"fmt"

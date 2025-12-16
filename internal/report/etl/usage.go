@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"time"
 
-	"gitlab.bjuci.io/platform-be/internal/report/db"
-	"gitlab.bjuci.io/platform-be/internal/report/helper"
+	"gitlab.bjuci.io/platform-be/internal/common/db"
+	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/report/model"
 	"gitlab.bjuci.io/platform-be/internal/report/prometheus"
 )
@@ -24,12 +24,12 @@ func Usage() {
 func scrapeFromQuota(now time.Time) {
 	query := "id, quota_id, machine_model, priority, accelerator_count, cpu_cores, host_mem_mib"
 	db.From[_QuotaItem]().Select(query).FindInBatches(func(raws []_QuotaItem) {
-		owners := helper.Mapify[string](db.From[_QuotaOwner]().Pluck("quota_id", "owner_id"))
-		scopeIDs := helper.Mapify[int32](model.Scopes().Wherekv("code", helper.Values(owners)).Pluck("code", "id"))
-		machineCodes := helper.Map(raws, func(i int) string { return raws[i].MachineModel })
-		machineIDs := helper.Mapify[int32](model.Machines().Wherekv("code", machineCodes).Pluck("code", "id"))
-		priorityCodes := helper.Map(raws, func(i int) string { return raws[i].Priority })
-		priorityIDs := helper.Mapify[int32](model.Priorities().Wherekv("code", priorityCodes).Pluck("code", "id"))
+		owners := util.Mapify[string](db.From[_QuotaOwner]().Pluck("quota_id", "owner_id"))
+		scopeIDs := util.Mapify[int32](model.Scopes().Wherekv("code", util.Values(owners)).Pluck("code", "id"))
+		machineCodes := util.Map(raws, func(i int) string { return raws[i].MachineModel })
+		machineIDs := util.Mapify[int32](model.Machines().Wherekv("code", machineCodes).Pluck("code", "id"))
+		priorityCodes := util.Map(raws, func(i int) string { return raws[i].Priority })
+		priorityIDs := util.Mapify[int32](model.Priorities().Wherekv("code", priorityCodes).Pluck("code", "id"))
 		usages := make([]model.Usage, 0, len(raws))
 		for i := range raws {
 			if usage := raws[i].toUsage(now, owners, scopeIDs, machineIDs, priorityIDs); usage != nil {
@@ -46,12 +46,12 @@ func scrapeFromQuota(now time.Time) {
 func scrapeFromPrometheus(now time.Time) {
 	podData := etlFromPrometheus()
 	db.From[_Job]().Select("id", "job_quota_request_detail").FindInBatches(func(raws []_Job) {
-		jobCodes := helper.Map(raws, func(i int) string { return raws[i].ID.String() })
-		scopeIDs := helper.Mapify[int32](model.Scopes().Wherekv("code", jobCodes).Pluck("code", "id"))
-		machineCodes := slices.Concat(helper.Map(raws, func(i int) []string { return raws[i].machineCodes() })...)
-		machineIDs := helper.Mapify[int32](model.Machines().Wherekv("code", machineCodes).Pluck("code", "id"))
-		priorityCodes := slices.Concat(helper.Map(raws, func(i int) []string { return raws[i].priorityCodes() })...)
-		priorityIDs := helper.Mapify[int32](model.Priorities().Wherekv("code", priorityCodes).Pluck("code", "id"))
+		jobCodes := util.Map(raws, func(i int) string { return raws[i].ID.String() })
+		scopeIDs := util.Mapify[int32](model.Scopes().Wherekv("code", jobCodes).Pluck("code", "id"))
+		machineCodes := slices.Concat(util.Map(raws, func(i int) []string { return raws[i].machineCodes() })...)
+		machineIDs := util.Mapify[int32](model.Machines().Wherekv("code", machineCodes).Pluck("code", "id"))
+		priorityCodes := slices.Concat(util.Map(raws, func(i int) []string { return raws[i].priorityCodes() })...)
+		priorityIDs := util.Mapify[int32](model.Priorities().Wherekv("code", priorityCodes).Pluck("code", "id"))
 		rawPods := db.From[_Pod]().Wherekv("job_id", jobCodes).Select("name", "job_id").Take()
 		jobData := _Data{}
 		for i := range rawPods {
@@ -63,7 +63,7 @@ func scrapeFromPrometheus(now time.Time) {
 				jobData[scopeID][target] += value // FIXME: Sum up pods data for every job CURRENTLY
 			}
 		}
-		usages := slices.Concat(helper.Map(raws, func(i int) []model.Usage {
+		usages := slices.Concat(util.Map(raws, func(i int) []model.Usage {
 			return raws[i].toUsages(now, scopeIDs, machineIDs, priorityIDs, jobData)
 		})...)
 		if len(usages) > 0 {
@@ -107,7 +107,7 @@ func sumUp(now time.Time) {
 		AND report_usages.machine_id = t.machine_id
 		AND report_usages.priority_id = t.priority_id
 	`
-	helper.Each(levels, func(i int) { db.Report().Exec(sql, levels[i], now) })
+	util.Each(levels, func(i int) { db.Report().Exec(sql, levels[i], now) })
 	sql = `
 		UPDATE report_usages
 		SET
@@ -143,7 +143,7 @@ func sumUp(now time.Time) {
 		AND report_usages.machine_id = t.machine_id
 		AND report_usages.priority_id = t.priority_id
 	`
-	helper.Each(levels, func(i int) { db.Report().Exec(sql, levels[i], now) })
+	util.Each(levels, func(i int) { db.Report().Exec(sql, levels[i], now) })
 }
 
 func etlFromPrometheus() _Data {
@@ -153,7 +153,7 @@ func etlFromPrometheus() _Data {
 		"cpu_core_num": {"rate(container_cpu_usage_seconds_total[1m])"},
 		"mem_size":     {"container_memory_working_set_bytes"},
 	}
-	targets := helper.Keys(targetQueries)
+	targets := util.Keys(targetQueries)
 	data := _Data{}
 	for i := range targets {
 		target := targets[i]
@@ -161,7 +161,7 @@ func etlFromPrometheus() _Data {
 		for i := range queries {
 			results := prometheus.SimpleQuery(queries[i], nil)
 			for _, result := range results {
-				if podName, ok := result["metric"].(helper.M)["pod"].(string); ok {
+				if podName, ok := result["metric"].(util.M)["pod"].(string); ok {
 					if _, ok := data[podName]; !ok {
 						data[podName] = map[string]float64{}
 					}
@@ -180,7 +180,7 @@ var _gpuMemSizes map[string]int64
 func gpuMemSizes() map[string]int64 {
 	if _gpuMemSizes == nil {
 		sizes := db.From[_Machine]().Pluck("machine_model", "device_mem_gib * pow(2, 30)::bigint")
-		_gpuMemSizes = helper.Mapify[int64](sizes)
+		_gpuMemSizes = util.Mapify[int64](sizes)
 	}
 	return _gpuMemSizes
 }
