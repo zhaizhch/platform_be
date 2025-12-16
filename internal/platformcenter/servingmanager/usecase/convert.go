@@ -82,8 +82,9 @@ func (is *InferService) ToDTO() *pb.InferenceService {
 // ToDTOOInUseModel convert InferService object to OpenAI model proto object
 func (is *InferService) ToDTOOInUseModel(detailsMode bool) *pb.InUseModel {
 	svc := &pb.InUseModel{
-		Object:  "model",
-		Created: is.CreatedAt.Unix(),
+		Object:       "model",
+		Created:      is.CreatedAt.Unix(),
+		HealthStatus: is.HealthStatus,
 	}
 	if is.ModelInfo != nil {
 		svc.Id = is.ModelInfo.ServedName
@@ -118,7 +119,6 @@ func (is *InferService) ToDTOOInUseModel(detailsMode bool) *pb.InUseModel {
 		svc.Name = is.Name
 		svc.OwnerId = is.OwnerID
 		svc.CreatorId = is.CreatorID
-		svc.HealthStatus = is.HealthStatus
 		svc.ProjectId = is.ProjectID.String()
 		svc.OrganizationId = is.OrganizationID.String()
 		svc.CreatedAt = is.CreatedAt.Format(time.RFC3339)
