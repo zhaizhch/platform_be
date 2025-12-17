@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	stderrors "errors"
+	"strconv"
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
@@ -182,7 +183,20 @@ func (s *Service) AuthorizeInferenceService(
 		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "permission denied")
 	}
 
-	return &pb.AuthorizeInferenceServiceResponse{Success: true, DeployMode: deployMode}, nil
+	// routing-strategy
+	defaultHeaders := make([]*pb.HeaderValue, 0, 2)
+	apiDeployMode := api.ServingDeployMode(deployMode)
+	if apiDeployMode == api.ServingDeployModeXpYdMulti || apiDeployMode == api.ServingDeployModeXpYdPool {
+		defaultHeaders = append(defaultHeaders, &pb.HeaderValue{
+			Key:   api.HeaderRoutingStrategy,
+			Value: api.RoutingStrategyPD,
+		})
+	}
+	defaultHeaders = append(defaultHeaders, &pb.HeaderValue{
+		Key: "user", Value: strconv.Itoa(int(userID)),
+	})
+
+	return &pb.AuthorizeInferenceServiceResponse{Success: true, DefaultHeaders: defaultHeaders}, nil
 }
 
 // GetInferenceService 处理发布的推理服务的详情查询请求（包括共享）。

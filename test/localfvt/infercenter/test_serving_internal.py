@@ -643,7 +643,7 @@ class TestServingInternalManager:
         headers.update(platform_auth_headers["testuser-4"])
 
         # 创建一个在线推理任务
-        serving_id = _help_creating_task_with_instance(ctx, client, headers, queue_id, serving_test_task_template)
+        serving_id = _help_creating_pd_task_with_instance(ctx, client, headers, queue_id, serving_test_task_template)
 
         # 测试发布服务（项目范围）
         publish_data = {
@@ -680,6 +680,16 @@ class TestServingInternalManager:
         response = rpc_client.AuthorizeInferenceService(request)
         assert type(response).__name__ == 'AuthorizeInferenceServiceResponse', str(response)
         assert response.success == True, f"管理员查询推理服务列表失败: ({response})"
+        assert len(response.default_headers) == 2, f"管理员查询推理服务列表失败: ({response})"
+        userid = ''
+        routing = ''
+        for header in response.default_headers:
+            if header.key == 'user':
+                userid = header.value
+            if header.key == 'routing-strategy':
+                routing = header.value
+        assert userid == '6', f"管理员查询推理服务列表失败: ({response})"
+        assert routing == 'pd', f"管理员查询推理服务列表失败: ({response})"
 
         # 组织验证模型服务的访问权限
         request = serving_pb2.AuthorizeInferenceServiceRequest(
@@ -695,7 +705,16 @@ class TestServingInternalManager:
         response = rpc_client.AuthorizeInferenceService(request)
         assert type(response).__name__ == 'AuthorizeInferenceServiceResponse', str(response)
         assert response.success == True, f"管理员查询推理服务列表失败: ({response})"
-        assert response.deploy_mode == 2, f"管理员查询推理服务列表失败: ({response})"
+        assert len(response.default_headers) == 2, f"管理员查询推理服务列表失败: ({response})"
+        userid = ''
+        routing = ''
+        for header in response.default_headers:
+            if header.key == 'user':
+                userid = header.value
+            if header.key == 'routing-strategy':
+                routing = header.value
+        assert userid == '6', f"管理员查询推理服务列表失败: ({response})"
+        assert routing == 'pd', f"管理员查询推理服务列表失败: ({response})"
 
         # 平台验证模型服务的访问权限
         request = serving_pb2.AuthorizeInferenceServiceRequest(
@@ -708,8 +727,18 @@ class TestServingInternalManager:
         response = rpc_client.AuthorizeInferenceService(request)
         assert type(response).__name__ == 'AuthorizeInferenceServiceResponse', str(response)
         assert response.success == True, f"管理员查询推理服务列表失败: ({response})"
-        assert response.deploy_mode == 2, f"管理员查询推理服务列表失败: ({response})"
+        assert len(response.default_headers) == 2, f"管理员查询推理服务列表失败: ({response})"
+        userid = ''
+        routing = ''
+        for header in response.default_headers:
+            if header.key == 'user':
+                userid = header.value
+            if header.key == 'routing-strategy':
+                routing = header.value
+        assert userid == '6', f"管理员查询推理服务列表失败: ({response})"
+        assert routing == 'pd', f"管理员查询推理服务列表失败: ({response})"
 
+        print(response)
         # 普通用户验证不存在的模型服务的访问权限
         try:
             request = serving_pb2.AuthorizeInferenceServiceRequest(
@@ -752,3 +781,44 @@ class TestServingInternalManager:
             # 验证异常类型和错误信息
             assert "RPCException" in str(type(e).__name__) or "InvalidArguments" in str(e), f"Expected RPCException with InvalidArguments, but got: {type(e).__name__}: {e}"
             print(f"负向测试通过，正确捕获到异常: {type(e).__name__}: {e}")
+
+
+
+# 不添加装饰器: 本函数不作为单独用例执行，仅用于其他case调用
+def _help_creating_pd_task_with_instance(ctx, client, headers, queue_id, serving_test_task_template):
+    # 1. 创建一个在线推理任务
+    status, _, res_body = client.post(
+        "/api/v2/onlineinference",
+        body=serving_test_task_template("serving_task", queue_id=queue_id),
+        headers=headers,
+    )
+    assert status == 200
+    serving_id = res_body.id
+
+    # 手动修改数据库，将任务状态设置为已部署（4）并添加运行时实例
+    db = ctx.pgsql_database("PlatformPgsqlDB")
+
+    # 创建运行时实例记录
+    instance_id = str(uuid.uuid4())
+    # 更新任务状态为已部署
+    db.execute(
+        f"UPDATE infer_serving SET state = 4, deploy_mode = 4, job_id = '{instance_id}' WHERE id = '{serving_id}'",
+        False,
+    )
+    runtime_info = '{"model_name": "test-model", "served_model_name": "test-served-model", "engine_version": "v1.0"}'
+    db.execute(
+        f"""
+        INSERT INTO infer_serving_instances (
+            id, infer_serving_id, name, actual_replicas, actual_prefill_replicas, actual_decoder_replicas,
+            instance_state, health_status, state_reason, runtime_info, endpoint_url,
+            started_at, last_health_check, created_at, updated_at
+        ) VALUES (
+            '{instance_id}', '{serving_id}', 'test-instance', 1, 1, 0,
+            'Running', 1, 'healthy', '{runtime_info}', 'http://test-endpoint:8080',
+            NOW(), NOW(), NOW(), NOW()
+        )
+    """,
+        False,
+    )
+
+    return serving_id

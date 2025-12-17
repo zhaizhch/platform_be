@@ -167,5 +167,10 @@ message AuthorizeInferenceServiceRequest {
 
 message AuthorizeInferenceServiceResponse {
   bool success = 1; // 是否验证成功
-  int32 deploy_mode = 2;   // 服务部署模式: 单节点CPU, 单节点, 多节点分布式, P/D分离, 多节点+P/D分离
+  repeated HeaderValue default_headers = 2; // 默认headers
+}
+
+message HeaderValue {
+  string key = 1; // Header name.
+  string value = 2; // Header value.
 }
