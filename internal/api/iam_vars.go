@@ -238,8 +238,8 @@ const (
 	PermissionViewAnalytics
 	// PermissionProcessTicket permission to process tickets
 	PermissionProcessTicket
-	// PermissionViewMetics permission to view metrics
-	PermissionViewMetics
+	// PermissionViewMetrics permission to view metrics
+	PermissionViewMetrics
 )
 
 // PermissionNameMap the map from PlatformPermission enum to its corresponded permission name
@@ -307,7 +307,7 @@ var PermissionNameMap = map[PlatformPermission]string{
 	PermissionUseQueueHighPriorityQuota:        "UseQueueHighPriorityQuota",
 	PermissionViewAnalytics:                    "ViewAnalytics",
 	PermissionProcessTicket:                    "ProcessTicket",
-	PermissionViewMetics:                       "ViewMetics",
+	PermissionViewMetrics:                      "ViewMetrics",
 }
 
 // String gets the enum PlatformPermission's permission name

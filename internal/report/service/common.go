@@ -34,7 +34,7 @@ func authorized(header *pb.Header, scopeID *int32) (bool, error) {
 
 func prometheusAuthorized(header *pb.Header) (bool, error) {
 	orgUnit := pmapi.OrgUnit{Type: types.OwnerTypePlatform.String(), ID: api.GetPlatformID()}
-	return authorize(header, &orgUnit, api.PermissionViewAnalytics)
+	return authorize(header, &orgUnit, api.PermissionViewMetrics)
 }
 
 func authorize(header *pb.Header, orgUnit *pmapi.OrgUnit, permissions ...api.PlatformPermission) (bool, error) {

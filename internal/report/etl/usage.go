@@ -67,7 +67,7 @@ func scrapeFromPrometheus(now time.Time) {
 			return raws[i].toUsages(now, scopeIDs, machineIDs, priorityIDs, jobData)
 		})...)
 		if len(usages) > 0 {
-			db.Report().Save(usages)
+			db.Report().Create(usages)
 		}
 	})
 }
