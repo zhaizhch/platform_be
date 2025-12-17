@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
 )
 
@@ -32,7 +33,8 @@ func (dbm *pmDBModel) GetOrganizationList(queryParams *api.OrganizationQuery) ([
 		tx = tx.Where("organizations.id IN ?", commonQuery.IDs)
 	}
 	if commonQuery.Name != "" {
-		tx = tx.Where("organizations.name like ?", fmt.Sprintf("%%%s%%", commonQuery.Name))
+		tx = tx.Where("organizations.name LIKE ?", fmt.Sprintf("%%%s%%",
+			util.EscapeLikePattern(commonQuery.Name)))
 	}
 	if len(commonQuery.Status) > 0 {
 		tx = tx.Where("organizations.status IN ?", commonQuery.Status)

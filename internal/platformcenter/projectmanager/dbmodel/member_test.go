@@ -379,6 +379,14 @@ func (s *OrgMemberSuite) TestQueryMember() {
 			},
 			expectedErr: nil,
 		},
+		{
+			orgUnitType: types.OrganizationLevel,
+			orgUnitID:   testOrganizations[0].ID,
+			queryParams: &api.MemberQuery{
+				UserName: "ad_in",
+			},
+			expectedTotal: 0,
+		},
 	}
 
 	for _, test := range tests {

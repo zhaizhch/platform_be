@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
 )
 
@@ -35,7 +36,7 @@ func (dbm *pmDBModel) GetProjectList(queryParams *api.ProjectQuery) ([]*api.Proj
 		tx = tx.Where("projects.id IN ?", commonQuery.IDs)
 	}
 	if commonQuery.Name != "" {
-		tx = tx.Where("projects.name like ?", fmt.Sprintf("%%%s%%", commonQuery.Name))
+		tx = tx.Where("projects.name like ?", fmt.Sprintf("%%%s%%", util.EscapeLikePattern(commonQuery.Name)))
 	}
 	if len(commonQuery.Status) > 0 {
 		tx = tx.Where("projects.status IN ?", commonQuery.Status)

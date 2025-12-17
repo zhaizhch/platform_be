@@ -79,7 +79,7 @@ func getOrgUnits[T any](db *gorm.DB, queryParams *api.QueryOrgUnitsParam, model 
 		tx = tx.Where("id IN ?", queryParams.IDs)
 	}
 	if queryParams.Name != "" {
-		tx = tx.Where("name LIKE ?", fmt.Sprintf("%%%s%%", queryParams.Name))
+		tx = tx.Where("name LIKE ?", fmt.Sprintf("%%%s%%", util.EscapeLikePattern(queryParams.Name)))
 	}
 	if queryParams.Deleted {
 		tx = tx.Unscoped().Where("deleted_at IS NOT NULL")
