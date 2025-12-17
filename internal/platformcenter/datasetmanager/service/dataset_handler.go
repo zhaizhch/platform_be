@@ -197,7 +197,7 @@ func (s *DatasetManagerService) buildDatasetListFilter(
 	}
 
 	// Handle availability filter
-	switch request.Availability {
+	switch request.Available {
 	case pb.AvailabilityFilter_AVAILABLE:
 		available := true
 		filter.Available = &available

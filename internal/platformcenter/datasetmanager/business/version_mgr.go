@@ -2718,25 +2718,14 @@ func (vm *versionManager) CompleteSaveAsProcess(
 		// Update version status based on result size
 		if saveAsResp.TotalSize > 0 {
 			version.Status = types.DatasetVersionStateAvailable
+			if err := vm.updateDatasetAvailabilityInTx(ctx, tx, version.DatasetID); err != nil {
+				return err
+			}
 		} else {
 			version.Status = types.DatasetVersionStateCompleteFailed
 		}
 		if err := vm.versionRepo.Update(ctx, tx, version); err != nil {
 			return NewErrInternal(err)
-		}
-
-		// Select dataset and check if available_at is null, if so, set it to current time
-		dataset, err := vm.datasetRepo.GetByID(ctx, tx, version.DatasetID)
-		if err != nil {
-			return NewErrInternal(fmt.Errorf("failed to get dataset: %w", err))
-		}
-
-		if dataset.AvailableAt == nil {
-			now := time.Now()
-			dataset.AvailableAt = &now
-			if err := vm.datasetRepo.Update(ctx, tx, dataset); err != nil {
-				return NewErrInternal(fmt.Errorf("failed to update dataset to available: %w", err))
-			}
 		}
 
 		return nil
@@ -2746,6 +2735,28 @@ func (vm *versionManager) CompleteSaveAsProcess(
 		return NewErrInternal(fmt.Errorf("transaction failed: %w", err))
 	}
 	log.Infof("Transaction completed successfully")
+	return nil
+}
+
+// updateDatasetAvailabilityInTx updates the dataset availability time if it's not set
+func (vm *versionManager) updateDatasetAvailabilityInTx(
+	ctx context.Context,
+	tx *gorm.DB,
+	datasetID types.UUID,
+) error {
+	// Select dataset and check if available_at is null, if so, set it to current time
+	dataset, err := vm.datasetRepo.GetByID(ctx, tx, datasetID)
+	if err != nil {
+		return NewErrInternal(fmt.Errorf("failed to get dataset: %w", err))
+	}
+
+	if dataset.AvailableAt == nil {
+		now := time.Now()
+		dataset.AvailableAt = &now
+		if err := vm.datasetRepo.Update(ctx, tx, dataset); err != nil {
+			return NewErrInternal(fmt.Errorf("failed to update dataset to available: %w", err))
+		}
+	}
 	return nil
 }
 

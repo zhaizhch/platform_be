@@ -172,7 +172,7 @@ class TestDatasetManager:
 
         # 查询可用数据集
         status, _, res_body = client.get(
-            f"/api/v2/datasets?list_type=2&tab_type=2&availability=1", headers=headers
+            f"/api/v2/datasets?list_type=2&tab_type=2&available=1", headers=headers
         )
         assert status == 200
         dataList = res_body.dataset_items
@@ -182,7 +182,7 @@ class TestDatasetManager:
 
         # 查询不可用数据集
         status, _, res_body = client.get(
-            f"/api/v2/datasets?list_type=2&tab_type=2&availability=2", headers=headers
+            f"/api/v2/datasets?list_type=2&tab_type=2&available=2", headers=headers
         )
         assert status == 200
         dataList = res_body.dataset_items
@@ -191,7 +191,7 @@ class TestDatasetManager:
 
         # 查询可用+不可用数据集
         status, _, res_body = client.get(
-            f"/api/v2/datasets?list_type=2&tab_type=2&availability=3", headers=headers
+            f"/api/v2/datasets?list_type=2&tab_type=2&available=3", headers=headers
         )
         assert status == 200
         dataList = res_body.dataset_items
@@ -969,6 +969,64 @@ class TestDatasetManager:
         assert count_status == 200
         assert int(count_res_body.stats.personal) >= len(created_datasets)
         print(f"统计数据集结果： {count_res_body}")
+
+    @pytest.mark.smoke
+    def test_list_datasets_scope_headers(self, ctx, platform_auth_headers):
+        """测试带Scope Header的数据集列表查询"""
+        # 获取平台中心服务
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        client = platformcenter.client(endpoint="restful")
+        auth_headers = platform_auth_headers["testuser-7"]
+
+        # Case 1: Header with Organization-ID
+        headers_org = {
+            **auth_headers,
+            "Content-Type": "application/json",
+            "Organization-ID": ORG_ID,
+        }
+
+        status, _, res_body = client.get(
+            "/api/v2/datasets?tab_type=PERSONAL&list_type=WORK&paging.page=1&paging.page_size=20",
+            headers=headers_org,
+        )
+        assert status == 200
+        print(f"Organization-ID header test result: {res_body}")
+        assert len(res_body.dataset_items) == 1
+
+        # Case 2: Header with Project-ID
+        headers_proj = {
+            **auth_headers,
+            "Content-Type": "application/json",
+            "Project-ID": PROJECT_ID,
+        }
+
+        status, _, res_body = client.get(
+            "/api/v2/datasets?tab_type=PERSONAL&list_type=WORK&paging.page=1&paging.page_size=20",
+            headers=headers_proj,
+        )
+        assert status == 200
+        print(f"Project-ID header test result: {res_body}")
+        assert len(res_body.dataset_items) == 1
+
+        # Case 3: Header with Organization-ID (Shared Tab)
+        status, _, res_body = client.get(
+            "/api/v2/datasets?tab_type=SHARE&list_type=WORK&paging.page=1&paging.page_size=20",
+            headers=headers_org,
+        )
+        assert status == 200
+        print(f"Organization-ID header (Shared) test result: {res_body}")
+        assert len(res_body.dataset_items) == 3
+
+        # Case 4: Header with Project-ID (Shared Tab)
+        status, _, res_body = client.get(
+            "/api/v2/datasets?tab_type=SHARE&list_type=WORK&paging.page=1&paging.page_size=20",
+            headers=headers_proj,
+        )
+        assert status == 200
+        print(f"Project-ID header (Shared) test result: {res_body}")
+        assert len(res_body.dataset_items) == 1
 
     @pytest.mark.smoke
     def test_share_listfiles_version(self, ctx, platform_auth_headers):

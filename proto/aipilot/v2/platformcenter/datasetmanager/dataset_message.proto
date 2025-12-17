@@ -96,7 +96,7 @@ message ListDatasetsRequest {
   string name = 11; // 数据集名称
   repeated DatasetCategory category = 12; // 数据集分类
   repeated DatasetFormat format = 13; // 数据集格式
-  AvailabilityFilter availability = 14; // 可用性筛选：AVAILABLE/UNAVAILABLE/BOTH
+  AvailabilityFilter available = 14; // 可用性筛选：AVAILABLE/UNAVAILABLE/BOTH
   repeated aipilot.v2.common.Ownership ownership = 15 [(validate.rules).repeated = {
     items: {enum: {defined_only: true, in: [1, 2, 3, 4]}},
     ignore_empty: true
