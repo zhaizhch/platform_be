@@ -650,7 +650,9 @@ func GetUserOrgUnitsAsRole(
 func GetFullOrgUnitTree(db *gorm.DB) ([]*OrgUnitInTree, error) {
 	dbModel := dbmodel.NewDBModel(db)
 
-	allOrganizations, _, err := dbModel.GetOrganizationList(&api.OrganizationQuery{})
+	allOrganizations, _, err := dbModel.GetOrganizationList(&api.OrganizationQuery{
+		Paging: types.NewNoPaging(),
+	})
 	if err != nil {
 		return nil, fmt.Errorf("failed on query all organizations: %w", err)
 	}
@@ -667,7 +669,9 @@ func GetFullOrgUnitTree(db *gorm.DB) ([]*OrgUnitInTree, error) {
 		}
 	}
 
-	allProjects, _, err := dbModel.GetProjectList(&api.ProjectQuery{})
+	allProjects, _, err := dbModel.GetProjectList(&api.ProjectQuery{
+		Paging: types.NewNoPaging(),
+	})
 	if err != nil {
 		return nil, fmt.Errorf("failed on query all projects: %w", err)
 	}
@@ -682,7 +686,9 @@ func GetFullOrgUnitTree(db *gorm.DB) ([]*OrgUnitInTree, error) {
 			}
 		}
 
-		allQueues, _, err := dbModel.GetQueueList(&api.QueueQuery{})
+		allQueues, _, err := dbModel.GetQueueList(&api.QueueQuery{
+			Paging: types.NewNoPaging(),
+		})
 		if err != nil {
 			return nil, fmt.Errorf("failed on query all queues: %w", err)
 		}

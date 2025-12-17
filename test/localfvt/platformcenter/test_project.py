@@ -995,6 +995,19 @@ class TestProjectManager:
         assert res_body.organization_project_list[1].is_manageable==True
         assert len(res_body.organization_project_list[1].user_project_list) == 2
 
+        # 以平台管理员查询>20个可管理组织-项目树
+        for i in range(1, 21):  # 从1到20
+            org_name = f"test-multiple-org{i}"
+            status, res_body = create_simple_orgunit(ctx,header_admin,org_name,1,0,0,0,0)
+            assert status == 200, f"创建组织单元 {org_name} 失败，状态码: {status}"
+        status, _, res_body = client.get(f"/api/v2/projects/manageable?is_orgunit_manageable_tree=true",
+        headers=header_admin)
+        assert status == 200
+        assert len(res_body.organization_project_list) == 22
+        for i in range(1, 22):
+            assert res_body.organization_project_list[i].is_manageable==True
+        print(f"✅ 查询admin的组织结构可管理完整树(>20节点)成功")
+
         status, _, res_body = client.get(f"/api/v2/users/scoped?scope_type=platform", headers=header_admin)
         assert status == 200
         print(f"✅ 查询平台以角色划分的用户列表成功: {res_body}")
@@ -1074,7 +1087,6 @@ class TestProjectManager:
         assert status == 200
         assert res_body.page.total == '4'
         print(f"✅ 项目管理员testuser-4查询所在组织筛选成员列表成功: {res_body}")
-
 
     @pytest.mark.smoke
     def test_query_statistics(self, ctx, platform_auth_headers):
