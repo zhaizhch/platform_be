@@ -362,42 +362,31 @@ func (s *CloudStorageManagerService) UserList(
 
 	// 2. minio服务批量获取所有数据桶的使用情况
 	minioClient := minio.New(s.endpoint, s.consoleEndpoint, s.minioRootUser, s.minioRootPasswd)
-	usageInfo, err := minioClient.GetBucketUsageInfo(ctx)
+	usageInfo, err := minioClient.GetBucketUsageInfo()
 	if err != nil {
 		logger.Error(err.Error())
 		return nil, errors.NewRPCError(codes.UnknownInternalError, err.Error())
 	}
 
-	// 3. 如果minio scanner未开始或未完成桶扫描，逐个桶计算数据
-	if usageInfo.LastUpdate.IsZero() {
-		if usageInfo, err = minioClient.GetBucketUsageInfoByUserList(ctx, list); err != nil {
-			logger.Error(err.Error())
-			return nil, errors.NewRPCError(codes.UnknownInternalError, err.Error())
-		}
-	}
-
-	// 4. IAM方法查询用户名称
+	// 3. IAM方法查询用户名称
 	if req.UserName == "" || userNames == nil {
 		if userNames, err = fetchUserNames(ctx, s.db, list); err != nil {
 			return nil, errors.NewRPCError(codes.UnknownInternalError, err.Error())
 		}
 	}
 
-	// 5. 组装数据，用户ID/用户名/总配额/已用配额/桶内对象数/bucket name
+	// 4. 组装数据，用户ID/用户名/总配额/已用配额/桶内对象数/bucket name
 	data := make([]*pb.UserInfo, len(list))
 	for i, userRepo := range list {
 		bucket := userRepo.DbUser.Bucketname
 		userid := userRepo.DbUser.UID
 		data[i] = &pb.UserInfo{
-			UserId:     userid,
-			BucketName: bucket,
-			UserName:   userNames[userid],
-			Quota:      minio.DefaultQuota,
-		}
-
-		if usageInfo.BucketsUsage != nil {
-			data[i].QuotaUsed = usageInfo.BucketsUsage[bucket].Size
-			data[i].ObjectsCount = usageInfo.BucketsUsage[bucket].ObjectsCount
+			UserId:       userid,
+			BucketName:   bucket,
+			UserName:     userNames[userid],
+			Quota:        minio.DefaultQuota,
+			QuotaUsed:    usageInfo[bucket].Size,
+			ObjectsCount: usageInfo[bucket].Objects,
 		}
 	}
 
