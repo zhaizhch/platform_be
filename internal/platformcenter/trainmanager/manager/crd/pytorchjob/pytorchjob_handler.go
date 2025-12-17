@@ -114,11 +114,6 @@ func buildEnv(
 	// 添加内置镜像环境变量
 	crdCommnon.AddStockImageEnv(jobContainer, &trainDetail.TrainResults.RuntimeInfo)
 
-	// 添加自定义环境变量
-	if len(req.GetRuntimeConfig().GetEnvs()) > 0 {
-		crdCommnon.AddEnvByExtraMap(jobContainer, req.GetRuntimeConfig().GetEnvs())
-	}
-
 	// 增加公共环境变量
 	crdCommnon.AddCommonEnv(jobContainer,
 		req.GetTrainDatasets().GetDatasets(),

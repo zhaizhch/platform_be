@@ -9,6 +9,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/check"
 	"gitlab.bjuci.io/platform-be/internal/common/offlinejob"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/entity"
 	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
 	"go.uber.org/zap"
@@ -66,12 +67,7 @@ func (m *MsgManager) HandleJobManagerMessage(ctx context.Context, msg []byte) er
 	jobStatus := event.GetJobState()
 	// 进行删除操作判断 软删除
 	if jobStatus == commonpb.JobState_DELETED {
-		if err := m.batchMgr.DeleteBatchJob(ctx, batchJob); err != nil {
-			zap.S().Errorf("Failed to delete batch job %s: %v", jobID.String(), err)
-			return err
-		}
-
-		return nil
+		return m.handleDeleteJob(ctx, batchJob, jobID)
 	}
 
 	// 更新条件判断
@@ -80,6 +76,29 @@ func (m *MsgManager) HandleJobManagerMessage(ctx context.Context, msg []byte) er
 	}
 
 	// 更新批处理任务状态
+	return m.updateBatchJobStatus(ctx, batchJob, jobStatus, jobID)
+}
+
+// handleDeleteJob 处理作业删除逻辑
+func (m *MsgManager) handleDeleteJob(ctx context.Context, batchJob *entity.BatchJobsEntity, jobID types.UUID) error {
+	if err := m.batchMgr.DeleteBatchJob(ctx, batchJob); err != nil {
+		if errors.Is(err, api.ErrNotFound) {
+			zap.S().Warnf("Train task %s not found, skipping update", jobID.String())
+			return nil
+		}
+		zap.S().Errorf("Failed to delete batch job %s: %v", jobID.String(), err)
+		return err
+	}
+
+	return nil
+}
+
+// updateBatchJobStatus 更新批处理作业状态
+func (m *MsgManager) updateBatchJobStatus(ctx context.Context,
+	batchJob *entity.BatchJobsEntity,
+	jobStatus commonpb.JobState,
+	jobID types.UUID,
+) error {
 	originalStatus := batchJob.Status
 	batchJob.Status = int32(jobStatus)
 	// 通过batchMgr更新任务而不是直接调用repo
