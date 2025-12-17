@@ -130,3 +130,11 @@ type WorkloadHealthInfo struct {
 	// ContainerHealth 按容器名统计的健康状态
 	ContainerHealth map[string]*ContainerHealthInfo
 }
+
+const (
+	// HeaderRoutingStrategy Request & Target Headers
+	HeaderRoutingStrategy = "routing-strategy"
+
+	// RoutingStrategyPD pd Routing Strategy Name
+	RoutingStrategyPD = "pd"
+)
