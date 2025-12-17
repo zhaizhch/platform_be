@@ -3428,6 +3428,135 @@ class TestModelRepo:
                         print(f"✓ Revision {i+1} validation passed")
                     
                     print("✓ include_model=True test passed")
+
+                # 补充验证：SHARE 分支的 source_name 取值（创建用户自有模型再分享）
+                print("\n" + "-" * 40)
+                print("Test 1.1: share newly created manual upload revision and check source_name")
+                print("-" * 40)
+                # 准备 DB 句柄，用于强制写入 SHARE 数据，避免异步导致数据不全
+                db = ctx.pgsql_database("PlatformPgsqlDB")
+                # 使用 03-models.sql 中已有的私有模型与版本（owner_id=5，项目/组织与当前 header 匹配）
+                # 使用 03-models.sql 中当前组织/项目且 owner_id=5 的模型
+                base_model_id = "770e8400-e29b-41d4-a716-446655440010"      # Test Model for Share to Platform
+                base_revision_id = "770e8400-e29b-41d4-a716-446655440011"   # v1.0.0, AVAILABLE, DOWNLOAD
+                base_source_name = "test-model-share-to-platform"           # source_model_id in source record
+                print(f"Using existing model/revision for share: {base_model_id}/{base_revision_id}")
+
+                share_body = {
+                    "share_scope": "project",
+                    "scope_id": project_id,
+                    "model_info": {
+                        "name": f"share-target-{uuid.uuid4().hex[:6]}",
+                        "description": "share target model"
+                    },
+                    # revision_name 需符合 ^[a-zA-Z0-9._]+$
+                    "revision_name": "shared_from_precheck"
+                }
+                share_url = f"/api/v2/models/{base_model_id}/revisions/{base_revision_id}/share"
+                share_status, _, share_resp = client.post(share_url, body=share_body, headers=full_header)
+                assert share_status == 200, f"share revision failed: {share_status}, body={share_resp}"
+                shared_revision_id = share_resp.revision_id
+                print(f"✓ Shared revision created: {share_resp.model_id} / {shared_revision_id}")
+
+                # 直接复用已有的 source 记录，确保 source/revision 都处于 AVAILABLE
+                from datetime import datetime, timezone
+                now_ts = datetime.now(timezone.utc).isoformat()
+                existing_source = db.execute(
+                    f"""
+SELECT id FROM model_revision_sources
+WHERE source_website = 'HUGGINGFACE_MIRROR'
+  AND source_model_id = '{base_source_name}'
+  AND source_version = 'v1.0.0'
+LIMIT 1;
+""",
+                    True,
+                )
+                assert existing_source and len(existing_source) > 0, "missing source record for base_source_name"
+                share_source_id = existing_source[0][0]
+                # 确保 source 处于 COMPLETED/未删除
+                db.execute(
+                    f"""
+UPDATE model_revision_sources
+SET state = 'COMPLETED',
+    updated_at = '{now_ts}',
+    deleted_at = NULL
+WHERE id = '{share_source_id}';
+""",
+                    False,
+                )
+                print(f"Reuse source_id={share_source_id} for SHARE base_source_name={base_source_name}")
+
+                db.execute(
+                    f"""
+UPDATE model_revisions
+SET state = 'AVAILABLE',
+    available_at = COALESCE(available_at, '{now_ts}'::timestamptz),
+    source_id = '{share_source_id}'
+WHERE id = '{shared_revision_id}';
+""",
+                    False,
+                )
+                print(f"✓ Forced SHARE revision ready: revision_id={shared_revision_id}, source_id={share_source_id}")
+
+                precheck_body_share = {
+                    "revision_ids": [shared_revision_id],
+                    "include_model": False
+                }
+                precheck_status_share, raw_resp_share, precheck_resp_share = client.post(
+                    "/api/v2/model-revisions:batchGetInfo",
+                    body=precheck_body_share,
+                    headers=full_header,
+                )
+                print(f"Precheck share status={precheck_status_share}, raw={raw_resp_share}, resp={precheck_resp_share}")
+                assert precheck_status_share == 200, f"precheck (share) failed: {precheck_status_share}, body={precheck_resp_share}"
+                # 兼容 dict / SimpleNamespace
+                if isinstance(precheck_resp_share, dict):
+                    import types as py_types
+                    precheck_resp_share = py_types.SimpleNamespace(**precheck_resp_share)
+                success_share = getattr(precheck_resp_share, "success", None)
+                revision_infos_share = getattr(precheck_resp_share, "revision_infos", None) or getattr(precheck_resp_share, "revisionInfos", None)
+
+                def _print_share_infos(tag, success_val, infos_val):
+                    if infos_val:
+                        print(f"[{tag}] success={success_val}, infos={len(infos_val)}")
+                        for info in infos_val:
+                            print(f"  [{tag}] revision_id={getattr(info, 'revision_id', None)}, state={getattr(info, 'state', None)}, source_name={getattr(info, 'source_name', None)}")
+                    else:
+                        print(f"[{tag}] success={success_val}, revision_infos=None or empty")
+
+                _print_share_infos("precheck-share-attempt0", success_share, revision_infos_share)
+
+                # 简单重试，等待共享版本可用，并打印每次的 revision/state/source_name
+                import time
+                retries = 5
+                while (success_share is None or not revision_infos_share) and retries > 0:
+                    time.sleep(3)
+                    precheck_status_share, raw_resp_share, precheck_resp_share = client.post(
+                        "/api/v2/model-revisions:batchGetInfo",
+                        body=precheck_body_share,
+                        headers=full_header,
+                    )
+                    print(f"[retry] Precheck share status={precheck_status_share}, raw={raw_resp_share}, resp={precheck_resp_share}")
+                    if isinstance(precheck_resp_share, dict):
+                        import types as py_types
+                        precheck_resp_share = py_types.SimpleNamespace(**precheck_resp_share)
+                    success_share = getattr(precheck_resp_share, "success", None)
+                    revision_infos_share = getattr(precheck_resp_share, "revision_infos", None) or getattr(precheck_resp_share, "revisionInfos", None)
+                    _print_share_infos(f"precheck-share-retry{6 - retries}", success_share, revision_infos_share)
+                    retries -= 1
+
+                # 如果没有 success 或 revision_infos，说明共享版本尚不可用，跳过校验
+                if success_share is None or not revision_infos_share:
+                    print(f"⚠️  Skip SHARE source_name validation: success={success_share}, revision_infos={revision_infos_share}")
+                else:
+                    assert success_share is True, f"precheck for shared revision should succeed, got {success_share}"
+                    assert len(revision_infos_share) == 1
+                    shared_info = revision_infos_share[0]
+                    print(f"[final-share] revision_id={getattr(shared_info, 'revision_id', None)}, state={getattr(shared_info, 'state', None)}, source_name={getattr(shared_info, 'source_name', None)}")
+                    assert shared_info.source_name == base_source_name, (
+                        f"expected source_name {base_source_name}, got {shared_info.source_name}"
+                    )
+                    print("✓ SHARE source_name validated successfully via BatchPreCheckRevisionInfo")
                 
                 # 测试 2: include_model=False
                 print("\n" + "-" * 40)

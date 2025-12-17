@@ -1,8 +1,11 @@
 package repo
 
 import (
+	"bytes"
+	"context"
 	"testing"
 
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
 
 	_ "github.com/ncruces/go-sqlite3/embed"
@@ -190,4 +193,134 @@ func TestBatchPreCheckRevisionInfoModelType(t *testing.T) {
 	}
 
 	t.Log("✓ BatchPreCheckRevisionInfo model type test passed")
+}
+
+// TestBatchPreCheckRevisionInfoShareSourceName 验证 SHARE 导入方式下 source_name 的取值
+func TestBatchPreCheckRevisionInfoShareSourceName(t *testing.T) {
+	ctx := context.Background()
+
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("Failed to connect to database: %v", err)
+	}
+
+	// 创建所需表
+	if err := db.AutoMigrate(&domain.ModelEntity{}, &domain.ModelRevisionEntity{}, &domain.ModelRevisionSourceEntity{}); err != nil {
+		t.Fatalf("Failed to migrate database: %v", err)
+	}
+
+	repo := NewModelRevisionRepo(db).(*modelRevisionRepoImpl)
+
+	// 准备 source 与 revision 数据
+	sourceID1 := types.NewUUID()
+	sourceModelID := "share-source-model"
+	source1 := &domain.ModelRevisionSourceEntity{
+		BaseModel:       types.BaseModel{ID: sourceID1},
+		SourceModelID:   &sourceModelID,
+		State:           types.RevisionSourceStateCompleted,
+		FileStoragePath: "path1",
+	}
+
+	sourceID2 := types.NewUUID()
+	source2 := &domain.ModelRevisionSourceEntity{
+		BaseModel:       types.BaseModel{ID: sourceID2},
+		State:           types.RevisionSourceStateCompleted,
+		FileStoragePath: "path2",
+	}
+
+	// revision1: SHARE，依赖 source_model_id
+	revID1 := types.NewUUID()
+	modelID1 := types.NewUUID()
+	model1 := &domain.ModelEntity{
+		BaseModel: types.BaseModel{ID: modelID1},
+		Name:      "model1",
+		Type:      "LLM",
+		Usage:     "GENERAL",
+		Language:  "EN",
+		CreatorID: 1,
+		OwnerType: int32(types.OwnerTypeUser),
+		Readme:    "readme",
+	}
+	revision1 := &domain.ModelRevisionEntity{
+		BaseModel:    types.BaseModel{ID: revID1},
+		Name:         "share-rev-source",
+		ModelID:      modelID1,
+		State:        string(types.RevisionStateAvailable),
+		ImportMethod: string(types.ImportMethodShare),
+		SourceID:     &sourceID1,
+		Readme:       "readme",
+	}
+
+	// revision2: SHARE，source_model_id 为空，使用 upload_model_id
+	revID2 := types.NewUUID()
+	modelID2 := types.NewUUID()
+	model2 := &domain.ModelEntity{
+		BaseModel: types.BaseModel{ID: modelID2},
+		Name:      "model2",
+		Type:      "LLM",
+		Usage:     "GENERAL",
+		Language:  "EN",
+		CreatorID: 1,
+		OwnerType: int32(types.OwnerTypeUser),
+		Readme:    "readme",
+	}
+	uploadModelID := "upload/model"
+	revision2 := &domain.ModelRevisionEntity{
+		BaseModel:     types.BaseModel{ID: revID2},
+		Name:          "share-rev-upload",
+		ModelID:       modelID2,
+		State:         string(types.RevisionStateAvailable),
+		ImportMethod:  string(types.ImportMethodShare),
+		SourceID:      &sourceID2,
+		UploadModelID: &uploadModelID,
+		Readme:        "readme",
+	}
+
+	// 先创建 source，再创建 model，再创建 revision，满足外键约束
+	if err := db.Create(source1).Error; err != nil {
+		t.Fatalf("failed to create source1: %v", err)
+	}
+	if err := db.Create(source2).Error; err != nil {
+		t.Fatalf("failed to create source2: %v", err)
+	}
+	if err := db.Create(model1).Error; err != nil {
+		t.Fatalf("failed to create model1: %v", err)
+	}
+	if err := db.Create(model2).Error; err != nil {
+		t.Fatalf("failed to create model2: %v", err)
+	}
+	if err := db.Create(revision1).Error; err != nil {
+		t.Fatalf("failed to create revision1: %v", err)
+	}
+	if err := db.Create(revision2).Error; err != nil {
+		t.Fatalf("failed to create revision2: %v", err)
+	}
+
+	infos, err := repo.BatchPreCheckRevisionInfo(ctx, db, []string{revID1.String(), revID2.String()}, false)
+	if err != nil {
+		t.Fatalf("BatchPreCheckRevisionInfo returned error: %v", err)
+	}
+
+	if len(infos) != 2 {
+		t.Fatalf("expected 2 revision infos, got %d", len(infos))
+	}
+
+	revID1Bytes, _ := revID1.UUID().MarshalBinary()
+	revID2Bytes, _ := revID2.UUID().MarshalBinary()
+
+	// 校验 source_name 取值
+	for _, info := range infos {
+		switch {
+		case bytes.Equal([]byte(info.RevisionID), revID1Bytes):
+			if info.SourceName != sourceModelID {
+				t.Errorf("revision1 source_name expected %s, got %s", sourceModelID, info.SourceName)
+			}
+		case bytes.Equal([]byte(info.RevisionID), revID2Bytes):
+			if info.SourceName != uploadModelID {
+				t.Errorf("revision2 source_name expected %s, got %s", uploadModelID, info.SourceName)
+			}
+		default:
+			t.Errorf("unexpected revision id %s in result", info.RevisionID)
+		}
+	}
 }
