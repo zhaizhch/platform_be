@@ -216,24 +216,61 @@ func (t *Service) GetLoginCookie(user, passwd string) (string, error) {
 	}).String(), nil
 }
 
-// GetBucketUsageInfo 批量获取数据桶的使用信息
-func (t *Service) GetBucketUsageInfo(ctx context.Context) (*madmin.DataUsageInfo, error) {
-	if t.adminCli == nil {
-		var err error
-		adminOptions := &madmin.Options{Creds: credentials.NewStaticV4(t.root, t.passwd, "")}
-		if t.adminCli, err = madmin.NewWithOptions(t.apiEndpoint, adminOptions); err != nil {
-			zap.S().Errorf("madmin.NewWithOptions: [%s], %v", t.apiEndpoint, err)
-			return nil, err
-		}
-	}
+type bucketsResp struct {
+	Buckets []BucketInfo `json:"buckets"`
+}
 
-	usageInfo, err := t.adminCli.DataUsageInfo(ctx)
+// BucketInfo bucket info from console api
+type BucketInfo struct {
+	CreationDate time.Time `json:"creation_date"`
+	Name         string    `json:"name"`
+	Objects      uint64    `json:"objects"`
+	Size         uint64    `json:"size"`
+}
+
+// GetBucketUsageInfo 根据console的api/v1/buckets接口获取所有桶数据
+func (t *Service) GetBucketUsageInfo() (map[string]BucketInfo, error) {
+	cookieStr, err := t.GetLoginCookie(t.root, t.passwd)
 	if err != nil {
-		zap.S().Errorf("madmin.DataUsageInfo: [%s], %v", t.apiEndpoint, err)
 		return nil, err
 	}
 
-	return &usageInfo, err
+	bucketsURL := fmt.Sprintf("http://%s/api/v1/buckets", t.consoleEndpoint)
+	req, err := http.NewRequestWithContext(context.Background(), "GET", bucketsURL, bytes.NewBuffer(nil))
+	if err != nil {
+		zap.S().Errorf("get buckets warning: failed to create new request: %v", err)
+		return nil, err
+	}
+	req.Header.Set("cookie", cookieStr)
+
+	server := &http.Client{Transport: &http.Transport{}}
+	resp, err := server.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("http post to consoleLoginURL: [%s], %w", bucketsURL, err)
+	}
+	defer func() {
+		if err := resp.Body.Close(); err != nil {
+			zap.S().Errorf("warning: failed to close response body: %v", err)
+		}
+	}()
+
+	buf, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("parse response body: [%s], %w", bucketsURL, err)
+	}
+	zap.S().Info("buckets_list", string(buf))
+
+	var response bucketsResp
+	if err = json.Unmarshal(buf, &response); err != nil {
+		return nil, fmt.Errorf("parse response body: [%s], %w", bucketsURL, err)
+	}
+
+	bucket2Info := make(map[string]BucketInfo, len(response.Buckets))
+	for _, bucket := range response.Buckets {
+		bucket2Info[bucket.Name] = bucket
+	}
+
+	return bucket2Info, nil
 }
 
 // GetBucketUsageInfoByUserList 根据domain.UserRepo中bucketName逐个计算桶的已用大小和object count

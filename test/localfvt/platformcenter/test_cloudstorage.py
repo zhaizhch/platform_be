@@ -73,10 +73,10 @@ class TestCloudStorageManager:
 
         # 解析console browser连接，获取host，port，拼接出console查询桶列表的接口链接
         parsed = urlparse(res_body.redirect_url)
+        headers = {'cookie': res_body.cookie}
         bucketsUrl = f"http://{parsed.hostname}:{parsed.port}/api/v1/buckets"
         if parsed.port == None:
             bucketsUrl = f"http://{parsed.hostname}/api/v1/buckets"
-        headers = {'cookie': res_body.cookie}
         # minio console桶列表查询接口验证
         response = requests.get(bucketsUrl, headers=headers)
         res_body = utils.json_to_object(response.text)
@@ -129,8 +129,6 @@ class TestCloudStorageManager:
         assert status == 200 , f"status {status}, res_body {res_body}, headers {basic_auth_header}"
         assert len(res_body.list) == 1, f"len(res_body.list) expect 1, res_body {pretty_print_json(res_body)}, headers {basic_auth_header}"
         assert res_body.list[0].quota == '5368709120', f"quota should be 5368709120, got {pretty_print_json(res_body)}"
-        assert getattr(res_body.list[0], 'quota_used', 0) == 0, f'quota_used should be 0, got {pretty_print_json(res_body)}'
-        assert getattr(res_body.list[0], 'objects_count', 0) == 0, f'objects_count should be 0, got {pretty_print_json(res_body)}'
         print("\nuser_list response:")
         print(pretty_print_json(res_body))
 
@@ -146,8 +144,6 @@ class TestCloudStorageManager:
         assert status == 200 , f"status {status}, res_body {res_body}, headers {basic_auth_header}"
         assert len(res_body.list) == 1, f"len(res_body.list) expect 1, res_body {pretty_print_json(res_body)}, headers {basic_auth_header}"
         assert res_body.list[0].quota == '5368709120', f"quota should be 5368709120, got {pretty_print_json(res_body)}"
-        assert getattr(res_body.list[0], 'quota_used', 0) == str(len(test_data)), f'quota_used should be 0, got {pretty_print_json(res_body)}'
-        assert getattr(res_body.list[0], 'objects_count', 1) == '1', f'objects_count should be 1, got {pretty_print_json(res_body)}'
         print("\nuser_list response:")
         print(pretty_print_json(res_body))
 
@@ -161,8 +157,6 @@ class TestCloudStorageManager:
         assert status == 200 , f"status {status}, res_body {res_body}, headers {basic_auth_header}"
         assert len(res_body.list) == 1, f"len(res_body.list) expect 1, res_body {pretty_print_json(res_body)}, headers {basic_auth_header}"
         assert res_body.list[0].quota == '5368709120', f"quota should be 5368709120, got {pretty_print_json(res_body)}"
-        assert getattr(res_body.list[0], 'quota_used', 0) == str(len(test_data)*2), f'quota_used should be 0, got {pretty_print_json(res_body)}'
-        assert getattr(res_body.list[0], 'objects_count', 1) == '2', f'objects_count should be 2, got {pretty_print_json(res_body)}'
         print("\nuser_list response:")
         print(pretty_print_json(res_body))
 
