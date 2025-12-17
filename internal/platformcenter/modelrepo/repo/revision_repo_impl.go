@@ -507,6 +507,16 @@ func (r *modelRevisionRepoImpl) BatchPreCheckRevisionInfo(
 		return []*domain.ModelRevisionInfo{}, nil
 	}
 
+	// 将字符串ID转换为UUID，确保查询类型与数据库一致
+	revisionUUIDs := make([]types.UUID, 0, len(revisionIDs))
+	for _, idStr := range revisionIDs {
+		uuidVal, err := types.ParseUUID(idStr)
+		if err != nil {
+			return nil, fmt.Errorf("invalid revision id format: %s, error: %w", idStr, err)
+		}
+		revisionUUIDs = append(revisionUUIDs, uuidVal)
+	}
+
 	// 构建基础查询SQL
 	var selectFields string
 	if includeModel {
@@ -520,6 +530,7 @@ func (r *modelRevisionRepoImpl) BatchPreCheckRevisionInfo(
 				WHEN mr.import_method = 'DOWNLOAD' THEN mrs.source_model_id
 				WHEN mr.import_method = 'MANUAL_UPLOAD' THEN mr.upload_model_id
 				WHEN mr.import_method = 'SAVE_AS' THEN COALESCE(mrs.source_model_id, mr.upload_model_id)
+				WHEN mr.import_method = 'SHARE' THEN COALESCE(mrs.source_model_id, mr.upload_model_id)
 				ELSE NULL
 			END as source_name,
 			m.type as model_type,
@@ -538,6 +549,7 @@ func (r *modelRevisionRepoImpl) BatchPreCheckRevisionInfo(
 				WHEN mr.import_method = 'DOWNLOAD' THEN mrs.source_model_id
 				WHEN mr.import_method = 'MANUAL_UPLOAD' THEN mr.upload_model_id
 				WHEN mr.import_method = 'SAVE_AS' THEN COALESCE(mrs.source_model_id, mr.upload_model_id)
+				WHEN mr.import_method = 'SHARE' THEN COALESCE(mrs.source_model_id, mr.upload_model_id)
 				ELSE NULL
 			END as source_name
 		`
@@ -554,7 +566,7 @@ func (r *modelRevisionRepoImpl) BatchPreCheckRevisionInfo(
 	}
 
 	// 过滤条件：只查询未删除的 revision
-	query = query.Where("mr.id IN ? AND mr.deleted_at IS NULL", revisionIDs)
+	query = query.Where("mr.id IN ? AND mr.deleted_at IS NULL", revisionUUIDs)
 
 	// 执行查询
 	var revisionInfos []*domain.ModelRevisionInfo
