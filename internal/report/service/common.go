@@ -7,12 +7,12 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
+	"gitlab.bjuci.io/platform-be/internal/common/db"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
 	pmapi "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
-	"gitlab.bjuci.io/platform-be/internal/report/db"
-	"gitlab.bjuci.io/platform-be/internal/report/helper"
 	"gitlab.bjuci.io/platform-be/internal/report/model"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
@@ -39,7 +39,7 @@ func prometheusAuthorized(header *pb.Header) (bool, error) {
 
 func authorize(header *pb.Header, orgUnit *pmapi.OrgUnit, permissions ...api.PlatformPermission) (bool, error) {
 	userID := header.GetUser().GetId()
-	ids := helper.Map(permissions, func(i int) int64 { return api.PermissionIDMap[permissions[i]] })
+	ids := util.Map(permissions, func(i int) int64 { return api.PermissionIDMap[permissions[i]] })
 	items := []internalapi.VerifyPermissionItem{{OrgUnit: *orgUnit, PermissionIDs: ids}}
 	mode := header.GetContext().GetInManagementMode()
 	ok, _, err := internalapi.VerifyPermissions(db.Primary(), userID, items, mode, false)
@@ -49,8 +49,8 @@ func authorize(header *pb.Header, orgUnit *pmapi.OrgUnit, permissions ...api.Pla
 	return ok, nil
 }
 
-func params(message proto.Message, only ...string) helper.M {
-	m := helper.M{}
+func params(message proto.Message, only ...string) util.M {
+	m := util.M{}
 	bytes, err := protojson.MarshalOptions{UseProtoNames: true}.Marshal(message)
 	if err == nil {
 		err = json.Unmarshal(bytes, &m)

@@ -8,9 +8,9 @@ import (
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
+	"gitlab.bjuci.io/platform-be/internal/common/db"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
-	"gitlab.bjuci.io/platform-be/internal/report/db"
-	"gitlab.bjuci.io/platform-be/internal/report/helper"
+	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/report/model"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/report/usages"
 
@@ -24,7 +24,7 @@ func (*ReportService) UsagesLatest(_ context.Context, req *pb.Latest_Request) (*
 	}
 	only := []string{"scope_id", "machine_id", "priority_id"}
 	now, _ := model.Usages().Where(params(req, only...)).Order("created_at DESC").Pick1("created_at").(time.Time)
-	sums := helper.Map(factCols, func(i int) string { return "sum(" + factCols[i] + ") " + factCols[i] })
+	sums := util.Map(factCols, func(i int) string { return "sum(" + factCols[i] + ") " + factCols[i] })
 	usage, err := model.Usages().Wherekv("created_at", now).Where(params(req, only...)).Select(sums).Finds()
 	if err != nil {
 		return nil, errors.NewRPCError(codes.DBConnectionFailed, err.Error())
@@ -60,10 +60,10 @@ func (*ReportService) UsagesHistory(_ context.Context, req *pb.History_Request) 
 		req.To = timestamppb.New(time.Now())
 	}
 	if req.Interval == nil || *req.Interval <= 0 {
-		req.Interval = helper.Ptr(int32(5 * 60))
+		req.Interval = util.Ptr(int32(5 * 60))
 	}
 	if req.Query == nil {
-		req.Query = helper.Ptr("")
+		req.Query = util.Ptr("")
 	}
 	only := []string{"scope_id", "machine_id", "priority_id"}
 	relation := model.Usages().Where(params(req, only...)).Between(req.From, req.To)

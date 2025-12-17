@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"gitlab.bjuci.io/platform-be/internal/report/helper"
+	"gitlab.bjuci.io/platform-be/internal/common/util"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 	"gorm.io/gorm"
@@ -45,7 +45,7 @@ func (relation *Relation[T]) Where(conditions ...any) *Relation[T] {
 
 // Wherekv filters the relation with the key and value.
 func (relation *Relation[T]) Wherekv(kv ...any) *Relation[T] {
-	m := helper.M{}
+	m := util.M{}
 	for i := 0; i < len(kv); i += 2 {
 		m[kv[i].(string)] = kv[i+1]
 	}
@@ -54,13 +54,13 @@ func (relation *Relation[T]) Wherekv(kv ...any) *Relation[T] {
 
 // Match filters the relation with cols containing the q string.
 func (relation *Relation[T]) Match(q any, cols ...string) *Relation[T] {
-	s := strings.TrimSpace(helper.Val[string](q))
+	s := strings.TrimSpace(util.Val[string](q))
 	if s != "" {
 		if len(cols) == 0 {
 			cols = append(cols, relation.Col("name"))
 		}
 		for i := range cols {
-			relation.db.Where(cols[i]+" ILIKE ?", "%"+regexp.MustCompile(`(%_)`).ReplaceAllString(s, "\\\\\\0")+"%")
+			relation.db.Where(cols[i]+" ILIKE ?", "%"+regexp.MustCompile(`([\\%_])`).ReplaceAllString(s, "\\$0")+"%")
 		}
 	}
 	return relation
@@ -89,11 +89,11 @@ func (relation *Relation[T]) Between(from any, to any, col ...string) *Relation[
 	if len(col) == 0 {
 		col = append(col, relation.Col("created_at"))
 	}
-	if !helper.Nil(from) {
+	if !util.Nil(from) {
 		sqls = append(sqls, col[0]+" >= ?")
 		conditions = append(conditions, format(from))
 	}
-	if !helper.Nil(to) {
+	if !util.Nil(to) {
 		sqls = append(sqls, col[0]+" < ?")
 		conditions = append(conditions, format(to))
 	}
@@ -172,7 +172,7 @@ func (relation *Relation[T]) FindInBatches(fn func(slice []T)) *Relation[T] {
 }
 
 // MapInBatches finds records in batches as slice of maps from the relation. [DEPRECATED]
-func (relation *Relation[T]) MapInBatches(fn func(ms []helper.M)) *Relation[T] {
+func (relation *Relation[T]) MapInBatches(fn func(ms []util.M)) *Relation[T] {
 	for offset := 0; offset < int(relation.Count()); offset += BATCHSIZE {
 		fn(relation.Order("id").Offset(offset).Limit(BATCHSIZE).Give())
 	}
@@ -213,14 +213,14 @@ func (relation *Relation[T]) Takes(args ...any) ([]T, error) {
 }
 
 // Give finds records as slice of maps from the relation.
-func (relation *Relation[T]) Give(args ...any) []helper.M {
+func (relation *Relation[T]) Give(args ...any) []util.M {
 	result, _ := relation.Gives(args...)
 	return result
 }
 
 // Gives behaves like Give with an additional error if occurred.
-func (relation *Relation[T]) Gives(args ...any) ([]helper.M, error) {
-	return take[[]helper.M](relation, args...)
+func (relation *Relation[T]) Gives(args ...any) ([]util.M, error) {
+	return take[[]util.M](relation, args...)
 }
 
 // Pluck finds records as slice of rows of query values from the relation.
@@ -230,9 +230,9 @@ func (relation *Relation[T]) Pluck(queries ...any) [][]any {
 	columns, _ := rows.Columns()
 	matrix := [][]any{}
 	for rows.Next() {
-		m := helper.M{}
+		m := util.M{}
 		if err := relation.db.ScanRows(rows, &m); err == nil {
-			matrix = append(matrix, helper.Map(columns, func(i int) any { return m[columns[i]] }))
+			matrix = append(matrix, util.Map(columns, func(i int) any { return m[columns[i]] }))
 		}
 	}
 	return matrix
@@ -241,7 +241,7 @@ func (relation *Relation[T]) Pluck(queries ...any) [][]any {
 // Pluck1 finds records as slice of query values from the relation.
 func (relation *Relation[T]) Pluck1(query any) []any {
 	slice := relation.Pluck(query)
-	return helper.Map(slice, func(i int) any { return slice[i][0] })
+	return util.Map(slice, func(i int) any { return slice[i][0] })
 }
 
 // Pick finds record as slice of query values from the relation.
@@ -261,7 +261,7 @@ func (relation *Relation[T]) Pick1(query any) any {
 // Pick1Or finds record as a value with a default value returned by the function from the relation.
 func (relation *Relation[T]) Pick1Or(query any, fallback any) any {
 	if a := relation.Pick(query); len(a) > 0 {
-		return helper.Ternary(a[0] == nil, fallback, a[0])
+		return util.Ternary(a[0] == nil, fallback, a[0])
 	}
 	return fallback
 }
@@ -300,7 +300,7 @@ func take[R any, T any](relation *Relation[T], args ...any) (R, error) {
 	}
 	if len(args) > 0 {
 		limit := intVal(args[0], TAKELIMIT)
-		relation.Limit(helper.Ternary(limit > TAKELIMIT, TAKELIMIT, limit))
+		relation.Limit(util.Ternary(limit > TAKELIMIT, TAKELIMIT, limit))
 	} else if _, limited := relation.db.Statement.Clauses[clause.Limit{}.Name()]; !limited {
 		relation.Limit(TAKELIMIT)
 	}

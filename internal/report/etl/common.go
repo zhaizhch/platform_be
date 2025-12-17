@@ -5,11 +5,11 @@ import (
 	"database/sql/driver"
 	"encoding/json"
 
+	"gitlab.bjuci.io/platform-be/internal/common/db"
+	"gitlab.bjuci.io/platform-be/internal/common/util"
 	model2 "gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/domain"
 	model1 "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
 	model3 "gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
-	"gitlab.bjuci.io/platform-be/internal/report/db"
-	"gitlab.bjuci.io/platform-be/internal/report/helper"
 	"gitlab.bjuci.io/platform-be/internal/report/model"
 
 	"github.com/google/uuid"
@@ -23,11 +23,11 @@ func All() {
 	Usage()
 }
 
-func upsertAll[T any](ms []helper.M, fn func(m helper.M) *T) {
-	codes := helper.Map(ms, func(i int) string { return ms[i]["id"].(string) })
-	codeIDs := helper.Mapify[int32](db.From[T](db.Report()).Wherekv("code", codes).Pluck("code", "id"))
+func upsertAll[T any](ms []util.M, fn func(m util.M) *T) {
+	codes := util.Map(ms, func(i int) string { return ms[i]["id"].(string) })
+	codeIDs := util.Mapify[int32](db.From[T](db.Report()).Wherekv("code", codes).Pluck("code", "id"))
 	maxID := db.From[T](db.Report()).Pick1Or("MAX(id)", int32(0)).(int32)
-	records := helper.Map(ms, func(i int) *T {
+	records := util.Map(ms, func(i int) *T {
 		id, ok := codeIDs[ms[i]["id"].(string)]
 		if !ok {
 			maxID++
@@ -44,10 +44,10 @@ func upsertAll[T any](ms []helper.M, fn func(m helper.M) *T) {
 	db.Report().Exec("SELECT setval(pg_get_serial_sequence(?, 'id'), ?)", db.From[T](db.Report()).Table, maxID)
 }
 
-func newBasedime(m helper.M) *model.Basedime {
+func newBasedime(m util.M) *model.Basedime {
 	return &model.Basedime{
 		ID:     m["id"].(int32),
-		Status: helper.Ternary(m["deleted_at"] == nil, model.ACTIVE, model.INACTIVE),
+		Status: util.Ternary(m["deleted_at"] == nil, model.ACTIVE, model.INACTIVE),
 		Code:   m["code"].(string),
 		Name:   m["name"].(string),
 	}
@@ -74,12 +74,12 @@ func (*_Job) TableName() string { return (&model2.Job{}).TableName() }
 
 func (job *_Job) machineCodes() []string {
 	items := job.JobQuotaRequestDetail.QuotaItems
-	return helper.Map(items, func(i int) string { return items[i].MachineModel })
+	return util.Map(items, func(i int) string { return items[i].MachineModel })
 }
 
 func (job *_Job) priorityCodes() []string {
 	items := job.JobQuotaRequestDetail.QuotaItems
-	return helper.Map(items, func(i int) string { return items[i].Priority })
+	return util.Map(items, func(i int) string { return items[i].Priority })
 }
 
 type _JobDetail struct {

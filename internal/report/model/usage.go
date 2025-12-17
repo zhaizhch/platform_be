@@ -1,6 +1,6 @@
 package model
 
-import "gitlab.bjuci.io/platform-be/internal/report/db"
+import "gitlab.bjuci.io/platform-be/internal/common/db"
 
 // Usage dimension.
 type Usage struct {

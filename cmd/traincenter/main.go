@@ -2,6 +2,8 @@
 package main
 
 import (
+	"path/filepath"
+
 	"gitlab.bjuci.io/platform-be/internal/common/client"
 	"gitlab.bjuci.io/platform-be/internal/common/components"
 	"gitlab.bjuci.io/platform-be/internal/common/config"
@@ -11,13 +13,12 @@ import (
 	batchsvc "gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/service"
 	trainsvc "gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/service"
 
-	"github.com/spf13/pflag"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 )
 
 // mergeConfigWithArgs 将配置文件中的配置与命令行参数合并
-func mergeConfigWithArgs(args *Arguments, cfg *config.Configuration) {
+func mergeConfigWithArgs(args *config.Arguments, cfg *config.Configuration) {
 	if cfg == nil {
 		return
 	}
@@ -39,9 +40,17 @@ func authFuncBuilder(comps components.PlatformComponents) (authn.AuthFunc, error
 }
 
 func main() {
-	args := NewServerOptions()
-	args.AddFlags(pflag.CommandLine)
-	pflag.Parse()
+	args := (&config.Arguments{
+		BindingHost:    "",
+		ServicePort:    23111,
+		MonitorPort:    23112,
+		GatewayPort:    23113,
+		ConfigPath:     filepath.Join("configs", "*", "*", "*.yaml"),
+		TemplatePath:   "template",
+		LogLevel:       0,
+		CenterEndpoint: "localhost:21111",
+		QMEndpoint:     "localhost:31111",
+	}).Parse()
 
 	authBuilder := authFuncBuilder
 	if args.DisableAuth {
@@ -91,7 +100,7 @@ func main() {
 	}
 
 	// 创建训练中心，
-	qmEndpoint := args.QuotaManagerEndpoint
+	qmEndpoint := args.QMEndpoint
 	trainService, err := trainsvc.NewTrainService(trainCenter.GetComponents(), qmEndpoint, platformConn, factory)
 	if err != nil {
 		zap.S().Panic("failed to create train manager service: %v", err)
@@ -112,7 +121,7 @@ func main() {
 		"gateway-port", args.GatewayPort,
 		"monitor-port", args.MonitorPort,
 		"center-endpoint", args.CenterEndpoint,
-		"qm-endpoint", args.QuotaManagerEndpoint,
+		"qm-endpoint", args.QMEndpoint,
 	).Info("starting train/batch-job center with arguments")
 
 	// 启动服务

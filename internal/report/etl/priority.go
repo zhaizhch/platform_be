@@ -1,8 +1,8 @@
 package etl
 
 import (
-	"gitlab.bjuci.io/platform-be/internal/report/db"
-	"gitlab.bjuci.io/platform-be/internal/report/helper"
+	"gitlab.bjuci.io/platform-be/internal/common/db"
+	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/report/model"
 )
 
@@ -12,5 +12,5 @@ func Priority() {
 	for i := range ms {
 		ms[i]["name"] = ms[i]["id"].(string)
 	}
-	upsertAll(ms, func(m helper.M) *model.Priority { return &model.Priority{Basedime: *newBasedime(m)} })
+	upsertAll(ms, func(m util.M) *model.Priority { return &model.Priority{Basedime: *newBasedime(m)} })
 }

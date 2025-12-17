@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"time"
 
+	"gitlab.bjuci.io/platform-be/internal/common/config"
+
 	"github.com/prometheus/client_golang/api"
 	v1 "github.com/prometheus/client_golang/api/prometheus/v1"
 	"github.com/prometheus/common/model"
@@ -46,7 +48,9 @@ func (rt *basicAuthRoundTripper) RoundTrip(req *http.Request) (*http.Response, e
 
 // NewPrometheusClient creates a new Prometheus client
 // If username and password are provided in config, Basic Auth will be used
-func NewPrometheusClient(config PrometheusClientConfig) *PrometheusClient {
+func NewPrometheusClient() *PrometheusClient {
+	config := readConfig()
+
 	// 创建带有 Basic Auth 的 HTTP Client（如果需要）
 	var roundTripper http.RoundTripper
 	if config.Username != "" || config.Password != "" {
@@ -112,4 +116,26 @@ func (c *PrometheusClient) Query(
 // GetEndpoint 获取 Prometheus 端点地址
 func (c *PrometheusClient) GetEndpoint() string {
 	return c.endpoint
+}
+
+// NewPrometheusAPI returns a new Prometheus API instance with an error if failed
+func NewPrometheusAPI() (v1.API, error) {
+	config := readConfig()
+	apiConfig := api.Config{Address: config.Endpoint}
+	if config.Username != "" || config.Password != "" { // Optional Basic authentication
+		apiConfig.RoundTripper = &basicAuthRoundTripper{
+			username: config.Username,
+			password: config.Password,
+			base:     http.DefaultTransport,
+		}
+	}
+	client, err := api.NewClient(apiConfig)
+	if err != nil {
+		return nil, err
+	}
+	return v1.NewAPI(client), nil
+}
+
+func readConfig() *PrometheusClientConfig {
+	return config.Read[PrometheusClientConfig]("prometheus/client.yaml", "prometheus_client")
 }

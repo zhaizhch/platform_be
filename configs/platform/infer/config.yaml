@@ -8,7 +8,6 @@ infercenter:
       cpu: "rt25.2-py3.12-infer"
   # 利用监控来对推理实例进行健康检查，如果job为空，则不进行健康检查
   prometheus:
-    endpoint: "http://new-kube-prometheus-stack9090.aipilot-system.svc:9090"
     job: ""
     pollingPeriod: 30s
   leaderElection:
