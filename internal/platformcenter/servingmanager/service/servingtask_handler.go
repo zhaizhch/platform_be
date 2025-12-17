@@ -800,7 +800,7 @@ func (s *Service) ReportScopedServingTaskByState(
 	ctx context.Context,
 	req *pb.ScopedInferenceResourceOpRequest,
 ) (*pb.ScopedResourceReportResponse, error) {
-	userID, _, _, traceID := types.GetHeaderInfo(req.Header)
+	userID, _, projectID, traceID := types.GetHeaderInfo(req.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
 
@@ -812,7 +812,10 @@ func (s *Service) ReportScopedServingTaskByState(
 	}
 
 	logger.Debugf("request to report serving task: %+v", param)
-	// 2，TODO: 鉴权
+	// 2，鉴权
+	if !projectID.IsEmpty() && s.client.CheckAuth(ctx, req.Header, "ViewTask", nil) != nil {
+		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "permission denied")
+	}
 
 	// 3，调用业务层进行统计
 	report, err := s.taskMgr.ReportScopedServingTasks(ctx, param)
