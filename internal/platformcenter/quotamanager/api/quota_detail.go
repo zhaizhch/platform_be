@@ -5,6 +5,8 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+
+	cmap "github.com/orcaman/concurrent-map/v2"
 )
 
 // ComputingQuotaDetail represents detailed information about computing quotas,
@@ -156,12 +158,22 @@ func PbQuotaItemToQuotaDetail(quotaItem *pbcommon.ComputingQuotaItem, priority s
 
 // PbQuotaItemsToQuotaDetails converts a slice of pbcommon.ComputingQuotaItem to a QuotaDetailList.
 func PbQuotaItemsToQuotaDetails(quotaItems []*pbcommon.ComputingQuotaItem, priority string) QuotaDetailList {
-	var quotaDetailList QuotaDetailList
+	quotaDetailListMap := cmap.New[*ComputingQuotaDetail]()
 	for _, quotaItem := range quotaItems {
 		quotaDetail := PbQuotaItemToQuotaDetail(quotaItem, priority)
-		quotaDetailList = append(quotaDetailList, quotaDetail)
+		machineModel := quotaItem.ComputingResourceSpec.MachineModel
+		if originalQuotaDetail, ok := quotaDetailListMap.Get(machineModel); ok {
+			quotaDetail.Add(originalQuotaDetail)
+		}
+		quotaDetailListMap.Set(machineModel, quotaDetail)
 	}
-	return quotaDetailList
+	return func() QuotaDetailList {
+		result := make(QuotaDetailList, 0, quotaDetailListMap.Count())
+		for _, v := range quotaDetailListMap.Items() {
+			result = append(result, v)
+		}
+		return result
+	}()
 }
 
 // QuotaDetailList is a slice of ComputingQuotaDetail, providing methods to convert

@@ -372,9 +372,8 @@ func (suite *QuotaDetailSuite) TestPbQuotaItemsToQuotaDetails() {
 		},
 	}
 	quotaDetailList := PbQuotaItemsToQuotaDetails(quotaItems, "high")
-	suite.Len(quotaDetailList, 2)
+	suite.Len(quotaDetailList, 1)
 	suite.Equal("A100", quotaDetailList[0].MachineModel)
-	suite.Equal("A100", quotaDetailList[1].MachineModel)
 }
 
 func (suite *QuotaDetailSuite) TestQuotaDetailList_ToPriorityComputingResourceMap() {
