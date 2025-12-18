@@ -2057,6 +2057,7 @@ class TestDatasetManager:
             f"验证工单存在成功: ticket_id={ticket_id}, status={ticket_res_body.status}"
         )
 
+    @pytest.mark.smoke
     @pytest.mark.regression
     def test_get_versions_by_status(
         self, ctx, platform_auth_headers, precreated_orgs_and_projects
@@ -2187,6 +2188,7 @@ class TestDatasetManager:
             f"{len(manual_version_ids)} manual versions"
         )
 
+    @pytest.mark.smoke
     @pytest.mark.regression
     def test_batch_get_dataset_version_info(
         self, ctx, platform_auth_headers, precreated_orgs_and_projects
@@ -2288,6 +2290,31 @@ class TestDatasetManager:
             f"BatchGetDatasetVersionInfo test passed: retrieved {len(batch_get_response.items)} dataset version infos"
         )
 
+        dataset_version_pairs2 = []
+        dataset_id = "d4e5f6a7-b8c9-4012-d3e4-f5a6b7c8d9e1"
+        version_id = "f19972d9-594a-44bd-987b-fe2fe8ac61b8"
+        dataset_version_pairs2.append(
+            dataset_message_pb2.DatasetVersionPair(
+                dataset_id=dataset_id, version_id=version_id
+            )
+        )
+        print(f"Created dataset {i}: {dataset_id}, version: {version_id}")
+
+        # Test BatchGetDatasetVersionInfo API
+        batch_get_request2 = dataset_message_pb2.BatchGetDatasetVersionInfoRequest(
+            header=header_pb2.Header(
+                token=service_token,
+            ),
+            items=dataset_version_pairs2,
+        )
+
+        batch_get_response = client.BatchGetDatasetVersionInfo(batch_get_request2)
+        # Verify response structure
+        assert hasattr(batch_get_response, "items")
+        assert len(batch_get_response.items) == 1
+
+    @pytest.mark.smoke
+    @pytest.mark.regression
     def test_dataset_version_complete_quota_unavailable(
         self, ctx, platform_auth_headers
     ):
