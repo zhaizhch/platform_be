@@ -22,6 +22,8 @@ type DatasetFilter struct {
 
 	OwnerID int64
 
+	Statuses []types.DatasetState // 状态过滤，默认包含Available和Unavailable
+
 	ListTypeFilter ListTypeFilter // 区分工作台还是资产中心
 	TabTypeFilter  TabTypeFilter  // 区分查看共享tab还是个人tab
 }

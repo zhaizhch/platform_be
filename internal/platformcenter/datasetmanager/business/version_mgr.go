@@ -870,7 +870,12 @@ func (vm *versionManager) ListVersions(
 	}
 
 	// 调用仓库层获取版本列表
-	versions, total, err := vm.versionRepo.GetByDatasetID(ctx, vm.db, datasetID, paging)
+	versions, total, err := vm.versionRepo.GetByDatasetID(
+		ctx,
+		vm.db,
+		datasetID,
+		paging,
+	)
 	if err != nil {
 		return nil, 0, NewErrInternal(fmt.Errorf("failed to list versions: %w", err))
 	}
@@ -1023,6 +1028,7 @@ func (vm *versionManager) updateVersionAndDatasetToAvailableWithTx(
 
 	// Update dataset to available status
 	dataset.AvailableAt = &availableAt
+	dataset.Status = types.DatasetStateAvailable
 	if err := vm.datasetRepo.Update(ctx, tx, dataset); err != nil {
 		return NewErrInternal(fmt.Errorf("failed to update dataset %s to available status: %w",
 			version.DatasetID.String(), err))
@@ -1883,6 +1889,7 @@ func (vm *versionManager) updateToAvailableState(
 		// Update dataset and version to available state
 		availableAt := time.Now()
 		newDataset.AvailableAt = &availableAt
+		newDataset.Status = types.DatasetStateAvailable
 		newVersion.AvailableAt = &availableAt
 		newVersion.Status = types.DatasetVersionStateAvailable
 
@@ -2728,6 +2735,21 @@ func (vm *versionManager) CompleteSaveAsProcess(
 			return NewErrInternal(err)
 		}
 
+		// Select dataset and check if available_at is null, if so, set it to current time
+		dataset, err := vm.datasetRepo.GetByID(ctx, tx, version.DatasetID)
+		if err != nil {
+			return NewErrInternal(fmt.Errorf("failed to get dataset: %w", err))
+		}
+
+		if dataset.AvailableAt == nil {
+			now := time.Now()
+			dataset.AvailableAt = &now
+			dataset.Status = types.DatasetStateAvailable
+			if err := vm.datasetRepo.Update(ctx, tx, dataset); err != nil {
+				return NewErrInternal(fmt.Errorf("failed to update dataset to available: %w", err))
+			}
+		}
+
 		return nil
 	})
 	if err != nil {
@@ -2753,6 +2775,7 @@ func (vm *versionManager) updateDatasetAvailabilityInTx(
 	if dataset.AvailableAt == nil {
 		now := time.Now()
 		dataset.AvailableAt = &now
+		dataset.Status = types.DatasetStateAvailable
 		if err := vm.datasetRepo.Update(ctx, tx, dataset); err != nil {
 			return NewErrInternal(fmt.Errorf("failed to update dataset to available: %w", err))
 		}
@@ -3423,8 +3446,9 @@ func (vm *versionManager) checkAndUpdateDatasetStatus(
 	if count == 0 {
 		logger.Infof("No available versions left for dataset %s, marking as unavailable", datasetID.String())
 		// No available versions left, mark dataset as unavailable
-		if err := vm.datasetRepo.UpdateAvailableAtToNull(ctx, tx, datasetID); err != nil {
-			logger.Errorf("Failed to update dataset status: %v", err)
+		status := types.DatasetStateDeleting
+		if err := vm.datasetRepo.UpdateStatusAndAvailability(ctx, tx, datasetID, &status, nil, true); err != nil {
+			logger.Errorf("Failed to update dataset status to unavailable: %v", err)
 			return err
 		}
 	}

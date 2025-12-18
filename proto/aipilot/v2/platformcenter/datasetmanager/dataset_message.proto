@@ -23,12 +23,12 @@ enum ImportMethod {
 }
 
 
-// 可用性筛选
-enum AvailabilityFilter {
-  AVAILABILITY_FILTER_UNSPECIFIED = 0; // 未指定
-  AVAILABLE   = 1; // 仅可用
-  UNAVAILABLE = 2; // 仅不可用
-  BOTH        = 3; // 可用 + 不可用
+// 数据集状态筛选
+enum DatasetState {
+  DATASET_STATE_UNSPECIFIED = 0; // 未指定
+  AVAILABLE   = 1; // 可用
+  UNAVAILABLE = 2; // 不可用
+  DELETING    = 3; // 删除中
 }
 
 // list类型筛选
@@ -96,7 +96,7 @@ message ListDatasetsRequest {
   string name = 11; // 数据集名称
   repeated DatasetCategory category = 12; // 数据集分类
   repeated DatasetFormat format = 13; // 数据集格式
-  AvailabilityFilter available = 14; // 可用性筛选：AVAILABLE/UNAVAILABLE/BOTH
+  repeated DatasetState status = 14; // 状态筛选
   repeated aipilot.v2.common.Ownership ownership = 15 [(validate.rules).repeated = {
     items: {enum: {defined_only: true, in: [1, 2, 3, 4]}},
     ignore_empty: true

@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS dataset (
     format VARCHAR (255) NOT NULL, -- 数据集格式 当category为LLM_FT时，format支持ALPACA_FT/SHAREGPT_FT/OPENAI_FT;当category为OTHERS时,format为OTHERS
     purpose VARCHAR (50) NOT NULL, -- 数据集用途 TRAINING_JOB/INFERENCE_SERVICE
     tags JSONB, -- 数据集标签，JSON格式存储
+    status VARCHAR (50) NOT NULL DEFAULT 'UNAVAILABLE', -- 数据集状态 Available/Unavailable/Deleting
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP, -- 创建时间
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP, -- 更新时间
     deleted_at TIMESTAMP WITH TIME ZONE DEFAULT NULL, -- 删除时间，软删除标记

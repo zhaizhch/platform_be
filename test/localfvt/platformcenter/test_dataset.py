@@ -172,7 +172,7 @@ class TestDatasetManager:
 
         # 查询可用数据集
         status, _, res_body = client.get(
-            f"/api/v2/datasets?list_type=2&tab_type=2&available=1", headers=headers
+            f"/api/v2/datasets?list_type=2&tab_type=2&status=AVAILABLE", headers=headers
         )
         assert status == 200
         dataList = res_body.dataset_items
@@ -182,7 +182,7 @@ class TestDatasetManager:
 
         # 查询不可用数据集
         status, _, res_body = client.get(
-            f"/api/v2/datasets?list_type=2&tab_type=2&available=2", headers=headers
+            f"/api/v2/datasets?list_type=2&tab_type=2&status=UNAVAILABLE", headers=headers
         )
         assert status == 200
         dataList = res_body.dataset_items
@@ -191,7 +191,7 @@ class TestDatasetManager:
 
         # 查询可用+不可用数据集
         status, _, res_body = client.get(
-            f"/api/v2/datasets?list_type=2&tab_type=2&available=3", headers=headers
+            f"/api/v2/datasets?list_type=2&tab_type=2&status=UNAVAILABLE&status=AVAILABLE", headers=headers
         )
         assert status == 200
         dataList = res_body.dataset_items
@@ -3191,3 +3191,63 @@ class TestDatasetManager:
         assert status == 200
         assert res_body.version_item.status == "VERSION_DELETING"
 
+        """测试Deleting状态的数据集和版本过滤"""
+        # 准备请求头
+        auth_headers = platform_auth_headers["testuser-7"]
+        headers = {
+            **auth_headers,
+            "Content-Type": "application/json",
+            "Organization-ID": ORG_ID,
+            "Project-ID": PROJECT_ID,
+        }
+
+        # 1. 创建数据集
+        create_dataset_request = {
+            "dataset": {
+                "name": "DeletingStatusTest",
+                "source_name": "test_source",
+                "category": "LLM_FT",
+                "format": "ALPACA_FT",
+                "purpose": "TRAINING",
+            },
+            "version": {
+                "name": "v1.0",
+                "import_method": "UPLOAD",
+                "size": 1024,
+            },
+        }
+        status, _, res_body = client.post(
+            "/api/v2/datasets", body=create_dataset_request, headers=headers
+        )
+        assert status == 200
+        dataset_id = res_body.id
+
+        # 2. 确认列表能查到
+        status, _, res_body = client.get(
+            f"/api/v2/datasets?list_type=2&tab_type=2", headers=headers
+        )
+        assert status == 200
+        found = False
+        if res_body.dataset_items:
+            for item in res_body.dataset_items:
+                if item.id == dataset_id:
+                    found = True
+                    break
+        assert found
+
+        # 3. 删除数据集
+        status, _, _ = client.delete(f"/api/v2/datasets/{dataset_id}", headers=headers)
+        assert status == 200
+
+        # 4. 确认列表查不到 (无论是DELETING还是已删除，都不应查到)
+        status, _, res_body = client.get(
+            f"/api/v2/datasets?list_type=2&tab_type=2", headers=headers
+        )
+        assert status == 200
+        found = False
+        if res_body.dataset_items:
+            for item in res_body.dataset_items:
+                if item.id == dataset_id:
+                    found = True
+                    break
+        assert not found

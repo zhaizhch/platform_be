@@ -2,6 +2,7 @@ package repo
 
 import (
 	"context"
+	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
@@ -66,11 +67,20 @@ type DatasetRepoInterface interface {
 		userID int64,
 	) ([]*api.Dataset, error)
 
-	// UpdateAvailableAtToNull 更新数据集AvailableAt为NULL
-	UpdateAvailableAtToNull(ctx context.Context, tx *gorm.DB, id types.UUID) error
+	// UpdateStatusAndAvailability 更新数据集状态和AvailableAt
+	// status: 如果不为nil，则更新状态
+	// availableAt: 如果updateAvailableAt为true，则更新available_at（nil表示设置为NULL）
+	UpdateStatusAndAvailability(
+		ctx context.Context,
+		tx *gorm.DB,
+		id types.UUID,
+		status *types.DatasetState,
+		availableAt *time.Time,
+		updateAvailableAt bool,
+	) error
 }
 
-// DatasetVersionRepoInterface 定义数据集版本数据访问接口
+// DatasetVersionRepoInterface 数据集版本仓库接口
 type DatasetVersionRepoInterface interface {
 	// Create 创建版本
 	Create(ctx context.Context, tx *gorm.DB, version *api.DatasetVersion) error
