@@ -311,6 +311,10 @@ func setHeaderInfo(entity *api.Dataset, request *pb.CreateDatasetRequest) error 
 
 // convertDatasetResultToProto converts a DatasetDetailResult to a protobuf Dataset response
 func convertDatasetResultToProto(result *business.DatasetDetailResult, includeVersions bool) (*pb.Dataset, error) {
+	tags := make(map[string]string)
+	if len(result.Dataset.Tags) > 0 {
+		_ = json.Unmarshal(result.Dataset.Tags, &tags)
+	}
 	response := &pb.Dataset{
 		DatasetItem: &pb.DatasetListItem{
 			Id:             result.Dataset.ID.String(),
@@ -325,6 +329,7 @@ func convertDatasetResultToProto(result *business.DatasetDetailResult, includeVe
 			Format:         convertDatasetFormatToProto(result.Dataset.Format),
 			Purpose:        convertPurposeToProto(result.Dataset.Purpose),
 			SourceName:     result.Dataset.SourceName,
+			Tags:           tags,
 		},
 	}
 

@@ -1175,6 +1175,7 @@ class TestDatasetManager:
             "description": "Dataset shared to project",
             "version_name": "sharedv1.0",
             "version_description": "Shared version description",
+            "tags": {"shared_by": "testuser-8", "purpose": "collaboration"},
         }
 
         share_project_status, _, share_project_res_body = client.post(
@@ -1197,6 +1198,16 @@ class TestDatasetManager:
         assert get_shared_version_status == 200
         assert get_shared_version_res_body.version_item.total_size_bytes is not None
         print(f"验证分享成功的版本详情成功: {get_shared_version_res_body}")
+
+        get_shared_dataset_status, _, get_shared_dataset_res_body = client.get(
+            f"/api/v2/datasets/{shared_dataset_id}",
+            headers=headers,
+        )
+        assert get_shared_dataset_status == 200
+        print(f"验证分享成功的数据集详情成功: {get_shared_dataset_res_body}")
+        assert get_shared_dataset_res_body.dataset_item.tags is not None
+        assert get_shared_dataset_res_body.dataset_item.tags.shared_by == "testuser-8"
+        assert get_shared_dataset_res_body.dataset_item.tags.purpose == "collaboration"
 
         # 测试成功跨组织分享数据到项目范围
         organizationID = "a1b2c3d4-e5f6-4890-abcd-ef1234567890"
