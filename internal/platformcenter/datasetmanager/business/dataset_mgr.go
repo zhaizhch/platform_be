@@ -30,6 +30,7 @@ import (
 	pbjob "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
 	qmpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
+	"github.com/samber/lo"
 	"gorm.io/gorm"
 )
 
@@ -1333,6 +1334,20 @@ func (dm *datasetManager) updateDatasetListParams(
 	params.VisibilityFilter.Organizations = updatedVisibleOrgs
 	params.VisibilityFilter.Projects = updatedVisibleProjects
 
+	// Print final params before returning
+	logger := trace.GetLogger(ctx)
+	logger.Infof(
+		"Final dataset list params: ScopeType=%v, OwnerID=%d, OrganizationID=%s, ProjectID=%s, "+
+			"VisibleOrgs=%v, VisibleProjects=%v, Statuses=%v",
+		params.ScopeType,
+		params.OwnerID,
+		params.OrganizationID.String(),
+		params.ProjectID.String(),
+		params.VisibilityFilter.Organizations,
+		params.VisibilityFilter.Projects,
+		params.Statuses,
+	)
+
 	return params, nil
 }
 
@@ -1353,7 +1368,7 @@ func (dm *datasetManager) updateDatasetParamsWithHeader(
 
 	// Log function entry and parameters
 	logger := trace.GetLogger(ctx)
-	logger.Debugf(
+	logger.Infof(
 		"updateDatasetParamsWithHeader called with: scopeType=%v, userID=%d, mgmtMode=%t, "+
 			"projectID=%s, organizationID=%s",
 		scopeType,
@@ -1372,7 +1387,7 @@ func (dm *datasetManager) updateDatasetParamsWithHeader(
 		return dm.handleProjectScope(ctx, userID, mgmtMode, projectID)
 	default:
 		// For unsupported scope types, return empty params
-		logger.Debugf("Unsupported scope type: %v, returning empty params", scopeType)
+		logger.Infof("Unsupported scope type: %v, returning empty params", scopeType)
 		return updatedVisibleOrgs, updatedVisibleProjects, nil
 	}
 }
@@ -1462,13 +1477,25 @@ func (dm *datasetManager) handleOrganizationScope(
 	}
 	logger.Debugf("Found visible projects for user %d: %v", userID, visibleProjects)
 
-	// Filter projects to only include those in the specified organizations
-	filteredProjects := make([]types.UUID, 0)
-	for _, project := range visibleProjects {
-		filteredProjects = append(filteredProjects, project)
+	// Get projects in the organization and compute intersection with user's visible projects
+	if !organizationID.IsEmpty() {
+		// Get all projects in the specified organization
+		orgProjectIDs, err := auth.GetProjectIDsByOrganization(ctx, dm.db, organizationID)
+		if err != nil {
+			logger.Errorf("Failed to get projects in organization %s: %v", organizationID.String(), err)
+			return nil, nil, fmt.Errorf("failed to get projects in organization: %w", err)
+		}
+		logger.Debugf("Found %d projects in organization %s", len(orgProjectIDs), organizationID.String())
+
+		// Compute intersection: projects that are both in the organization and visible to the user
+		filteredProjects := lo.Intersect(visibleProjects, orgProjectIDs)
+		updatedVisibleProjects = append(updatedVisibleProjects, filteredProjects...)
+		logger.Debugf("Added %d filtered projects (intersection) to visible projects", len(filteredProjects))
+	} else {
+		// No specific organization, use all visible projects
+		updatedVisibleProjects = append(updatedVisibleProjects, visibleProjects...)
+		logger.Debugf("Added %d visible projects (no organization filter)", len(visibleProjects))
 	}
-	updatedVisibleProjects = append(updatedVisibleProjects, filteredProjects...)
-	logger.Debugf("Added %d filtered projects to visible projects", len(filteredProjects))
 
 	return updatedVisibleOrgs, updatedVisibleProjects, nil
 }
@@ -1661,6 +1688,9 @@ func (dm *datasetManager) filterOwnershipsByScope(
 			// User-owned datasets can exist in any of the visible orgs/projects
 			visOrgs = append(visOrgs, filter.VisibilityFilter.Organizations...)
 			visProjs = append(visProjs, filter.VisibilityFilter.Projects...)
+		default:
+			visOrgs = []types.UUID{}
+			visProjs = []types.UUID{}
 		}
 	}
 	filter.VisibilityFilter.Organizations = visOrgs

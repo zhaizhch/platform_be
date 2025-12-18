@@ -117,6 +117,8 @@ type DatasetCountParams struct {
 	VisibleProjects []types.UUID
 
 	OwnerID int64
+
+	Statuses []types.DatasetState // 状态过滤，默认包含Available和Unavailable
 }
 
 // FileInfo 文件信息
