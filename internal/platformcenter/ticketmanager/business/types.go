@@ -8,11 +8,13 @@ import (
 // BizTicketListItem represents a ticket list item in business layer with additional information
 type BizTicketListItem struct {
 	api.Ticket
-	AdminOperatorName string
-	CreatorName       string
-	ProjectName       string
-	OrganizationName  string
-	Duration          *int64
+	AdminOperatorName  string
+	CreatorName        string
+	ProjectName        string
+	OrganizationName   string
+	ProjectStatus      string
+	OrganizationStatus string
+	Duration           *int64
 }
 
 // BizTicketDetail 工单详情业务层数据结构
@@ -24,6 +26,8 @@ type BizTicketDetail struct {
 	CreatorEmail       string
 	ProjectName        string
 	OrganizationName   string
+	ProjectStatus      string
+	OrganizationStatus string
 	ActivityLogs       []*BizActivityLog
 }
 

@@ -2449,7 +2449,15 @@ func (vm *versionManager) getDirectorySize(
 	)
 	if err != nil {
 		log.Errorf("Failed to get directory size: %v", err)
-		return nil, NewErrInternal(fmt.Errorf("failed to get directory size: %w", err))
+		return nil, NewErrValidation(
+			"storagePath",
+			fmt.Sprintf("directory does not exist or is not accessible: %v", err),
+		)
+	}
+
+	if dirSizeResp.TotalSize == 0 {
+		log.Warnf("Directory size is 0 bytes for path: %s", storagePath)
+		return nil, NewErrValidation("storagePath", "directory is empty (size is 0 bytes)")
 	}
 
 	log.Infof("Directory size obtained: %d bytes, %d files", dirSizeResp.TotalSize, dirSizeResp.FileCount)

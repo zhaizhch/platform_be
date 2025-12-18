@@ -16,6 +16,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	modelinternalapi "gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/internalapi"
+	projectAPI "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/business"
 	dmclient "gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/infra/dmclient"
@@ -250,7 +251,7 @@ func (s *TicketManagerService) GetTicketByID(
 	}
 
 	// Step 5: Convert business objects to protobuf format
-	protoResponse, err := s.convertBizTicketDetailToProto(bizTicketDetail, datasetName, versionName, modelDetails)
+	protoResponse, err := s.convertBizTicketDetailToProto(ctx, bizTicketDetail, datasetName, versionName, modelDetails)
 	if err != nil {
 		traceLogger.Errorf("Failed to convert ticket detail to proto: %v", err)
 		return nil, commonerrors.NewRPCErrorf(codes.UnknownInternalError, "failed to convert ticket detail: %v", err)
@@ -261,6 +262,8 @@ func (s *TicketManagerService) GetTicketByID(
 }
 
 // UpdateTicket updates a ticket with the provided information
+//
+//nolint:gocyclo // logic is clear, do not optimize complexity
 func (s *TicketManagerService) UpdateTicket(
 	ctx context.Context,
 	request *pb.UpdateTicketRequest,
@@ -283,6 +286,13 @@ func (s *TicketManagerService) UpdateTicket(
 	// Step 2: parse ticket ID
 	ticketID := types.MustParseUUID(request.TicketId)
 
+	// Step 3: Check if project and organization are active
+	if !projectID.IsEmpty() {
+		if err := s.checkProjectAndOrgActive(ctx, projectID); err != nil {
+			return nil, err
+		}
+	}
+
 	// Step 4: Determine if user is admin based on management mode
 	isAdmin := false
 	if request.Header != nil && request.Header.Context != nil {
@@ -299,13 +309,13 @@ func (s *TicketManagerService) UpdateTicket(
 
 	if isAdmin {
 		// In management mode, check if user has PermissionProcessTicket
-		if err := iam.CheckTicketProcessPermission(ctx, s.db, userID, isAdmin, false); err != nil {
+		if err := iam.CheckTicketProcessPermission(ctx, s.db, userID, isAdmin, true); err != nil {
 			traceLogger.Errorf("Permission check failed for ticket processing: %v", err)
 			return nil, commonerrors.NewRPCErrorf(codes.PermissionDenied, "insufficient permissions to process tickets")
 		}
 	} else {
 		// In normal mode, check if user has PermissionViewProjectMeta
-		if err := iam.CheckProjectViewPermission(ctx, s.db, userID, projectID, isAdmin, false); err != nil {
+		if err := iam.CheckProjectViewPermission(ctx, s.db, userID, projectID, isAdmin, true); err != nil {
 			traceLogger.Errorf("Permission check failed for project view: %v", err)
 			return nil, commonerrors.NewRPCErrorf(codes.PermissionDenied, "insufficient permissions to view project")
 		}
@@ -401,7 +411,7 @@ func (s *TicketManagerService) ListTickets(
 	traceLogger.Infof("Successfully retrieved %d tickets out of %d total", len(ticketList), total)
 
 	// Step 4: Convert business objects to protobuf format
-	protoTickets := convertBizTicketsToProto(ticketList)
+	protoTickets := s.convertBizTicketsToProto(ticketList)
 	traceLogger.Debugf("Converted %d business tickets to proto format", len(protoTickets))
 
 	// Step 5: Build response with pagination information
@@ -793,4 +803,51 @@ func (s *TicketManagerService) fetchModelRevisionDetails(
 	}
 
 	return modelinternalapi.GetModelRevisionDetails(ctx, s.db, req)
+}
+
+// checkProjectAndOrgActive checks if the project and its parent organization are both active
+func (s *TicketManagerService) checkProjectAndOrgActive(
+	ctx context.Context,
+	projectID types.UUID,
+) error {
+	logger := trace.GetLogger(ctx)
+	orgUnits := []*projectAPI.OrgUnit{
+		{
+			Type: types.ProjectLevel,
+			ID:   projectID,
+		},
+	}
+
+	orgUnitMap, err := iam.GetOrgUnitNamesAndStatuses(ctx, s.db, orgUnits)
+	if err != nil {
+		logger.Errorf(
+			"Failed to get project and organization status for project %s: %v",
+			projectID.String(),
+			err,
+		)
+		return commonerrors.NewRPCErrorf(codes.PermissionDenied, "failed to verify project status")
+	}
+
+	projectInfo, exists := orgUnitMap[projectID.String()]
+	if !exists || projectInfo == nil {
+		logger.Errorf("Project %s not found", projectID.String())
+		return commonerrors.NewRPCErrorf(codes.PermissionDenied, "project not found")
+	}
+
+	if projectInfo.Status != platformapi.ACTIVE {
+		logger.Errorf("Project %s is not active, status: %s", projectID.String(), projectInfo.Status)
+		return commonerrors.NewRPCErrorf(codes.PermissionDenied, "project is not active")
+	}
+
+	if projectInfo.Parent != nil && projectInfo.Parent.Status != platformapi.ACTIVE {
+		logger.Errorf(
+			"Organization for project %s is not active, status: %s",
+			projectID.String(),
+			projectInfo.Parent.Status,
+		)
+		return commonerrors.NewRPCErrorf(codes.PermissionDenied, "organization is not active")
+	}
+
+	logger.Infof("Project %s and its organization are both active", projectID.String())
+	return nil
 }
