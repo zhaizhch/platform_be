@@ -599,3 +599,16 @@ func AddEnvByExtraMap(container *corev1.Container, extraMap map[string]string) {
 		}
 	}
 }
+
+// AddAllResource 计算资源
+func AddAllResource(resourceMap map[string]*pbcommon.ComputingQuotaItem) ([]*pbcommon.ComputingQuotaItem, error) {
+	if len(resourceMap) == 0 {
+		return nil, fmt.Errorf("resourceMap is nil")
+	}
+	resourceGroups := make([]*pbcommon.ComputingQuotaItem, 0, len(resourceMap))
+	for _, item := range resourceMap {
+		resourceGroups = append(resourceGroups, item)
+	}
+
+	return resourceGroups, nil
+}

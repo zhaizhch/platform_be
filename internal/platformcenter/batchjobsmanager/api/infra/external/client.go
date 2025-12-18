@@ -7,6 +7,7 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
+	"gitlab.bjuci.io/platform-be/internal/common/offlinejob/crd"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/entity"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/batchmanager"
@@ -80,9 +81,13 @@ func buildTrainingJobSpecAndMeta(req *pb.CreateBatchJobRequest,
 		Name:           trainEntity.JobName,
 	}
 
-	resourceGroups := make([]*pbcommon.ComputingQuotaItem, 0, len(req.GetResourceConfig()))
-	for _, item := range req.GetResourceConfig() {
-		resourceGroups = append(resourceGroups, item)
+	resourceGroups, err := crd.AddAllResource(req.GetResourceConfig())
+	if err != nil {
+		zap.S().Error("CreateTrainingJob",
+			zap.Error(err),
+			zap.Any("train_id", trainEntity.JobID),
+		)
+		return nil, nil
 	}
 
 	k8sObjects := &pbjob.WrappedK8SObject{
