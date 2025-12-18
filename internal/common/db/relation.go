@@ -15,7 +15,7 @@ import (
 
 // Relation for database executions.
 type Relation[T any] struct {
-	db    *gorm.DB
+	Db    *gorm.DB
 	Table string
 }
 
@@ -32,13 +32,13 @@ func From[T any](dbs ...*gorm.DB) *Relation[T] {
 	if err := statement.Parse(new(T)); err == nil {
 		table = statement.Table
 	}
-	return &Relation[T]{db: db.Model(new(T)), Table: table}
+	return &Relation[T]{Db: db.Model(new(T)), Table: table}
 }
 
 // Where filters the relation with conditions.
 func (relation *Relation[T]) Where(conditions ...any) *Relation[T] {
 	if len(conditions) > 0 {
-		relation.db.Where(conditions[0], conditions[1:]...)
+		relation.Db.Where(conditions[0], conditions[1:]...)
 	}
 	return relation
 }
@@ -60,7 +60,7 @@ func (relation *Relation[T]) Match(q any, cols ...string) *Relation[T] {
 			cols = append(cols, relation.Col("name"))
 		}
 		for i := range cols {
-			relation.db.Where(cols[i]+" ILIKE ?", "%"+regexp.MustCompile(`([\\%_])`).ReplaceAllString(s, "\\$0")+"%")
+			relation.Db.Where(cols[i]+" ILIKE ?", "%"+regexp.MustCompile(`([\\%_])`).ReplaceAllString(s, "\\$0")+"%")
 		}
 	}
 	return relation
@@ -107,25 +107,25 @@ func (relation *Relation[T]) Select(queries ...any) *Relation[T] {
 	if len(queries) == 0 {
 		queries = append(queries, "*")
 	}
-	relation.db.Select(queries[0], queries[1:]...)
+	relation.Db.Select(queries[0], queries[1:]...)
 	return relation
 }
 
 // Distinct specifies whether the records should be unique or not.
 func (relation *Relation[T]) Distinct() *Relation[T] {
-	relation.db.Distinct()
+	relation.Db.Distinct()
 	return relation
 }
 
 // Offset specifies the number of rows to skip before returning rows.
 func (relation *Relation[T]) Offset(offset int) *Relation[T] {
-	relation.db.Offset(offset)
+	relation.Db.Offset(offset)
 	return relation
 }
 
 // Limit specifies a limit for the number of records to retrieve.
 func (relation *Relation[T]) Limit(limit int) *Relation[T] {
-	relation.db.Limit(limit)
+	relation.Db.Limit(limit)
 	return relation
 }
 
@@ -134,28 +134,20 @@ func (relation *Relation[T]) Order(order ...any) *Relation[T] {
 	if len(order) == 0 {
 		order = append(order, relation.Col("id"))
 	}
-	relation.db.Order(order[0])
+	relation.Db.Order(order[0])
 	return relation
 }
 
 // Group applies a group-by cluase.
 func (relation *Relation[T]) Group(group string) *Relation[T] {
-	relation.db.Group(group)
+	relation.Db.Group(group)
 	return relation
 }
 
 // Tap calls the function with db argument and returns itself.
 func (relation *Relation[T]) Tap(fn func(db *gorm.DB)) *Relation[T] {
-	fn(relation.db)
+	fn(relation.Db)
 	return relation
-}
-
-// Then calls the function with db argument and returns the db.
-func (relation *Relation[T]) Then(fn ...func(db *gorm.DB)) *gorm.DB {
-	if len(fn) > 0 {
-		fn[0](relation.db)
-	}
-	return relation.db
 }
 
 // BATCHSIZE for batch queries.
@@ -164,7 +156,7 @@ const BATCHSIZE = 1000
 // FindInBatches finds records in batches as slice of maps from the relation.
 func (relation *Relation[T]) FindInBatches(fn func(slice []T)) *Relation[T] {
 	ts := []T{}
-	relation.db.FindInBatches(&ts, BATCHSIZE, func(_ *gorm.DB, _ int) error {
+	relation.Db.FindInBatches(&ts, BATCHSIZE, func(_ *gorm.DB, _ int) error {
 		fn(ts)
 		return nil
 	})
@@ -225,13 +217,13 @@ func (relation *Relation[T]) Gives(args ...any) ([]util.M, error) {
 
 // Pluck finds records as slice of rows of query values from the relation.
 func (relation *Relation[T]) Pluck(queries ...any) [][]any {
-	rows, _ := relation.Select(queries...).db.Rows()
+	rows, _ := relation.Select(queries...).Db.Rows()
 	defer func() { _ = rows.Close() }()
 	columns, _ := rows.Columns()
 	matrix := [][]any{}
 	for rows.Next() {
 		m := util.M{}
-		if err := relation.db.ScanRows(rows, &m); err == nil {
+		if err := relation.Db.ScanRows(rows, &m); err == nil {
 			matrix = append(matrix, util.Map(columns, func(i int) any { return m[columns[i]] }))
 		}
 	}
@@ -246,7 +238,7 @@ func (relation *Relation[T]) Pluck1(query any) []any {
 
 // Pick finds record as slice of query values from the relation.
 func (relation *Relation[T]) Pick(queries ...any) []any {
-	relation.db.Limit(1)
+	relation.Db.Limit(1)
 	if a := relation.Pluck(queries...); len(a) > 0 {
 		return a[0]
 	}
@@ -269,13 +261,13 @@ func (relation *Relation[T]) Pick1Or(query any, fallback any) any {
 // Count the records.
 func (relation *Relation[T]) Count() int64 {
 	var count int64
-	relation.db.Count(&count)
+	relation.Db.Count(&count)
 	return count
 }
 
 // SQLVars return the SQL statement and vars.
 func (relation *Relation[T]) SQLVars() (string, []any) {
-	statement := relation.db.Session(&gorm.Session{DryRun: true}).Find(nil).Statement
+	statement := relation.Db.Session(&gorm.Session{DryRun: true}).Find(nil).Statement
 	return statement.SQL.String(), statement.Vars
 }
 
@@ -301,13 +293,13 @@ func take[R any, T any](relation *Relation[T], args ...any) (R, error) {
 	if len(args) > 0 {
 		limit := intVal(args[0], TAKELIMIT)
 		relation.Limit(util.Ternary(limit > TAKELIMIT, TAKELIMIT, limit))
-	} else if _, limited := relation.db.Statement.Clauses[clause.Limit{}.Name()]; !limited {
+	} else if _, limited := relation.Db.Statement.Clauses[clause.Limit{}.Name()]; !limited {
 		relation.Limit(TAKELIMIT)
 	}
 	if len(args) > 1 {
 		relation.Offset(intVal(args[1], 0))
 	}
 	result := new(R)
-	err := relation.db.Find(result).Error
+	err := relation.Db.Find(result).Error
 	return *result, err
 }

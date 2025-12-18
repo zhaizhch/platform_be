@@ -62,9 +62,6 @@ func TestRelation(t *testing.T) {
 
 	ast.Equal(FOOTABLELEN, From[Foo]().Tap(func(db *gorm.DB) { db.Select("id") }).Count())
 
-	ast.IsType(new(gorm.DB), From[Foo]().Then(func(db *gorm.DB) { db.Where(nil) }))
-	ast.IsType(new(gorm.DB), From[Foo]().Then())
-
 	From[Foo]().FindInBatches(func(foos []Foo) {
 		ast.GreaterOrEqual(BATCHSIZE, len(foos))
 		ast.Equal(int64(1), foos[0].ID)
