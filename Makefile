@@ -25,7 +25,7 @@ LOCAL_GOCACHE ?= $(CACHE_ROOT)/go-build
 export GOCACHE := $(LOCAL_GOCACHE)
 PYTHON_BIN := $(PYTHON_VENV_DIR)/bin/python
 
-PLATFORM_BINARIES = platformcenter jobmanager quotamanager infercenter imageworker traincenter reportetl platformctl
+PLATFORM_BINARIES = platformcenter jobmanager quotamanager infercenter inferproxy imageworker traincenter reportetl platformctl
 PLATFORM_BINARIES_SRCS = $(foreach bin,${PLATFORM_BINARIES},./cmd/${bin}/)
 
 PLATFORM_DIST_DIR = ${OUTDIR}/platform
