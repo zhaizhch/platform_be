@@ -682,3 +682,29 @@ func GetUserVisibleOrganizations(
 	logger.Debugf("Found %d visible organizations for user %d", len(organizationIDs), userID)
 	return organizationIDs, nil
 }
+
+// GetProjectIDsByOrganization gets all project IDs under the specified organization (excluding soft-deleted projects)
+func GetProjectIDsByOrganization(
+	ctx context.Context,
+	db *gorm.DB,
+	organizationID types.UUID,
+) (types.UUIDList, error) {
+	logger := trace.GetLogger(ctx)
+	logger.Debugf("Getting project IDs for organization %s", organizationID.String())
+
+	// Get project IDs from projectmanager internal API
+	projectIDMap, err := projectAPI.GetProjectIDsByOrganization(ctx, db, organizationID)
+	if err != nil {
+		logger.Errorf("Failed to get project IDs for organization %s: %v", organizationID.String(), err)
+		return nil, fmt.Errorf("failed to get project IDs for organization: %w", err)
+	}
+
+	// Convert map to slice
+	projectIDs := make(types.UUIDList, 0, len(projectIDMap))
+	for projectID := range projectIDMap {
+		projectIDs = append(projectIDs, projectID)
+	}
+
+	logger.Debugf("Found %d projects in organization %s", len(projectIDs), organizationID.String())
+	return projectIDs, nil
+}
