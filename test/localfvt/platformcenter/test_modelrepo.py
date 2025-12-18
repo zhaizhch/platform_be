@@ -8595,12 +8595,15 @@ WHERE id = '{shared_revision_id}';
     @pytest.mark.regression
     def test_complete_upload_and_remanual_upload(self, ctx, platform_auth_headers):
         """测试 CompleteUpload 和 RemanualUpload 接口
-        
+
         使用测试数据中的 unavailable manual upload revision 进行测试：
         - revision_id: d1111111-2222-4333-8444-555566667777 (BGE-M3 的 v1.0.1，状态: UNAVAILABLE, import_method: MANUAL_UPLOAD)
         - model_id: 26dc0915-25fe-4100-a8d9-73ad1edc36d9
-        
+
         测试场景：
+        0. CompleteUpload 权限校验：
+           - 非 admin 用户调用，期望返回权限错误
+           - admin 用户在管理模式下调用，期望通过后续 CompleteUpload 流程
         1. CompleteUpload: 完成手动上传，验证返回的文件统计信息
         2. RemanualUpload: 重新手动上传，验证返回的工单ID
         3. RemanualUpload 在 IMPORTING 状态下: 验证在 IMPORTING 状态下可以再次调用 RemanualUpload（幂等操作）
@@ -8626,18 +8629,28 @@ WHERE id = '{shared_revision_id}';
             import aipilot.v2.platformcenter.modelrepo.messages_pb2 as modelrepo_pb2
             import aipilot.v2.common.header_pb2 as header_pb2
 
-            # 获取 service token（参考其他模块的做法）
-            # 从 platform_auth_headers 中获取 Authorization 头，直接作为 token 使用
-            service_token = platform_auth_headers["testuser-3"]['Authorization']
-            
-            # 构建 gRPC 请求头 - 使用 Basic 认证
-            # 参考 test_dataset.py 和 test_serving_internal.py 的实现方式
-            request_header = header_pb2.Header(
+            # 构建非 admin 用户 Header（用于权限失败场景）
+            non_admin_token = platform_auth_headers["testuser-3"]['Authorization']
+            non_admin_header = header_pb2.Header(
                 user=header_pb2.User(id=5),  # testuser-3 的 ID
-                token=service_token,  # 直接使用从 platform_auth_headers 获取的 Authorization 头
+                token=non_admin_token,
                 context=header_pb2.Context(
                     organization_id="a1b2c3d4-e5f6-4890-abcd-ef1234567890",
-                    project_id="b2c3d4e5-f6a7-4891-bcde-f23456789012"
+                    project_id="b2c3d4e5-f6a7-4891-bcde-f23456789012",
+                    in_management_mode=True,
+                ),
+                trace=header_pb2.Trace(id=str(uuid.uuid4()))
+            )
+
+            # 构建 admin 用户 Header（用于正常 CompleteUpload 流程）
+            admin_token = platform_auth_headers["admin"]['Authorization']
+            admin_header = header_pb2.Header(
+                user=header_pb2.User(id=1),  # admin 用户 ID，参考其他 FVT 用例
+                token=admin_token,
+                context=header_pb2.Context(
+                    organization_id="a1b2c3d4-e5f6-4890-abcd-ef1234567890",
+                    project_id="b2c3d4e5-f6a7-4891-bcde-f23456789012",
+                    in_management_mode=True,
                 ),
                 trace=header_pb2.Trace(id=str(uuid.uuid4()))
             )
@@ -8651,14 +8664,40 @@ WHERE id = '{shared_revision_id}';
             print(f"  Model ID: {test_model_id}")
             print(f"  Revision ID: {test_revision_id} (UNAVAILABLE, MANUAL_UPLOAD)")
 
+            # ========== 测试场景 0: CompleteUpload 权限校验 ==========
+            print("\n" + "="*60)
+            print("Test Scenario 0: CompleteUpload Permission Check")
+            print("="*60)
+
+            # 0.1 非 admin 用户调用 CompleteUpload，期望失败
+            print("\n=== Scenario 0.1: Non-admin user should be forbidden ===")
+            non_admin_request = modelrepo_pb2.CompleteUploadRequest(
+                header=non_admin_header,
+                model_id=test_model_id,
+                revision_id=test_revision_id,
+                readme_filename="README.md",
+            )
+            try:
+                grpc_client.CompleteUpload(non_admin_request)
+                assert False, "Non-admin user should not be able to call CompleteUpload successfully"
+            except Exception as e:
+                err_str = str(e).lower()
+                print(f"Non-admin CompleteUpload error: {e}")
+                assert "permission" in err_str or "denied" in err_str, (
+                    f"Expected permission related error for non-admin CompleteUpload, got: {e}"
+                )
+
+            # 0.2 admin 用户在管理模式下调用，后续场景继续使用
+            print("\n=== Scenario 0.2: Admin user in management mode should pass permission check ===")
+
             # ========== 测试场景 1: CompleteUpload ==========
             print("\n" + "="*60)
             print("Test Scenario 1: CompleteUpload")
             print("="*60)
 
-            # 构建 CompleteUpload 请求
+            # 构建 CompleteUpload 请求（使用 admin header）
             complete_upload_request = modelrepo_pb2.CompleteUploadRequest(
-                header=request_header,
+                header=admin_header,
                 model_id=test_model_id,
                 revision_id=test_revision_id,
                 readme_filename="README.md"  # 可选参数
@@ -8704,8 +8743,9 @@ WHERE id = '{shared_revision_id}';
             print("="*60)
 
             # 构建 RemanualUpload 请求
+            # RemanualUpload 只要求普通业务用户有模型所属组织/项目权限，不需要平台管理员
             remanual_upload_request = modelrepo_pb2.RemanualUploadRequest(
-                header=request_header,
+                header=non_admin_header,
                 model_id=test_model_id,
                 revision_id=test_revision_id
             )
@@ -8775,8 +8815,9 @@ WHERE id = '{shared_revision_id}';
                     print(f"Current State: {revision_state} (IMPORTING)")
 
                     # 再次调用 RemanualUpload
+                    # IMPORTING 状态下依然使用普通用户的 header，验证幂等性而非管理员权限
                     remanual_upload_request_2 = modelrepo_pb2.RemanualUploadRequest(
-                        header=request_header,
+                        header=non_admin_header,
                         model_id=test_model_id,
                         revision_id=test_revision_id
                     )

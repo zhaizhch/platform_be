@@ -1269,6 +1269,45 @@ func (s *ModelRepoService) checkBatchPreCheckRevisionInfoPermissions(
 	return s.checkUserMembership(userID, orgUUID, projectUUID, inManagementMode, true)
 }
 
+// checkCompleteUploadPermissions 检查 CompleteUpload 权限
+// 仅允许平台管理员在管理模式下触发完成上传
+func (s *ModelRepoService) checkCompleteUploadPermissions(
+	ctx context.Context,
+	userID int64,
+	inManagementMode bool,
+) error {
+	// 检查 userID 不可为空
+	if userID <= 0 {
+		return errors.NewRPCErrorf(codes.InvalidArguments, "userID cannot be empty")
+	}
+
+	// 必须在管理模式下
+	if !inManagementMode {
+		return errors.NewRPCErrorf(
+			codes.PermissionDenied,
+			"complete upload can only be triggered in management mode",
+		)
+	}
+
+	// 检查是否为平台管理员
+	isAdminUser, err := s.authClient.IsPlatformAdmin(ctx, userID)
+	if err != nil {
+		return errors.NewRPCErrorf(
+			codes.UnknownInternalError,
+			"failed to check admin permission for complete upload: %v",
+			err,
+		)
+	}
+	if !isAdminUser {
+		return errors.NewRPCErrorf(
+			codes.PermissionDenied,
+			"only platform administrators can trigger complete upload",
+		)
+	}
+
+	return nil
+}
+
 // CompleteUpload 完成手动上传
 // 转发请求到 worker 的 complete 接口，完成手动上传流程
 //
@@ -1309,10 +1348,21 @@ func (s *ModelRepoService) CompleteUpload(
 		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
 	}
 
-	// 设置 trace（如果有）
-	if header.User != nil {
-		_, _, _, traceID := types.GetHeaderInfo(header)
-		ctx = trace.SetTraceInfo(ctx, traceID, header.User.Id)
+	userID, orgUUID, projectUUID, traceID := types.GetHeaderInfo(header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	inManagementMode := false
+	if header.Context != nil {
+		inManagementMode = header.Context.GetInManagementMode()
+	}
+
+	// 仅允许平台管理员在管理模式下完成上传
+	if err := s.checkCompleteUploadPermissions(ctx, userID, inManagementMode); err != nil {
+		return nil, err
+	}
+
+	// 冻结态拦截：组织/项目需活跃
+	if err := s.checkUserMembership(userID, orgUUID, projectUUID, inManagementMode, true); err != nil {
+		return nil, err
 	}
 
 	logger := trace.GetLogger(ctx)
