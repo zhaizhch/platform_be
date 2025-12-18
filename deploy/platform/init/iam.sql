@@ -19,14 +19,14 @@ INSERT INTO roles (id, name, display_name, role_type, description) VALUES (11, '
 -- 用户管理权限
 INSERT INTO permissions (id, name, display_name, description) VALUES (1, 'ViewUser', '查看用户', 'permission to list and view users') ON CONFLICT (name) DO NOTHING;
 INSERT INTO permissions (id, name, display_name, description) VALUES (2, 'CreateUser', '创建用户', 'permission to create user on the platform') ON CONFLICT (name) DO NOTHING;
-INSERT INTO permissions (id, name, display_name, description) VALUES (3, 'ModifyUser', '修改用户', 'permission to modify other users') ON CONFLICT (name) DO NOTHING;
+INSERT INTO permissions (id, name, display_name, description) VALUES (3, 'ModifyUser', '修改用户信息', 'permission to modify other users') ON CONFLICT (name) DO NOTHING;
 INSERT INTO permissions (id, name, display_name, description) VALUES (4, 'DeleteUser', '删除用户', 'permission to delete users') ON CONFLICT (name) DO NOTHING;
-INSERT INTO permissions (id, name, display_name, description) VALUES (5, 'ViewRole', '查看角色', 'permission to view roles') ON CONFLICT (name) DO NOTHING;
+INSERT INTO permissions (id, name, display_name, description) VALUES (5, 'ViewRole', '查看角色列表', 'permission to view roles') ON CONFLICT (name) DO NOTHING;
 INSERT INTO permissions (id, name, display_name, description) VALUES (6, 'ManageUserRole', '管理用户角色', 'permission to change users'' roles on the platform') ON CONFLICT (name) DO NOTHING;
 
 -- 平台管理权限
-INSERT INTO permissions (id, name, display_name, description) VALUES (7, 'ViewPlatform', '查看平台', 'permission to view platform''s data like quota and physical resources') ON CONFLICT (name) DO NOTHING;
-INSERT INTO permissions (id, name, display_name, description) VALUES (8, 'ModifyPlatform', '修改平台', 'permission to modify platform''s data like quota and physical resources') ON CONFLICT (name) DO NOTHING;
+INSERT INTO permissions (id, name, display_name, description) VALUES (7, 'ViewPlatform', '查看平台信息', 'permission to view platform''s data like quota and physical resources') ON CONFLICT (name) DO NOTHING;
+INSERT INTO permissions (id, name, display_name, description) VALUES (8, 'ModifyPlatform', '修改平台信息', 'permission to modify platform''s data like quota and physical resources') ON CONFLICT (name) DO NOTHING;
 
 -- 模型管理权限
 INSERT INTO permissions (id, name, display_name, description) VALUES (9, 'ViewSharedModel', '查看共享模型', 'permission to view shared models') ON CONFLICT (name) DO NOTHING;
@@ -104,7 +104,7 @@ INSERT INTO permissions (id, name, display_name, description) VALUES (60, 'UseQu
 INSERT INTO permissions (id, name, display_name, description) VALUES (61, 'UseQueueHighPriorityQuota', '使用队列高优先级配额', 'permission to use a queue''s high-priority quota') ON CONFLICT (name) DO NOTHING;
 
 -- 报表查看、监控查看与工单权限
-INSERT INTO permissions (id, name, display_name, description) VALUES (62, 'ViewAnalytics', '查看分析', 'permission to view analytics') ON CONFLICT (name) DO NOTHING;
+INSERT INTO permissions (id, name, display_name, description) VALUES (62, 'ViewAnalytics', '查看报表', 'permission to view analytics') ON CONFLICT (name) DO NOTHING;
 INSERT INTO permissions (id, name, display_name, description) VALUES (63, 'ProcessTicket', '处理工单', 'permission to process tickets') ON CONFLICT (name) DO NOTHING;
 INSERT INTO permissions (id, name, display_name, description) VALUES (64, 'ViewMetrics', '查看监控', 'permission to view metrics') ON CONFLICT (name) DO NOTHING;
 
