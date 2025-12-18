@@ -8,13 +8,13 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
+	"gitlab.bjuci.io/platform-be/internal/common/offlinejob/crd"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbjob "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/trainmanager"
 
-	kubeflowv1 "github.com/kubeflow/training-operator/pkg/apis/kubeflow.org/v1"
 	"go.uber.org/zap"
 	corev1 "k8s.io/api/core/v1"
 )
@@ -111,9 +111,13 @@ func buildTrainingJobSpecAndMeta(req *pb.CreateTrainingsTaskRequest,
 		Name:           req.GetName(),
 	}
 
-	resourceGroups := make([]*pbcommon.ComputingQuotaItem, 0, len(req.GetRuntimeConfig().GetResourceGroups()))
-	for _, item := range req.GetRuntimeConfig().GetResourceGroups() {
-		resourceGroups = append(resourceGroups, item)
+	resourceGroups, err := crd.AddAllResource(req.GetRuntimeConfig().GetResourceGroups())
+	if err != nil {
+		zap.S().Error("CreateTrainingJob",
+			zap.Error(err),
+			zap.Any("train_id", trainEntity.TrainID),
+		)
+		return nil, nil
 	}
 
 	k8sObjects := make([]*pbjob.WrappedK8SObject, 0, 2)
@@ -182,11 +186,14 @@ func buildFinetuneJobSpecAndMeta(req *pb.CreateFinetunesTaskRequest,
 		Name:           req.GetName(),
 	}
 
-	resourceGroups := make([]*pbcommon.ComputingQuotaItem, 0, 1)
-	resourceGroups = append(
-		resourceGroups,
-		req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.PyTorchJobReplicaTypeWorker)],
-	)
+	resourceGroups, err := crd.AddAllResource(req.GetRuntimeConfig().GetResourceGroups())
+	if err != nil {
+		zap.S().Error("CreateTrainingJob",
+			zap.Error(err),
+			zap.Any("train_id", trainEntity.TrainID),
+		)
+		return nil, nil
+	}
 
 	k8sObjects := make([]*pbjob.WrappedK8SObject, 0, 2)
 

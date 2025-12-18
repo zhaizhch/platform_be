@@ -685,3 +685,72 @@ func TestAddEnvByExtraMap(t *testing.T) {
 		assert.Equal(t, "VALUE2", envMap["KEY2"])
 	})
 }
+
+func TestAddAllResource(t *testing.T) {
+	t.Run("nil resourceMap should return error", func(t *testing.T) {
+		resourceGroups, err := AddAllResource(nil)
+		assert.Error(t, err)
+		assert.Equal(t, "resourceMap is nil", err.Error())
+		assert.Nil(t, resourceGroups)
+	})
+
+	t.Run("empty resourceMap should return empty slice", func(t *testing.T) {
+		resourceMap := make(map[string]*pbcommon.ComputingQuotaItem)
+		resourceGroups, _ := AddAllResource(resourceMap)
+		assert.Empty(t, resourceGroups)
+		assert.Len(t, resourceGroups, 0)
+	})
+
+	t.Run("single item resourceMap should return slice with one item", func(t *testing.T) {
+		item := &pbcommon.ComputingQuotaItem{
+			ComputingResourceSpec: &pbcommon.ComputingResourceSpec{
+				MachineModel:     "A100",
+				CpuCores:         4,
+				HostMemMib:       16000,
+				AcceleratorCount: 1,
+			},
+			Replica:  1,
+			Priority: "high",
+		}
+		resourceMap := map[string]*pbcommon.ComputingQuotaItem{
+			"test-item": item,
+		}
+		resourceGroups, err := AddAllResource(resourceMap)
+		assert.NoError(t, err)
+		assert.Len(t, resourceGroups, 1)
+		assert.Equal(t, item, resourceGroups[0])
+	})
+
+	t.Run("multiple items resourceMap should return slice with all items", func(t *testing.T) {
+		item1 := &pbcommon.ComputingQuotaItem{
+			ComputingResourceSpec: &pbcommon.ComputingResourceSpec{
+				MachineModel:     "A100",
+				CpuCores:         4,
+				HostMemMib:       16000,
+				AcceleratorCount: 1,
+			},
+			Replica:  1,
+			Priority: "high",
+		}
+		item2 := &pbcommon.ComputingQuotaItem{
+			ComputingResourceSpec: &pbcommon.ComputingResourceSpec{
+				MachineModel:     "V100",
+				CpuCores:         8,
+				HostMemMib:       32000,
+				AcceleratorCount: 2,
+			},
+			Replica:  2,
+			Priority: "medium",
+		}
+		resourceMap := map[string]*pbcommon.ComputingQuotaItem{
+			"item-1": item1,
+			"item-2": item2,
+		}
+		resourceGroups, err := AddAllResource(resourceMap)
+		assert.NoError(t, err)
+		assert.Len(t, resourceGroups, 2)
+		// Check that both items are in the result (order may vary)
+		assert.Contains(t, resourceGroups, item1)
+		assert.Contains(t, resourceGroups, item2)
+	})
+}
