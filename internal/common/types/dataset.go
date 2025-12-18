@@ -12,6 +12,8 @@ const (
 	DatasetStateAvailable DatasetState = "AVAILABLE"
 	// DatasetStateUnavailable 不可用状态
 	DatasetStateUnavailable DatasetState = "UNAVAILABLE"
+	// DatasetStateDeleting 删除中状态
+	DatasetStateDeleting DatasetState = "DELETING"
 )
 
 // DatasetImportMethod 数据集导入方式枚举

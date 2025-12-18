@@ -158,11 +158,33 @@ func (s *DatasetManagerService) buildDatasetListFilter(
 ) (*datasetapi.DatasetFilter, error) {
 	filter := &datasetapi.DatasetFilter{}
 
+	// Apply scope and type filters for non-management mode
+	if err := s.applyScopeAndTypeFilters(filter, request); err != nil {
+		return nil, err
+	}
+
+	// Apply basic filters
+	s.applyBasicFilters(filter, request)
+
+	// Apply status filter
+	s.applyStatusFilter(filter, request)
+
+	// Apply ownership filter
+	s.applyOwnershipFilter(filter, request)
+
+	return filter, nil
+}
+
+// applyScopeAndTypeFilters applies scope and type filters for non-management mode
+func (s *DatasetManagerService) applyScopeAndTypeFilters(
+	filter *datasetapi.DatasetFilter,
+	request *pb.ListDatasetsRequest,
+) error {
 	// 管理员模式不需要区分
 	if !request.Header.Context.InManagementMode {
 		// 设置当前操作的组织结构上下文: 组织/项目ID (平台则都为空)
 		if err := setDatasetListScopeInfo(filter, request.Header); err != nil {
-			return nil, err
+			return err
 		}
 		// Set ListTypeFilter and TabTypeFilter only if provided
 		if request.ListType != nil {
@@ -172,7 +194,14 @@ func (s *DatasetManagerService) buildDatasetListFilter(
 			filter.TabTypeFilter = datasetapi.TabTypeFilter(*request.TabType)
 		}
 	}
+	return nil
+}
 
+// applyBasicFilters applies name, category, and format filters
+func (s *DatasetManagerService) applyBasicFilters(
+	filter *datasetapi.DatasetFilter,
+	request *pb.ListDatasetsRequest,
+) {
 	// Basic filters
 	if request.Name != "" {
 		filter.Name = &request.Name
@@ -195,29 +224,46 @@ func (s *DatasetManagerService) buildDatasetListFilter(
 		}
 		filter.Format = formats
 	}
+}
 
-	// Handle availability filter
-	switch request.Available {
-	case pb.AvailabilityFilter_AVAILABLE:
-		available := true
-		filter.Available = &available
-	case pb.AvailabilityFilter_UNAVAILABLE:
-		available := false
-		filter.Available = &available
+// applyStatusFilter applies status filter with default values
+func (s *DatasetManagerService) applyStatusFilter(
+	filter *datasetapi.DatasetFilter,
+	request *pb.ListDatasetsRequest,
+) {
+	// Handle status filter
+	if len(request.Status) > 0 {
+		statuses := make([]types.DatasetState, 0, len(request.Status))
+		for _, s := range request.Status {
+			switch s {
+			case pb.DatasetState_AVAILABLE:
+				statuses = append(statuses, types.DatasetStateAvailable)
+			case pb.DatasetState_UNAVAILABLE:
+				statuses = append(statuses, types.DatasetStateUnavailable)
+			case pb.DatasetState_DELETING:
+				statuses = append(statuses, types.DatasetStateDeleting)
+			}
+		}
+		filter.Statuses = statuses
+	} else {
+		// Default to AVAILABLE and UNAVAILABLE when status is empty
+		filter.Statuses = []types.DatasetState{types.DatasetStateAvailable, types.DatasetStateUnavailable}
 	}
+}
 
+// applyOwnershipFilter applies ownership filter
+func (s *DatasetManagerService) applyOwnershipFilter(
+	filter *datasetapi.DatasetFilter,
+	request *pb.ListDatasetsRequest,
+) {
 	// Handle ownership filter
 	if len(request.Ownership) > 0 {
 		var ownerships []types.OwnerType
 		for _, o := range request.Ownership {
 			ownerships = append(ownerships, types.OwnerType(o))
 		}
-
 		filter.Ownerships = ownerships
-
 	}
-
-	return filter, nil
 }
 
 // setDatasetListScopeInfo sets the scope type and related IDs based on the request header for listing.

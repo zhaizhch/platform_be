@@ -148,6 +148,7 @@ func convertDatasetModel(request *pb.CreateDatasetRequest) (*api.Dataset, error)
 			UpdatedAt: time.Now(),
 		},
 		Name:       request.Dataset.Name,
+		Status:     types.DatasetStateUnavailable,
 		Category:   convertDatasetCategory(request.Dataset.Category),
 		Format:     convertDatasetFormat(request.Dataset.Format),
 		Purpose:    convertPurposeFromPB(request.Dataset.Purpose),

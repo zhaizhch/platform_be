@@ -13,6 +13,7 @@ func IsSaveAsTaskInFinalState(status types.DatasetVersionState) bool {
 	finalStates := []types.DatasetVersionState{
 		types.DatasetVersionStateAvailable,
 		types.DatasetVersionStateCompleteFailed,
+		types.DatasetVersionStateDeleting,
 	}
 
 	for _, finalState := range finalStates {

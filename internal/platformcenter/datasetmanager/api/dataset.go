@@ -25,6 +25,7 @@ type Dataset struct {
 	Format         types.DatasetFormat   `json:"format"          gorm:"not null;size:255"`
 	Purpose        types.WorkloadType    `json:"purpose"         gorm:"not null;size:50"`
 	Tags           datatypes.JSON        `json:"tags"            gorm:"type:jsonb"`
+	Status         types.DatasetState    `json:"status"          gorm:"not null;size:50"`
 	AvailableAt    *time.Time            `json:"available_at"    gorm:"type:timestamp with time zone"`
 	SourceName     string                `json:"source_name"     gorm:"not null;size:255"`
 	ExtraInfo      datatypes.JSON        `json:"extra_info"      gorm:"type:jsonb"`

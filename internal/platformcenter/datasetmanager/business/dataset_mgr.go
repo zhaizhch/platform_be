@@ -88,7 +88,12 @@ func (dm *datasetManager) GetDataset(
 	// If includeVersions is true, get associated versions
 	if includeVersions {
 		// Get versions from repository
-		versions, _, err := dm.versionRepo.GetByDatasetID(ctx, dm.db, datasetID, types.Paging{})
+		versions, _, err := dm.versionRepo.GetByDatasetID(
+			ctx,
+			dm.db,
+			datasetID,
+			types.Paging{},
+		)
 		if err != nil {
 			return nil, NewErrInternal(err)
 		}
@@ -1071,6 +1076,16 @@ func (dm *datasetManager) categorizeVersionsByReferenceCount(
 	// Use transaction to update dataset and all its versions to deleting state
 	logger.Debugf("Starting transaction to update versions to deleting state for dataset")
 	err := dm.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Update dataset status to deleting
+		if len(versions) > 0 {
+			datasetID := versions[0].DatasetID
+			status := types.DatasetStateDeleting
+			if err := dm.datasetRepo.UpdateStatusAndAvailability(ctx, tx, datasetID, &status, nil, false); err != nil {
+				logger.Errorf("Failed to update dataset %s status to deleting: %v", datasetID.String(), err)
+				return NewErrInternal(fmt.Errorf("failed to update dataset status: %w", err))
+			}
+		}
+
 		// Update all versions to deleting state
 		for _, version := range versions {
 			logger.Debugf("Updating version %s to deleting state", version.ID.String())

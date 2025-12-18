@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
@@ -61,7 +62,7 @@ func (r *DatasetRepository) List(
 	query := tx.WithContext(ctx).Model(&api.Dataset{})
 
 	// Apply all filters
-	r.applyFilters(query, filter)
+	query = r.applyFilters(query, filter)
 
 	// Count total datasets
 	var total int64
@@ -125,6 +126,11 @@ func (r *DatasetRepository) applyFilters(query *gorm.DB, filter *api.DatasetFilt
 	// Apply visibility filter
 	query = r.applyVisibilityFilter(query, &filter.VisibilityFilter)
 
+	// Apply status filter
+	if len(filter.Statuses) > 0 {
+		query = query.Where("status IN ?", filter.Statuses)
+	}
+
 	return query
 }
 
@@ -168,6 +174,7 @@ func (r *DatasetRepository) applyVisibilityFilter(query *gorm.DB, v *api.Visibil
 			query = query.Where("project_id IN ?", v.Projects)
 		}
 	}
+
 	return query
 }
 
@@ -356,7 +363,7 @@ func (r *DatasetRepository) ListSharedByScopeWithParams(
 	query = r.applySharedScopeFilter(query, params)
 
 	// Apply additional filters from params
-	r.applyAdditionalFilters(query, params)
+	query = r.applyAdditionalFilters(query, params)
 
 	// Count datasets
 	var total int64
@@ -482,7 +489,7 @@ func (r *DatasetRepository) applyProjectScopeFilter(query *gorm.DB, params *api.
 }
 
 // applyAdditionalFilters applies additional filters from params
-func (r *DatasetRepository) applyAdditionalFilters(query *gorm.DB, params *api.DatasetFilter) {
+func (r *DatasetRepository) applyAdditionalFilters(query *gorm.DB, params *api.DatasetFilter) *gorm.DB {
 	// Apply name filter if provided
 	if params.Name != nil && *params.Name != "" {
 		query = query.Where("name LIKE ?", "%"+*params.Name+"%")
@@ -506,6 +513,15 @@ func (r *DatasetRepository) applyAdditionalFilters(query *gorm.DB, params *api.D
 			query = query.Where("available_at IS NULL")
 		}
 	}
+
+	// Apply status filter
+	if len(params.Statuses) > 0 {
+		query = query.Where("status IN ?", params.Statuses)
+	} else {
+		query = query.Where("status IN ?", []types.DatasetState{types.DatasetStateAvailable, types.DatasetStateUnavailable})
+	}
+
+	return query
 }
 
 // ListPersonalByScopeWithParams 按参数范围列出个人数据集
@@ -526,6 +542,13 @@ func (r *DatasetRepository) ListPersonalByScopeWithParams(
 
 	if len(params.VisibilityFilter.Projects) > 0 {
 		query = query.Where("project_id IN ?", params.VisibilityFilter.Projects)
+	}
+
+	// Apply status filter
+	if len(params.Statuses) > 0 {
+		query = query.Where("status IN ?", params.Statuses)
+	} else {
+		query = query.Where("status IN ?", []types.DatasetState{types.DatasetStateAvailable, types.DatasetStateUnavailable})
 	}
 
 	// Count personal datasets
@@ -623,9 +646,28 @@ func (r *DatasetRepository) executeDatasetQuery(query *gorm.DB) ([]*api.Dataset,
 	return datasets, err
 }
 
-// UpdateAvailableAtToNull 更新数据集AvailableAt为NULL
-func (r *DatasetRepository) UpdateAvailableAtToNull(ctx context.Context, tx *gorm.DB, id types.UUID) error {
+// UpdateStatusAndAvailability 更新数据集状态和AvailableAt
+func (r *DatasetRepository) UpdateStatusAndAvailability(
+	ctx context.Context,
+	tx *gorm.DB,
+	id types.UUID,
+	status *types.DatasetState,
+	availableAt *time.Time,
+	updateAvailableAt bool,
+) error {
+	updates := make(map[string]interface{})
+	if status != nil {
+		updates["status"] = *status
+	}
+	if updateAvailableAt {
+		updates["available_at"] = availableAt
+	}
+
+	if len(updates) == 0 {
+		return nil
+	}
+
 	return tx.WithContext(ctx).Model(&api.Dataset{}).
-		Where("id = ? AND available_at IS NOT NULL", id).
-		Update("available_at", nil).Error
+		Where("id = ?", id).
+		Updates(updates).Error
 }
