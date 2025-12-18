@@ -337,7 +337,6 @@ class TestDatasetManager:
             **test_auth_headers,
             "Content-Type": "application/json",
             "In-Management-Mode": "true",
-
         }
         # 获取数据集列表
         status, _, res_body = client.get(
@@ -379,6 +378,92 @@ class TestDatasetManager:
         ]
         print(f"归属个人的数据集ID列表: {personal_owned_dataset_ids}")
         assert len(personal_owned_dataset_ids) == 5
+
+        # 测试fixed bug：数据集管理列表页，同时为组织管理员+项目管理员时，若ownership为origanization，则展示组织共享数据集
+        new_headers = {
+            **test_auth_headers,
+            "Content-Type": "application/json",
+            "In-Management-Mode": "true",
+            "Organization-ID": ORG_ID,
+        }
+        # 获取数据集列表
+        status, _, res_body = client.get(
+            "/api/v2/datasets?ownership=3&paging.page=1&paging.page_size=20",
+            headers=new_headers,
+        )
+        # 验证获取成功
+        print("获取数据集列表响应体:", res_body)
+        assert status == 200
+        assert int(res_body.paging.total) == 2
+
+        # 仅为平台管理员时，应只展示平台共享数据集
+        print(f"✅ 创建仅为平台管理员的用户 testuser-12：")
+        header_admin_global = platform_auth_headers["admin"]
+        header_admin = header.get_request_header(in_management_mode=True)
+        header_admin.update(header_admin_global)
+        create_user_body = {
+            "user_name": "testuser-12",
+            "display_name": "TestUser12",
+            "password": "VGVzdDEyIQ==",
+            "email": "testuser-12@test.com",
+            "role_ids": [1],
+        }
+        status, _, res_body = client.post(
+            "/api/v2/iam/users",
+            body=create_user_body,
+            headers=header_admin,
+        )
+        assert status == 200
+        user_id_12 = res_body.user_id
+        print(f"创建用户成功，用户ID：{user_id_12}")
+
+        new_headers = {
+            **header.get_basic_auth_header("testuser-12", "Test12!"),
+            "Content-Type": "application/json",
+            "In-Management-Mode": "true",
+        }
+        # 获取数据集列表
+        status, _, res_body = client.get(
+            "/api/v2/datasets?paging.page=1&paging.page_size=20", headers=new_headers
+        )
+        # 验证获取成功
+        print("获取数据集列表响应体:", res_body)
+        print(f"获取数据集列表成功，共 {res_body.paging.total} 个数据集")
+        assert status == 200
+        # 查看归属类型
+        owner_types = set()
+        for dataset in res_body.dataset_items:
+            owner_types.add(dataset.ownership)
+        print(f"数据集归属类型: {owner_types}")
+        assert owner_types == {"platform"}
+
+        # 仅为组织管理员时，应只展示组织共享数据集
+        status, res_body = add_member_in_orgunit(
+            ctx, header_admin, "organization", ORG_ID, 100, [3], 0, 0
+        )
+        assert status == 200
+        print(f"添加guest用户作为组织管理员成功: {res_body}")
+
+        # 准备请求头
+        new_headers = {
+            **platform_auth_headers["guest"],
+            "Content-Type": "application/json",
+            "In-Management-Mode": "true",
+        }
+        # 获取数据集列表
+        status, _, res_body = client.get(
+            "/api/v2/datasets?paging.page=1&paging.page_size=20", headers=new_headers
+        )
+        # 验证获取成功
+        print("获取数据集列表响应体:", res_body)
+        print(f"获取数据集列表成功，共 {res_body.paging.total} 个数据集")
+        assert status == 200
+        # 查看归属类型
+        owner_types = set()
+        for dataset in res_body.dataset_items:
+            owner_types.add(dataset.ownership)
+        print(f"数据集归属类型: {owner_types}")
+        assert owner_types == {"organization"}
 
         # =========================================================================
         # 测试列出简化版数据集及版本 - 个人tab
@@ -2998,11 +3083,13 @@ class TestDatasetManager:
                 "saveas_storage_path": "pvc://batch:/test/data/saveas_source_path",
             },
         }
-        status, _, res1 = client.post("/api/v2/datasets", body=create_req1, headers=headers)
+        status, _, res1 = client.post(
+            "/api/v2/datasets", body=create_req1, headers=headers
+        )
         assert status == 200
         dataset1_id = res1.id
         version1_id = res1.version_id
-        
+
         # 添加PREPROCESS版本 (通过创建预处理任务)
         preprocess_req1 = {
             "dataset_id": dataset1_id,
@@ -3058,7 +3145,9 @@ class TestDatasetManager:
                 "saveas_storage_path": "pvc://batch:/test/data/saveas_source_path",
             },
         }
-        status, _, res2 = client.post("/api/v2/datasets", body=create_req2, headers=headers)
+        status, _, res2 = client.post(
+            "/api/v2/datasets", body=create_req2, headers=headers
+        )
         assert status == 200
         dataset2_id = res2.id
         version2_temp_id = res2.version_id
@@ -3102,18 +3191,20 @@ class TestDatasetManager:
         )
         assert status == 200
         if hasattr(res_body, "all_success"):
-            assert res_body.all_success, f"Failed to delete version: {res_body.failures}"
+            assert (
+                res_body.all_success
+            ), f"Failed to delete version: {res_body.failures}"
 
         # 3. 测试 exclude_preprocess=true
         # tab_type=2 (PERSONAL), category=1 (LLM_FT)
         params = "?tab_type=2&category=1&exclude_preprocess=true"
         status, _, body = client.get(f"/api/v2/datasetsBrief{params}", headers=headers)
         assert status == 200
-        
+
         # 验证结果
         found_d1 = False
         found_d2 = False
-        
+
         if hasattr(body, "dataset_items"):
             for item in body.dataset_items:
                 if item.id == dataset1_id:
@@ -3124,14 +3215,22 @@ class TestDatasetManager:
                         if v.name == "v1_saveas":
                             print("Found v1_saveas as expected")
                             # Verify size fields are present
-                            assert hasattr(v, "input_size_bytes"), "input_size_bytes missing"
-                            assert hasattr(v, "total_size_bytes"), "total_size_bytes missing"
-                            print(f"Size fields check passed: input={v.input_size_bytes}, total={v.total_size_bytes}")
+                            assert hasattr(
+                                v, "input_size_bytes"
+                            ), "input_size_bytes missing"
+                            assert hasattr(
+                                v, "total_size_bytes"
+                            ), "total_size_bytes missing"
+                            print(
+                                f"Size fields check passed: input={v.input_size_bytes}, total={v.total_size_bytes}"
+                            )
                 elif item.id == dataset2_id:
                     found_d2 = True
 
         assert found_d1, "Dataset1 should be returned because it has SAVE_AS version"
-        assert not found_d2, "Dataset2 should NOT be returned because it only has PREPROCESS version"
+        assert (
+            not found_d2
+        ), "Dataset2 should NOT be returned because it only has PREPROCESS version"
         print("exclude_preprocess=true test passed")
 
         # 4. 测试 exclude_preprocess=false
@@ -3142,7 +3241,7 @@ class TestDatasetManager:
 
         found_d1_full = False
         found_d2_full = False
-        
+
         if hasattr(body, "dataset_items"):
             for item in body.dataset_items:
                 if item.id == dataset1_id:
@@ -3152,7 +3251,9 @@ class TestDatasetManager:
                     for v in item.version_items:
                         if v.name == "v2preprocess":
                             has_preprocess = True
-                    assert has_preprocess, "Dataset1 should have PREPROCESS version when not excluded"
+                    assert (
+                        has_preprocess
+                    ), "Dataset1 should have PREPROCESS version when not excluded"
                 elif item.id == dataset2_id:
                     found_d2_full = True
 
@@ -3213,7 +3314,8 @@ class TestDatasetManager:
 
         # 验证数据集已被删除
         status, _, res_body = client.get(
-            f"/api/v2/datasets/{dataset_id}/versions/{version_id}", headers=user8_headers
+            f"/api/v2/datasets/{dataset_id}/versions/{version_id}",
+            headers=user8_headers,
         )
         assert status == 200
         assert res_body.version_item.status == "VERSION_DELETING"

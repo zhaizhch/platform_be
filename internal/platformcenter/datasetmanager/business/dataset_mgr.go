@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/common/util"
+	authmanagerInternalAPI "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/auth"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/job"
@@ -1613,6 +1615,56 @@ func isIDInVisibleList(targetID types.UUID, visibleIDs []types.UUID) bool {
 	return false
 }
 
+// filterOwnershipsByScope filters the requested ownerships based on the user's available scopes
+func (dm *datasetManager) filterOwnershipsByScope(
+	ctx context.Context,
+	userID int64,
+	filter *api.DatasetFilter,
+) {
+	log := trace.GetLogger(ctx)
+	log.Debugf("filterOwnershipsByScope called for user %d with initial ownerships: %v", userID, filter.Ownerships)
+	// Calculate available ownerships based on visible scopes
+	var availableOwnerships []types.OwnerType
+	if len(filter.VisibilityFilter.Projects) > 0 {
+		availableOwnerships = append(availableOwnerships, types.OwnerTypeProject, types.OwnerTypeUser)
+	}
+	if len(filter.VisibilityFilter.Organizations) > 0 {
+		availableOwnerships = append(availableOwnerships, types.OwnerTypeOrganization)
+	}
+	if authmanagerInternalAPI.IsGlobalAdmin(dm.db, userID) {
+		availableOwnerships = append(availableOwnerships, types.OwnerTypePlatform)
+	}
+	log.Debugf("Available ownerships for user %d: %v", userID, availableOwnerships)
+	// Filter ownerships
+	if len(filter.Ownerships) > 0 {
+		filter.Ownerships = slices.DeleteFunc(filter.Ownerships, func(o types.OwnerType) bool {
+			return !slices.Contains(availableOwnerships, o)
+		})
+	} else {
+		filter.Ownerships = availableOwnerships
+	}
+	log.Debugf("Final filtered ownerships for user %d: %v", userID, filter.Ownerships)
+
+	// 根据过滤后的ownerships，调整visibilityFilter
+	var visOrgs []types.UUID
+	var visProjs []types.UUID
+	for _, ownership := range filter.Ownerships {
+		switch ownership {
+		case types.OwnerTypeProject:
+			visProjs = append(visProjs, filter.VisibilityFilter.Projects...)
+		case types.OwnerTypeOrganization:
+			visOrgs = append(visOrgs, filter.VisibilityFilter.Organizations...)
+		case types.OwnerTypePlatform:
+			visOrgs = []types.UUID{}
+			visProjs = []types.UUID{}
+		}
+	}
+	filter.VisibilityFilter.Organizations = visOrgs
+	filter.VisibilityFilter.Projects = visProjs
+	log.Debugf("Adjusted visibility filter for user %d: Organizations=%v, Projects=%v",
+		userID, filter.VisibilityFilter.Organizations, filter.VisibilityFilter.Projects)
+}
+
 // listDatasetsInManagementMode lists datasets in management mode
 func (dm *datasetManager) listDatasetsInManagementMode(
 	ctx context.Context,
@@ -1663,6 +1715,9 @@ func (dm *datasetManager) listDatasetsInManagementMode(
 		filter.VisibilityFilter.Organizations = organizationIDs // only contains orgs user can manage
 		filter.VisibilityFilter.Op = api.VisibilityOpOr
 	}
+
+	// Filter ownerships based on available scopes
+	dm.filterOwnershipsByScope(ctx, header.GetUser().GetId(), filter)
 
 	log.Infof("Calling datasetRepo.List with filter: %+v", filter)
 
