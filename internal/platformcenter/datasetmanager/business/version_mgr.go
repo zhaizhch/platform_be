@@ -1384,7 +1384,7 @@ func (vm *versionManager) BatchGetDatasetVersionInfo(
 
 		// Check ownership in normal mode
 		if !mgmtMode {
-			if dataset.OwnerID != userID {
+			if dataset.OwnerType == types.OwnerTypeUser && dataset.OwnerID != userID {
 				return nil, NewErrPermissionDenied("user is not the owner of dataset", datasetID.String())
 			}
 

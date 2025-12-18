@@ -348,7 +348,7 @@ func (s *DatasetManagerService) UpdateDataset(
 	ctx context.Context,
 	request *pb.UpdateDatasetRequest,
 ) (*pbcommon.SuccessResponse, error) {
-	if err := types.ValidateHeader(request.Header, true, true, false, true); err != nil {
+	if err := types.ValidateHeader(request.Header, true, true, false, false); err != nil {
 		return nil, err
 	}
 
@@ -397,7 +397,7 @@ func (s *DatasetManagerService) DeleteDataset(
 	ctx context.Context,
 	request *pb.DeleteDatasetRequest,
 ) (*pbcommon.SuccessResponse, error) {
-	if err := types.ValidateHeader(request.Header, true, true, false, true); err != nil {
+	if err := types.ValidateHeader(request.Header, true, true, false, false); err != nil {
 		return nil, err
 	}
 
