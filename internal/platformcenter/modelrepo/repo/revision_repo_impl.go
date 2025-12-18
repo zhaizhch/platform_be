@@ -467,7 +467,7 @@ func (r *modelRevisionRepoImpl) BatchGetModelRevisionQuotaUsages(
 			CAST(mr.total_size AS BIGINT) as total_size
 		`).
 		Joins("LEFT JOIN models m ON mr.model_id = m.id").
-		Where("mr.state IN ?", conditions["states"])
+		Where("mr.state IN ? AND mr.deleted_at IS NULL", conditions["states"])
 
 	// 添加其他过滤条件
 	if orgID, exists := conditions["organization_id"]; exists {

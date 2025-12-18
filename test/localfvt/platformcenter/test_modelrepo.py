@@ -5546,6 +5546,156 @@ WHERE id = '{shared_revision_id}';
 
     @pytest.mark.smoke
     @pytest.mark.regression
+    def test_quota_usage_decrease_after_model_delete(self, ctx):
+        """删除模型后，验证对应模型的配额占用是否减少/清零"""
+        try:
+            print("Starting quota usage decrease after model delete test...")
+
+            # 构建认证头（HTTP）
+            basic_auth_header = header.get_basic_auth_header("admin", "admin")
+            request_header_http = header.get_request_header(
+                organization="a1b2c3d4-e5f6-4890-abcd-ef1234567890",
+                project="b2c3d4e5-f6a7-4891-bcde-f23456789012"
+            )
+            full_http_header = {**basic_auth_header, **request_header_http}
+
+            # 启动 PlatformCenter 服务
+            print("Getting PlatformCenter server...")
+            platform_server = ctx.grpc_server("PlatformCenter")
+            print(f"Platform server: {platform_server}")
+
+            print("Starting PlatformCenter service...")
+            platform_server.start(timeout=60)
+            print("PlatformCenter service started successfully")
+
+            # 再启动 QuotaManager 服务（释放配额依赖它）
+            print("Starting QuotaManager service...")
+            quota_server = ctx.grpc_server("QuotaManagerServer")
+            quota_server.start(timeout=60)
+            print("QuotaManager service started successfully")
+
+            # 获取 HTTP / gRPC client
+            print("Getting HTTP and gRPC clients...")
+            http_client = platform_server.client(endpoint="restful")
+            grpc_client = platform_server.client(endpoint="grpc", service="ModelService")
+            print("Clients obtained successfully")
+
+            # 导入 protobuf
+            import aipilot.v2.platformcenter.modelrepo.messages_pb2 as modelrepo_pb2
+            import aipilot.v2.common.header_pb2 as header_pb2
+
+            # 先通过 gRPC 获取当前配额占用情况
+            # 参考其他用例，使用真正的 admin 用户（ID=1）并开启管理模式
+            grpc_header = header_pb2.Header(
+                user=header_pb2.User(id=1),  # admin 用户 ID
+                token="Basic YWRtaW46YWRtaW4=",  # admin:admin
+                context=header_pb2.Context(
+                    organization_id="a1b2c3d4-e5f6-4890-abcd-ef1234567890",
+                    project_id="b2c3d4e5-f6a7-4891-bcde-f23456789012",
+                    in_management_mode=True,
+                ),
+            )
+            quota_req = modelrepo_pb2.BatchGetModelRevisionQuotaUsagesRequest(header=grpc_header)
+            quota_before = grpc_client.BatchGetModelRevisionQuotaUsages(quota_req)
+
+            if not hasattr(quota_before, "quota_usages") or len(quota_before.quota_usages) == 0:
+                print("No quota usages found before delete, skip this test.")
+                return
+
+            # 选择一个可删除的模型：存在配额占用，且不是 builtin
+            model_ids_with_quota = {u.model_id for u in quota_before.quota_usages if getattr(u, "model_id", "")}
+            print(f"Models with quota usages before delete: {len(model_ids_with_quota)}")
+
+            deletable_model_id = None
+            for mid in model_ids_with_quota:
+                status, _, body = http_client.get(f"/api/v2/models/{mid}", headers=full_http_header)
+                if status != 200 or not hasattr(body, "model"):
+                    # 模型不存在或结构异常，跳过
+                    continue
+                if getattr(body.model, "builtin", False):
+                    # 跳过 builtin 模型
+                    continue
+                deletable_model_id = mid
+                break
+
+            if not deletable_model_id:
+                print("No suitable non-builtin model with quota usage found, skip this test.")
+                return
+
+            print(f"Selected model for delete: {deletable_model_id}")
+
+            # 计算该模型删除前的总配额占用（按 total_size 汇总）
+            def _parse_size(v):
+                if isinstance(v, int):
+                    return v
+                if isinstance(v, str):
+                    try:
+                        return int(v)
+                    except ValueError:
+                        return 0
+                return 0
+
+            total_before = sum(
+                _parse_size(u.total_size)
+                for u in quota_before.quota_usages
+                if getattr(u, "model_id", "") == deletable_model_id
+            )
+            print(f"Total quota size before delete for model {deletable_model_id}: {total_before}")
+
+            if total_before <= 0:
+                print("Selected model has no positive quota usage, skip this test.")
+                return
+
+            # 通过 BatchDeleteModels 删除该模型（force=true，避免 in-use 限制）
+            delete_req = modelrepo_pb2.BatchDeleteModelsRequest(
+                header=grpc_header,
+                model_ids=[deletable_model_id],
+                force=True,
+            )
+            delete_resp = grpc_client.BatchDeleteModels(delete_req)
+            print(f"BatchDeleteModels response: all_success={getattr(delete_resp, 'all_success', None)}")
+
+            assert getattr(delete_resp, "all_success", False) is True, (
+                f"BatchDeleteModels failed: {delete_resp}"
+            )
+
+            # 等待删除生效（考虑到可能有异步清理或 failover 流程）
+            import time as _time
+
+            max_retries = 10
+            interval_sec = 1
+            total_after = None
+
+            for i in range(max_retries):
+                _time.sleep(interval_sec)
+                quota_after = grpc_client.BatchGetModelRevisionQuotaUsages(quota_req)
+                total_after = sum(
+                    _parse_size(u.total_size)
+                    for u in quota_after.quota_usages
+                    if getattr(u, "model_id", "") == deletable_model_id
+                )
+                print(
+                    f"[Retry {i+1}/{max_retries}] total quota size after delete for model "
+                    f"{deletable_model_id}: {total_after}"
+                )
+                # 要么该模型的配额占用完全为 0，要么 quota_usages 中已不存在该模型
+                if total_after == 0:
+                    break
+
+            assert total_after == 0, (
+                f"Expected quota usage for model {deletable_model_id} to be 0 after delete, "
+                f"but got {total_after}"
+            )
+
+            print("✓ Quota usage decreased to zero after model delete")
+
+        except Exception as e:
+            print(f"Quota decrease after delete test failed with exception: {e}")
+            traceback.print_exc()
+            raise
+
+    @pytest.mark.smoke
+    @pytest.mark.regression
     def test_batch_get_model_revision_quota_usages_internal_api(self, ctx):
         """测试 model.go 中的 BatchGetModelRevisionQuotaUsages 函数"""
         try:
