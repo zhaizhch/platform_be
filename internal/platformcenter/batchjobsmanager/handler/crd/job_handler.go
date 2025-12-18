@@ -112,6 +112,8 @@ func buildEnv(
 			req.GetDatasetsConfig(),
 			req.GetModelConfig(),
 			req.GetHeader().GetUser().GetUsername(), req.GetRuntimeConfig().GetEnvs())
+	} else {
+		crdCommnon.AddEnvByExtraMap(jobContainer, req.GetRuntimeConfig().GetEnvs())
 	}
 
 	return nil
