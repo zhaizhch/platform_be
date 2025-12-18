@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -83,6 +84,9 @@ type platformCommonServer struct {
 	enableGateway bool
 	gatewayPort   int
 
+	enableUnixSocket bool
+	unixSocketPath   string
+
 	extractIncomingHTTPHeaderFields map[string]string
 	extractIncomingMetadataFields   map[string][]string
 	exportOutgoingMetadataFields    map[string]string
@@ -112,6 +116,7 @@ type platformCommonServer struct {
 
 	disablePanicRecovery bool
 	enableNetworkConfig  bool
+	useEmptyGrpcServer   bool
 }
 
 var (
@@ -172,6 +177,9 @@ type Options struct {
 	EnableGateway bool
 	GatewayPort   int
 
+	EnableUnixSocket bool
+	UnixSocketPath   string
+
 	// Map: {field-in-http-header -> field-in-metadata}
 	ExtractIncomingHTTPHeaderFields map[string]string
 	// Map: {field-in-metadata -> member-list-in-request-pb-message}
@@ -192,6 +200,8 @@ type Options struct {
 	DisablePanicRecovery bool
 	// EnableNetworkConfig enable manage network config
 	EnableNetworkConfig bool
+	// UseEmptyGrpcServer use empty gRPC server without interceptors
+	UseEmptyGrpcServer bool
 
 	LogLevel zapcore.Level
 }
@@ -252,6 +262,9 @@ func NewPlatformServer(opts *Options) (PlatformServer, error) {
 		enableGateway: opts.EnableGateway,
 		gatewayPort:   opts.GatewayPort,
 
+		unixSocketPath:   opts.UnixSocketPath,
+		enableUnixSocket: opts.EnableUnixSocket,
+
 		extractIncomingHTTPHeaderFields: opts.ExtractIncomingHTTPHeaderFields,
 		extractIncomingMetadataFields:   opts.ExtractIncomingMetadataFields,
 		exportOutgoingMetadataFields:    opts.ExportOutgoingMetadataFields,
@@ -264,6 +277,7 @@ func NewPlatformServer(opts *Options) (PlatformServer, error) {
 		schedulePeriod:       opts.SchedulePeriod,
 		disablePanicRecovery: opts.DisablePanicRecovery,
 		enableNetworkConfig:  opts.EnableNetworkConfig,
+		useEmptyGrpcServer:   opts.UseEmptyGrpcServer,
 	}
 	s.httpStatusConverter = platformcodes.Factory.GetHTTPCode
 
@@ -272,8 +286,12 @@ func NewPlatformServer(opts *Options) (PlatformServer, error) {
 		return nil, err
 	}
 
-	if err := s.initializeGrpcServer(); err != nil {
-		return nil, err
+	if s.useEmptyGrpcServer {
+		s.initializeEmptyGrpcServer()
+	} else {
+		if err := s.initializeGrpcServer(); err != nil {
+			return nil, err
+		}
 	}
 	s.initializeMonitorServer()
 
@@ -385,6 +403,13 @@ func (s *platformCommonServer) initializeGrpcServer() error {
 	reflection.Register(grpcServer)
 	s.grpcServer = grpcServer
 	return nil
+}
+
+func (s *platformCommonServer) initializeEmptyGrpcServer() {
+	grpcServer := grpc.NewServer()
+	reflection.Register(grpcServer)
+	s.grpcServer = grpcServer
+	return
 }
 
 func (s *platformCommonServer) initializeMonitorServer() {
@@ -556,11 +581,22 @@ func (s *platformCommonServer) startGateway(_ context.Context) {
 }
 
 func (s *platformCommonServer) Serve() {
-	listenAddr := fmt.Sprintf("%s:%d", autoHost(s.bindingHost), s.servicePort)
 	lc := &net.ListenConfig{}
-	listen, err := lc.Listen(context.Background(), "tcp", listenAddr)
-	if err != nil {
-		zap.S().Fatalf("failed to listen:%s", listenAddr)
+	var err error
+	var listenAddr string
+	var listen net.Listener
+	if s.enableUnixSocket {
+		listenAddr = s.unixSocketPath
+		listen, err = getListenerBySocketPath(lc, s.unixSocketPath)
+		if err != nil {
+			zap.S().Fatalf("failed to listen:%s", listenAddr)
+		}
+	} else {
+		listenAddr = fmt.Sprintf("%s:%d", autoHost(s.bindingHost), s.servicePort)
+		listen, err = lc.Listen(context.Background(), "tcp", listenAddr)
+		if err != nil {
+			zap.S().Fatalf("failed to listen:%s", listenAddr)
+		}
 	}
 	defer func(listen net.Listener) {
 		err := listen.Close()
@@ -578,6 +614,33 @@ func (s *platformCommonServer) Serve() {
 	s.startRunners(ctx)
 
 	s.waitServerTerminate(ctx)
+}
+
+// getListenerBySocketPath 确认socke文件的有效性和父目录是否存在，并创建net.Listener
+func getListenerBySocketPath(lc *net.ListenConfig, socketPath string) (net.Listener, error) {
+	// 1. 确保父目录存在
+	dir := filepath.Dir(socketPath)
+	if _, err := os.Stat(dir); os.IsNotExist(err) {
+		// 父目录不存在 -> 创建
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return nil, fmt.Errorf("failed to create socket dir %s: %w", dir, err)
+		}
+	}
+
+	// 2. 如果 socket 文件已经存在报错（否则 Listen 会报错）
+	if _, err := os.Stat(socketPath); err == nil {
+		return nil, fmt.Errorf("socket path [%s] already exists", socketPath)
+	}
+
+	// 3. 测试是否能正常 Listen（顺便就是最终监听）
+	l, err := lc.Listen(context.Background(), "unix", socketPath)
+	if err != nil {
+		return nil, fmt.Errorf("failed to listen on unix socket %s: %w", socketPath, err)
+	}
+
+	// listen 成功就说明没问题
+	_ = os.Chmod(socketPath, 0o666) // 设置为可读写，避免 Envoy等服务 权限不足
+	return l, nil
 }
 
 // GetComponents returns platformComponents
