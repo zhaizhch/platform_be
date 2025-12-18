@@ -75,13 +75,15 @@ func (*ReportService) UsagesHistory(_ context.Context, req *pb.History_Request) 
 }
 
 func calculate(relation *db.Relation[model.Usage], interval int32, query string) ([]*pb.History_Usage, error) {
-	calc := func(expr string) ([]*pb.History_Usage, error) {
-		s := "time_bucket('%d'::interval, created_at, CURRENT_DATE) bucket, time_weight('LOCF', created_at, %s) weight"
-		relation.Group("bucket").Order("1 ASC").Select(fmt.Sprintf(s, interval, expr))
-		s = `SELECT bucket created_at, interpolated_average(weight, bucket, '%d'::interval) value FROM (%s) t`
-		sql, vars := relation.SQLVars()
-		sql = fmt.Sprintf(s, interval, sql)
-		rows, err := db.From[_Row](db.Report().Raw(sql, vars...)).Takes()
+	calc := func(expr string, cols ...string) ([]*pb.History_Usage, error) {
+		sumCols := util.Map(cols, func(i int) any { return fmt.Sprintf("sum(%s) %s", cols[i], cols[i]) })
+		r1 := db.Report().Table("(?) r1", relation.Group("created_at").Select(append(sumCols, "created_at")...).Db)
+		bucketCol := fmt.Sprintf("time_bucket('%d'::interval, created_at, CURRENT_DATE) bucket", interval)
+		weightCol := fmt.Sprintf("time_weight('LOCF', created_at, %s) weight", expr)
+		r2 := db.Report().Table("(?) r2", r1.Group("bucket").Order("1 ASC").Select(bucketCol, weightCol))
+		valueCol := fmt.Sprintf("interpolated_average(weight, bucket, '%d'::interval) value", interval)
+		rows := []map[string]any{}
+		err := r2.Select("bucket created_at", valueCol).Find(&rows).Error
 		if err != nil {
 			err = errors.NewRPCError(codes.DBConnectionFailed, err.Error())
 		}
@@ -95,20 +97,17 @@ func calculate(relation *db.Relation[model.Usage], interval int32, query string)
 	kind := parts[1]
 	switch kind {
 	case "total":
-		return calc(name)
+		col := name
+		return calc(col, col)
 	case "used", "sub", "leaf":
-		return calc(kind + "_" + name)
+		col := kind + "_" + name
+		return calc(col, col)
 	case "used_ratio", "sub_ratio", "leaf_ratio":
-		s := strings.Split(kind, "_")[0] + "_" + name + " / " + name
-		return calc("CASE WHEN " + name + " > 0 THEN " + s + " ELSE 0 END")
+		col, totalCol := strings.Split(kind, "_")[0]+"_"+name, name
+		return calc("CASE WHEN "+col+" > 0 THEN "+col+" / "+totalCol+" ELSE 0 END", col, totalCol)
 	default:
 		return nil, errors.NewRPCError(codes.InvalidArguments, "the query expression is unknown")
 	}
-}
-
-type _Row struct {
-	CreatedAt time.Time `json:"created_at"`
-	Value     float64   `json:"value,omitempty"`
 }
 
 var factCols = []string{
