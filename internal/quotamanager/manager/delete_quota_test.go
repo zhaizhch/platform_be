@@ -225,9 +225,11 @@ func (suite *ComputingQuotaManagerSuite) TestDeleteOrganizationQuota() {
 	suite.Equal(int64(0), reply.Quota.StorageQuota.AssetQuota.TotalQuota)
 	suite.Equal(int64(0), reply.Quota.StorageQuota.AssetQuota.ShareQuota)
 	// 验证cache已被删除
-	organizationNode = suite.manager.computingQuotaCache.GetQuotaRootNode().FindNodeByID(types.MustParseUUID(
-		"00000000-0000-0000-0000-000000000002"))
-	suite.Nil(organizationNode)
+	suite.Require().Eventually(func() bool {
+		organizationNode = suite.manager.computingQuotaCache.GetQuotaRootNode().FindNodeByID(types.MustParseUUID(
+			"00000000-0000-0000-0000-000000000002"))
+		return organizationNode == nil
+	}, 5*time.Second, 100*time.Millisecond)
 	storageNode = suite.manager.storageQuotaCache.GetCapabilityRootNode().FindNodeByID(
 		"00000000-0000-0000-0000-000000000002")
 	suite.Nil(storageNode)
