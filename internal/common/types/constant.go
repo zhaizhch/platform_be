@@ -125,10 +125,10 @@ const (
 	Init State = iota
 	// Pending state
 	Pending State = 1
+	// Scheduling state 负载scheduling对应k8s JobStateScheduled
+	Scheduling State = 2
 	// Starting state
-	Starting State = 2
-	// Scheduling state
-	Scheduling State = 3
+	Starting State = 3
 	// Running state
 	Running State = 4
 	// Canceling state
@@ -164,32 +164,6 @@ func StatusToString(status State) string {
 		return "Failed"
 	default:
 		return "Unknown"
-	}
-}
-
-// ParseState 函数 将状态名称转状态数字映射
-func ParseState(s string) State {
-	switch s {
-	case "Init":
-		return Init
-	case "Pending":
-		return Pending
-	case "Starting":
-		return Starting
-	case "Scheduling":
-		return Scheduling
-	case "Running":
-		return Running
-	case "Canceling":
-		return Canceling
-	case "Cancelled":
-		return Cancelled
-	case "Succeed":
-		return Succeed
-	case "Failed":
-		return Failed
-	default:
-		return Init
 	}
 }
 

@@ -1076,7 +1076,7 @@ class TestTrainManager:
         assert get_status_running == 200
         assert get_res_body_running.train_id == train_id_running
         # 验证任务状态仍然是运行中状态
-        assert get_res_body_running.train_detail.train_status == "Scheduling"
+        assert get_res_body_running.train_detail.train_status == "Starting"
 
         # 删除处于终态的微调任务
         url_final = "/api/v2/finetunes/{}".format(train_id_final)

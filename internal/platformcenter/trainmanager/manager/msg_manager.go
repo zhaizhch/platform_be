@@ -9,6 +9,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/check"
 	"gitlab.bjuci.io/platform-be/internal/common/offlinejob"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
 	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
 	"go.uber.org/zap"
@@ -64,13 +65,7 @@ func (m *MsgManager) HandleJobManagerMessage(ctx context.Context, msg []byte) er
 	jobStatus := event.GetJobState()
 	// 进行删除操作判断 软删除
 	if jobStatus == commonpb.JobState_DELETED {
-		zap.S().Infof("Received DELETED event for train task %s, marking as deleted", trainID.String())
-		// 删除任务
-		if err := m.taskMgr.DeleteTrainTask(ctx, trainTask); err != nil {
-			zap.S().Errorf("Failed to delete train task %s: %v", trainID.String(), err)
-			return err
-		}
-		return nil
+		return m.handleDeleteTrainTask(ctx, trainTask, trainID)
 	}
 
 	// 更新条件判断
@@ -79,6 +74,34 @@ func (m *MsgManager) HandleJobManagerMessage(ctx context.Context, msg []byte) er
 	}
 
 	// 更新训练任务状态
+	return m.updateTrainTaskStatus(ctx, trainTask, jobStatus, trainID)
+}
+
+// handleDeleteTrainTask 处理训练任务删除逻辑
+func (m *MsgManager) handleDeleteTrainTask(ctx context.Context,
+	trainTask *entity.TrainDetailEntity,
+	trainID types.UUID,
+) error {
+	zap.S().Infof("Received DELETED event for train task %s, marking as deleted", trainID.String())
+	// 删除任务
+	if err := m.taskMgr.DeleteTrainTask(ctx, trainTask); err != nil {
+		if errors.Is(err, api.ErrNotFound) {
+			zap.S().Warnf("Train task %s not found, skipping update", trainID.String())
+			return nil
+		}
+		zap.S().Errorf("Failed to delete train task %s: %v", trainID.String(), err)
+		return err
+	}
+	return nil
+}
+
+// updateTrainTaskStatus 更新训练任务状态
+func (m *MsgManager) updateTrainTaskStatus(
+	ctx context.Context,
+	trainTask *entity.TrainDetailEntity,
+	jobStatus commonpb.JobState,
+	trainID types.UUID,
+) error {
 	originalStatus := trainTask.TrainStatus
 	trainTask.TrainStatus = int32(jobStatus)
 	// 通过taskMgr更新任务而不是直接调用repo
