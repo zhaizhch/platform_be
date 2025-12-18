@@ -183,6 +183,7 @@ require (
 	github.com/rs/xid v1.6.0 // indirect
 	github.com/safchain/ethtool v0.6.1 // indirect
 	github.com/sagikazarmark/locafero v0.10.0 // indirect
+	github.com/samber/lo v1.39.0 // indirect
 	github.com/secure-io/sio-go v0.3.1 // indirect
 	github.com/secure-systems-lab/go-securesystemslib v0.9.0 // indirect
 	github.com/shirou/gopsutil/v3 v3.24.5 // indirect

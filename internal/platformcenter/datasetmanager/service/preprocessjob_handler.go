@@ -18,6 +18,7 @@ import (
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
 
+	"github.com/samber/lo"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
@@ -686,40 +687,6 @@ func (s *DatasetManagerService) handleJobBusinessError(ctx context.Context, err 
 	return handlePreprocessJobError(ctx, err)
 }
 
-// intersectProjectIDs computes the intersection of two project ID slices
-// Returns project IDs that exist in both slices
-func intersectProjectIDs(slice1, slice2 []types.UUID) []types.UUID {
-	if len(slice1) == 0 || len(slice2) == 0 {
-		return []types.UUID{}
-	}
-
-	// Use the smaller slice to build the set for better performance
-	var setSource, checkSource []types.UUID
-	if len(slice1) <= len(slice2) {
-		setSource = slice1
-		checkSource = slice2
-	} else {
-		setSource = slice2
-		checkSource = slice1
-	}
-
-	// Build set from smaller slice
-	projectSet := make(map[types.UUID]struct{}, len(setSource))
-	for _, id := range setSource {
-		projectSet[id] = struct{}{}
-	}
-
-	// Find intersection
-	intersection := make([]types.UUID, 0)
-	for _, id := range checkSource {
-		if _, exists := projectSet[id]; exists {
-			intersection = append(intersection, id)
-		}
-	}
-
-	return intersection
-}
-
 // getAccessibleProjectsInOrg gets the intersection of projects in an organization and user's accessible projects
 // Returns the list of project IDs that the user can access within the specified organization
 func (s *DatasetManagerService) getAccessibleProjectsInOrg(
@@ -741,7 +708,7 @@ func (s *DatasetManagerService) getAccessibleProjectsInOrg(
 	logger.Debugf("Found %d projects in organization %s", len(orgProjectIDs), orgID.String())
 
 	// Calculate intersection: organization projects ∩ user accessible projects
-	intersection := intersectProjectIDs(orgProjectIDs, userAccessibleProjects)
+	intersection := lo.Intersect(orgProjectIDs, userAccessibleProjects)
 	logger.Infof(
 		"User has access to %d projects in organization %s, IDs: %v",
 		len(intersection),
