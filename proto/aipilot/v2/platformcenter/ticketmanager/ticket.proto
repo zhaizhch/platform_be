@@ -170,6 +170,8 @@ message TicketListItem {
   // 非终态工单，表示从工单创建到当前的时间间隔，终态工单不显示
   int64 duration = 15;      // Duration in seconds (from creation to completion/close/now)
   int32 restart = 16;                // How many times the ticket has been restarted (0 = not restarted, 1 = restarted once, etc.)
+  string project_status = 24;        // Project status
+  string organization_status = 25;   // Organization status
   
   // Extra information based on ticket type
   oneof extra_info {
@@ -242,6 +244,8 @@ message GetTicketByIdResponse {
   string creator_email = 21;         // Ticket creator email
   string admin_operator_email = 22;  // admin operator email
   int32 restart = 23;                 // How many times this ticket has been restarted (0 = not restarted, 1 = restarted once, etc.)
+  string project_status = 24;        // Project status
+  string organization_status = 25;   // Organization status
 }
 
 // Ticket action enumeration

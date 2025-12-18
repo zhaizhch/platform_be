@@ -1853,7 +1853,7 @@ func (dm *datasetManager) GetScopedDatasets(
 }
 
 // DeleteDatasetCallback 删除数据集回调处理
-// 接收到回调请求后，说明worker已经完成异步文件删除，apiserver查询db状态，如果是Deleting状态，更新成FilesDeleted状态，
+// 接收到回调请求后，说明worker已经完成异步文件删除
 // 然后调用qmmanager，释放存储配额，并软删除version。当所有version都软删除成功后，软删除dataset
 func (dm *datasetManager) DeleteDatasetCallback(ctx context.Context, datasetID types.UUID, versionID types.UUID) error {
 	logger := trace.GetLogger(ctx)
@@ -1874,27 +1874,6 @@ func (dm *datasetManager) DeleteDatasetCallback(ctx context.Context, datasetID t
 	// Verify version belongs to the specified dataset
 	if version.DatasetID != datasetID {
 		return NewErrValidation("version", "version does not belong to the specified dataset")
-	}
-
-	// Handle different version states
-	switch version.Status {
-	case types.DatasetVersionStateDeleting:
-		// Version is in deleting state, update to filesdeleted state
-		logger.Infof("Version %s is in deleting state, updating to filesdeleted", versionID)
-
-		version.Status = types.DatasetVersionStateFilesDeleted
-		if err := dm.versionRepo.Update(ctx, dm.db, version); err != nil {
-			return NewErrInternal(fmt.Errorf("failed to update version status to filesdeleted: %w", err))
-		}
-
-		// Fall through to quota release and deletion
-	case types.DatasetVersionStateFilesDeleted:
-		// Version is already in filesdeleted state, skip update
-		logger.Infof("Version %s is already in filesdeleted state, skipping update", versionID)
-		// Fall through to quota release and deletion
-	default:
-		// Version is in an unexpected state
-		return NewErrValidation("version", fmt.Sprintf("version is in unexpected state: %s", version.Status))
 	}
 
 	// Get the dataset to determine ownership type

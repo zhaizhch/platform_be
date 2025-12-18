@@ -185,27 +185,6 @@ func GetNamesByUserIDs(ctx context.Context, db *gorm.DB, userIDs []int64) (names
 	return names, err
 }
 
-// GetNamesByTypeIDs 根据TypeID列表获取Type名称
-// 组织/项目/队列
-func GetNamesByTypeIDs(ctx context.Context,
-	db *gorm.DB,
-	orgUnits []*projectAPI.OrgUnit,
-) (orgUnitMap map[string]*projectAPI.OrgUnitInTree, err error) {
-	logger := trace.GetLogger(ctx)
-	logger.Debugf("Fetch names on User IDs: %v", orgUnits)
-	nameMap, _, err := projectAPI.GetOrgUnitsWithIDs(db, orgUnits, false)
-	if err != nil {
-		logger.Errorf("Failed to fetch names on User: %v", err)
-		return nil, err
-	}
-
-	if len(nameMap) == 0 {
-		return nil, fmt.Errorf("no names found")
-	}
-
-	return nameMap, err
-}
-
 // GetUsersSimplifiedInfo gets simplified user information for a list of user IDs
 func GetUsersSimplifiedInfo(
 	ctx context.Context,
@@ -223,4 +202,26 @@ func GetUsersSimplifiedInfo(
 
 	logger.Debugf("Successfully retrieved simplified user info for %d users", len(userInfo))
 	return userInfo, nil
+}
+
+// GetOrgUnitNamesAndStatuses retrieves organization and project names and statuses in batch
+// Returns a map with both name and status information
+func GetOrgUnitNamesAndStatuses(
+	ctx context.Context,
+	db *gorm.DB,
+	orgUnits []*projectAPI.OrgUnit,
+) (map[string]*projectAPI.OrgUnitInTree, error) {
+	if len(orgUnits) == 0 {
+		return make(map[string]*projectAPI.OrgUnitInTree), nil
+	}
+
+	logger := trace.GetLogger(ctx)
+	// Set returnParent=true to get parent (organization) information including status
+	orgUnitMap, _, err := projectAPI.GetOrgUnitsWithIDs(db, orgUnits, true)
+	if err != nil {
+		logger.Errorw("failed to get org unit names and statuses", "error", err)
+		return nil, fmt.Errorf("failed to get org units: %w", err)
+	}
+
+	return orgUnitMap, nil
 }

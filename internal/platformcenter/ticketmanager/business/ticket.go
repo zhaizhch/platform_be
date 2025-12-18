@@ -266,11 +266,17 @@ func (b *ticketBusiness) ListTickets(
 	// Batch fetch user names
 	userNames := b.fetchUserNames(ctx, userIDs)
 
-	// Batch fetch organization and project names
-	orgUnitNames := b.fetchOrgUnitNames(ctx, orgUnits)
+	// Batch fetch organization and project names and statuses
+	orgUnitMap, err := iam.GetOrgUnitNamesAndStatuses(ctx, b.db, orgUnits)
+	if err != nil {
+		// Log error but continue with empty map
+		logger := trace.GetLogger(ctx)
+		logger.Errorw("failed to get org unit names and statuses", "error", err)
+		orgUnitMap = make(map[string]*projectAPI.OrgUnitInTree)
+	}
 
 	// Convert tickets to business layer items
-	ticketList := b.convertTicketsToBizItems(ctx, tickets, userNames, orgUnitNames)
+	ticketList := b.convertTicketsToBizItems(ctx, tickets, userNames, orgUnitMap)
 
 	return ticketList, total, nil
 }
@@ -326,30 +332,12 @@ func (b *ticketBusiness) fetchUserNames(ctx context.Context, userIDs map[int64]b
 	return userNames
 }
 
-// fetchOrgUnitNames retrieves organization and project names in batch
-func (b *ticketBusiness) fetchOrgUnitNames(ctx context.Context, orgUnits []*projectAPI.OrgUnit) map[string]string {
-	orgUnitNames := make(map[string]string)
-	if len(orgUnits) > 0 {
-		orgUnitMap, err := iam.GetNamesByTypeIDs(ctx, b.db, orgUnits)
-		if err != nil {
-			// Log error but continue with empty names
-			logger := trace.GetLogger(ctx)
-			logger.Errorw("failed to get org unit names", "error", err)
-		} else {
-			for id, orgUnit := range orgUnitMap {
-				orgUnitNames[id] = orgUnit.Name
-			}
-		}
-	}
-	return orgUnitNames
-}
-
 // convertTicketsToBizItems converts API tickets to business layer items
 func (b *ticketBusiness) convertTicketsToBizItems(
 	ctx context.Context,
 	tickets []*api.Ticket,
 	userNames map[int64]string,
-	orgUnitNames map[string]string,
+	orgUnitMap map[string]*projectAPI.OrgUnitInTree,
 ) []*BizTicketListItem {
 	_ = ctx
 	ticketList := make([]*BizTicketListItem, len(tickets))
@@ -378,29 +366,39 @@ func (b *ticketBusiness) convertTicketsToBizItems(
 			}
 		}
 
-		// Get organization name
+		// Get organization name and status
 		organizationName := ""
+		organizationStatus := ""
 		if !ticket.OrganizationID.IsEmpty() {
-			if name, exists := orgUnitNames[ticket.OrganizationID.String()]; exists {
-				organizationName = name
+			if orgUnit, exists := orgUnitMap[ticket.OrganizationID.String()]; exists {
+				organizationName = orgUnit.Name
+				organizationStatus = orgUnit.Status
 			}
 		}
 
-		// Get project name
+		// Get project name and status
 		projectName := ""
+		projectStatus := ""
 		if !ticket.ProjectID.IsEmpty() {
-			if name, exists := orgUnitNames[ticket.ProjectID.String()]; exists {
-				projectName = name
+			if orgUnit, exists := orgUnitMap[ticket.ProjectID.String()]; exists {
+				projectName = orgUnit.Name
+				projectStatus = orgUnit.Status
+				// Get organization status from parent if not already set
+				if organizationStatus == "" && orgUnit.Parent != nil {
+					organizationStatus = orgUnit.Parent.Status
+				}
 			}
 		}
 
 		ticketList[i] = &BizTicketListItem{
-			Ticket:            *ticket,
-			CreatorName:       creatorName,
-			OrganizationName:  organizationName,
-			AdminOperatorName: adminOperatorName,
-			ProjectName:       projectName,
-			Duration:          duration,
+			Ticket:             *ticket,
+			CreatorName:        creatorName,
+			OrganizationName:   organizationName,
+			AdminOperatorName:  adminOperatorName,
+			ProjectName:        projectName,
+			ProjectStatus:      projectStatus,
+			OrganizationStatus: organizationStatus,
+			Duration:           duration,
 		}
 	}
 
@@ -446,11 +444,16 @@ func (b *ticketBusiness) GetTicketByID(
 	// Batch fetch user names and emails
 	userNames, userEmails := b.fetchUserDetails(ctx, userIDs)
 
-	// Batch fetch organization and project names
-	orgUnitNames := b.fetchOrgUnitNames(ctx, orgUnits)
+	// Batch fetch organization and project names and statuses
+	orgUnitMap, err := iam.GetOrgUnitNamesAndStatuses(ctx, b.db, orgUnits)
+	if err != nil {
+		// Log error but continue with empty map
+		logger.Errorw("failed to get org unit names and statuses", "error", err)
+		orgUnitMap = make(map[string]*projectAPI.OrgUnitInTree)
+	}
 
 	// Build business layer ticket detail
-	bizTicketDetail := b.buildTicketDetail(ticket, logs, userNames, userEmails, orgUnitNames)
+	bizTicketDetail := b.buildTicketDetail(ticket, logs, userNames, userEmails, orgUnitMap)
 
 	return bizTicketDetail, nil
 }
@@ -544,7 +547,7 @@ func (b *ticketBusiness) buildTicketDetail(
 	logs []*api.TicketLog,
 	userNames map[int64]string,
 	userEmails map[int64]string,
-	orgUnitNames map[string]string,
+	orgUnitMap map[string]*projectAPI.OrgUnitInTree,
 ) *BizTicketDetail {
 	// Get creator info
 	creatorName := ""
@@ -568,18 +571,27 @@ func (b *ticketBusiness) buildTicketDetail(
 		}
 	}
 
-	// Get organization and project names
+	// Get organization name and status
 	organizationName := ""
+	organizationStatus := ""
 	if !ticket.OrganizationID.IsEmpty() {
-		if name, exists := orgUnitNames[ticket.OrganizationID.String()]; exists {
-			organizationName = name
+		if orgUnit, exists := orgUnitMap[ticket.OrganizationID.String()]; exists {
+			organizationName = orgUnit.Name
+			organizationStatus = orgUnit.Status
 		}
 	}
 
+	// Get project name and status
 	projectName := ""
+	projectStatus := ""
 	if !ticket.ProjectID.IsEmpty() {
-		if name, exists := orgUnitNames[ticket.ProjectID.String()]; exists {
-			projectName = name
+		if orgUnit, exists := orgUnitMap[ticket.ProjectID.String()]; exists {
+			projectName = orgUnit.Name
+			projectStatus = orgUnit.Status
+			// Get organization status from parent if not already set
+			if organizationStatus == "" && orgUnit.Parent != nil {
+				organizationStatus = orgUnit.Parent.Status
+			}
 		}
 	}
 
@@ -611,6 +623,8 @@ func (b *ticketBusiness) buildTicketDetail(
 		AdminOperatorName:  adminOperatorName,
 		AdminOperatorEmail: adminOperatorEmail,
 		ProjectName:        projectName,
+		ProjectStatus:      projectStatus,
+		OrganizationStatus: organizationStatus,
 		ActivityLogs:       activityLogs,
 	}
 }

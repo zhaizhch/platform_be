@@ -2,6 +2,7 @@
 package service
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -25,7 +26,7 @@ import (
 )
 
 // convertBizTicketsToProto converts business layer ticket items to proto ticket items
-func convertBizTicketsToProto(bizTickets []*business.BizTicketListItem) []*pb.TicketListItem {
+func (s *TicketManagerService) convertBizTicketsToProto(bizTickets []*business.BizTicketListItem) []*pb.TicketListItem {
 	protoTickets := make([]*pb.TicketListItem, 0, len(bizTickets))
 	for _, bizTicket := range bizTickets {
 		// Handle duration field
@@ -37,22 +38,24 @@ func convertBizTicketsToProto(bizTickets []*business.BizTicketListItem) []*pb.Ti
 		itemType := pb.TicketType(pb.TicketType_value[bizTicket.Type])
 
 		ticketItem := &pb.TicketListItem{
-			Id:                bizTicket.ID.String(),
-			Title:             bizTicket.Title,
-			Status:            bizTicket.Status,
-			Type:              itemType,
-			CreatorId:         bizTicket.CreatorID,
-			CreatorName:       bizTicket.CreatorName,
-			CreatedAt:         bizTicket.CreatedAt.Format(time.RFC3339),
-			UpdatedAt:         bizTicket.UpdatedAt.Format(time.RFC3339),
-			Duration:          duration,
-			OrganizationName:  bizTicket.OrganizationName,
-			AdminOperatorId:   bizTicket.AdminOperatorID,
-			AdminOperatorName: bizTicket.AdminOperatorName,
-			OrganizationId:    bizTicket.OrganizationID.String(),
-			ProjectId:         bizTicket.ProjectID.String(),
-			ProjectName:       bizTicket.ProjectName,
-			Restart:           bizTicket.Restart, // safe: Restart only stores 0 or 1
+			Id:                 bizTicket.ID.String(),
+			Title:              bizTicket.Title,
+			Status:             bizTicket.Status,
+			Type:               itemType,
+			CreatorId:          bizTicket.CreatorID,
+			CreatorName:        bizTicket.CreatorName,
+			CreatedAt:          bizTicket.CreatedAt.Format(time.RFC3339),
+			UpdatedAt:          bizTicket.UpdatedAt.Format(time.RFC3339),
+			Duration:           duration,
+			OrganizationName:   bizTicket.OrganizationName,
+			AdminOperatorId:    bizTicket.AdminOperatorID,
+			AdminOperatorName:  bizTicket.AdminOperatorName,
+			OrganizationId:     bizTicket.OrganizationID.String(),
+			ProjectId:          bizTicket.ProjectID.String(),
+			ProjectName:        bizTicket.ProjectName,
+			ProjectStatus:      bizTicket.ProjectStatus,
+			OrganizationStatus: bizTicket.OrganizationStatus,
+			Restart:            bizTicket.Restart, // safe: Restart only stores 0 or 1
 		}
 
 		// Set extra info based on ticket type
@@ -305,6 +308,7 @@ func (s *TicketManagerService) convertExtraInfo(
 
 // convertBizTicketDetailToProto converts business layer ticket detail to proto format
 func (s *TicketManagerService) convertBizTicketDetailToProto(
+	_ context.Context,
 	bizTicketDetail *business.BizTicketDetail,
 	datasetName string,
 	versionName string,
@@ -351,6 +355,8 @@ func (s *TicketManagerService) convertBizTicketDetailToProto(
 		OrganizationName:   bizTicketDetail.OrganizationName,
 		ProjectId:          bizTicketDetail.ProjectID.String(),
 		ProjectName:        bizTicketDetail.ProjectName,
+		ProjectStatus:      bizTicketDetail.ProjectStatus,
+		OrganizationStatus: bizTicketDetail.OrganizationStatus,
 		Restart:            bizTicketDetail.Restart, // safe: Restart only stores 0 or 1 for now
 	}
 

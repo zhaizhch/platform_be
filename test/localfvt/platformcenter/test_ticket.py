@@ -426,6 +426,13 @@ class TestTicketManagerList:
         assert len(res_body.tickets) == 2
         print(f"查询到 {len(res_body.tickets)} 个工单")
 
+        # 验证工单列表中有项目状态和组织状态字段
+        for ticket in res_body.tickets:
+            assert ticket.project_status is not None
+            assert ticket.project_status != ""
+            assert ticket.organization_status is not None
+            assert ticket.organization_status != ""
+
         # Verify each ticket has project-related fields
         for ticket in res_body.tickets:
             assert ticket.project_id, f"Ticket {ticket.id} should have project_id"
@@ -1049,6 +1056,12 @@ class TestTicketManagerUpdate:
         assert ticket1_detail.data_import_info.allowed_extensions is not None
         assert len(ticket1_detail.data_import_info.allowed_extensions) > 0
 
+        # 验证项目状态和组织状态字段
+        assert ticket1_detail.project_status is not None
+        assert ticket1_detail.project_status != ""
+        assert ticket1_detail.organization_status is not None
+        assert ticket1_detail.organization_status != ""
+
         print(
             f"工单1详情 - ID: {ticket_id_1}, 状态: {ticket1_detail.status}, 标题: {ticket1_detail.title}"
         )
@@ -1324,7 +1337,35 @@ class TestTicketManagerStats:
         assert status == 200
         print("管理员接单成功")
 
-        # 3. Admin Complete
+        # 3. Freeze the project before completing
+        freeze_body = {"operation": "freeze"}
+        status, _, _ = client.put(
+            f"/api/v2/org-units/projects/{project_id}/freeze",
+            headers=admin_headers,
+        )
+        assert status == 200
+        print("✅项目冻结成功")
+
+        # 4. Try to complete - should fail because project is frozen
+        complete_body = {"action": "COMPLETE", "comment": "Admin completing ticket"}
+        status, _, complete_res = client.put(
+            f"/api/v2/tickets/{base_ticket_id}",
+            body=complete_body,
+            headers=admin_headers,
+        )
+        assert status == 403
+        print("❌项目冻结后，管理员完成工单失败（符合预期）")
+
+        # 5. Unfreeze the project
+        unfreeze_body = {"operation": "unfreeze"}
+        status, _, _ = client.put(
+            f"/api/v2/org-units/projects/{project_id}/unfreeze",
+            headers=admin_headers,
+        )
+        assert status == 200
+        print("✅项目解冻成功")
+
+        # 6. Complete again - should succeed after unfreeze
         complete_body = {"action": "COMPLETE", "comment": "Admin completing ticket"}
         status, _, _ = client.put(
             f"/api/v2/tickets/{base_ticket_id}",
@@ -1332,7 +1373,7 @@ class TestTicketManagerStats:
             headers=admin_headers,
         )
         assert status == 200
-        print("管理员完成工单成功")
+        print("✅项目解冻后，管理员完成工单成功")
 
         # 4. Verify status is TO_BE_ACCEPTED
         status, _, ticket_detail = client.get(
