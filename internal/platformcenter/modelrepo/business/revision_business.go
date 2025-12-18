@@ -300,10 +300,27 @@ func (b *modelRevisionBusiness) createModelRevision(
 			)
 		}
 
-		// 调用 worker 获取本地模型的大小
-		logger.Infof("Getting local model size: revisionID=%s, path=%s",
+		// 解析 SaveAsStoragePath 为 saveas 相对路径（去掉 sharefs_root，从 development 开始）
+		logger.Infof("Parsing save-as storage path to relative path for worker: revisionID=%s, path=%s",
 			revisionEntity.ID.String(), req.Revision.SaveAsStoragePath)
-		modelSize, getSizeErr = b.workerClient.GetLocalModelSize(ctx, header, req.Revision.SaveAsStoragePath)
+		relativeSaveAsPath, parseErr := mapper.ParsePathFromAPI(
+			req.Revision.SaveAsStoragePath,
+			mapper.ModelPathTypeSaveAs,
+		)
+		if parseErr != nil {
+			logger.Errorf("Failed to parse save-as storage path: revisionID=%s, path=%s, error=%v",
+				revisionEntity.ID.String(), req.Revision.SaveAsStoragePath, parseErr)
+			return nil, errors.NewRPCErrorf(
+				codes.InvalidArguments,
+				"invalid saveas_storage_path format: %v",
+				parseErr,
+			)
+		}
+
+		// 调用 worker 获取本地模型的大小，只传相对路径（例如：development/xxx）
+		logger.Infof("Getting local model size with relative path: revisionID=%s, relativePath=%s",
+			revisionEntity.ID.String(), relativeSaveAsPath)
+		modelSize, getSizeErr = b.workerClient.GetLocalModelSize(ctx, header, relativeSaveAsPath)
 		if getSizeErr != nil {
 			logger.Errorf("Failed to get local model size: revisionID=%s, error=%v",
 				revisionEntity.ID.String(), getSizeErr)
@@ -3916,36 +3933,22 @@ func (b *modelRevisionBusiness) callWorkerOrTicketSystem(
 
 	case types.ImportMethodSaveAs:
 		// 调用 worker 启动复制任务
-		if req.Revision.SaveAsStoragePath == "" {
+		// 这里不再重复校验和解析路径，复用前面 ImportMethodSaveAs 分支中已经解析和验证过的 SaveAsStoragePath
+		// 只需要再次将保存的相对路径传入 CopyModel 即可
+		// targetPath 由 worker 服务根据 revisionID 自动计算，无需传入
+		relativeSaveAsPath, parseErr := mapper.ParsePathFromAPI(
+			req.Revision.SaveAsStoragePath,
+			mapper.ModelPathTypeSaveAs,
+		)
+		if parseErr != nil {
+			logger.Errorf("Failed to parse save-as storage path for CopyModel: revisionID=%s, path=%s, error=%v",
+				revisionID.String(), req.Revision.SaveAsStoragePath, parseErr)
 			return nil, errors.NewRPCErrorf(
 				codes.InvalidArguments,
-				"save_as_storage_path is required for save as method",
+				"invalid saveas_storage_path format when starting save-as copy task: %v",
+				parseErr,
 			)
 		}
-
-		// 验证路径格式和类型（防御性编程，即使 service 层已做验证）
-		pathValidationResult := api.ValidatePathWithRegex(req.Revision.SaveAsStoragePath)
-		if !pathValidationResult.IsValid {
-			return nil, errors.NewRPCErrorf(
-				codes.InvalidArguments,
-				"invalid saveas_storage_path format: %s",
-				pathValidationResult.ErrorMsg,
-			)
-		}
-
-		// 验证路径类型是否支持
-		switch pathValidationResult.PathType {
-		case api.PathTypeLocal, api.PathTypeHostPath, api.PathTypePVC:
-			// 支持的路径类型，继续处理
-		default:
-			return nil, errors.NewRPCErrorf(
-				codes.InvalidArguments,
-				"unsupported path type for save-as operation: %s",
-				api.GetPathTypeString(pathValidationResult.PathType),
-			)
-		}
-
-		sourcePath := req.Revision.SaveAsStoragePath
 
 		// targetPath由worker服务根据revisionID自动计算，无需传入
 		err := b.workerClient.CopyModel(
@@ -3953,7 +3956,7 @@ func (b *modelRevisionBusiness) callWorkerOrTicketSystem(
 			header,
 			&modelID,
 			&revisionID,
-			sourcePath,
+			relativeSaveAsPath,
 		)
 		if err != nil {
 			logger.Errorf("Failed to call worker CopyModel: revisionID=%s, error=%v",

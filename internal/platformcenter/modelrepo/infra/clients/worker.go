@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"strings"
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/env"
@@ -283,6 +282,7 @@ func (c *workerClient) CopyModel(
 ) error {
 	// 构建请求体
 	requestBody := map[string]interface{}{
+		// 仅将相对路径传递给 worker（调用方需保证是 development/xxx 形式）
 		"saveas_storage_path": sourcePath,
 	}
 
@@ -321,17 +321,13 @@ func (c *workerClient) GetLocalModelSize(
 	logger := trace.GetLogger(ctx)
 	logger.Infof("Calling worker service to get local model size: sourcePath=%s", sourcePath)
 
-	// 验证 sourcePath 必须是 hostpath 格式
-	const hostpathPrefix = "hostpath://"
 	if sourcePath == "" {
 		return 0, fmt.Errorf("source_path is required and cannot be empty")
-	}
-	if !strings.HasPrefix(sourcePath, hostpathPrefix) {
-		return 0, fmt.Errorf("source_path must be a hostpath URL starting with 'hostpath://', got: %s", sourcePath)
 	}
 
 	// 构建查询参数
 	queryParams := url.Values{}
+	// 仅将相对路径传递给 worker，例如：development/xxx
 	queryParams.Set("source_path", sourcePath)
 
 	// 构建请求URL

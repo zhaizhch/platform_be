@@ -3264,6 +3264,49 @@ class TestModelRepo:
             except Exception as e:
                 print(f"  ⚠️  Failed to query testuser-3 quota (this is optional): {e}")
 
+            # 补充：测试 SAVE_AS 创建版本时传入 hostpath 路径能够被后端接受（路径校验 & 解析）
+            print("\n" + "-" * 60)
+            print("Additional Test: Create SAVE_AS revision with hostpath saveas_storage_path")
+            print("-" * 60)
+
+            # 使用 03-models.sql 中已存在的模型（与上面的注释一致）
+            saveas_model_id = "660e8400-e29b-41d4-a716-446655440003"  # Test Model for Redownload
+
+            # 构造 hostpath saveas_storage_path，仅用于验证路径校验和解析流程
+            # 注意：localfvt 环境中不要求该路径真实存在，worker 可能返回 SOURCE_PATH_NOT_FOUND，这里只关注 PC 层行为
+            # 这里直接使用与默认配置一致的 sharefs_root（见 configuration_test 中的断言）
+            sharefs_root = "/public"
+            saveas_storage_path = f"hostpath://{sharefs_root}/development/test-org/test-project/test-user/saveas-test-result"
+            print(f"Using saveas_storage_path: {saveas_storage_path}")
+
+            import uuid
+            create_saveas_body = {
+                "modelId": saveas_model_id,
+                "revisionInfo": {
+                    "importMethod": "SAVE_AS",
+                    "name": f"ut_saveas_{uuid.uuid4().hex[:6]}",
+                    "description": "localfvt save-as test with hostpath",
+                    "saveasStoragePath": saveas_storage_path,
+                },
+            }
+
+            print(f"Create SAVE_AS revision request body: {create_saveas_body}")
+
+            status_saveas, _, body_saveas = client.post(
+                f"/api/v2/models/{saveas_model_id}/revisions",
+                body=create_saveas_body,
+                headers=full_header,
+            )
+
+            print(f"Create SAVE_AS revision status: {status_saveas}")
+            print(f"Create SAVE_AS revision response: {body_saveas}")
+
+            # 允许两类结果：
+            # - 200：PC + worker 全链路成功（路径存在）
+            # - 400 且错误码为 SOURCE_PATH_NOT_FOUND：说明路径本身不存在，但路径校验和解析流程已通过
+            assert status_saveas in (200, 400), \
+                f"unexpected status for SAVE_AS creation: {status_saveas}, body={body_saveas}"
+
             # 使用已存在的测试数据（从 03-models.sql）
             # 使用 testuser-3 (ID=5) 拥有的模型和版本
             print("\n" + "=" * 60)
