@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	stderrors "errors"
 	"fmt"
 	"strings"
@@ -572,7 +573,14 @@ func (s *DatasetManagerService) ShareVersion(
 			return nil, commonerrors.NewRPCErrorf(codes.PermissionDenied, "permission denied: %s", err.Error())
 		}
 	}
-
+	var tagsJSON []byte
+	var err error
+	if request.Tags != nil {
+		tagsJSON, err = json.Marshal(request.Tags)
+		if err != nil {
+			return nil, commonerrors.NewRPCErrorf(codes.InvalidParams, "invalid tags format: %v", err)
+		}
+	}
 	// Prepare share options from request
 	options := &business.ShareVersionOptions{
 		ScopeType:          convertOwnership(request.ScopeType),
@@ -581,6 +589,7 @@ func (s *DatasetManagerService) ShareVersion(
 		Description:        request.Description,
 		VersionName:        request.VersionName,
 		VersionDescription: request.VersionDescription,
+		Tags:               tagsJSON,
 	}
 	datasetID := types.MustParseUUID(request.DatasetId)
 	versionID := types.MustParseUUID(request.VersionId)

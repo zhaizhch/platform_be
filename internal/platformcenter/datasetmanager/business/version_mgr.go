@@ -2005,6 +2005,7 @@ func (vm *versionManager) createSharedDataset(
 		Format:         originalDataset.Format,
 		Purpose:        originalDataset.Purpose,
 		SourceName:     originalDataset.SourceName,
+		Tags:           options.Tags,
 	}
 
 	// Set organization and project IDs based on scope type

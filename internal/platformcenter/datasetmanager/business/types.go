@@ -37,6 +37,7 @@ type ShareVersionOptions struct {
 	Description        *string         `json:"description"`
 	VersionName        string          `json:"version_name"`
 	VersionDescription *string         `json:"version_description"`
+	Tags               datatypes.JSON  `json:"tags"`
 }
 
 // DatasetDetail 数据集详细信息
