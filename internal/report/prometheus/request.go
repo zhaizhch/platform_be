@@ -68,7 +68,8 @@ func Hostnames() []string {
 	results := SimpleQuery("up{job='node-exporter'}", nil)
 	hostnames = make([]string, len(results))
 	for i, result := range results {
-		hostnames[i] = result["metric"].(util.M)["Hostname"].(string)
+		metric, _ := result["metric"].(util.M)
+		hostnames[i], _ = metric["Hostname"].(string)
 	}
 	slices.Sort(hostnames)
 	return hostnames

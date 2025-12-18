@@ -23,7 +23,7 @@ func Usage() {
 // Scrapes allocations for platform, organization, project and queue scopes.
 func scrapeFromQuota(now time.Time) {
 	query := "id, quota_id, machine_model, priority, accelerator_count, cpu_cores, host_mem_mib"
-	db.From[_QuotaItem]().Select(query).FindInBatches(func(raws []_QuotaItem) {
+	db.From[_QuotaItem]().Where("deleted_at IS NULL").Select(query).FindInBatches(func(raws []_QuotaItem) {
 		owners := util.Mapify[string](db.From[_QuotaOwner]().Pluck("quota_id", "owner_id"))
 		scopeIDs := util.Mapify[int32](model.Scopes().Wherekv("code", util.Values(owners)).Pluck("code", "id"))
 		machineCodes := util.Map(raws, func(i int) string { return raws[i].MachineModel })
@@ -45,7 +45,7 @@ func scrapeFromQuota(now time.Time) {
 // Scrapes allocations and usages for job scopes.
 func scrapeFromPrometheus(now time.Time) {
 	podData := etlFromPrometheus()
-	db.From[_Job]().Select("id", "job_quota_request_detail").FindInBatches(func(raws []_Job) {
+	db.From[_Job]().Where("deleted_at IS NULL").Select("id, job_quota_request_detail").FindInBatches(func(raws []_Job) {
 		jobCodes := util.Map(raws, func(i int) string { return raws[i].ID.String() })
 		scopeIDs := util.Mapify[int32](model.Scopes().Wherekv("code", jobCodes).Pluck("code", "id"))
 		machineCodes := slices.Concat(util.Map(raws, func(i int) []string { return raws[i].machineCodes() })...)
