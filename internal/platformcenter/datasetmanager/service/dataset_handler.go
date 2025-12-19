@@ -498,7 +498,11 @@ func (s *DatasetManagerService) DeleteDatasetCallback(
 func buildDatasetCountParams(
 	req *pb.CountByScopeRequest,
 ) (*datasetapi.DatasetCountParams, error) {
-	param := &datasetapi.DatasetCountParams{}
+	param := &datasetapi.DatasetCountParams{
+		// Initialize Statuses with default values: Available and Unavailable
+		// TODO: wy to be optimized
+		Statuses: []types.DatasetState{types.DatasetStateAvailable, types.DatasetStateUnavailable},
+	}
 
 	// 设置当前操作的组织结构上下文: 组织/项目ID (平台则都为空)
 	if err := setDatasetCountScopeInfo(param, req.Header); err != nil {

@@ -3455,7 +3455,7 @@ func (vm *versionManager) checkAndUpdateDatasetStatus(
 	if count == 0 {
 		logger.Infof("No available versions left for dataset %s, marking as unavailable", datasetID.String())
 		// No available versions left, mark dataset as unavailable
-		status := types.DatasetStateDeleting
+		status := types.DatasetStateUnavailable
 		if err := vm.datasetRepo.UpdateStatusAndAvailability(ctx, tx, datasetID, &status, nil, true); err != nil {
 			logger.Errorf("Failed to update dataset status to unavailable: %v", err)
 			return err

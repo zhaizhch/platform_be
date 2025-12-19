@@ -2927,10 +2927,10 @@ class TestDatasetManager:
             f"/api/v2/datasets/{dataset_id}", headers=headers
         )
         assert status == 200
+        print(f"数据集删除后结果: {dataset_info_after}")
         # 检查available_at字段为空
         available_at = getattr(dataset_info_after.dataset_item, "available_at", None)
         assert available_at is None or available_at == ""
-        print("数据集状态已更新为Unavailable")
 
         # 获取数据库连接
         db = ctx.pgsql_database("PlatformPgsqlDB")
@@ -3391,3 +3391,157 @@ class TestDatasetManager:
                     found = True
                     break
         assert not found
+
+        """测试组织级别过滤和统计功能"""
+        # 准备testuser-4的header，包含组织ID
+        auth_headers = platform_auth_headers["testuser-4"]
+
+        # 测试不添加Organization-ID的情况
+        headers_without_org = {
+            **auth_headers,
+            "Content-Type": "application/json",
+        }
+
+        # 测试用例1：不添加Organization-ID，调用工作台-私有数据集接口，结果应该是1
+        status, _, no_org_res = client.get(
+            "/api/v2/datasets?tab_type=PERSONAL&list_type=WORK", headers=headers_without_org
+        )
+        assert status == 200
+        actual_count = len(no_org_res.dataset_items) if no_org_res.dataset_items else 0
+        assert actual_count == 1, f"testuser-4不带Organization-ID的私有数据集数量应该是1，实际是: {actual_count}"
+        print(f"testuser-4不带Organization-ID - 私有数据集数量: {actual_count}")
+
+        # 验证返回的数据集属于testuser-4
+        if no_org_res.dataset_items:
+            for item in no_org_res.dataset_items:
+                assert item.creator_id == '6', f"数据集创建者应该是testuser-4(ID=6)，实际是: {item.creator_id}"
+                print(f"私有数据集: {item.name}, 创建者ID: {item.creator_id}")
+
+        # 测试用例2：不添加Organization-ID，查询平台级共享数据集，结果应该是4
+        status, _, platform_share_res = client.get(
+            "/api/v2/datasets?tab_type=SHARE&list_type=WORK&paging.page=1&paging.page_size=20&ownership=platform",
+            headers=headers_without_org
+        )
+        assert status == 200
+        platform_count = len(platform_share_res.dataset_items) if platform_share_res.dataset_items else 0
+        assert platform_count == 4, f"testuser-4不带Organization-ID的平台级共享数据集数量应该是4，实际是: {platform_count}"
+        print(f"testuser-4不带Organization-ID - 平台级共享数据集数量: {platform_count}")
+
+        # 验证返回的数据集都是平台级共享
+        if platform_share_res.dataset_items:
+            for item in platform_share_res.dataset_items:
+                print(f"平台级共享数据集: {item.name}, ownership: {item.ownership}")
+
+        # 测试用例3：不添加Organization-ID，查询组织级共享数据集，结果应该是2
+        status, _, org_share_res = client.get(
+            "/api/v2/datasets?tab_type=SHARE&list_type=WORK&paging.page=1&paging.page_size=20&ownership=organization",
+            headers=headers_without_org
+        )
+        assert status == 200
+        org_count = len(org_share_res.dataset_items) if org_share_res.dataset_items else 0
+        assert org_count == 2, f"testuser-4不带Organization-ID的组织级共享数据集数量应该是2，实际是: {org_count}"
+        print(f"testuser-4不带Organization-ID - 组织级共享数据集数量: {org_count}")
+
+        # 验证返回的数据集都是组织级共享
+        if org_share_res.dataset_items:
+            for item in org_share_res.dataset_items:
+                print(f"组织级共享数据集: {item.name}, ownership: {item.ownership}")
+
+        # 测试用例4：不添加Organization-ID，查询项目级共享数据集，结果应该是3
+        status, _, project_share_res = client.get(
+            "/api/v2/datasets?tab_type=SHARE&list_type=WORK&paging.page=1&paging.page_size=20&ownership=project",
+            headers=headers_without_org
+        )
+        assert status == 200
+        project_count = len(project_share_res.dataset_items) if project_share_res.dataset_items else 0
+        assert project_count == 3, f"testuser-4不带Organization-ID的项目级共享数据集数量应该是3，实际是: {project_count}"
+        print(f"testuser-4不带Organization-ID - 项目级共享数据集数量: {project_count}")
+
+        # 验证返回的数据集都是项目级共享
+        if project_share_res.dataset_items:
+            for item in project_share_res.dataset_items:
+                print(f"项目级共享数据集: {item.name}, ownership: {item.ownership}")
+
+        headers = {
+            **auth_headers,
+            "Content-Type": "application/json",
+            "Organization-ID":  "a1b2c3d4-e5f6-4890-abcd-ef1234567890",
+        }
+       
+        # 1. 测试工作台筛选 - 共享数据集 (list_type=1, tab_type=1)
+        status, _, shared_res = client.get(
+            "/api/v2/datasets?list_type=1&tab_type=1", headers=headers
+        )
+        assert status == 200
+        assert len(shared_res.dataset_items) ==  5
+        print(f"工作台-共享数据集数量: {len(shared_res.dataset_items) if shared_res.dataset_items else 0}")
+
+        # 验证返回的数据集都属于指定组织
+        if shared_res.dataset_items:
+            for item in shared_res.dataset_items:
+                assert item.organization_id == "a1b2c3d4-e5f6-4890-abcd-ef1234567890"
+                print(f"共享数据集: {item.name}, 组织ID: {item.organization_id}")
+
+        # 测试用例：添加Project-ID，查询项目共享数据集，结果应该是1
+        headers_with_project = {
+            **auth_headers,
+            "Content-Type": "application/json",
+            "Organization-ID": "a1b2c3d4-e5f6-4890-abcd-ef1234567890",
+            "Project-ID": "f6a7b8c9-d0e1-4f23-abcd-ef1234567890",
+        }
+        status, _, project_shared_res = client.get(
+            "/api/v2/datasets?list_type=1&tab_type=1", headers=headers_with_project
+        )
+        assert status == 200
+        project_shared_count = len(project_shared_res.dataset_items) if project_shared_res.dataset_items else 0
+        assert project_shared_count == 1, f"testuser-4带Project-ID的项目共享数据集数量应该是1，实际是: {project_shared_count}"
+        print(f"testuser-4带Project-ID - 项目共享数据集数量: {project_shared_count}")
+
+        # 验证返回的数据集属于指定项目
+        if project_shared_res.dataset_items:
+            for item in project_shared_res.dataset_items:
+                assert item.project_id == "f6a7b8c9-d0e1-4f23-abcd-ef1234567890", f"数据集项目id应该是f6a7b8c9-d0e1-4f23-abcd-ef1234567890，实际是: {item.project_id}"
+                print(f"项目共享数据集: {item.name}, 项目ID: {item.project_id}")
+
+        # 2. 测试工作台筛选 - 私有数据集 (list_type=1, tab_type=2)
+        status, _, personal_res = client.get(
+            "/api/v2/datasets?list_type=1&tab_type=2", headers=headers
+        )
+        assert status == 200
+        assert len(personal_res.dataset_items) == 1
+        print(f"工作台-私有数据集数量: {len(personal_res.dataset_items) if personal_res.dataset_items else 0}")
+
+        # 验证返回的私有数据集都属于当前用户且在指定组织下
+        if personal_res.dataset_items:
+            for item in personal_res.dataset_items:
+                assert item.creator_id == '6'  # testuser-4
+                assert item.organization_id == "a1b2c3d4-e5f6-4890-abcd-ef1234567890"
+                print(f"私有数据集: {item.name}, 创建者ID: {item.creator_id}, 组织ID: {item.organization_id}")
+
+        # 3. 测试统计接口 - 统计组织下的数据集
+        status, _, count_res = client.get(
+            "/api/v2/datasets/statistic", headers=headers
+        )
+        assert status == 200
+        assert hasattr(count_res, 'stats')
+        assert hasattr(count_res, 'total')
+
+        # 验证统计结果
+        shared_count = getattr(count_res.stats, 'shared', 0)
+        personal_count = getattr(count_res.stats, 'personal', 0)
+        total_count = count_res.total
+
+        print(f"统计结果 - 共享: {shared_count}, 私有: {personal_count}, 总计: {total_count}")
+
+        # 验证统计总数等于共享+私有
+        assert int(total_count) == int(shared_count) + int(personal_count)
+        assert int(total_count) == 6
+
+        # 验证统计结果与列表查询结果一致
+        expected_shared = len(shared_res.dataset_items) if shared_res.dataset_items else 0
+        expected_personal = len(personal_res.dataset_items) if personal_res.dataset_items else 0
+
+        assert int(shared_count) == expected_shared, f"共享数据集统计不一致: {shared_count} vs {expected_shared}"
+        assert int(personal_count) == expected_personal, f"私有数据集统计不一致: {personal_count} vs {expected_personal}"
+
+        print("组织级别过滤和统计测试通过")
