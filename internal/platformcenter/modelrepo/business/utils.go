@@ -125,6 +125,23 @@ func HandleModelNameUniquenessError(err error, modelName string) error {
 }
 
 // ============================================================================
+// 工单标题生成工具函数
+// ============================================================================
+
+// nowForTicket 是一个可注入的时间函数，默认使用 time.Now。
+// 主要用于单元测试时控制生成的日期。
+var nowForTicket = time.Now
+
+// GenerateModelImportTicketTitle 生成标准化的模型导入工单标题
+// 格式: 模型导入工单-{模型名称}-{版本名称}-{日期}
+// 日期使用当前日期，格式为 YYYYMMDD
+// 例如: 模型导入工单-testmodel-v1-20251124
+func GenerateModelImportTicketTitle(modelName, revisionName string) string {
+	dateStr := nowForTicket().Format("20060102")
+	return fmt.Sprintf("模型导入工单-%s-%s-%s", modelName, revisionName, dateStr)
+}
+
+// ============================================================================
 // 模型创建工具函数
 // ============================================================================
 

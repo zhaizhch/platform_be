@@ -2696,7 +2696,8 @@ func (b *modelRevisionBusiness) RemanualUpload(
 	}
 
 	// 构造工单标题和描述
-	title := fmt.Sprintf("模型导入工单 - %s", modelEntity.Name)
+	// 标题格式: 模型导入工单-{模型名称}-{版本名称}-{日期}
+	title := GenerateModelImportTicketTitle(modelEntity.Name, entity.Name)
 
 	// 处理UploadModelID，可能为nil
 	uploadModelID := ""
@@ -3857,7 +3858,12 @@ func (b *modelRevisionBusiness) callWorkerOrTicketSystem(
 		}
 
 		// 构造工单标题和描述
-		title := fmt.Sprintf("模型导入工单 - %s", modelEntity.Name)
+		// 标题格式: 模型导入工单-{模型名称}-{版本名称}-{日期}
+		revisionName := ""
+		if req != nil && req.Revision != nil {
+			revisionName = req.Revision.Name
+		}
+		title := GenerateModelImportTicketTitle(modelEntity.Name, revisionName)
 
 		// 处理UploadModelID，可能为nil
 		uploadModelID := ""
