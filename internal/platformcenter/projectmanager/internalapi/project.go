@@ -789,6 +789,9 @@ func HasOwnerOfOrgUnit(db *gorm.DB, userIDs []int64, orgUnit OrgUnit, checkDesce
 		if err != nil {
 			return false, fmt.Errorf("failed on projects in organization: %w", err)
 		}
+		if len(queryParam.IDs) == 0 {
+			return false, nil
+		}
 	}
 
 	hasOwner, err = hasOwnerOfOrgUnit(dbModel, types.ProjectLevel, queryParam)
