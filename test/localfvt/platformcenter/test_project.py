@@ -561,6 +561,15 @@ class TestProjectManager:
         assert status == 200
         assert res_body.page.total=='2'
 
+        print(f"✅验证组织下无项目时，可以将非owner用户删除出组织")
+        status, res_body = create_simple_orgunit(ctx, header_admin,"test-empty-organization",4,0,0,0,0,False)
+        assert status == 200
+        organizationID = res_body.id
+        status, res_body = add_member_in_orgunit(ctx,header_admin,"organization",organizationID,6,[4,5],0,0)
+        assert status == 200
+        status,res_body = rm_member_in_orgunit(ctx,header_admin,"organization",organizationID,6,False)
+        assert status == 200
+
 
     @pytest.mark.smoke
     def test_pm_member_negative(self, ctx, platform_auth_headers):
