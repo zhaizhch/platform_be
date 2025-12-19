@@ -209,6 +209,9 @@ func (j *jobRepo) ListHotModels(ctx context.Context, tx *gorm.DB, req *pb.ListHo
 	if req.ModelType != nil {
 		tx = tx.Where("model_type = ?", *req.ModelType)
 	}
+	if req.OwnerType != nil {
+		tx = tx.Where("owner_type = ?", *req.OwnerType)
+	}
 	tx = tx.Group("resource_id").Order("count(*) desc").Limit(limitTotal)
 	if err := tx.Find(&modelCounts).Error; err != nil {
 		return nil, err

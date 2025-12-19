@@ -51,6 +51,7 @@ func VersionedResources(vrs []domain.VersionedResource) []*pb.VersionedResource 
 			VersionId:    vrs[i].VersionID.String(),
 			ResourceType: pb.VersionedResourceType(pb.VersionedResourceType_value[string(vrs[i].ResourceType)]),
 			ModelType:    vrs[i].ModelType,
+			OwnerType:    vrs[i].OwnerType,
 		})
 	}
 	return output
@@ -225,6 +226,7 @@ func VersionedResourcesAPI(jobID string, vrs []*pb.VersionedResource) []domain.V
 			VersionID:    types.MustParseUUID(vr.VersionId),
 			ResourceType: domain.ResourceType(vr.ResourceType.String()),
 			ModelType:    vr.ModelType,
+			OwnerType:    vr.OwnerType,
 		})
 	}
 	return output

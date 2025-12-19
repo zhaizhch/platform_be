@@ -111,6 +111,7 @@ func (s *JobManagerService) fillModelTypes(ctx context.Context, resources []*pb.
 		for _, model := range modelResp.Models {
 			if resource.ResourceId == model.ID {
 				resource.ModelType = string(model.Type)
+				resource.OwnerType = int32(model.OwnerType)
 			}
 		}
 	}

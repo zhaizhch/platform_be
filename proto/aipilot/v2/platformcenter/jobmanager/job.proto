@@ -69,6 +69,8 @@ message VersionedResource {
   VersionedResourceType resource_type = 3 [(validate.rules).enum = { defined_only: true, not_in: [0] }];
   // 模型资源的类型(资源类型为MODEL时有效)，内部生成，无需输入
   string model_type = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // 模型资源的属主类型(资源类型为MODEL时有效)，内部生成，无需输入
+  int32 owner_type = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // 资源类型

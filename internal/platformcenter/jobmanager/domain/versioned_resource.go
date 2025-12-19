@@ -16,6 +16,8 @@ type (
 		ResourceType ResourceType
 		// ModelType 模型类型，仅当资源类型为MODEL时有效
 		ModelType string
+		// OwnerType 属主类型，仅当资源类型为MODEL时有效
+		OwnerType int32
 	}
 
 	// ResourceType 资源类型
