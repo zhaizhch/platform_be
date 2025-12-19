@@ -259,6 +259,9 @@ message ListHotModelsRequest {
   // 仅返回特定类型的热门模型
   // 参考值：LLM/EMBEDDING/RERANK/MLLM
   optional string model_type = 13;
+  // 仅返回特定属主类型的热门模型
+  // 例如：owner_type = 4，表示仅返回平台共享的热门模型
+  optional int32 owner_type = 14;
 }
 
 // ListHotModelsResponse 列出热门模型响应

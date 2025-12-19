@@ -390,6 +390,33 @@ class TestJobGrpcManager:
         response = client.CreateJob(request)
         assert len(response.id) > 0, str(response)
 
+        # 创建模型3，引用一个组织共享级别的模型
+        job_meta3 = job_pb2.JobMeta(
+            workload_type = "INFER",
+            workload_id = str(uuid.uuid4()),
+            priority = "low",
+            organization_id = "f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6",
+            project_id = "a1b2c3d4-e5f6-4789-b0c1-d2e3f4a5b6c7",
+            queue_id = "9c0d1e2f-3a4b-4567-c8d9-e0f1a2b3c4d5",
+            cluster_id = str(uuid.uuid4()),
+            owner_id = 1,
+            resource_refs = [
+                job_pb2.VersionedResource(
+                    resource_id="57eabe3c-df7f-4cc1-ba49-18eb75357dca", # 引用模型的ID为组织共享级别的模型ID
+                    version_id=str(uuid.uuid4()),
+                    resource_type="MODEL"
+                )
+            ]
+        )
+        request = jobmanager_pb2.CreateJobRequest(
+            header=header,
+            metadata=job_meta3,
+            spec=job_spec
+        )
+        response = client.CreateJob(request)
+        assert len(response.id) > 0, str(response)
+        
+
         # 请求热门模型
         auth_headers = platform_auth_headers["admin"]
         headers = {
@@ -399,15 +426,20 @@ class TestJobGrpcManager:
         status, _, res_body = client_restful.get("/api/v2/hotmodels?latest_days=15&limit_total=10", headers=headers)
         print(res_body)
         assert status == 200
-        assert len(res_body.model_and_counts) == 2
+        assert len(res_body.model_and_counts) == 3
         assert res_body.model_and_counts[0].model.name == "Qwen2.5-7B-Instruct"
-        assert res_body.model_and_counts[1].model.name == "BGE-M3"
 
         status, _, res_body = client_restful.get("/api/v2/hotmodels?latest_days=15&limit_total=10&model_type=EMBEDDING", headers=headers)
         print(res_body)
         assert status == 200
         assert len(res_body.model_and_counts) == 1
         assert res_body.model_and_counts[0].model.name == "BGE-M3"
+
+        status, _, res_body = client_restful.get("/api/v2/hotmodels?latest_days=15&limit_total=10&owner_type=3", headers=headers)
+        print(res_body)
+        assert status == 200
+        assert len(res_body.model_and_counts) == 1
+        assert res_body.model_and_counts[0].model.name == "GPT-4o-Mini-Org1"
 
     @pytest.mark.smoke
     def test_count_jobs(self, ctx, module_data, platform_auth_headers):
