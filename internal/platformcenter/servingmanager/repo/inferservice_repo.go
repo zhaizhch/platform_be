@@ -176,6 +176,42 @@ func (r *InferServiceRepo) Update(ctx context.Context, tx *gorm.DB, service *api
 	return handleConstraintError(err)
 }
 
+// UpdateFields 更新指定字段，只更新传入的字段，不影响其他字段
+func (r *InferServiceRepo) UpdateFields(
+	ctx context.Context,
+	tx *gorm.DB,
+	id types.UUID,
+	updates map[string]interface{},
+) error {
+	if tx == nil {
+		return gorm.ErrInvalidDB
+	}
+	if id.IsEmpty() {
+		return ErrInvalidService
+	}
+
+	if len(updates) == 0 {
+		return nil // 没有更新内容，直接返回
+	}
+
+	// 确保更新时间戳
+	updates["updated_at"] = time.Now()
+
+	// 执行更新操作，只更新指定的字段
+	result := tx.WithContext(ctx).
+		Model(&api.InferServicePO{}).
+		Where("id = ?", id).
+		Updates(updates)
+	if result.Error != nil {
+		return handleConstraintError(result.Error)
+	}
+	// 检查是否有记录被更新（如果服务不存在，RowsAffected 为 0）
+	if result.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
+}
+
 // DeleteByScope 按范围删除已发布推理服务记录。
 // 用于处理三种场景：
 // 1. 删除指定用户的所有推理服务（is_remove_member=true, user_id>0）

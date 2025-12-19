@@ -416,6 +416,12 @@ func (s *servingTaskMgr) CreateServingTask(ctx context.Context, task *api.Servin
 	err = executeInTx(ctx, s.db, func(tx *gorm.DB) error {
 		// 2.1 插入 serving_task 表
 		if err := s.taskRepo.Add(ctx, tx, task); err != nil {
+			// 检测repo层返回的约束冲突错误（如任务名称重复）
+			if errors.Is(err, repo.ErrConstraintViolation) {
+				return api.NewErrConflict(
+					fmt.Sprintf("serving task with name '%s' already exists in this project", task.Name),
+				)
+			}
 			return api.NewErrInternal(err)
 		}
 		logger.Infof("inserted serving task: %v", task.ID)
@@ -893,11 +899,35 @@ func (s *servingTaskMgr) UpdateServingTask(ctx context.Context, id types.UUID, u
 		update.LastReplicas = nil
 
 		if err := s.taskRepo.Update(ctx, tx, update); err != nil {
-			// TODO - 检查唯一性约束错误
+			// 检测repo层返回的约束冲突错误（如任务名称重复）
+			if errors.Is(err, repo.ErrConstraintViolation) {
+				return api.NewErrConflict(
+					fmt.Sprintf("serving task with name '%s' already exists in this project", update.Name),
+				)
+			}
 			return api.NewErrInternal(err)
 		}
 
-		// 5. 删除对应的instance记录
+		// 5. 同步更新对应的个人推理服务资产（名字、描述、ModelInfo）
+		// 个人推理服务使用 task.ID 作为主键，创建任务时一定已创建
+		// 使用 UpdateFields 只更新指定字段，保留其他字段（如ScopeType）
+		updates := map[string]interface{}{
+			"name":        update.Name,
+			"description": update.Description,
+			"model_info":  update.ModelInfo,
+		}
+		if err := s.svcRepo.UpdateFields(ctx, tx, id, updates); err != nil {
+			// 如果服务不存在（理论上不应该发生），记录警告但不影响任务更新
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				logger.Warnf("inference service not found for task %v, skipping service update", id)
+			} else {
+				return api.NewErrInternal(err)
+			}
+		} else {
+			logger.Infof("updated inference service (name, description, modelInfo): %v", id)
+		}
+
+		// 6. 删除对应的instance记录
 		if err := s.instanceRepo.DeleteByServingID(ctx, tx, id); err != nil {
 			return api.NewErrInternal(err)
 		}

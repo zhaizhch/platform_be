@@ -156,6 +156,36 @@ class TestServingManager:
                 queue_id=queue_id, priority="medium"))
         assert status == 400, f"创建PD分离模式instance=2应该失败, 响应: {res_body}"
 
+        # 测试重名冲突 - 在同一个项目下，同一个创建者不能创建同名任务
+        print("测试重名冲突...")
+        # 第一次创建任务，获取实际生成的名称（模板会在name后附加UUID后缀）
+        first_task_body = serving_test_task_template("duplicate_name_test_task", queue_id=queue_id)
+        status, _, res_body = client.post("/api/v2/onlineinference", headers=headers,
+            body=first_task_body)
+        assert status == 200, f"创建第一个任务失败, 响应: {res_body}"
+        first_task_id = res_body.id
+        first_task_name = first_task_body["name"]  # 获取模板生成的唯一名称
+        print(f"第一个任务创建成功: {first_task_id}, name={first_task_name}")
+
+        # 验证第一个任务的名称
+        status, _, res_body = client.get(f"/api/v2/onlineinference/{first_task_id}", headers=headers)
+        assert status == 200, f"获取第一个任务失败, 响应: {res_body}"
+        assert res_body.task.name == first_task_name, f"第一个任务名称应该为 '{first_task_name}'"
+
+        # 第二次创建同名任务应该失败（409冲突）
+        # 手动构造请求体，使用与第一个任务完全相同的名称（覆盖模板生成的唯一名称）
+        duplicate_task_body = serving_test_task_template("duplicate_name_test_task", queue_id=queue_id)
+        duplicate_task_body["name"] = first_task_name  # 强制使用相同的名称
+        status, _, res_body = client.post("/api/v2/onlineinference", headers=headers,
+            body=duplicate_task_body)
+        assert status == 409, f"创建同名任务应该返回409冲突错误, 状态码: {status}, 响应: {res_body}"
+        print(f"重名冲突测试通过: 第二次创建同名任务 '{first_task_name}' 正确返回409错误")
+
+        # 验证第一个任务仍然存在且正常
+        status, _, res_body = client.get(f"/api/v2/onlineinference/{first_task_id}", headers=headers)
+        assert status == 200, f"第一个任务应该仍然存在, 响应: {res_body}"
+        assert res_body.task.name == first_task_name, f"第一个任务名称应该保持不变为 '{first_task_name}'"
+
         # 获得在线推理任务列表，并解析得到id， 再循环启动它们
         status, _, res_body = client.get("/api/v2/onlineinference?deploy_mode=4", headers=headers)
         assert status == 200, f"查询在线推理列表失败, 响应: {res_body}"
@@ -331,6 +361,52 @@ class TestServingManager:
         assert status == 200
         assert res_body.task.name == "serving_task_edited", f"编辑在线推理失败, 名字没有被正确修改"
         assert not hasattr(res_body, "description"), f"编辑在线推理失败, 描述没有被正确修改"
+
+        # 测试编辑更新时同步更新个人推理服务资产（名字、描述、ModelInfo）
+        print("测试编辑更新时同步更新个人推理服务资产...")
+        # 先获取原始的个人推理服务资产信息
+        status, _, original_svc = client.get(f"/api/v2/inferenceservices/{serving_id}", headers=headers)
+        assert status == 200, f"获取原始推理服务资产失败, 响应: {original_svc}"
+        original_svc_name = original_svc.service.name
+        original_svc_description = getattr(original_svc.service, 'description', None)
+        print(f"原始推理服务资产: name={original_svc_name}, description={original_svc_description}")
+
+        # 编辑任务的名字和描述（不修改模型信息，因为需要有效的模型ID和版本ID）
+        new_task_name = "serving_task_updated_sync_test"
+        new_task_description = "Updated description for sync testing"
+
+        body = {
+            "name": new_task_name,
+            "description": new_task_description,
+        }
+        status, _, res_body = client.put(f"/api/v2/onlineinference/{serving_id}", headers=headers,
+            body=body)
+        assert status == 200, f"编辑在线推理任务失败, 响应: {res_body}"
+
+        # 验证任务本身已更新
+        status, _, res_body = client.get(f"/api/v2/onlineinference/{serving_id}", headers=headers)
+        assert status == 200, f"获取更新后的任务失败, 响应: {res_body}"
+        assert res_body.task.name == new_task_name, f"任务名称应该已更新为 '{new_task_name}', 实际: {res_body.task.name}"
+        assert hasattr(res_body, "description") and res_body.description == new_task_description, \
+            f"任务描述应该已更新为 '{new_task_description}', 实际: {getattr(res_body, 'description', None)}"
+        print(f"任务更新验证通过: name={res_body.task.name}, description={res_body.description}")
+
+        # 验证个人推理服务资产也已同步更新（名字、描述、ModelInfo）
+        status, _, updated_svc = client.get(f"/api/v2/inferenceservices/{serving_id}", headers=headers)
+        assert status == 200, f"获取更新后的推理服务资产失败, 响应: {updated_svc}"
+        assert updated_svc.service.name == new_task_name, \
+            f"推理服务资产名称应该已同步更新为 '{new_task_name}', 实际: {updated_svc.service.name}, 原始: {original_svc_name}"
+        updated_svc_description = getattr(updated_svc.service, 'description', None)
+        assert updated_svc_description == new_task_description, \
+            f"推理服务资产描述应该已同步更新为 '{new_task_description}', 实际: {updated_svc_description}, 原始: {original_svc_description}"
+        # 验证模型信息仍然存在（应该与任务保持一致）
+        # 注意：proto中字段名是 model，不是 model_info
+        assert hasattr(updated_svc.service, 'model'), "推理服务资产应该包含model字段"
+        assert updated_svc.service.model is not None, "推理服务资产模型信息不能为空"
+        assert hasattr(updated_svc.service.model, 'served_name'), \
+            "推理服务资产模型信息应该包含served_name字段"
+        print(f"推理服务资产更新验证通过: name={updated_svc.service.name}, description={updated_svc_description}, model={updated_svc.service.model}")
+        print(f"✅ 编辑更新同步测试通过: 任务和个人推理服务资产的名字、描述都已正确同步更新")
 
         # 编辑推理任务非元数据属性
         headers = get_request_header(project=project,organization=organization)
