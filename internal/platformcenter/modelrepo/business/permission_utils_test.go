@@ -761,6 +761,7 @@ func TestCheckModelAccessPermission(t *testing.T) {
 		name                  string
 		modelEntity           *domain.ModelEntity
 		currentUserID         int64
+		inManagementMode      bool
 		authClient            clients.AuthClient
 		expectedHasPermission bool
 		expectedError         bool
@@ -776,6 +777,7 @@ func TestCheckModelAccessPermission(t *testing.T) {
 				OwnerType: int32(types.OwnerTypePlatform),
 			},
 			currentUserID:         userID,
+			inManagementMode:      false,
 			authClient:            nil, // 平台级模型不需要 authClient
 			expectedHasPermission: true,
 			expectedError:         false,
@@ -788,6 +790,7 @@ func TestCheckModelAccessPermission(t *testing.T) {
 				OwnerType: int32(types.OwnerTypePlatform),
 			},
 			currentUserID:         0,
+			inManagementMode:      false,
 			authClient:            nil,
 			expectedHasPermission: true,
 			expectedError:         false,
@@ -803,6 +806,7 @@ func TestCheckModelAccessPermission(t *testing.T) {
 				OrganizationID: nil,
 			},
 			currentUserID:         userID,
+			inManagementMode:      false,
 			authClient:            &mockAuthClientForCheckModelAccessPermission{},
 			expectedHasPermission: false,
 			expectedError:         true,
@@ -818,6 +822,7 @@ func TestCheckModelAccessPermission(t *testing.T) {
 				OrganizationID: &orgUUID,
 			},
 			currentUserID:         userID,
+			inManagementMode:      false,
 			authClient:            nil,
 			expectedHasPermission: false,
 			expectedError:         true,
@@ -832,7 +837,8 @@ func TestCheckModelAccessPermission(t *testing.T) {
 				OwnerType:      int32(types.OwnerTypeOrganization),
 				OrganizationID: &orgUUID,
 			},
-			currentUserID: userID,
+			currentUserID:    userID,
+			inManagementMode: false,
 			authClient: &mockAuthClientForCheckModelAccessPermission{
 				checkOrgPermissionError: nil, // 没有错误，表示有权限
 			},
@@ -847,7 +853,8 @@ func TestCheckModelAccessPermission(t *testing.T) {
 				OwnerType:      int32(types.OwnerTypeOrganization),
 				OrganizationID: &orgUUID,
 			},
-			currentUserID: userID,
+			currentUserID:    userID,
+			inManagementMode: false,
 			authClient: &mockAuthClientForCheckModelAccessPermission{
 				checkOrgPermissionError: commonerrors.NewRPCErrorf(codes.PermissionDenied, "no permission"),
 			},
@@ -862,13 +869,30 @@ func TestCheckModelAccessPermission(t *testing.T) {
 				OwnerType:      int32(types.OwnerTypeOrganization),
 				OrganizationID: &orgUUID,
 			},
-			currentUserID: userID,
+			currentUserID:    userID,
+			inManagementMode: false,
 			authClient: &mockAuthClientForCheckModelAccessPermission{
 				checkOrgPermissionError: fmt.Errorf("database connection failed"),
 			},
 			expectedHasPermission: false,
 			expectedError:         true,  // 系统错误需要向上传播
 			expectRPCError:        false, // 系统错误可能是普通 error，不一定是 RPCError
+		},
+		{
+			name: "OwnerTypeOrganization_管理模式有权限应该返回true",
+			modelEntity: &domain.ModelEntity{
+				BaseModel:      types.NewBaseModel(modelID),
+				OwnerType:      int32(types.OwnerTypeOrganization),
+				OrganizationID: &orgUUID,
+			},
+			currentUserID:    userID,
+			inManagementMode: true,
+			authClient: &mockAuthClientForCheckModelAccessPermission{
+				checkOrgPermissionError: nil, // 没有错误，表示有权限
+			},
+			expectedHasPermission: true,
+			expectedError:         false,
+			expectRPCError:        true,
 		},
 
 		// ==================== OwnerTypeProject 测试用例 ====================
@@ -881,6 +905,7 @@ func TestCheckModelAccessPermission(t *testing.T) {
 				OrganizationID: &orgUUID,
 			},
 			currentUserID:         userID,
+			inManagementMode:      false,
 			authClient:            &mockAuthClientForCheckModelAccessPermission{},
 			expectedHasPermission: false,
 			expectedError:         true,
@@ -897,6 +922,7 @@ func TestCheckModelAccessPermission(t *testing.T) {
 				OrganizationID: nil,
 			},
 			currentUserID:         userID,
+			inManagementMode:      false,
 			authClient:            &mockAuthClientForCheckModelAccessPermission{},
 			expectedHasPermission: false,
 			expectedError:         true,
@@ -913,6 +939,7 @@ func TestCheckModelAccessPermission(t *testing.T) {
 				OrganizationID: &orgUUID,
 			},
 			currentUserID:         userID,
+			inManagementMode:      false,
 			authClient:            nil,
 			expectedHasPermission: false,
 			expectedError:         true,
@@ -928,7 +955,8 @@ func TestCheckModelAccessPermission(t *testing.T) {
 				ProjectID:      &projectUUID,
 				OrganizationID: &orgUUID,
 			},
-			currentUserID: userID,
+			currentUserID:    userID,
+			inManagementMode: false,
 			authClient: &mockAuthClientForCheckModelAccessPermission{
 				checkProjectPermissionError: nil, // 没有错误，表示有权限
 			},
@@ -944,7 +972,8 @@ func TestCheckModelAccessPermission(t *testing.T) {
 				ProjectID:      &projectUUID,
 				OrganizationID: &orgUUID,
 			},
-			currentUserID: userID,
+			currentUserID:    userID,
+			inManagementMode: false,
 			authClient: &mockAuthClientForCheckModelAccessPermission{
 				checkProjectPermissionError: commonerrors.NewRPCErrorf(codes.PermissionDenied, "no permission"),
 			},
@@ -960,13 +989,31 @@ func TestCheckModelAccessPermission(t *testing.T) {
 				ProjectID:      &projectUUID,
 				OrganizationID: &orgUUID,
 			},
-			currentUserID: userID,
+			currentUserID:    userID,
+			inManagementMode: false,
 			authClient: &mockAuthClientForCheckModelAccessPermission{
 				checkProjectPermissionError: fmt.Errorf("database connection failed"),
 			},
 			expectedHasPermission: false,
 			expectedError:         true,  // 系统错误需要向上传播
 			expectRPCError:        false, // 系统错误可能是普通 error，不一定是 RPCError
+		},
+		{
+			name: "OwnerTypeProject_管理模式有权限应该返回true",
+			modelEntity: &domain.ModelEntity{
+				BaseModel:      types.NewBaseModel(modelID),
+				OwnerType:      int32(types.OwnerTypeProject),
+				ProjectID:      &projectUUID,
+				OrganizationID: &orgUUID,
+			},
+			currentUserID:    userID,
+			inManagementMode: true,
+			authClient: &mockAuthClientForCheckModelAccessPermission{
+				checkProjectPermissionError: nil, // 没有错误，表示有权限
+			},
+			expectedHasPermission: true,
+			expectedError:         false,
+			expectRPCError:        true,
 		},
 
 		// ==================== OwnerTypeUser 测试用例 ====================
@@ -978,6 +1025,7 @@ func TestCheckModelAccessPermission(t *testing.T) {
 				OwnerID:   nil,
 			},
 			currentUserID:         userID,
+			inManagementMode:      false,
 			authClient:            nil,
 			expectedHasPermission: false,
 			expectedError:         true,
@@ -993,6 +1041,7 @@ func TestCheckModelAccessPermission(t *testing.T) {
 				OwnerID:   &ownerID,
 			},
 			currentUserID:         0,
+			inManagementMode:      false,
 			authClient:            nil,
 			expectedHasPermission: false,
 			expectedError:         true,
@@ -1008,23 +1057,133 @@ func TestCheckModelAccessPermission(t *testing.T) {
 				OwnerID:   &ownerID,
 			},
 			currentUserID:         ownerID, // 匹配 ownerID
+			inManagementMode:      false,
 			authClient:            nil,
 			expectedHasPermission: true,
 			expectedError:         false,
 			expectRPCError:        true,
 		},
 		{
-			name: "OwnerTypeUser_ownerID不匹配应该返回false",
+			name: "OwnerTypeUser_ownerID不匹配非管理模式应该返回false",
 			modelEntity: &domain.ModelEntity{
 				BaseModel: types.NewBaseModel(modelID),
 				OwnerType: int32(types.OwnerTypeUser),
 				OwnerID:   &ownerID,
 			},
 			currentUserID:         userID, // 不匹配 ownerID
+			inManagementMode:      false,
 			authClient:            nil,
 			expectedHasPermission: false,
 			expectedError:         false, // 没有权限但不返回错误
 			expectRPCError:        true,
+		},
+		{
+			name: "OwnerTypeUser_管理模式ProjectID为空应该返回错误",
+			modelEntity: &domain.ModelEntity{
+				BaseModel:      types.NewBaseModel(modelID),
+				OwnerType:      int32(types.OwnerTypeUser),
+				OwnerID:        &ownerID,
+				ProjectID:      nil,
+				OrganizationID: &orgUUID,
+			},
+			currentUserID:         userID,
+			inManagementMode:      true,
+			authClient:            &mockAuthClientForCheckModelAccessPermission{},
+			expectedHasPermission: false,
+			expectedError:         true,
+			expectedErrorCode:     codes.PermissionDenied,
+			expectedErrorMsg:      "user model missing project ID",
+			expectRPCError:        true,
+		},
+		{
+			name: "OwnerTypeUser_管理模式OrganizationID为空应该返回错误",
+			modelEntity: &domain.ModelEntity{
+				BaseModel: types.NewBaseModel(modelID),
+				OwnerType: int32(types.OwnerTypeUser),
+				OwnerID:   &ownerID,
+				ProjectID: &projectUUID,
+				// OrganizationID 为 nil
+			},
+			currentUserID:         userID,
+			inManagementMode:      true,
+			authClient:            &mockAuthClientForCheckModelAccessPermission{},
+			expectedHasPermission: false,
+			expectedError:         true,
+			expectedErrorCode:     codes.PermissionDenied,
+			expectedErrorMsg:      "user model missing organization ID",
+			expectRPCError:        true,
+		},
+		{
+			name: "OwnerTypeUser_管理模式authClient为nil应该返回错误",
+			modelEntity: &domain.ModelEntity{
+				BaseModel:      types.NewBaseModel(modelID),
+				OwnerType:      int32(types.OwnerTypeUser),
+				OwnerID:        &ownerID,
+				ProjectID:      &projectUUID,
+				OrganizationID: &orgUUID,
+			},
+			currentUserID:         userID,
+			inManagementMode:      true,
+			authClient:            nil,
+			expectedHasPermission: false,
+			expectedError:         true,
+			expectedErrorCode:     codes.UnknownInternalError,
+			expectedErrorMsg:      "auth client is not configured",
+			expectRPCError:        true,
+		},
+		{
+			name: "OwnerTypeUser_管理模式有权限应该返回true",
+			modelEntity: &domain.ModelEntity{
+				BaseModel:      types.NewBaseModel(modelID),
+				OwnerType:      int32(types.OwnerTypeUser),
+				OwnerID:        &ownerID,
+				ProjectID:      &projectUUID,
+				OrganizationID: &orgUUID,
+			},
+			currentUserID:    userID, // 不匹配 ownerID，但在管理模式下
+			inManagementMode: true,
+			authClient: &mockAuthClientForCheckModelAccessPermission{
+				checkProjectPermissionError: nil, // 有项目权限
+			},
+			expectedHasPermission: true,
+			expectedError:         false,
+			expectRPCError:        true,
+		},
+		{
+			name: "OwnerTypeUser_管理模式无权限应该返回false",
+			modelEntity: &domain.ModelEntity{
+				BaseModel:      types.NewBaseModel(modelID),
+				OwnerType:      int32(types.OwnerTypeUser),
+				OwnerID:        &ownerID,
+				ProjectID:      &projectUUID,
+				OrganizationID: &orgUUID,
+			},
+			currentUserID:    userID, // 不匹配 ownerID，但在管理模式下
+			inManagementMode: true,
+			authClient: &mockAuthClientForCheckModelAccessPermission{
+				checkProjectPermissionError: commonerrors.NewRPCErrorf(codes.PermissionDenied, "no permission"),
+			},
+			expectedHasPermission: false,
+			expectedError:         false, // 没有权限但不返回错误
+			expectRPCError:        true,
+		},
+		{
+			name: "OwnerTypeUser_管理模式系统错误应该返回错误",
+			modelEntity: &domain.ModelEntity{
+				BaseModel:      types.NewBaseModel(modelID),
+				OwnerType:      int32(types.OwnerTypeUser),
+				OwnerID:        &ownerID,
+				ProjectID:      &projectUUID,
+				OrganizationID: &orgUUID,
+			},
+			currentUserID:    userID,
+			inManagementMode: true,
+			authClient: &mockAuthClientForCheckModelAccessPermission{
+				checkProjectPermissionError: fmt.Errorf("database connection failed"),
+			},
+			expectedHasPermission: false,
+			expectedError:         true,  // 系统错误需要向上传播
+			expectRPCError:        false, // 系统错误可能是普通 error，不一定是 RPCError
 		},
 
 		// ==================== 错误情况测试用例 ====================
@@ -1032,6 +1191,7 @@ func TestCheckModelAccessPermission(t *testing.T) {
 			name:                  "modelEntity为nil应该返回错误",
 			modelEntity:           nil,
 			currentUserID:         userID,
+			inManagementMode:      false,
 			authClient:            nil,
 			expectedHasPermission: false,
 			expectedError:         true,
@@ -1046,6 +1206,7 @@ func TestCheckModelAccessPermission(t *testing.T) {
 				OwnerType: 999, // 无效的OwnerType
 			},
 			currentUserID:         userID,
+			inManagementMode:      false,
 			authClient:            nil,
 			expectedHasPermission: false,
 			expectedError:         true,
@@ -1061,6 +1222,7 @@ func TestCheckModelAccessPermission(t *testing.T) {
 				ctx,
 				tt.modelEntity,
 				tt.currentUserID,
+				tt.inManagementMode,
 				tt.authClient,
 			)
 
