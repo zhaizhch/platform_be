@@ -448,3 +448,59 @@ class TestPreprocessManager:
         )
         print(f"创建预处理任务详情结果：{res_body}")
         assert status == 400
+
+
+        #创建一个"其他”类型和“其他”格式的数据集，不支持预处理任务创建
+        create_dataset_request_invalid = {
+            "dataset": {
+                "name": "TestDatasetInvalid",
+                "source_name": "test_source_invalid",
+                "description": "This is a test dataset with invalid purpose",
+                "category": "CAT_OTHERS",
+                "format": "FMT_OTHERS",
+                "purpose": "TRAINING",
+                "tags": {"environment": "test", "project": "dataset_test"},
+            },
+            "version": {
+                "name": "v1.0",
+                "description": "Initial version",
+                "import_method": "UPLOAD",
+                "size": 1024000,    
+            },
+        }
+        # 创建数据集
+        status, _, res_body = client.post(
+            "/api/v2/datasets", body=create_dataset_request_invalid, headers=headers
+        )
+        # 验证创建成功
+        assert status == 200
+        dataset_id_invalid = res_body.id
+        version_id_invalid = res_body.version_id
+        print(f"创建数据集成功: {res_body}")
+        # 创建预处理任务
+        create_request_invalid = {
+            "dataset_id": dataset_id_invalid,
+            "version_id": version_id_invalid,
+            "computing_quota": {
+                "computing_resource_spec": {
+                    "machine_model": "A100-2",
+                    "accelerator_count": 1,
+                    "cpu_cores": 1,
+                    "host_mem_mib": 4096,
+                },
+                "replica": 1,
+                "priority": "high",
+            },
+            "queue_id": queue_id,
+            "size_bytes": 4096,
+            "version_name": "newversionInvalid",
+            "job_name": "preprocess_invalid",
+        }
+        status, _, res_body = client.post(
+            "/api/v2/datasets/preprocessing",
+            headers=headers,
+            body=json.dumps(create_request_invalid),
+        )
+        print(f"创建预处理任务详情结果（无效数据集）: {res_body}")
+        assert status == 400
+        

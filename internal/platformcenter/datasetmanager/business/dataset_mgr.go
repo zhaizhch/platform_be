@@ -1657,6 +1657,10 @@ func (dm *datasetManager) filterOwnershipsByScope(
 		case types.OwnerTypePlatform:
 			visOrgs = []types.UUID{}
 			visProjs = []types.UUID{}
+		case types.OwnerTypeUser:
+			// User-owned datasets can exist in any of the visible orgs/projects
+			visOrgs = append(visOrgs, filter.VisibilityFilter.Organizations...)
+			visProjs = append(visProjs, filter.VisibilityFilter.Projects...)
 		}
 	}
 	filter.VisibilityFilter.Organizations = visOrgs

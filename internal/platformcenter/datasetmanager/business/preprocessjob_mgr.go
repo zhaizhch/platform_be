@@ -65,6 +65,13 @@ func (pm *preprocessJobManager) CreatePreprocessJobWithVersion(
 		return nil, err
 	}
 
+	// 根据原始数据集信息，判断是否是"其他"类型/"其他"格式的数据集
+	if originalDataset.Dataset.Category == types.DatasetCategoryOthers ||
+		originalDataset.Dataset.Format == types.DatasetFormatOthers {
+		return nil, NewErrValidation("original_dataset",
+			"dataset category or format is 'others', cannot create preprocess job")
+	}
+
 	// 2. 检查用户权限和输入大小
 	if err := pm.validateRequest(req, originalDataset); err != nil {
 		return nil, err

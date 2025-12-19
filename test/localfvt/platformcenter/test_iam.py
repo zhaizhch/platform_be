@@ -401,7 +401,7 @@ class TestIam:
             "display_name": "TestUser14",
             "password": "VGVzdDE0IQ==",
             "email": "testuser-14@test.com",
-            "role_ids": [11],
+            "role_ids": [2],
             "phone": "",
         }
 
