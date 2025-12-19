@@ -197,7 +197,7 @@ func filterOutNormalUserRole(roleIDs []int64) []int64 {
 func (s *authDBModel) CheckUserStatus(db *gorm.DB, userID int64) (string, error) {
 	var upr pmapi.UserPeerRelation
 	if err := db.Model(&pmapi.UserPeerRelation{}).
-		Where("user_id = ?", userID).
+		Where("user_id = ? and peer_type = ?", userID, types.PlatformLevel).
 		First(&upr).Error; err != nil {
 		// normal user's role relation is not stored in DB, retuen it as active
 		if errors.Is(err, gorm.ErrRecordNotFound) {

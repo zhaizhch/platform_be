@@ -667,14 +667,14 @@ func (s *PlatformAuthService) UnBlockUser(
 		return nil, err
 	}
 	// permission check: PermissionModifyUser
-	err = s.authUser(in.GetHeader(), userID, apicommon.PermissionModifyUser, "block user")
+	err = s.authUser(in.GetHeader(), userID, apicommon.PermissionModifyUser, "unblock user")
 	if err != nil {
 		return nil, err
 	}
 
 	_, err = s.authClient.UnBlockUser(ctx, in)
 	if err != nil {
-		logger.Errorf("failed to block user: %v", err)
+		logger.Errorf("failed to unblock user: %v", err)
 		return nil, err
 	}
 	return &common.SuccessResponse{}, nil
