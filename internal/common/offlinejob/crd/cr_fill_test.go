@@ -528,8 +528,8 @@ func TestAddCommonEnv(t *testing.T) {
 
 		AddCommonEnv(container, datasets, models, userName, extraMap)
 
-		// Should have 4 environment variables now (1 existing + 3 added)
-		assert.Len(t, container.Env, 4)
+		// Should have 5 environment variables now (1 existing + 4 added)
+		assert.Len(t, container.Env, 5)
 
 		// Check existing variable is still there
 		assert.Equal(t, "EXISTING_VAR", container.Env[0].Name)
@@ -546,6 +546,10 @@ func TestAddCommonEnv(t *testing.T) {
 		// Check DL_WORK_RESULT_DIR
 		assert.Equal(t, "DL_WORK_RESULT_DIR", container.Env[3].Name)
 		assert.Equal(t, "/workspace/test-user/result", container.Env[3].Value)
+
+		// Check DL_WORK_DIR
+		assert.Equal(t, "DL_WORK_DIR", container.Env[4].Name)
+		assert.Equal(t, "/workspace/test-user", container.Env[4].Value)
 	})
 
 	t.Run("should handle empty IDs correctly", func(t *testing.T) {
@@ -560,13 +564,18 @@ func TestAddCommonEnv(t *testing.T) {
 
 		AddCommonEnv(container, datasets, models, userName, extraMap)
 
-		// Should have 1 environment variable (only DL_WORK_RESULT_DIR)
-		assert.Len(t, container.Env, 1)
+		// Should have 2 environment variables (DL_WORK_RESULT_DIR and DL_WORK_DIR)
+		assert.Len(t, container.Env, 2)
 
 		// Check DL_WORK_RESULT_DIR with empty userName
 		assert.Equal(t, "DL_WORK_RESULT_DIR", container.Env[0].Name)
 		assert.Equal(t, "/workspace/result", container.Env[0].Value)
+
+		// Check DL_WORK_DIR with empty userName
+		assert.Equal(t, "DL_WORK_DIR", container.Env[1].Name)
+		assert.Equal(t, "/workspace", container.Env[1].Value)
 	})
+
 	t.Run("should add extra environment variables correctly", func(t *testing.T) {
 		container := &corev1.Container{
 			Env: []corev1.EnvVar{
@@ -587,8 +596,8 @@ func TestAddCommonEnv(t *testing.T) {
 
 		AddCommonEnv(container, datasets, models, userName, extraMap)
 
-		// Should have 6 environment variables now (1 existing + 3 common + 2 extra)
-		assert.Len(t, container.Env, 6)
+		// Should have 7 environment variables now (1 existing + 4 common + 2 extra)
+		assert.Len(t, container.Env, 7)
 		// Check that extra environment variables are added
 		envMap := make(map[string]string)
 		for _, env := range container.Env {

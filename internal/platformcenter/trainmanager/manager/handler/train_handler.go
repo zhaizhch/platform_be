@@ -612,8 +612,8 @@ func (h *TrainHandler) CreateFineTuneTask(
 		CondaEnv:  runtimeResp.GetDefinition().GetCondaEnvname(),
 		CondaHome: runtimeResp.GetDefinition().GetCondaHome(),
 	}
-	trainEntity.TrainResults.Location = crd.BuildOutputLocation(req.GetHeader(), trainID.String())
-	logger.Infof("[train-service] get runtime successfully: %+v", trainEntity.TrainResults)
+	trainEntity.TrainResults.Location = crd.BuildOutputLocation(req.GetHeader(),
+		trainID.String()) + crd.Sep + types.ParamOutputSuffix
 
 	// 4 构建实体 落盘Pending状态
 	// 4.1 组装yaml
@@ -683,7 +683,8 @@ func (h *TrainHandler) CreateTrainTask(
 		logger.Errorf("[train-service] check train resource failed: %v", err)
 		return nil, err
 	}
-	trainEntity.TrainResults.Location = crd.BuildOutputLocation(req.GetHeader(), trainID.String())
+	trainEntity.TrainResults.Location = crd.BuildOutputLocation(req.GetHeader(),
+		trainID.String()) + crd.Sep + types.ParamOutputSuffix
 
 	// 3.1 生成secret
 	resp, err := internalapi.GenerateSecret(ctx, trainID.String(), h.authClient)

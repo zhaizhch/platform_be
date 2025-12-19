@@ -35,4 +35,5 @@ const (
 	ParamSamplingParams       = "sampling_params"
 	ParamSystemPrompt         = "system_prompt"
 	ParamUserPrompt           = "user_prompt"
+	ParamOutputSuffix         = "_exported"
 )
