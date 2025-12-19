@@ -388,42 +388,25 @@ func generateHandleRequestHeadersHeaderMutation(
 	authResp *pb.AuthorizeInferenceServiceResponse,
 	routingStrategy string,
 ) *extProcPb.HeaderMutation {
-	if authResp == nil {
+	if authResp == nil || routingStrategy != "" {
 		return nil
 	}
 
-	userInDefaultHeader, routingInDefaultHeader := "", ""
+	routingInDefaultHeader := ""
 	for _, header := range authResp.DefaultHeaders {
-		switch strings.ToLower(header.Key) {
-		case "routing-strategy":
+		if strings.EqualFold(header.Key, "routing-strategy") {
 			routingInDefaultHeader = header.Value
-		case "user":
-			userInDefaultHeader = header.Value
+			break
 		}
 	}
 	var headerMutation *extProcPb.HeaderMutation
-	if userInDefaultHeader != "" || (routingStrategy == "" && routingInDefaultHeader != "") {
-		headerMutation = &extProcPb.HeaderMutation{
-			SetHeaders: make([]*corev3.HeaderValueOption, 0, 2),
+	if routingInDefaultHeader != "" {
+		setHeaders := &corev3.HeaderValueOption{
+			Header: &corev3.HeaderValue{
+				Key: "routing-strategy", RawValue: []byte(routingInDefaultHeader),
+			},
 		}
-		if userInDefaultHeader != "" {
-			setHeaders := &corev3.HeaderValueOption{
-				Header: &corev3.HeaderValue{
-					Key: "user", Value: userInDefaultHeader,
-				},
-				AppendAction: corev3.HeaderValueOption_OVERWRITE_IF_EXISTS_OR_ADD,
-			}
-			headerMutation.SetHeaders = append(headerMutation.SetHeaders, setHeaders)
-		}
-		if routingStrategy == "" && routingInDefaultHeader != "" {
-			setHeaders := &corev3.HeaderValueOption{
-				Header: &corev3.HeaderValue{
-					Key: "routing-strategy", Value: routingInDefaultHeader,
-				},
-				AppendAction: corev3.HeaderValueOption_OVERWRITE_IF_EXISTS_OR_ADD,
-			}
-			headerMutation.SetHeaders = append(headerMutation.SetHeaders, setHeaders)
-		}
+		headerMutation = &extProcPb.HeaderMutation{SetHeaders: []*corev3.HeaderValueOption{setHeaders}}
 	}
 
 	return headerMutation
