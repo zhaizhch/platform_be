@@ -100,9 +100,8 @@ type ModelRevisionEntity struct {
 	Description *string    `json:"description" gorm:"column:description;type:text"`       // 版本描述，可选，文本类型
 
 	// 时间和状态字段
-	AvailableAt *time.Time `json:"available_at" gorm:"column:available_at"` // 版本可用时间，可选
-	// TODO Revision State 可能会扩展包括Job和工单的状态
-	State string `json:"state"        gorm:"column:state;not null;size:50;check:state IN ('CREATED', 'IMPORTING', 'IMPORTED', 'AVAILABLE', 'ALLOCATED', 'UNAVAILABLE', 'DELETING')"` // 版本状态，限定枚举值
+	AvailableAt *time.Time `json:"available_at" gorm:"column:available_at"`                                                                                                                    // 版本可用时间，可选
+	State       string     `json:"state"        gorm:"column:state;not null;size:50;check:state IN ('CREATED', 'IMPORTING', 'IMPORTED', 'AVAILABLE', 'ALLOCATED', 'UNAVAILABLE', 'DELETING')"` // 版本状态，限定枚举值
 
 	// 导入相关字段
 	ImportMethod string      `json:"import_method" gorm:"column:import_method;not null;size:50;check:import_method IN ('DOWNLOAD', 'MANUAL_UPLOAD', 'SAVE_AS', 'SHARE')"` // 导入方式，限定枚举值

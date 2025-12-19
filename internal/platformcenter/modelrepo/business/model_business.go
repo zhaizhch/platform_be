@@ -197,7 +197,7 @@ func (b *modelBusiness) CreateModel(
 			if deleteModelErr := b.modelRepo.DeleteModel(ctx, tx, &createdModelEntity.ID); deleteModelErr != nil {
 				logger.Errorf("Failed to delete model after revision creation failure: modelID=%s, error=%v",
 					createdModelEntity.ID.String(), deleteModelErr)
-				// TODO: 记录到错误恢复机制，后续清理
+				// 注意：如果删除失败，failover daemon 会通过 RecoverModelsWithoutRevisions 清理
 				return deleteModelErr
 			}
 			logger.Infof("Model deleted after revision creation failure: modelID=%s", createdModelEntity.ID.String())
@@ -205,7 +205,7 @@ func (b *modelBusiness) CreateModel(
 		})
 		if deleteErr != nil {
 			logger.Errorf("Failed to delete model in transaction after revision creation failure: %v", deleteErr)
-			// TODO: 记录到错误恢复机制，后续清理
+			// 注意：如果删除失败，failover daemon 会通过 RecoverModelsWithoutRevisions 清理
 		}
 
 		// 返回 revision 创建的错误
@@ -1741,13 +1741,12 @@ func (b *modelBusiness) markRevisionsAsDeleting(ctx context.Context, tx *gorm.DB
 // 统一的删除逻辑，支持项目、组织、平台级别的删除
 //
 // 简化的事务流程（异步删除模式）：
-// 1. 查询并标记状态（事务内）：查询模型和版本，批量标记为 DELETING
-// 2. 返回成功，具体的清理工作由 failover daemon 异步处理
-//
-// TODO: 实现 failover daemon 处理 DELETING 状态的资源清理：
-//   - 批量调用 worker 删除文件（停止作业、删除软链接、清理 source）
-//   - 批量释放配额（只释放占用配额的状态，使用domain.IsQuotaOccupyingState判断）
-//   - 删除数据库记录（删除 revision 和 model 记录）
+//  1. 查询并标记状态（事务内）：查询模型和版本，批量标记为 DELETING
+//  2. 返回成功，具体的清理工作由 failover daemon 异步处理
+//     已实现：FailoverBusiness.RecoverDeletingRevisions 会处理 DELETING 状态的资源清理：
+//     - 批量调用 worker 删除文件（停止作业、删除软链接、清理 source）
+//     - 批量释放配额（只释放占用配额的状态，使用domain.IsQuotaOccupyingState判断）
+//     - 删除数据库记录（删除 revision 和 model 记录）
 //
 // 参数:
 //   - ctx: 上下文

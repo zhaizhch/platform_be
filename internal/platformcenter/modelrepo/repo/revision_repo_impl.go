@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -200,7 +201,10 @@ func (r *modelRevisionRepoImpl) UpdateRevisionState(
 	result := db.WithContext(ctx).
 		Model(&domain.ModelRevisionEntity{}).
 		Where("id = ?", revisionID).
-		Update("state", string(state))
+		Updates(map[string]interface{}{
+			"state":      string(state),
+			"updated_at": time.Now(),
+		})
 
 	if result.Error != nil {
 		return fmt.Errorf("failed to update revision state: %w", result.Error)
@@ -242,7 +246,10 @@ func (r *modelRevisionRepoImpl) UpdateRevisionStateIfNotIn(
 		result := db.WithContext(ctx).
 			Model(&domain.ModelRevisionEntity{}).
 			Where("id = ?", revisionID).
-			Update("state", string(newState))
+			Updates(map[string]interface{}{
+				"state":      string(newState),
+				"updated_at": time.Now(),
+			})
 
 		if result.Error != nil {
 			return false, fmt.Errorf("failed to update revision state: %w", result.Error)
@@ -268,7 +275,10 @@ func (r *modelRevisionRepoImpl) UpdateRevisionStateIfNotIn(
 	query = query.Where("state NOT IN ?", excludeStateStrings)
 
 	// UPDATE 语句会自动加行锁，保证并发安全
-	result := query.Update("state", string(newState))
+	result := query.Updates(map[string]interface{}{
+		"state":      string(newState),
+		"updated_at": time.Now(),
+	})
 
 	if result.Error != nil {
 		return false, fmt.Errorf("failed to update revision state: %w", result.Error)
@@ -362,6 +372,7 @@ func (r *modelRevisionRepoImpl) DeleteModelRevision(ctx context.Context, tx *gor
 		db = r.db
 	}
 
+	// 直接软删除，软删除不再更新 updated_at
 	if err := db.WithContext(ctx).Where("id = ?", id).Delete(&domain.ModelRevisionEntity{}).Error; err != nil {
 		return fmt.Errorf("failed to delete revision: %w", err)
 	}
@@ -631,7 +642,10 @@ func (r *modelRevisionRepoImpl) BatchMarkRevisionsAsState(
 	err := db.WithContext(ctx).
 		Table("model_revisions").
 		Where("id IN ?", revisionIDs).
-		Update("state", state).Error
+		Updates(map[string]interface{}{
+			"state":      state,
+			"updated_at": time.Now(),
+		}).Error
 	if err != nil {
 		return fmt.Errorf("failed to mark revisions as state %v: %w", state, err)
 	}
@@ -688,7 +702,10 @@ func (r *modelRevisionRepoImpl) BatchMarkSourcesAsState(
 	err := db.WithContext(ctx).
 		Table("model_revision_sources").
 		Where("id IN ?", sourceIDs).
-		Update("state", string(state)).Error
+		Updates(map[string]interface{}{
+			"state":      string(state),
+			"updated_at": time.Now(),
+		}).Error
 	if err != nil {
 		return fmt.Errorf("failed to mark sources as state %s: %w", state, err)
 	}
@@ -1004,4 +1021,86 @@ func (r *modelRevisionRepoImpl) GetModelInfosInGroupByRevisionIDs(
 	}
 
 	return result, nil
+}
+
+// ListRevisionsByStateWithSource 根据状态查询 revision，并预加载关联的 source
+func (r *modelRevisionRepoImpl) ListRevisionsByStateWithSource(
+	ctx context.Context,
+	db *gorm.DB,
+	state types.RevisionState,
+	beforeUpdatedAt *time.Time,
+) ([]*domain.ModelRevisionEntity, error) {
+	if db == nil {
+		db = r.db
+	}
+
+	var revisions []*domain.ModelRevisionEntity
+	// 使用 Preload 预加载 source，避免 N+1 查询问题
+	query := db.WithContext(ctx).
+		Preload("Source").
+		Where("state = ? AND deleted_at IS NULL", string(state))
+
+	if beforeUpdatedAt != nil {
+		query = query.Where("updated_at < ?", *beforeUpdatedAt)
+	}
+
+	err := query.Find(&revisions).Error
+	if err != nil {
+		return nil, fmt.Errorf("failed to list revisions by state with source: %w", err)
+	}
+
+	return revisions, nil
+}
+
+// ListImportingRevisionsNeedingRecovery 查询 IMPORTING 状态且需要恢复的 revision
+// 仅包含 source 为空，或 source 处于终态（COMPLETED/FAILED/CANCELED）的记录
+// 可按 updated_at 过滤，避免刚进入 IMPORTING 的正常任务
+func (r *modelRevisionRepoImpl) ListImportingRevisionsNeedingRecovery(
+	ctx context.Context,
+	db *gorm.DB,
+	beforeUpdatedAt time.Time,
+) ([]*domain.ModelRevisionEntity, error) {
+	if db == nil {
+		db = r.db
+	}
+
+	var revisions []*domain.ModelRevisionEntity
+	err := db.WithContext(ctx).
+		Model(&domain.ModelRevisionEntity{}).
+		Preload("Source").
+		Joins("LEFT JOIN model_revision_sources s ON s.id = model_revisions.source_id AND s.deleted_at IS NULL").
+		Where("model_revisions.state = ? AND model_revisions.deleted_at IS NULL", string(types.RevisionStateImporting)).
+		Where("model_revisions.updated_at < ?", beforeUpdatedAt).
+		Where("(model_revisions.source_id IS NULL OR s.state IN (?, ?, ?))",
+			types.RevisionSourceStateCompleted,
+			types.RevisionSourceStateFailed,
+			types.RevisionSourceStateCanceled).
+		Find(&revisions).Error
+	if err != nil {
+		return nil, fmt.Errorf("failed to list importing revisions needing recovery: %w", err)
+	}
+
+	return revisions, nil
+}
+
+// ListRevisionsByStateAndTime 根据状态和时间范围查询 revision
+func (r *modelRevisionRepoImpl) ListRevisionsByStateAndTime(
+	ctx context.Context,
+	db *gorm.DB,
+	state types.RevisionState,
+	beforeTime time.Time,
+) ([]*domain.ModelRevisionEntity, error) {
+	if db == nil {
+		db = r.db
+	}
+
+	var revisions []*domain.ModelRevisionEntity
+	err := db.WithContext(ctx).
+		Where("state = ? AND created_at < ? AND deleted_at IS NULL", string(state), beforeTime).
+		Find(&revisions).Error
+	if err != nil {
+		return nil, fmt.Errorf("failed to list revisions by state and time: %w", err)
+	}
+
+	return revisions, nil
 }

@@ -262,4 +262,17 @@ type ModelRepo interface {
 		tx *gorm.DB,
 		scopeConditions interface{},
 	) (int64, error)
+
+	// ListModelsWithoutRevisions 查询没有 revision 的 model
+	// 用于 failover 检查 model 是否创建失败
+	// 参数:
+	//   - ctx: 上下文
+	//   - db: 数据库连接实例
+	// 返回:
+	//   - []*domain.ModelEntity: 没有 revision 的 model 列表
+	//   - error: 查询失败时的错误信息
+	ListModelsWithoutRevisions(
+		ctx context.Context,
+		db *gorm.DB,
+	) ([]*domain.ModelEntity, error)
 }

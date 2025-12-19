@@ -7,4 +7,7 @@ const (
 
 	// BatchFailoverLockKey 批处理服务故障转移分布式锁键
 	BatchFailoverLockKey = "batch_job_service_failover_lock"
+
+	// ModelRepoFailoverLockKey 模型仓库服务故障转移分布式锁键
+	ModelRepoFailoverLockKey = "modelrepo_service_failover_lock"
 )

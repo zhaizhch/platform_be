@@ -4,14 +4,20 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"sync"
+	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/components"
 	pkgerrors "gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/grpcdial"
 	"gitlab.bjuci.io/platform-be/internal/common/interceptor/timeout"
+	"gitlab.bjuci.io/platform-be/internal/common/redis"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/business"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/constants"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/infra/clients"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/mapper"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/repo"
@@ -240,6 +246,14 @@ type ModelRepoService struct {
 	// 外部客户端
 	authClient           clients.AuthClient
 	projectManagerClient clients.ProjectManagerClient
+
+	// Failover 相关
+	failoverBusiness *business.FailoverBusiness
+	comp             components.PlatformComponents
+
+	// Daemon 管理
+	wg     sync.WaitGroup
+	stopCh chan struct{}
 }
 
 // NewModelRepoService 创建新的模型仓库服务
@@ -304,13 +318,148 @@ func NewModelRepoService(
 		return nil, fmt.Errorf("failed to create businesses: %w", err)
 	}
 
-	// 6. 创建服务实例
-	return &ModelRepoService{
+	// 7. 创建 FailoverBusiness
+	// 需要从 revisionBusiness 获取方法，通过类型断言获取实现类型的方法
+	// 由于这些方法现在是公开的，可以直接通过类型断言获取
+	type revisionBusinessWithFailoverMethods interface {
+		DeleteRevisionWithRetry(ctx context.Context, modelID, revisionID *types.UUID) error
+		ReleaseQuotaForRevision(ctx context.Context, revisionID types.UUID, modelEntity *domain.ModelEntity) error
+		UpdateRevisionStateInTx(
+			ctx context.Context,
+			tx *gorm.DB,
+			revisionID types.UUID,
+			newState types.RevisionState,
+			modelID types.UUID,
+			allowFromUnavailable bool,
+		) error
+	}
+
+	rb, ok := businesses.RevisionBusiness.(revisionBusinessWithFailoverMethods)
+	if !ok {
+		return nil, fmt.Errorf("revisionBusiness does not implement required methods for failover")
+	}
+
+	failoverBiz := business.NewFailoverBusiness(
+		repos.ModelRevisionRepo,
+		repos.ModelRepo,
+		db,
+		rb.DeleteRevisionWithRetry,
+		rb.ReleaseQuotaForRevision,
+		rb.UpdateRevisionStateInTx,
+		clientsInst.WorkerClient,
+		clientsInst.TicketClient,
+	)
+
+	// 8. 创建服务实例
+	service := &ModelRepoService{
 		modelBusiness:        businesses.ModelBusiness,
 		revisionBusiness:     businesses.RevisionBusiness,
 		authClient:           clientsInst.ExternalClient,
 		projectManagerClient: clientsInst.ExternalClient,
-	}, nil
+		failoverBusiness:     failoverBiz,
+		comp:                 comp,
+		stopCh:               make(chan struct{}),
+	}
+
+	// 9. 启动 failover daemon（在 goroutine 中启动）
+	service.startFailoverDaemon()
+
+	return service, nil
+}
+
+// startFailoverDaemon 周期性触发故障恢复逻辑
+// 使用分布式锁确保多个实例中只有一个执行 failover
+// 在独立的 goroutine 中运行，使用 wg 跟踪生命周期
+func (s *ModelRepoService) startFailoverDaemon() {
+	s.wg.Add(1)
+	go func() {
+		defer s.wg.Done()
+		defer func() {
+			if r := recover(); r != nil {
+				zap.S().Errorf("panic recovered in failover daemon: %v", r)
+			}
+		}()
+
+		interval := constants.FailoverScanInterval()
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+
+		zap.S().Infow("Failover daemon started", "interval", interval)
+
+		// 启动时先执行一次
+		ctx, cancel := context.WithTimeout(context.Background(), constants.FailoverScanInterval()*3)
+		s.runFailoverOnce(ctx)
+		cancel()
+
+		for {
+			select {
+			case <-s.stopCh:
+				zap.S().Info("Failover daemon stopping due to stop signal")
+				return
+			case <-ticker.C:
+				zap.S().Info("Failover daemon tick triggered")
+				// 设置超时，避免 failover 执行时间过长（设置为扫描间隔的3倍）
+				ctx, cancel := context.WithTimeout(context.Background(), constants.FailoverScanInterval()*3)
+				s.runFailoverOnce(ctx)
+				cancel()
+			}
+		}
+	}()
+}
+
+// runFailoverOnce 执行一次 failover（带分布式锁）
+func (s *ModelRepoService) runFailoverOnce(ctx context.Context) {
+	// 获取分布式锁，锁的过期时间设置为执行间隔的2倍
+	lockExpiry := constants.FailoverScanInterval() * 2
+
+	locked, err := redis.RequireFailover(
+		ctx,
+		s.comp.GetRedis(),
+		redis.ModelRepoFailoverLockKey,
+		lockExpiry,
+	)
+	if err != nil {
+		zap.S().Errorw("Failed to acquire failover lock from Redis",
+			"error", err)
+		return
+	}
+
+	if !locked {
+		zap.S().Debug("Another instance is handling failover, skipping")
+		return
+	}
+
+	// 获取到锁后执行 failover 逻辑
+	zap.S().Info("Successfully acquired failover lock, proceeding with failover")
+
+	// 1. 处理 DELETING 状态
+	if err := s.failoverBusiness.RecoverDeletingRevisions(ctx); err != nil {
+		zap.S().Errorf("Failed to recover deleting revisions: %v", err)
+	}
+
+	// 2. 处理长时间 IMPORTING 状态
+	if err := s.failoverBusiness.RecoverStuckImportingRevisions(ctx); err != nil {
+		zap.S().Errorf("Failed to recover stuck importing revisions: %v", err)
+	}
+
+	// 3. 处理长时间 ALLOCATED 状态
+	if err := s.failoverBusiness.RecoverStuckAllocatedRevisions(ctx); err != nil {
+		zap.S().Errorf("Failed to recover stuck allocated revisions: %v", err)
+	}
+
+	// 4. 处理没有 revision 的 Model
+	if err := s.failoverBusiness.RecoverModelsWithoutRevisions(ctx); err != nil {
+		zap.S().Errorf("Failed to recover models without revisions: %v", err)
+	}
+
+	zap.S().Info("Failover iteration completed")
+}
+
+// Stop 停止服务（包括 failover daemon）
+func (s *ModelRepoService) Stop() {
+	close(s.stopCh)
+	s.wg.Wait()
+	zap.S().Info("ModelRepoService stopped")
 }
 
 // ServiceName 返回服务名称

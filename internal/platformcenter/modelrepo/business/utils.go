@@ -874,7 +874,7 @@ func (b *modelBusiness) getModelUnitLackedIDs(
 // 模型版本工具函数
 // ============================================================================
 
-// deleteRevisionWithRetry 调用worker的DeleteRevision接口，带重试逻辑
+// DeleteRevisionWithRetry 调用worker的DeleteRevision接口，带重试逻辑（公开方法，供 failover 使用）
 // Worker 负责文件系统清理：停止作业、删除软链接、清理 source（如果唯一关联）
 // 注意：Worker 不删除数据库中的 revision 记录，由 Platform Center 负责删除（软删除）
 //
@@ -884,7 +884,7 @@ func (b *modelBusiness) getModelUnitLackedIDs(
 // - 可恢复错误会重试，每次重试间隔递增（1s, 2s, 3s）
 //
 // 对于500错误不进行重试，因为这通常表示服务器端问题
-func (b *modelRevisionBusiness) deleteRevisionWithRetry(
+func (b *modelRevisionBusiness) DeleteRevisionWithRetry(
 	ctx context.Context,
 	modelID *types.UUID,
 	revisionID *types.UUID,

@@ -39,6 +39,8 @@ func main() {
 	opts.LogLevel = zapcore.Level(args.LogLevel) //nolint:gosec // 后面会校验
 	opts.ConfigPath = args.ConfigPath
 	opts.EnableComponentDB = !args.NoDatabase
+	// 启用 Redis 组件，否则 failover 会拿到 nil 的 redis client
+	opts.EnableComponentRedis = true
 	opts.EnableComponentMQ = true
 	opts.EnableGateway = true
 	opts.AuthFuncBuilder = authBuilder

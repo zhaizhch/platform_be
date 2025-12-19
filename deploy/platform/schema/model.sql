@@ -100,6 +100,9 @@ CREATE INDEX IF NOT EXISTS idx_models_owner_id ON models(owner_id) WHERE deleted
 CREATE INDEX IF NOT EXISTS idx_models_owner_type ON models(owner_type) WHERE deleted_at IS NULL; -- Index for owner type filtering
 CREATE INDEX IF NOT EXISTS idx_models_frameworks ON models USING GIN(frameworks) WHERE deleted_at IS NULL; -- GIN index for efficient array containment queries
 CREATE INDEX IF NOT EXISTS idx_models_tags ON models USING GIN(tags) WHERE deleted_at IS NULL; -- GIN index for efficient tags array containment queries
+CREATE INDEX IF NOT EXISTS idx_models_state ON models(state) WHERE deleted_at IS NULL; -- Index for filtering by model state
+CREATE INDEX IF NOT EXISTS idx_models_created_at ON models(created_at) WHERE deleted_at IS NULL; -- Index for sorting/filtering by creation time
+CREATE INDEX IF NOT EXISTS idx_models_updated_at ON models(updated_at) WHERE deleted_at IS NULL; -- Index for sorting/filtering by update time
 
 -- 添加唯一索引确保模型名字的唯一性
 -- 平台级模型：cluster_id + name 唯一
@@ -125,6 +128,8 @@ CREATE INDEX IF NOT EXISTS idx_revisions_name ON model_revisions(name) WHERE del
 CREATE INDEX IF NOT EXISTS idx_revisions_state ON model_revisions(state) WHERE deleted_at IS NULL; -- Critical for filtering by revision status
 CREATE INDEX IF NOT EXISTS idx_revisions_source_id ON model_revisions(source_id) WHERE deleted_at IS NULL; -- Foreign key optimization
 CREATE INDEX IF NOT EXISTS idx_revisions_model_state ON model_revisions(model_id, state, deleted_at); -- Composite index for complex queries combining model ID, state, and soft delete
+CREATE INDEX IF NOT EXISTS idx_revisions_created_at ON model_revisions(created_at) WHERE deleted_at IS NULL; -- Index for sorting/filtering by creation time
+CREATE INDEX IF NOT EXISTS idx_revisions_updated_at ON model_revisions(updated_at) WHERE deleted_at IS NULL; -- Index for sorting/filtering by update time
 
 -- Unique constraint for revision name within each model
 -- Ensures that revision names are unique within each model (excluding soft-deleted records)
@@ -140,6 +145,7 @@ CREATE INDEX IF NOT EXISTS idx_sources_created_at ON model_revision_sources(crea
 CREATE INDEX IF NOT EXISTS idx_sources_deleted_at ON model_revision_sources(deleted_at);
 CREATE INDEX IF NOT EXISTS idx_sources_source_type ON model_revision_sources(source_type) WHERE deleted_at IS NULL; -- Index for filtering by source type
 CREATE INDEX IF NOT EXISTS idx_sources_pid ON model_revision_sources(pid) WHERE deleted_at IS NULL; -- Index for process ID queries
+CREATE INDEX IF NOT EXISTS idx_sources_updated_at ON model_revision_sources(updated_at) WHERE deleted_at IS NULL; -- Index for sorting/filtering by update time
 
 -- Unique constraint for source_website, source_model_id, source_version combination
 -- Ensures that the combination of source_website, source_model_id, and source_version is unique (excluding soft-deleted records)
