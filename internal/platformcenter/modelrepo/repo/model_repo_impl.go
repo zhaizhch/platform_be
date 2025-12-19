@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -1248,7 +1249,10 @@ func (r *modelRepoImpl) BatchMarkModelsAsState(
 		// 更新模型状态
 		if updateErr := db.WithContext(ctx).Model(&domain.ModelEntity{}).
 			Where("id = ?", modelUUID).
-			Update("state", string(state)).Error; updateErr != nil {
+			Updates(map[string]interface{}{
+				"state":      string(state),
+				"updated_at": time.Now(),
+			}).Error; updateErr != nil {
 			failures = append(failures, &domain.DeleteFailureItem{
 				ID:           modelID,
 				ErrorMessage: fmt.Sprintf("failed to mark model as %s: %v", state, updateErr),
@@ -1274,7 +1278,10 @@ func (r *modelRepoImpl) UpdateModelState(
 	result := db.WithContext(ctx).
 		Model(&domain.ModelEntity{}).
 		Where("id = ?", modelID).
-		Update("state", string(state))
+		Updates(map[string]interface{}{
+			"state":      string(state),
+			"updated_at": time.Now(),
+		})
 
 	if result.Error != nil {
 		return fmt.Errorf("failed to update model state to %s: %w", state, result.Error)
@@ -1285,4 +1292,32 @@ func (r *modelRepoImpl) UpdateModelState(
 	}
 
 	return nil
+}
+
+// ListModelsWithoutRevisions 查询没有 revision 的 model
+func (r *modelRepoImpl) ListModelsWithoutRevisions(
+	ctx context.Context,
+	db *gorm.DB,
+) ([]*domain.ModelEntity, error) {
+	if db == nil {
+		db = r.db
+	}
+
+	var models []*domain.ModelEntity
+	// 使用 LEFT JOIN 查询没有 revision 的非内置 model
+	// 注意：
+	// - builtin=true 的模型通常作为平台内置资源存在，不应该因为暂时没有 revision 而被 failover 清理
+	// - 因此在数据库查询阶段就过滤掉 builtin 模型，避免后续业务层再做二次判断
+	// - 按照锁顺序，这里不需要加锁，因为只是查询
+	err := db.WithContext(ctx).
+		Table("models m").
+		Select("m.*").
+		Joins("LEFT JOIN model_revisions mr ON m.id = mr.model_id AND mr.deleted_at IS NULL").
+		Where("mr.id IS NULL AND m.deleted_at IS NULL AND m.builtin = FALSE").
+		Find(&models).Error
+	if err != nil {
+		return nil, fmt.Errorf("failed to list models without revisions: %w", err)
+	}
+
+	return models, nil
 }

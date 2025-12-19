@@ -1,0 +1,22 @@
+modelrepo:
+  # failover daemon 扫描间隔
+  # 默认值：10m（见 internal/platformcenter/modelrepo/constants/failover.go）
+  # 若不配置或 <=0，则回退到默认值
+  failover_scan_interval: 10m
+
+  # DELETING 状态卡顿超时，用于 failover 过滤
+  # 超过该时间仍为 DELETING，会被认为可能异常并进入清理流程
+  deleting_stuck_timeout: 10m
+
+  # IMPORTING 状态宽限期，用于 failover 过滤
+  # 超过该时间仍为 IMPORTING，会被认为异常并进入检查/恢复
+  importing_stuck_grace_period: 10m
+
+  # ALLOCATED 状态卡住超时时间
+  # 超过该时间仍为 ALLOCATED，可能是创建工单失败或 worker 调用失败
+  allocated_stuck_timeout: 10m
+
+  # Model 没有 revision 的宽限期
+  # 若 model 创建时间在该宽限期内，则跳过“无 revision”检查
+  model_no_revision_grace_period: 5m
+

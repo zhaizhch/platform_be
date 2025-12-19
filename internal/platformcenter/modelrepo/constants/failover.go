@@ -1,0 +1,77 @@
+// Package constants holds shared constants for modelrepo.
+package constants
+
+import (
+	"time"
+
+	commonconfig "gitlab.bjuci.io/platform-be/internal/common/config"
+)
+
+// 默认值常量（当未配置或配置非法时回退）
+const (
+	defaultFailoverScanInterval       = 10 * time.Minute
+	defaultDeletingStuckTimeout       = 10 * time.Minute
+	defaultImportingStuckGracePeriod  = 10 * time.Minute
+	defaultAllocatedStuckTimeout      = 10 * time.Minute
+	defaultModelNoRevisionGracePeriod = 5 * time.Minute
+)
+
+// getConfig 安全获取全局配置（可能为 nil）
+func getConfig() *commonconfig.Configuration {
+	return commonconfig.GetConfig()
+}
+
+// FailoverScanInterval failover daemon 扫描间隔
+// - 默认值：10 分钟
+// - 可通过配置项 modelrepo.failover_scan_interval 覆盖
+func FailoverScanInterval() time.Duration {
+	cfg := getConfig()
+	if cfg != nil && cfg.ModelRepo.FailoverScanInterval > 0 {
+		return cfg.ModelRepo.FailoverScanInterval
+	}
+	return defaultFailoverScanInterval
+}
+
+// DeletingStuckTimeout DELETING 状态的卡顿超时，用于 failover 过滤
+// - 默认值：10 分钟
+// - 可通过配置项 modelrepo.deleting_stuck_timeout 覆盖
+func DeletingStuckTimeout() time.Duration {
+	cfg := getConfig()
+	if cfg != nil && cfg.ModelRepo.DeletingStuckTimeout > 0 {
+		return cfg.ModelRepo.DeletingStuckTimeout
+	}
+	return defaultDeletingStuckTimeout
+}
+
+// ImportingStuckGracePeriod IMPORTING 状态的宽限期，用于 failover 过滤
+// - 默认值：10 分钟
+// - 可通过配置项 modelrepo.importing_stuck_grace_period 覆盖
+func ImportingStuckGracePeriod() time.Duration {
+	cfg := getConfig()
+	if cfg != nil && cfg.ModelRepo.ImportingStuckGracePeriod > 0 {
+		return cfg.ModelRepo.ImportingStuckGracePeriod
+	}
+	return defaultImportingStuckGracePeriod
+}
+
+// AllocatedStuckTimeout ALLOCATED 状态卡住的超时时间
+// - 默认值：10 分钟
+// - 可通过配置项 modelrepo.allocated_stuck_timeout 覆盖
+func AllocatedStuckTimeout() time.Duration {
+	cfg := getConfig()
+	if cfg != nil && cfg.ModelRepo.AllocatedStuckTimeout > 0 {
+		return cfg.ModelRepo.AllocatedStuckTimeout
+	}
+	return defaultAllocatedStuckTimeout
+}
+
+// ModelNoRevisionGracePeriod Model 没有 revision 的宽限期
+// - 默认值：5 分钟
+// - 可通过配置项 modelrepo.model_no_revision_grace_period 覆盖
+func ModelNoRevisionGracePeriod() time.Duration {
+	cfg := getConfig()
+	if cfg != nil && cfg.ModelRepo.ModelNoRevisionGracePeriod > 0 {
+		return cfg.ModelRepo.ModelNoRevisionGracePeriod
+	}
+	return defaultModelNoRevisionGracePeriod
+}

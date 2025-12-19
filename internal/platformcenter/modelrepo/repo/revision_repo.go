@@ -4,6 +4,7 @@ package repo
 
 import (
 	"context"
+	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
@@ -406,4 +407,49 @@ type ModelRevisionRepo interface {
 		tx *gorm.DB,
 		sourceID types.UUID,
 	) (string, error)
+
+	// ListRevisionsByStateWithSource 根据状态查询 revision，并预加载关联的 source
+	// 用于 failover 检查 source 状态
+	// 参数:
+	//   - ctx: 上下文
+	//   - db: 数据库连接实例
+	//   - state: 要查询的 revision 状态
+	//   - beforeUpdatedAt: 更新时间早于此时间的 revision（为空则不限制）
+	// 返回:
+	//   - []*domain.ModelRevisionEntity: revision 实体列表（包含关联的 source）
+	//   - error: 查询失败时的错误信息
+	ListRevisionsByStateWithSource(
+		ctx context.Context,
+		db *gorm.DB,
+		state types.RevisionState,
+		beforeUpdatedAt *time.Time,
+	) ([]*domain.ModelRevisionEntity, error)
+
+	// ListImportingRevisionsNeedingRecovery 查询 IMPORTING 但需要恢复的 revision
+	// 仅返回以下情况：
+	// - source_id 为空，或
+	// - source 状态为 COMPLETED/FAILED/CANCELED（终态但 revision 仍是 IMPORTING）
+	// 可选按 updated_at 过滤，避免刚进入 IMPORTING 的正常任务
+	ListImportingRevisionsNeedingRecovery(
+		ctx context.Context,
+		db *gorm.DB,
+		beforeUpdatedAt time.Time,
+	) ([]*domain.ModelRevisionEntity, error)
+
+	// ListRevisionsByStateAndTime 根据状态和时间范围查询 revision
+	// 用于查询长时间停留在某个状态的 revision
+	// 参数:
+	//   - ctx: 上下文
+	//   - db: 数据库连接实例
+	//   - state: 要查询的 revision 状态
+	//   - beforeTime: 创建时间早于此时间的 revision
+	// 返回:
+	//   - []*domain.ModelRevisionEntity: revision 实体列表
+	//   - error: 查询失败时的错误信息
+	ListRevisionsByStateAndTime(
+		ctx context.Context,
+		db *gorm.DB,
+		state types.RevisionState,
+		beforeTime time.Time,
+	) ([]*domain.ModelRevisionEntity, error)
 }

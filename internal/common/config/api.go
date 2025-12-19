@@ -101,13 +101,14 @@ type Configuration struct {
 	Redis     struct {
 		Master Redis `mapstructure:"master"`
 	} `mapstructure:"redis"       validate:"required"`
-	Token       AuthConf          `mapstructure:"auth"`
-	RabbitMQ    RabbitMQ          `mapstructure:"mq"          validate:"required"`
-	Image       ImageConfig       `mapstructure:"image"`
-	Common      CommonConfig      `mapstructure:"common"`
-	Train       TrainConfig       `mapstructure:"train"`
-	InferCenter InferCenterConfig `mapstructure:"infercenter"`
-	Minio       MinioConfig       `mapstructure:"minio"`
+	Token       AuthConf             `mapstructure:"auth"`
+	RabbitMQ    RabbitMQ             `mapstructure:"mq"          validate:"required"`
+	Image       ImageConfig          `mapstructure:"image"`
+	Common      CommonConfig         `mapstructure:"common"`
+	Train       TrainConfig          `mapstructure:"train"`
+	InferCenter InferCenterConfig    `mapstructure:"infercenter"`
+	Minio       MinioConfig          `mapstructure:"minio"`
+	ModelRepo   ModelRepoFailoverCfg `mapstructure:"modelrepo"`
 }
 
 // Config is the global Configuration of the app.
@@ -235,4 +236,21 @@ type DataplaneConfig struct {
 type NodeAffinityConfig struct {
 	Enabled bool              `mapstructure:"enabled"`
 	Labels  map[string]string `mapstructure:"labels"`
+}
+
+// ModelRepoFailoverCfg 模型仓库 failover 相关配置
+// 配置示例（YAML）:
+// modelrepo:
+//
+//	failover_scan_interval: 10m
+//	deleting_stuck_timeout: 10m
+//	importing_stuck_grace_period: 10m
+//	allocated_stuck_timeout: 10m
+//	model_no_revision_grace_period: 5m
+type ModelRepoFailoverCfg struct {
+	FailoverScanInterval       time.Duration `mapstructure:"failover_scan_interval"`
+	DeletingStuckTimeout       time.Duration `mapstructure:"deleting_stuck_timeout"`
+	ImportingStuckGracePeriod  time.Duration `mapstructure:"importing_stuck_grace_period"`
+	AllocatedStuckTimeout      time.Duration `mapstructure:"allocated_stuck_timeout"`
+	ModelNoRevisionGracePeriod time.Duration `mapstructure:"model_no_revision_grace_period"`
 }

@@ -658,18 +658,18 @@ func (b *modelRevisionBusiness) CreateModelRevision(
 
 		// 扣除配额成功后，更新 revision 状态为 ALLOCATED
 		// 更新为 ALLOCATED 时，allowFromUnavailable 参数不会被使用（仅对 IMPORTING 有效），传入 false
-		if updateStateErr := b.updateRevisionStateInTx(ctx, tx, revisionEntity.ID, types.RevisionStateAllocated, modelUUID, false); updateStateErr != nil {
+		if updateStateErr := b.UpdateRevisionStateInTx(ctx, tx, revisionEntity.ID, types.RevisionStateAllocated, modelUUID, false); updateStateErr != nil {
 			logger.Errorf("Failed to update revision state to ALLOCATED: revisionID=%s, error=%v",
 				revisionEntity.ID.String(), updateStateErr)
 			// 状态更新失败，需要补偿释放配额
 			// 注意：配额释放在事务外，如果释放失败，会导致配额泄漏
-			if releaseErr := b.releaseQuotaForRevision(ctx, revisionEntity.ID, modelEntity); releaseErr != nil {
+			if releaseErr := b.ReleaseQuotaForRevision(ctx, revisionEntity.ID, modelEntity); releaseErr != nil {
 				logger.Errorw("Failed to release quota after state update failure, quota may leak",
 					"revision_id", revisionEntity.ID.String(),
 					"model_id", modelEntity.ID.String(),
 					"total_size", revisionEntity.TotalSize,
 					"error", releaseErr)
-				// TODO: 记录到错误恢复机制，后续由后台任务清理配额
+				// 注意：如果配额释放失败，failover daemon 会通过 RecoverStuckAllocatedRevisions 清理配额
 			} else {
 				logger.Infow("Successfully released quota after state update failure",
 					"revision_id", revisionEntity.ID.String(),
@@ -690,7 +690,7 @@ func (b *modelRevisionBusiness) CreateModelRevision(
 		})
 		if deleteErr != nil {
 			logger.Errorf("Failed to delete revision after transaction 2 failure: %v", deleteErr)
-			// TODO: 记录到错误恢复机制，后续清理
+			// 注意：如果删除失败，failover daemon 会通过 RecoverDeletingRevisions 清理
 		}
 
 		// 根据具体导入方式返回相应错误码
@@ -795,13 +795,13 @@ func (b *modelRevisionBusiness) CreateModelRevision(
 				revisionEntity.ID.String(), callErr)
 			// 调用失败，需要补偿释放配额
 			// 注意：配额释放在事务外，如果释放失败，会导致配额泄漏
-			if releaseErr := b.releaseQuotaForRevision(ctx, revisionEntity.ID, modelEntity); releaseErr != nil {
+			if releaseErr := b.ReleaseQuotaForRevision(ctx, revisionEntity.ID, modelEntity); releaseErr != nil {
 				logger.Errorw("Failed to release quota after worker/ticket call failure, quota may leak",
 					"revision_id", revisionEntity.ID.String(),
 					"model_id", modelEntity.ID.String(),
 					"total_size", revisionEntity.TotalSize,
 					"error", releaseErr)
-				// TODO: 记录到错误恢复机制，后续由后台任务清理配额
+				// 注意：如果配额释放失败，failover daemon 会通过 RecoverStuckAllocatedRevisions 清理配额
 			} else {
 				logger.Infow("Successfully released quota after worker/ticket call failure",
 					"revision_id", revisionEntity.ID.String(),
@@ -812,18 +812,18 @@ func (b *modelRevisionBusiness) CreateModelRevision(
 
 		// Worker/工单调用成功后，更新 revision 状态为 IMPORTING
 		// Download 场景：不允许从 UNAVAILABLE 变为 IMPORTING
-		if updateStateErr := b.updateRevisionStateInTx(ctx, tx, revisionEntity.ID, types.RevisionStateImporting, modelUUID, false); updateStateErr != nil {
+		if updateStateErr := b.UpdateRevisionStateInTx(ctx, tx, revisionEntity.ID, types.RevisionStateImporting, modelUUID, false); updateStateErr != nil {
 			logger.Errorf("Failed to update revision state to IMPORTING: revisionID=%s, error=%v",
 				revisionEntity.ID.String(), updateStateErr)
 			// 状态更新失败，需要补偿释放配额
 			// 注意：配额释放在事务外，如果释放失败，会导致配额泄漏
-			if releaseErr := b.releaseQuotaForRevision(ctx, revisionEntity.ID, modelEntity); releaseErr != nil {
+			if releaseErr := b.ReleaseQuotaForRevision(ctx, revisionEntity.ID, modelEntity); releaseErr != nil {
 				logger.Errorw("Failed to release quota after state update failure, quota may leak",
 					"revision_id", revisionEntity.ID.String(),
 					"model_id", modelEntity.ID.String(),
 					"total_size", revisionEntity.TotalSize,
 					"error", releaseErr)
-				// TODO: 记录到错误恢复机制，后续由后台任务清理配额
+				// 注意：如果配额释放失败，failover daemon 会通过 RecoverStuckAllocatedRevisions 清理配额
 			} else {
 				logger.Infow("Successfully released quota after state update failure",
 					"revision_id", revisionEntity.ID.String(),
@@ -848,9 +848,29 @@ func (b *modelRevisionBusiness) CreateModelRevision(
 		// 事务3失败，需要删除 revision（完整删除）
 		logger.Errorf("Transaction 3 failed (start import task): %v, deleting revision", transaction3Err)
 
+		// 先释放配额（事务3失败时，revision 可能已经分配了配额）
+		// 注意：配额释放在事务外，如果释放失败，会导致配额泄漏
+		if domain.IsQuotaOccupyingState(types.RevisionStateAllocated) {
+			logger.Infow("Releasing quota after transaction 3 failure",
+				"revision_id", revisionEntity.ID.String(),
+				"total_size", revisionEntity.TotalSize)
+			if releaseErr := b.ReleaseQuotaForRevision(ctx, revisionEntity.ID, modelEntity); releaseErr != nil {
+				logger.Errorw("Failed to release quota after transaction 3 failure, quota may leak",
+					"revision_id", revisionEntity.ID.String(),
+					"model_id", modelEntity.ID.String(),
+					"total_size", revisionEntity.TotalSize,
+					"error", releaseErr)
+				// 注意：如果配额释放失败，failover daemon 会通过 RecoverStuckAllocatedRevisions 清理配额
+			} else {
+				logger.Infow("Successfully released quota after transaction 3 failure",
+					"revision_id", revisionEntity.ID.String(),
+					"model_id", modelEntity.ID.String())
+			}
+		}
+
 		// 如果 worker 目录已创建，需要先调用 worker 清理目录（仅 MANUAL_UPLOAD 方式）
 		if workerDirCreated && req.Revision.ImportMethod == types.ImportMethodManualUpload {
-			logger.Infof("Cleaning up worker directories after transaction 3 failure: revisionID=%s",
+			logger.Infow("Cleaning up worker directories after transaction 3 failure: revisionID=%s",
 				revisionEntity.ID.String())
 			if cleanupErr := b.workerClient.DeleteRevision(ctx, header, &modelUUID, &revisionEntity.ID); cleanupErr != nil {
 				logger.Errorw("Failed to cleanup worker directories after transaction 3 failure",
@@ -871,7 +891,7 @@ func (b *modelRevisionBusiness) CreateModelRevision(
 		})
 		if deleteErr != nil {
 			logger.Errorf("Failed to delete revision after transaction 3 failure: %v", deleteErr)
-			// TODO: 记录到错误恢复机制，后续清理
+			// 注意：如果删除失败，failover daemon 会通过 RecoverDeletingRevisions 清理
 		}
 
 		// 根据具体导入方式返回相应错误码
@@ -1328,7 +1348,7 @@ func (b *modelRevisionBusiness) DeleteModelRevision(ctx context.Context, id stri
 		// - Worker DeleteRevision 必须是幂等操作，因为 DELETING 状态无法区分文件是否已清理
 		// - 如果第一次调用成功但后续步骤失败，错误处理机制会重试，需要确保重复调用不会失败
 		// - 如果 Worker 调用失败，会中断流程，状态停留在 DELETING，由错误处理机制清理
-		if deleteErr := b.deleteRevisionWithRetry(ctx, &model.ID, &revision.ID); deleteErr != nil {
+		if deleteErr := b.DeleteRevisionWithRetry(ctx, &model.ID, &revision.ID); deleteErr != nil {
 			logger.Errorw("DeleteModelRevision: Failed to delete revision via worker, aborting deletion",
 				"revision_id", id,
 				"model_id", model.ID.String(),
@@ -1358,7 +1378,7 @@ func (b *modelRevisionBusiness) DeleteModelRevision(ctx context.Context, id stri
 			"revision_id", id,
 			"revision_state", originalState,
 			"total_size", revision.TotalSize)
-		if releaseErr := b.releaseQuotaForRevision(ctx, revision.ID, model); releaseErr != nil {
+		if releaseErr := b.ReleaseQuotaForRevision(ctx, revision.ID, model); releaseErr != nil {
 			logger.Errorw("DeleteModelRevision: Failed to release quota, aborting deletion",
 				"revision_id", id,
 				"model_id", model.ID.String(),
@@ -1519,7 +1539,10 @@ func (b *modelRevisionBusiness) countRemainingRevisions(
 // 3. 更新模型状态（基于剩余 revision）
 //
 // 注意：配额释放应该在事务外进行（因为 quota manager 是外部服务）
-// TODO: 实现配额释放的补偿机制
+// 配额释放的补偿机制：
+// - 在调用此函数之前，调用方应该先释放配额（如果 revision 已经分配了配额）
+// - 如果配额释放失败，failover daemon 会通过 RecoverStuckAllocatedRevisions 清理配额
+// - 如果删除失败，failover daemon 会通过 RecoverDeletingRevisions 清理
 //
 // 参数:
 //   - ctx: 上下文
@@ -2206,8 +2229,8 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 					"model_name", createdModel.Name,
 					"share_scope", req.ShareScope,
 					"error", deleteModelErr)
-				// TODO: 记录到错误恢复机制，后续清理孤立模型
-				// 注意：孤立模型不会占用配额（因为没有 revision），但会在数据库中留下记录
+				// 注意：如果删除失败，failover daemon 会通过 RecoverModelsWithoutRevisions 清理孤立模型
+				// 孤立模型不会占用配额（因为没有 revision），但会在数据库中留下记录
 				return deleteModelErr
 			}
 			logger.Infof("Model deleted after revision creation failure: modelID=%s", createdModel.ID.String())
@@ -2483,7 +2506,7 @@ func (b *modelRevisionBusiness) RedownloadRevision(ctx context.Context, req *api
 		// 2. Worker 调用成功后，更新 revision 状态为 IMPORTING（使用 updateRevisionStateInTx 以支持状态保护机制）
 		// Redownload 场景：允许从 UNAVAILABLE 变为 IMPORTING，只排除 AVAILABLE 和 DELETING
 		// 这样可以避免覆盖 worker 快速完成时设置的状态
-		updateStateErr := b.updateRevisionStateInTx(
+		updateStateErr := b.UpdateRevisionStateInTx(
 			ctx,
 			tx,
 			revisionUUID,
@@ -2855,7 +2878,7 @@ func (b *modelRevisionBusiness) RemanualUpload(
 					"revision_id", revisionUUID.String(),
 					"model_id", modelUUID.String(),
 					"error", cleanupErr)
-				// TODO: 记录到错误恢复机制，后续清理
+				// 注意：如果清理失败，failover daemon 会通过 RecoverDeletingRevisions 清理
 			} else {
 				logger.Infow("Successfully cleaned up worker directories after transaction failure",
 					"revision_id", revisionUUID.String(),
@@ -4028,8 +4051,10 @@ func (b *modelRevisionBusiness) callWorkerOrTicketSystem(
 // - 对于 redownload 场景：排除 AVAILABLE、DELETING（允许从 UNAVAILABLE 变为 IMPORTING）
 // - 这避免了 worker 快速完成时将终态覆盖为 IMPORTING 的竞态条件
 //
+// UpdateRevisionStateInTx 更新 revision 状态（公开方法，供 failover 使用）
+//
 //nolint:nestif // 逻辑清晰：按状态分支调用不同逻辑，拆分会降低可读性和统一错误处理
-func (b *modelRevisionBusiness) updateRevisionStateInTx(
+func (b *modelRevisionBusiness) UpdateRevisionStateInTx(
 	ctx context.Context,
 	tx *gorm.DB,
 	revisionID types.UUID,
@@ -4209,7 +4234,7 @@ func (b *modelRevisionBusiness) deductQuotaForRevision(
 	return nil
 }
 
-// releaseQuotaForRevision 为版本释放存储配额
+// ReleaseQuotaForRevision 为版本释放存储配额（公开方法，供 failover 使用）
 // 这是一个辅助函数，用于简化配额释放的重复逻辑
 //
 // 参数:
@@ -4219,7 +4244,7 @@ func (b *modelRevisionBusiness) deductQuotaForRevision(
 //
 // 返回:
 //   - error: 释放失败时的错误信息
-func (b *modelRevisionBusiness) releaseQuotaForRevision(
+func (b *modelRevisionBusiness) ReleaseQuotaForRevision(
 	ctx context.Context,
 	revisionID types.UUID,
 	modelEntity *domain.ModelEntity,
