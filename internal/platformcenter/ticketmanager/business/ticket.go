@@ -1369,18 +1369,6 @@ const (
 	versionCheckTypeAcceptancePass
 )
 
-// getVersionStatusRequirement returns the required status based on check type
-func (b *ticketBusiness) getVersionStatusRequirement(checkType versionCheckType) types.DatasetVersionState {
-	switch checkType {
-	case versionCheckTypeTicketCreation:
-		return types.DatasetVersionStateEmpty
-	case versionCheckTypeAcceptancePass:
-		return types.DatasetVersionStateCalculated
-	default:
-		return types.DatasetVersionStateEmpty
-	}
-}
-
 // getVersionStatusErrorMessage returns the error message based on check type
 func (b *ticketBusiness) getVersionStatusErrorMessage(
 	checkType versionCheckType,
@@ -1453,13 +1441,12 @@ func (b *ticketBusiness) checkDatasetVersionStatus(
 		if err := b.validateVersionForTicketCreation(versionStatus); err != nil {
 			return err
 		}
+		return nil
 	}
-
-	requiredStatus := b.getVersionStatusRequirement(checkType)
-	if versionStatus != requiredStatus {
+	// 检测checkType == versionCheckTypeAcceptancePass
+	if versionStatus != types.DatasetVersionStateCalculated {
 		return NewErrValidation("version_status", b.getVersionStatusErrorMessage(checkType, versionStatus))
 	}
-
 	return nil
 }
 
