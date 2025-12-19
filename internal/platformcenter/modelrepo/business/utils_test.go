@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	commonerrors "gitlab.bjuci.io/platform-be/internal/common/errors"
@@ -15,6 +16,50 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+// TestGenerateModelImportTicketTitle 验证模型导入工单标题格式（包含日期）
+func TestGenerateModelImportTicketTitle(t *testing.T) {
+	// 保存原始的时间函数，测试结束后恢复
+	originalNowForTicket := nowForTicket
+	defer func() {
+		nowForTicket = originalNowForTicket
+	}()
+
+	tests := []struct {
+		name         string
+		modelName    string
+		revisionName string
+		mockTime     time.Time
+		want         string
+	}{
+		{
+			name:         "normal case",
+			modelName:    "testmodel",
+			revisionName: "v1",
+			mockTime:     time.Date(2025, 11, 24, 10, 0, 0, 0, time.UTC),
+			want:         "模型导入工单-testmodel-v1-20251124",
+		},
+		{
+			name:         "model and revision with dash and underscore",
+			modelName:    "my-model_01",
+			revisionName: "ver-2_0",
+			mockTime:     time.Date(2025, 1, 1, 8, 30, 0, 0, time.UTC),
+			want:         "模型导入工单-my-model_01-ver-2_0-20250101",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// 为当前子测试注入固定时间
+			nowForTicket = func() time.Time {
+				return tt.mockTime
+			}
+
+			got := GenerateModelImportTicketTitle(tt.modelName, tt.revisionName)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
 
 // TestProcessPagingParams_ReturnsAllWhenNil 测试当 paging 为 nil 时返回全部数据
 func TestProcessPagingParams_ReturnsAllWhenNil(t *testing.T) {
