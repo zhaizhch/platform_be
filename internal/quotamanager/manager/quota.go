@@ -60,7 +60,7 @@ func NewInternalQuotaManager(db *gorm.DB,
 }
 
 // CreateQuota create related quota when create a new entity.
-func (m *InternalQuotaManager) CreateQuota( //nolint // complexity
+func (m *InternalQuotaManager) CreateQuota(
 	ctx context.Context,
 	request *pbcenter.CreateQuotaRequest,
 ) (quotaIDStr string, err error) {

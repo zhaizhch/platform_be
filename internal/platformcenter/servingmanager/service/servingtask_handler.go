@@ -1282,8 +1282,6 @@ func getActionForPriority(action string, priority types.JobPriority) string {
 //   - 403 PermissionDenied：无权限
 //   - 400 InvalidArguments：请求参数不合法
 //   - 500 Internal：系统内部错误
-//
-//nolint:gocyclo // 需要处理多种错误情况
 func (s *Service) BatchStopServingTask(
 	ctx context.Context,
 	req *pb.BatchStopServingTaskRequest,

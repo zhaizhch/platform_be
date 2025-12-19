@@ -86,7 +86,7 @@ func NewAPIKeyService(db *gorm.DB) APIKeyInterface {
 // ReadAESKey 统一从文件或环境变量读取AES256 key
 // fromEnv: true表示从环境变量读取，false表示从文件读取
 // source: 环境变量名或文件路径
-func ReadAESKey(source string, fromEnv bool) error { //nolint // complexity
+func ReadAESKey(source string, fromEnv bool) error {
 	var keyBytes []byte
 	var err error
 	if fromEnv { //nolint // complexity
