@@ -33,7 +33,9 @@ import (
 // 规则：
 // 1. 用户级模型（私有模型）可以创建新版本
 // 2. 共享模型不能创建新版本
-// 3. 特例：unavailable的内置模型可以创建新版本
+// 3. 特例：内置模型在 CREATED 或 UNAVAILABLE 状态时可以创建新版本
+//   - CREATED: 模型刚创建，还没有版本，允许创建第一个版本
+//   - UNAVAILABLE: 模型不可用，允许创建新版本来恢复可用性
 //
 // 参数:
 //   - modelEntity: 模型实体
@@ -54,9 +56,14 @@ func CanCreateRevision(modelEntity *domain.ModelEntity) (bool, error) {
 		return true, nil
 	}
 
-	// 检查是否是unavailable的内置模型（特例）
-	if modelEntity.Builtin && modelEntity.State == string(types.ModelStateUnavailable) {
-		return true, nil
+	// 检查是否是内置模型且状态为 CREATED 或 UNAVAILABLE（特例）
+	// CREATED: 内置模型初始状态，还没有版本，允许创建第一个版本
+	// UNAVAILABLE: 模型不可用，允许创建新版本来恢复可用性
+	if modelEntity.Builtin {
+		if modelEntity.State == string(types.ModelStateCreated) ||
+			modelEntity.State == string(types.ModelStateUnavailable) {
+			return true, nil
+		}
 	}
 
 	// 其他共享模型不能创建新版本
