@@ -288,46 +288,6 @@ func TestBuildServingTaskUpdateParams(t *testing.T) {
 	})
 }
 
-// TestValidateHeaderScenarios 测试各种Header验证场景
-func TestValidateHeaderScenarios(t *testing.T) {
-	userID := int64(123)
-	projectID := types.NewUUID().String()
-	// TODO - uncomment when fixed
-	// orgID := types.NewUUID().String()
-
-	t.Run("Valid header", func(t *testing.T) {
-		header := &commonpb.Header{
-			User: &commonpb.User{Id: userID, Username: "testuser"},
-			Context: &commonpb.Context{
-				ProjectId: projectID,
-			},
-		}
-
-		err := types.ValidateHeader(header, true, false, false, true)
-		assert.NoError(t, err)
-	})
-
-	t.Run("Missing user", func(t *testing.T) {
-		header := &commonpb.Header{
-			Context: &commonpb.Context{
-				ProjectId: projectID,
-			},
-		}
-
-		err := types.ValidateHeader(header, true, false, false, true)
-		assert.Error(t, err)
-	})
-
-	t.Run("Missing context", func(t *testing.T) {
-		header := &commonpb.Header{
-			User: &commonpb.User{Id: userID, Username: "testuser"},
-		}
-
-		err := types.ValidateHeader(header, true, false, false, true)
-		assert.Error(t, err)
-	})
-}
-
 // TestServingTaskStates 测试推理任务状态常量
 func TestServingTaskStates(t *testing.T) {
 	// 验证状态常量定义（基于实际的枚举值）

@@ -729,7 +729,7 @@ func (s *inferServiceMgr) DeleteInferService(ctx context.Context, id types.UUID)
 
 // BatchDeleteInferService 批量删除推理服务发布
 //
-//nolint:gocyclo,funlen // 批量删除逻辑复杂，但结构清晰，保持现状
+//nolint:funlen // 批量删除逻辑复杂，但结构清晰，保持现状
 func (s *inferServiceMgr) BatchDeleteInferService(
 	ctx context.Context,
 	ids []types.UUID,

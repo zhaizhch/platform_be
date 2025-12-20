@@ -246,7 +246,7 @@ func (s *Service) handleJobReplicasChanged(ctx context.Context, event *commonpb.
 
 // handleScaleOperationEvent 处理扩缩容操作事件（来自非leader节点）
 //
-//nolint:funlen,gocyclo // Function handles multiple operation types with detailed validation
+//nolint:funlen // 函数包含多个操作类型的详细验证
 func (s *Service) handleScaleOperationEvent(ctx context.Context, event *pb.ScaleOperationEvent) error {
 	// 只有leader节点才处理扩缩容操作事件
 	if !s.isLeader {

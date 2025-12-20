@@ -330,7 +330,7 @@ func buildOrganizationScopeConditions(
 
 // buildPlatformScopeConditions 构建平台级别的scope conditions
 //
-//nolint:gocyclo // 业务逻辑清晰，不需要优化
+
 func buildPlatformScopeConditions(
 	ctx context.Context,
 	inManagementMode bool,
@@ -723,7 +723,7 @@ func getProjectIDsByOrganization(ctx context.Context, db *gorm.DB, orgID types.U
 //   - bool: 是否有权限
 //   - error: 检查失败时的错误信息
 //
-//nolint:gocyclo,funlen // 函数需要处理多种 OwnerType 和权限检查场景，复杂度合理
+//nolint:funlen // 函数包含复杂的权限检查逻辑，需要处理多种模型类型和权限场景
 func CheckModelAccessPermission(
 	ctx context.Context,
 	modelEntity *domain.ModelEntity,
@@ -1292,7 +1292,7 @@ func batchCheckOrganizationModelPermissions(
 // 返回:
 //   - error: 权限检查失败时的错误信息
 //
-//nolint:funlen,gocyclo // 函数包含复杂的权限检查逻辑，需要处理多种模型类型和权限场景
+//nolint:funlen // 函数包含复杂的权限检查逻辑，需要处理多种模型类型和权限场景
 func checkModelAccessPermission(
 	ctx context.Context,
 	modelEntity *domain.ModelEntity,
@@ -1790,7 +1790,7 @@ func checkModelDeletePermission(
 // 4. 平台模型要求调用者为平台管理员
 // 5. 返回校验结果
 //
-//nolint:gocyclo,funlen // 函数包含复杂的权限检查逻辑，需要处理多种模型类型和权限场景
+//nolint:funlen // 函数包含复杂的权限检查逻辑，需要处理多种模型类型和权限场景
 func checkModelOwnership(
 	ctx context.Context,
 	modelEntity *domain.ModelEntity,

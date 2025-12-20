@@ -122,8 +122,7 @@ func (s *Service) getOrCreateServingTaskStater(
 			"workload", workloadID,
 			"error", err,
 		)
-		// TODO - 如果数据库查询失败，设置一个合理的初始状态
-		// 假设这是一个新任务，设置为 "undeployed" 状态
+		// 如果数据库查询失败，设置一个合理的初始状态, 先设置为 "undeployed" 状态
 		stater.SetState("undeployed")
 	}
 

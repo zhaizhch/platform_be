@@ -41,8 +41,6 @@ type GetModelRevisionDetailsResponse struct {
 // 返回:
 //   - *GetModelRevisionDetailsResponse: 模型及版本详情响应，包含完整的模型和版本信息
 //   - error: 查询失败时的错误信息
-//
-//nolint:gocyclo // 函数包含复杂的业务逻辑，复杂度较高但逻辑清晰
 func GetModelRevisionDetails(
 	ctx context.Context,
 	db *gorm.DB,

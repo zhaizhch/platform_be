@@ -197,7 +197,7 @@ func (b *modelBusiness) validateCreateModelRequest(req *api.CreateModelRequest) 
 // 返回:
 //   - error: 验证失败时的错误信息，验证通过时返回nil
 //
-//nolint:gocyclo // 函数需要根据不同的模型类型进行不同的验证逻辑，复杂度较高但逻辑清晰
+
 func (b *modelBusiness) validateUpdateModelRequest(
 	ctx context.Context,
 	req *api.UpdateModelRequest,
@@ -744,8 +744,6 @@ func (b *modelBusiness) batchGetOrgUnitNames(
 // BuildModelMountPath 构建模型逻辑挂载路径
 // 根据不同的共享级别生成对应的路径格式
 // 路径格式: /platform-assets/models/cluster_id/organization_id/project_id/user_id/target_model_id/target_version_id
-//
-//nolint:gocyclo // 路径构建逻辑复杂，但为了性能优化是必要的
 func BuildModelMountPath(
 	organizationID, projectID *types.UUID,
 	userID *int64,

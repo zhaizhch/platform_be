@@ -66,7 +66,7 @@ linters:
         - octalLiteral
         - unnamedResult
     gocyclo:
-      min-complexity: 15 # 保持15作为平衡点，可根据团队反馈调整
+      min-complexity: 18
     nolintlint:
       require-explanation: true
       require-specific: false

@@ -899,7 +899,9 @@ func TestBatchDeleteInferenceService(t *testing.T) {
 
 // TestDeleteScopedInferenceService 测试批量删除推理服务
 func TestDeleteScopedInferenceService(t *testing.T) {
-	userID := int64(123)
+	// DeleteScopedInferenceService 需要 service token，service-user 的 ID 是 2
+	serviceUserID := int64(2)
+	userID := int64(123) // 用于测试中的 UserId 字段（要删除的用户ID）
 	orgID := types.NewUUID()
 
 	mockTaskMgr := &MockServingTaskUsecase{}
@@ -918,7 +920,7 @@ func TestDeleteScopedInferenceService(t *testing.T) {
 		// Repo will handle it as deleting user's private services when isRemoveMember=true
 		req := &commonpb.DeleteWithScopeRequest{
 			Header: &commonpb.Header{
-				User: &commonpb.User{Id: userID, Username: "testuser"},
+				User: &commonpb.User{Id: serviceUserID, Username: "service-user"},
 			},
 			ScopeType:      commonpb.ScopeType_SCOPE_PLATFORM, // Maps to OwnerTypePlatform (4) via conversion
 			ScopeId:        "",
@@ -942,7 +944,7 @@ func TestDeleteScopedInferenceService(t *testing.T) {
 		// SCOPE_ORGANIZATION (2) maps to OwnerTypeOrganization (3) via conversion
 		req := &commonpb.DeleteWithScopeRequest{
 			Header: &commonpb.Header{
-				User: &commonpb.User{Id: userID, Username: "testuser"},
+				User: &commonpb.User{Id: serviceUserID, Username: "service-user"},
 			},
 			ScopeType:      commonpb.ScopeType_SCOPE_ORGANIZATION, // Maps to OwnerTypeOrganization (3) via conversion
 			ScopeId:        orgID.String(),
@@ -966,7 +968,7 @@ func TestDeleteScopedInferenceService(t *testing.T) {
 		// SCOPE_ORGANIZATION (2) maps to OwnerTypeOrganization (3) via conversion
 		req := &commonpb.DeleteWithScopeRequest{
 			Header: &commonpb.Header{
-				User: &commonpb.User{Id: userID, Username: "testuser"},
+				User: &commonpb.User{Id: serviceUserID, Username: "service-user"},
 			},
 			ScopeType:      commonpb.ScopeType_SCOPE_ORGANIZATION, // Maps to OwnerTypeOrganization (3) via conversion
 			ScopeId:        orgID.String(),
@@ -991,7 +993,7 @@ func TestDeleteScopedInferenceService(t *testing.T) {
 		// SCOPE_PROJECT (3) maps to OwnerTypeProject (2) via conversion
 		req := &commonpb.DeleteWithScopeRequest{
 			Header: &commonpb.Header{
-				User: &commonpb.User{Id: userID, Username: "testuser"},
+				User: &commonpb.User{Id: serviceUserID, Username: "service-user"},
 			},
 			ScopeType:      commonpb.ScopeType_SCOPE_PROJECT, // Maps to OwnerTypeProject (2) via conversion
 			ScopeId:        projectID.String(),
@@ -1011,7 +1013,7 @@ func TestDeleteScopedInferenceService(t *testing.T) {
 	t.Run("Invalid Scope Type", func(t *testing.T) {
 		req := &commonpb.DeleteWithScopeRequest{
 			Header: &commonpb.Header{
-				User: &commonpb.User{Id: userID, Username: "testuser"},
+				User: &commonpb.User{Id: serviceUserID, Username: "service-user"},
 			},
 			ScopeType:      999, // Invalid scope type
 			ScopeId:        orgID.String(),
@@ -1033,7 +1035,7 @@ func TestDeleteScopedInferenceService(t *testing.T) {
 		// SCOPE_PROJECT (3) maps to OwnerTypeOrganization (3)
 		req := &commonpb.DeleteWithScopeRequest{
 			Header: &commonpb.Header{
-				User: &commonpb.User{Id: userID, Username: "testuser"},
+				User: &commonpb.User{Id: serviceUserID, Username: "service-user"},
 			},
 			ScopeType:      commonpb.ScopeType_SCOPE_PROJECT, // Maps to OwnerTypeOrganization (3)
 			ScopeId:        "",
@@ -1055,7 +1057,7 @@ func TestDeleteScopedInferenceService(t *testing.T) {
 		// SCOPE_PROJECT (3) maps to OwnerTypeOrganization (3)
 		req := &commonpb.DeleteWithScopeRequest{
 			Header: &commonpb.Header{
-				User: &commonpb.User{Id: userID, Username: "testuser"},
+				User: &commonpb.User{Id: serviceUserID, Username: "service-user"},
 			},
 			ScopeType:      commonpb.ScopeType_SCOPE_PROJECT, // Maps to OwnerTypeOrganization (3)
 			ScopeId:        orgID.String(),
@@ -1077,7 +1079,7 @@ func TestDeleteScopedInferenceService(t *testing.T) {
 		// SCOPE_PLATFORM (1) maps to OwnerTypeUser (1)
 		req := &commonpb.DeleteWithScopeRequest{
 			Header: &commonpb.Header{
-				User: &commonpb.User{Id: userID, Username: "testuser"},
+				User: &commonpb.User{Id: serviceUserID, Username: "service-user"},
 			},
 			ScopeType:      commonpb.ScopeType_SCOPE_PLATFORM, // Maps to OwnerTypeUser (1)
 			ScopeId:        "",
@@ -1103,7 +1105,7 @@ func TestDeleteScopedInferenceService(t *testing.T) {
 		// SCOPE_PROJECT (3) maps to OwnerTypeProject (2) via conversion
 		req := &commonpb.DeleteWithScopeRequest{
 			Header: &commonpb.Header{
-				User: &commonpb.User{Id: userID, Username: "testuser"},
+				User: &commonpb.User{Id: serviceUserID, Username: "service-user"},
 			},
 			ScopeType:      commonpb.ScopeType_SCOPE_PROJECT, // Maps to OwnerTypeProject (2) via conversion
 			ScopeId:        projectID.String(),

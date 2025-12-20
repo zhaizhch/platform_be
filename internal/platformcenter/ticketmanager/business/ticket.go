@@ -923,7 +923,7 @@ func (b *ticketBusiness) handleCompleteModelOperation(
 
 // handleCancelOrFailOperation handles cancel or acceptance fail operations with version status checking
 //
-//nolint:gocyclo // logic is clear, do not optimize complexity
+
 func (b *ticketBusiness) handleCancelOrFailOperation(
 	ctx context.Context,
 	header *pbcommon.Header,

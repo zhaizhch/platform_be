@@ -262,8 +262,6 @@ func (s *TicketManagerService) GetTicketByID(
 }
 
 // UpdateTicket updates a ticket with the provided information
-//
-//nolint:gocyclo // logic is clear, do not optimize complexity
 func (s *TicketManagerService) UpdateTicket(
 	ctx context.Context,
 	request *pb.UpdateTicketRequest,

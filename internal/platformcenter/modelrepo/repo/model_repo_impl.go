@@ -317,7 +317,7 @@ func (r *modelRepoImpl) applyQueryConditions(
 
 // applySingleCondition 应用单个查询条件
 //
-//nolint:gocyclo // 只是说处理分支多而已，逻辑并不复杂，每个条件已单独处理
+
 func (r *modelRepoImpl) applySingleCondition(
 	ctx context.Context,
 	query *gorm.DB,

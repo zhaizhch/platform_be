@@ -125,6 +125,14 @@ type InferServiceRepoInterface interface {
 	// 返回错误信息。
 	Update(ctx context.Context, tx *gorm.DB, service *api.InferServicePO) error
 
+	// UpdateFields 更新指定字段，只更新传入的字段，不影响其他字段
+	// - ctx: 上下文
+	// - tx: 事务/DB句柄
+	// - id: 服务ID
+	// - updates: 要更新的字段映射
+	// 返回错误信息。
+	UpdateFields(ctx context.Context, tx *gorm.DB, id types.UUID, updates map[string]interface{}) error
+
 	// DeleteByScope 按范围删除已发布推理服务记录。
 	// - ctx: 上下文
 	// - tx: 事务/DB句柄

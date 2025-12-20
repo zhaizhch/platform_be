@@ -116,17 +116,17 @@ CREATE UNIQUE INDEX IF NOT EXISTS udx_infer_serving_services_unique_project_name
 ON infer_serving_services (project_id, name)
 WHERE deleted_at IS NULL AND scope_type = 2;
 
--- 4. Global scope (scope_type = 1): 全局唯一，只需要检查任务ID
+-- 4. Global scope (scope_type = 4): 全局唯一，只需要检查任务ID
 CREATE UNIQUE INDEX IF NOT EXISTS udx_infer_serving_services_unique_global_serving
 ON infer_serving_services (infer_serving_id)
 WHERE deleted_at IS NULL AND scope_type = 4;
 
--- 5. Organization scope (scope_type = 2): 组织内唯一，检查组合和任务ID
+-- 5. Organization scope (scope_type = 3): 组织内唯一，检查组合和任务ID
 CREATE UNIQUE INDEX IF NOT EXISTS udx_infer_serving_services_unique_org_serving
 ON infer_serving_services (organization_id, infer_serving_id)
 WHERE deleted_at IS NULL AND scope_type = 3;
 
--- 6. Project scope (scope_type = 3): 项目内唯一，检查项目和任务ID
+-- 6. Project scope (scope_type = 2): 项目内唯一，检查项目和任务ID
 CREATE UNIQUE INDEX IF NOT EXISTS udx_infer_serving_services_unique_project_serving
 ON infer_serving_services (project_id, infer_serving_id)
 WHERE deleted_at IS NULL AND scope_type = 2;

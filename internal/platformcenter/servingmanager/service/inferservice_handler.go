@@ -6,9 +6,11 @@ import (
 	"strconv"
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
+	"gitlab.bjuci.io/platform-be/internal/common/db"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/infra/client"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/usecase"
@@ -424,7 +426,7 @@ func (s *Service) BatchDeleteInferenceService(
 }
 
 // DeleteScopedInferenceService 处理清理某个范围内的发布服务请求。
-// 权限：系统内部调用， （TODO）按servicetoken进行特殊鉴权。
+// 权限：系统内部调用， 按servicetoken进行特殊鉴权。
 //
 // 用于处理三种清理场景：
 // 1. 彻底删除用户 - 删除指定用户的所有推理服务（is_remove_member=true, user_id>0）
@@ -449,9 +451,7 @@ func (s *Service) DeleteScopedInferenceService(
 		req.ScopeType, req.ScopeId, req.IsRemoveMember, req.UserId,
 	)
 
-	// TODO - 对service token进行特殊鉴权
-
-	// 1. 解析参数
+	// 1. 解析并验证参数（先验证参数，再检查权限）
 	scopeType := types.ScopeType(req.ScopeType)
 	scopeID := types.MustParseUUIDContainEmptyStr(req.ScopeId)
 	if scopeType != types.ScopePlatform && scopeType != types.ScopeOrganization && scopeType != types.ScopeProject {
@@ -471,13 +471,21 @@ func (s *Service) DeleteScopedInferenceService(
 			"invalid scope type: platform scope requires is_remove_member=true to delete user services")
 	}
 
-	// 2. 转换ScopeType到OwnerType
+	// 2. 对service token进行特殊鉴权（参数验证通过后再检查权限）
+	if !internalapi.IsServiceUser(userID, "") && !internalapi.IsGlobalAdmin(db.Primary(), userID) {
+		return nil, errors.NewRPCError(
+			codes.PermissionDenied,
+			"only service token and global admincan delete scoped inference services",
+		)
+	}
+
+	// 3. 转换ScopeType到OwnerType
 	ownerType := types.ParseOwnerType(scopeType.String())
 	if !ownerType.IsValid() {
 		return nil, errors.NewRPCError(codes.InvalidArguments, "invalid scope type conversion")
 	}
 
-	// 3. 调用业务层进行批量删除
+	// 4. 调用业务层进行批量删除
 	err := s.svcMgr.DeleteScopedInferService(
 		ctx,
 		ownerType,

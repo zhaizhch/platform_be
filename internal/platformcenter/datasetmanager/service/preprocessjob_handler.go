@@ -398,7 +398,7 @@ func (s *DatasetManagerService) ListPreprocessJobs(
 
 // buildListPreprocessJobsParams 构建预处理任务列表查询参数
 //
-//nolint:gocyclo // logic is clear, do not optimize complexity
+
 func (s *DatasetManagerService) buildListPreprocessJobsParams(
 	ctx context.Context,
 	request *pb.ListPreprocessJobsRequest,
