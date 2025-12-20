@@ -394,3 +394,139 @@ func TestBatchGetModelRevisionQuotaUsages_SoftDelete(t *testing.T) {
 	require.Len(t, usages, 1)
 	require.Equal(t, "revision-active", usages[0].RevisionID)
 }
+
+// TestBatchListModelRevisions 测试批量查询多个模型的版本
+func TestBatchListModelRevisions(t *testing.T) {
+	ctx := context.Background()
+
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+
+	// 创建所需表
+	if err := db.AutoMigrate(&domain.ModelEntity{}, &domain.ModelRevisionEntity{}); err != nil {
+		t.Fatalf("Failed to migrate database: %v", err)
+	}
+
+	repo := NewModelRevisionRepo(db).(*modelRevisionRepoImpl)
+
+	// 创建测试数据：3个模型，每个模型有不同数量的版本
+	modelID1 := types.NewUUID()
+	modelID2 := types.NewUUID()
+	modelID3 := types.NewUUID()
+
+	// 创建模型
+	model1 := &domain.ModelEntity{
+		BaseModel: types.BaseModel{ID: modelID1},
+		Name:      "model1",
+		Type:      "LLM",
+		Usage:     "GENERAL",
+		Language:  "EN",
+		CreatorID: 1,
+		OwnerType: int32(types.OwnerTypeUser),
+		Readme:    "readme1",
+	}
+	model2 := &domain.ModelEntity{
+		BaseModel: types.BaseModel{ID: modelID2},
+		Name:      "model2",
+		Type:      "LLM",
+		Usage:     "GENERAL",
+		Language:  "EN",
+		CreatorID: 1,
+		OwnerType: int32(types.OwnerTypeUser),
+		Readme:    "readme2",
+	}
+	model3 := &domain.ModelEntity{
+		BaseModel: types.BaseModel{ID: modelID3},
+		Name:      "model3",
+		Type:      "LLM",
+		Usage:     "GENERAL",
+		Language:  "EN",
+		CreatorID: 1,
+		OwnerType: int32(types.OwnerTypeUser),
+		Readme:    "readme3",
+	}
+
+	// 创建版本
+	// model1 有 2 个版本
+	revision1_1 := &domain.ModelRevisionEntity{
+		BaseModel:    types.BaseModel{ID: types.NewUUID()},
+		Name:         "rev1-1",
+		ModelID:      modelID1,
+		State:        string(types.RevisionStateAvailable),
+		ImportMethod: string(types.ImportMethodManualUpload),
+		Readme:       "readme",
+	}
+	revision1_2 := &domain.ModelRevisionEntity{
+		BaseModel:    types.BaseModel{ID: types.NewUUID()},
+		Name:         "rev1-2",
+		ModelID:      modelID1,
+		State:        string(types.RevisionStateAvailable),
+		ImportMethod: string(types.ImportMethodManualUpload),
+		Readme:       "readme",
+	}
+
+	// model2 有 1 个版本
+	revision2_1 := &domain.ModelRevisionEntity{
+		BaseModel:    types.BaseModel{ID: types.NewUUID()},
+		Name:         "rev2-1",
+		ModelID:      modelID2,
+		State:        string(types.RevisionStateAvailable),
+		ImportMethod: string(types.ImportMethodManualUpload),
+		Readme:       "readme",
+	}
+
+	// model3 没有版本
+
+	// 插入数据
+	require.NoError(t, db.Create(model1).Error)
+	require.NoError(t, db.Create(model2).Error)
+	require.NoError(t, db.Create(model3).Error)
+	require.NoError(t, db.Create(revision1_1).Error)
+	require.NoError(t, db.Create(revision1_2).Error)
+	require.NoError(t, db.Create(revision2_1).Error)
+
+	// 测试批量查询
+	result, err := repo.BatchListModelRevisions(ctx, db, []types.UUID{modelID1, modelID2, modelID3})
+	require.NoError(t, err)
+	require.NotNil(t, result)
+
+	// 验证结果
+	// model1 应该有 2 个版本
+	revisions1, ok := result[modelID1]
+	require.True(t, ok, "model1 should be in result")
+	require.Len(t, revisions1, 2, "model1 should have 2 revisions")
+	// 验证版本按创建时间倒序排列（后创建的在前）
+	require.Equal(t, revision1_2.ID, revisions1[0].ID, "first revision should be rev1-2")
+	require.Equal(t, revision1_1.ID, revisions1[1].ID, "second revision should be rev1-1")
+
+	// model2 应该有 1 个版本
+	revisions2, ok := result[modelID2]
+	require.True(t, ok, "model2 should be in result")
+	require.Len(t, revisions2, 1, "model2 should have 1 revision")
+	require.Equal(t, revision2_1.ID, revisions2[0].ID, "revision should be rev2-1")
+
+	// model3 应该有空列表（没有版本）
+	revisions3, ok := result[modelID3]
+	require.True(t, ok, "model3 should be in result")
+	require.Len(t, revisions3, 0, "model3 should have 0 revisions")
+
+	t.Log("✓ BatchListModelRevisions test passed")
+}
+
+// TestBatchListModelRevisions_EmptyInput 测试空输入
+func TestBatchListModelRevisions_EmptyInput(t *testing.T) {
+	ctx := context.Background()
+
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+
+	repo := NewModelRevisionRepo(db).(*modelRevisionRepoImpl)
+
+	// 测试空输入
+	result, err := repo.BatchListModelRevisions(ctx, db, []types.UUID{})
+	require.NoError(t, err)
+	require.NotNil(t, result)
+	require.Len(t, result, 0, "result should be empty map")
+
+	t.Log("✓ BatchListModelRevisions empty input test passed")
+}

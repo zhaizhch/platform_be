@@ -429,6 +429,50 @@ func (r *modelRevisionRepoImpl) ListModelRevisions(
 	return revisions, nil
 }
 
+// BatchListModelRevisions 批量列出多个模型的版本
+// 用于优化 N+1 查询问题，一次性查询多个模型的版本
+func (r *modelRevisionRepoImpl) BatchListModelRevisions(
+	ctx context.Context,
+	tx *gorm.DB,
+	modelIDs []types.UUID,
+) (map[types.UUID][]*domain.ModelRevisionEntity, error) {
+	if len(modelIDs) == 0 {
+		return make(map[types.UUID][]*domain.ModelRevisionEntity), nil
+	}
+
+	db := tx
+	if db == nil {
+		db = r.db
+	}
+
+	// 构建查询 - 使用GORM的软删除机制，查询所有指定模型的版本
+	query := db.WithContext(ctx).Where("model_id IN ?", modelIDs)
+
+	// 按创建时间倒序排列
+	query = query.Order("created_at DESC")
+
+	// 执行查询
+	var revisions []*domain.ModelRevisionEntity
+	if err := query.Find(&revisions).Error; err != nil {
+		return nil, fmt.Errorf("failed to batch list revisions: %w", err)
+	}
+
+	// 按 model_id 分组
+	result := make(map[types.UUID][]*domain.ModelRevisionEntity)
+	for _, rev := range revisions {
+		result[rev.ModelID] = append(result[rev.ModelID], rev)
+	}
+
+	// 确保所有模型ID都在结果中（即使没有版本也返回空列表）
+	for _, modelID := range modelIDs {
+		if _, exists := result[modelID]; !exists {
+			result[modelID] = []*domain.ModelRevisionEntity{}
+		}
+	}
+
+	return result, nil
+}
+
 // GetLatestModelRevision 获取模型的最新版本
 func (r *modelRevisionRepoImpl) GetLatestModelRevision(
 	ctx context.Context,

@@ -663,6 +663,235 @@ func TestModelBusiness_ListModels_CreatorName(t *testing.T) {
 	}
 }
 
+// TestModelBusiness_ListModels_IncludeRevisions 测试ListModels时include_revisions参数
+// 验证批量查询版本功能，确保没有N+1问题
+func TestModelBusiness_ListModels_IncludeRevisions(t *testing.T) {
+	ctx := context.Background()
+
+	// 创建内存数据库
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+
+	// 创建 users 表（batchEnrichModelsWithAdditionalInfo 需要）
+	_ = db.Exec(`
+		CREATE TABLE IF NOT EXISTS users (
+			id BIGINT PRIMARY KEY,
+			username VARCHAR(255),
+			display_name VARCHAR(255),
+			email VARCHAR(255),
+			deleted_at TIMESTAMP
+		)
+	`).Error
+
+	// 自动迁移
+	err = db.AutoMigrate(&domain.ModelEntity{}, &domain.ModelRevisionEntity{})
+	require.NoError(t, err)
+
+	// 创建 repository 和 mapper
+	modelRepo := repo.NewModelRepo(db)
+	revisionRepo := repo.NewModelRevisionRepo(db)
+	modelMapper := mapper.NewModelMapper()
+	revisionMapper := mapper.NewRevisionMapper()
+
+	// 创建 mock clients
+	mockAuthClient := &mockAuthClientForCheckModelAccessPermission{}
+	mockExternalClient := &mockExternalClientForTest{}
+	revisionBusiness := NewModelRevisionBusiness(
+		revisionRepo,
+		modelRepo,
+		revisionMapper,
+		modelMapper,
+		db,
+		nil,
+		mockExternalClient,
+		nil,
+		nil,
+		nil,
+	)
+
+	// 创建 mock project client（batchEnrichModelsWithAdditionalInfo 需要）
+	mockProjectClient := newMockProjectManagerClient(nil, nil, nil)
+
+	business := NewModelBusiness(
+		modelRepo,
+		revisionRepo,
+		modelMapper,
+		revisionMapper,
+		db,
+		nil,
+		mockAuthClient,
+		mockProjectClient,
+		nil,
+		nil,
+		revisionBusiness,
+	).(*modelBusiness)
+
+	// 创建测试数据
+	userID := int64(12345)
+	modelID1 := types.NewUUID()
+	modelID2 := types.NewUUID()
+	modelID3 := types.NewUUID()
+
+	// 创建 header
+	header := &pbcommon.Header{
+		User: &pbcommon.User{
+			Id: userID,
+		},
+	}
+	ctx = types.WithHeader(ctx, header)
+
+	// 创建模型
+	model1 := &domain.ModelEntity{
+		BaseModel: types.NewBaseModel(modelID1),
+		Name:      "model1",
+		Type:      string(types.ModelTypeLLM),
+		Usage:     string(types.UsageChat),
+		Language:  string(types.LanguageEN),
+		CreatorID: userID,
+		OwnerID:   &userID,
+		OwnerType: int32(types.OwnerTypeUser),
+		Readme:    "readme1",
+		State:     string(types.ModelStateAvailable),
+	}
+	model2 := &domain.ModelEntity{
+		BaseModel: types.NewBaseModel(modelID2),
+		Name:      "model2",
+		Type:      string(types.ModelTypeLLM),
+		Usage:     string(types.UsageChat),
+		Language:  string(types.LanguageEN),
+		CreatorID: userID,
+		OwnerID:   &userID,
+		OwnerType: int32(types.OwnerTypeUser),
+		Readme:    "readme2",
+		State:     string(types.ModelStateAvailable),
+	}
+	model3 := &domain.ModelEntity{
+		BaseModel: types.NewBaseModel(modelID3),
+		Name:      "model3",
+		Type:      string(types.ModelTypeLLM),
+		Usage:     string(types.UsageChat),
+		Language:  string(types.LanguageEN),
+		CreatorID: userID,
+		OwnerID:   &userID,
+		OwnerType: int32(types.OwnerTypeUser),
+		Readme:    "readme3",
+		State:     string(types.ModelStateAvailable),
+	}
+
+	// 创建版本
+	// model1 有 2 个版本
+	revision1_1 := &domain.ModelRevisionEntity{
+		BaseModel:    types.NewBaseModel(types.NewUUID()),
+		Name:         "rev1-1",
+		ModelID:      modelID1,
+		State:        string(types.RevisionStateAvailable),
+		ImportMethod: string(types.ImportMethodManualUpload),
+		Readme:       "readme",
+	}
+	revision1_2 := &domain.ModelRevisionEntity{
+		BaseModel:    types.NewBaseModel(types.NewUUID()),
+		Name:         "rev1-2",
+		ModelID:      modelID1,
+		State:        string(types.RevisionStateAvailable),
+		ImportMethod: string(types.ImportMethodManualUpload),
+		Readme:       "readme",
+	}
+	// model2 有 1 个版本
+	revision2_1 := &domain.ModelRevisionEntity{
+		BaseModel:    types.NewBaseModel(types.NewUUID()),
+		Name:         "rev2-1",
+		ModelID:      modelID2,
+		State:        string(types.RevisionStateAvailable),
+		ImportMethod: string(types.ImportMethodManualUpload),
+		Readme:       "readme",
+	}
+	// model3 没有版本
+
+	// 插入用户数据（batchEnrichModelsWithAdditionalInfo 需要）
+	insertTestUsers(db, []int64{userID})
+
+	// 插入数据
+	require.NoError(t, db.Create(model1).Error)
+	require.NoError(t, db.Create(model2).Error)
+	require.NoError(t, db.Create(model3).Error)
+	require.NoError(t, db.Create(revision1_1).Error)
+	require.NoError(t, db.Create(revision1_2).Error)
+	require.NoError(t, db.Create(revision2_1).Error)
+
+	tests := []struct {
+		name              string
+		includeRevisions  bool
+		expectedRevisions map[string]int // modelID -> expected revision count
+		description       string
+	}{
+		{
+			name:             "include_revisions=false时不应该包含版本",
+			includeRevisions: false,
+			expectedRevisions: map[string]int{
+				modelID1.String(): 0,
+				modelID2.String(): 0,
+				modelID3.String(): 0,
+			},
+			description: "当include_revisions=false时，所有模型的Revisions字段应该为空或nil",
+		},
+		{
+			name:             "include_revisions=true时应该包含版本",
+			includeRevisions: true,
+			expectedRevisions: map[string]int{
+				modelID1.String(): 2, // model1 有 2 个版本
+				modelID2.String(): 1, // model2 有 1 个版本
+				modelID3.String(): 0, // model3 没有版本
+			},
+			description: "当include_revisions=true时，应该正确加载所有模型的版本",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// 构建请求
+			req := &api.ListModelsRequest{
+				IncludeRevisions: tt.includeRevisions,
+				Paging: &pbcommon.PagingRequest{
+					Page:     1,
+					PageSize: 10,
+				},
+			}
+
+			// 构建 scope conditions（用户自己的模型）
+			scopeConditions := &types.ScopeConditions{
+				OwnerID: &userID,
+			}
+
+			// 调用 executeListModelsQuery（这是 ListModels 内部调用的方法）
+			apiModels, pagingInfo, err := business.executeListModelsQuery(ctx, req, scopeConditions)
+
+			// 验证没有错误
+			require.NoError(t, err, "executeListModelsQuery should not return error")
+			require.NotNil(t, apiModels, "apiModels should not be nil")
+			require.NotNil(t, pagingInfo, "pagingInfo should not be nil")
+			require.Equal(t, int64(3), pagingInfo.Total, "should have 3 models")
+
+			// 验证每个模型的版本数量
+			for _, model := range apiModels {
+				expectedCount, ok := tt.expectedRevisions[model.ID]
+				require.True(t, ok, "model %s should be in expected results", model.ID)
+
+				if tt.includeRevisions {
+					require.NotNil(t, model.Revisions, "Revisions should not be nil when include_revisions=true")
+					require.Len(t, model.Revisions, expectedCount,
+						"model %s should have %d revisions, got %d", model.ID, expectedCount, len(model.Revisions))
+				} else if model.Revisions != nil {
+					// 当 include_revisions=false 时，Revisions 可能为 nil 或空
+					require.Len(t, model.Revisions, 0,
+						"model %s should have no revisions when include_revisions=false", model.ID)
+				}
+			}
+
+			t.Logf("✅ %s: include_revisions=%v 验证通过", tt.description, tt.includeRevisions)
+		})
+	}
+}
+
 // TestModelBusiness_ListModelsInStatistics_CreatorName 测试ListModelsInStatistics时CreatorName的填充
 // 验证在统计模式列表查询时，CreatorName能够被正确填充
 func TestModelBusiness_ListModelsInStatistics_CreatorName(t *testing.T) {

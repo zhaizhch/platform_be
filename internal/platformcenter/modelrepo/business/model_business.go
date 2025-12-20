@@ -1480,38 +1480,9 @@ func (b *modelBusiness) executeListModelsQuery(
 		)
 	}
 
-	// 如果需要包含版本信息
+	// 如果需要包含版本信息，使用批量查询优化 N+1 问题
 	if req.IncludeRevisions {
-		// 为每个模型加载版本信息
-		for _, model := range apiModels {
-			// 解析模型ID
-			modelUUID, parseErr := types.ParseUUID(model.ID)
-			if parseErr != nil {
-				trace.GetLogger(ctx).Warnf("Failed to parse model ID %s: %v", model.ID, parseErr)
-				continue
-			}
-
-			// 查询模型的所有版本
-			revisionEntities, listRevisionsErr := b.revisionRepo.ListModelRevisions(ctx, b.db, &modelUUID, nil)
-			if listRevisionsErr != nil {
-				trace.GetLogger(ctx).Warnf("Failed to get revisions for model %s: %v", model.ID, listRevisionsErr)
-				continue
-			}
-
-			// 转换版本实体为API格式
-			apiRevisions := make([]*api.ModelRevision, 0, len(revisionEntities))
-			for _, revisionEntity := range revisionEntities {
-				apiRevision, revisionMapperErr := b.revisionMapper.ToAPI(ctx, revisionEntity)
-				if revisionMapperErr != nil {
-					trace.GetLogger(ctx).Warnf("Failed to convert revision entity to API for revision %s: %v",
-						revisionEntity.ID.String(), revisionMapperErr)
-					continue
-				}
-				apiRevisions = append(apiRevisions, apiRevision)
-			}
-
-			model.Revisions = apiRevisions
-		}
+		b.loadRevisionsForModels(ctx, apiModels)
 	}
 
 	// 构建分页信息
@@ -1522,6 +1493,68 @@ func (b *modelBusiness) executeListModelsQuery(
 	}
 
 	return apiModels, pagingInfo, nil
+}
+
+// loadRevisionsForModels 为模型列表批量加载版本信息
+// 使用批量查询优化 N+1 问题，一次性查询所有模型的版本
+func (b *modelBusiness) loadRevisionsForModels(ctx context.Context, apiModels []*api.Model) {
+	if len(apiModels) == 0 {
+		return
+	}
+
+	// 收集所有模型ID
+	modelUUIDs := make([]types.UUID, 0, len(apiModels))
+	modelIDToUUID := make(map[string]types.UUID, len(apiModels))
+	for _, model := range apiModels {
+		modelUUID, parseErr := types.ParseUUID(model.ID)
+		if parseErr != nil {
+			trace.GetLogger(ctx).Warnf("Failed to parse model ID %s: %v", model.ID, parseErr)
+			continue
+		}
+		modelUUIDs = append(modelUUIDs, modelUUID)
+		modelIDToUUID[model.ID] = modelUUID
+	}
+
+	if len(modelUUIDs) == 0 {
+		return
+	}
+
+	// 批量查询所有模型的版本
+	revisionsByModelID, batchListErr := b.revisionRepo.BatchListModelRevisions(ctx, b.db, modelUUIDs)
+	if batchListErr != nil {
+		trace.GetLogger(ctx).Warnf("Failed to batch get revisions: %v", batchListErr)
+		return
+	}
+
+	// 为每个模型设置版本
+	for _, model := range apiModels {
+		modelUUID, exists := modelIDToUUID[model.ID]
+		if !exists {
+			// 如果模型ID解析失败，跳过
+			continue
+		}
+
+		revisionEntities, ok := revisionsByModelID[modelUUID]
+		if !ok {
+			// 如果没有找到版本，设置为空列表
+			model.Revisions = []*api.ModelRevision{}
+			continue
+		}
+
+		// 转换版本实体为API格式
+		apiRevisions := make([]*api.ModelRevision, 0, len(revisionEntities))
+		for _, revisionEntity := range revisionEntities {
+			apiRevision, revisionMapperErr := b.revisionMapper.ToAPI(ctx, revisionEntity)
+			if revisionMapperErr != nil {
+				trace.GetLogger(ctx).Warnf("Failed to convert revision entity to API for revision %s: %v",
+					revisionEntity.ID.String(), revisionMapperErr)
+				continue
+			}
+			apiRevisions = append(apiRevisions, apiRevision)
+		}
+
+		model.Revisions = apiRevisions
+	}
 }
 
 // queryAndMarkDeletingInScope 根据范围查询模型并标记为删除状态
