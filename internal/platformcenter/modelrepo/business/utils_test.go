@@ -532,6 +532,17 @@ func TestCanCreateRevision(t *testing.T) {
 			description:   "平台级共享模型不能创建新版本",
 		},
 		{
+			name: "CREATED状态的内置模型可以创建新版本",
+			modelEntity: &domain.ModelEntity{
+				OwnerType: int32(types.OwnerTypePlatform),
+				Builtin:   true,
+				State:     string(types.ModelStateCreated),
+			},
+			expectedCan:   true,
+			expectedError: false,
+			description:   "CREATED状态的内置模型可以创建新版本（特例：模型刚创建，还没有版本）",
+		},
+		{
 			name: "unavailable的内置模型可以创建新版本",
 			modelEntity: &domain.ModelEntity{
 				OwnerType: int32(types.OwnerTypePlatform),
