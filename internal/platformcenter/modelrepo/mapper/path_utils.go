@@ -56,7 +56,8 @@ func getPathPrefix(pathType ModelPathType) string {
 }
 
 // FormAbsoluteFromRelativePath 根据相对路径和路径类型构建完整路径（不带协议前缀）
-// 例如: /public/platform-assets/models/xxx 或 /public/development/xxx
+// 例如: {sharefs_root}/platform-assets/models/xxx 或 {sharefs_root}/development/xxx
+// 其中 {sharefs_root} 从配置中读取（types.GetSharefsRoot()）
 //
 // 参数:
 //   - relativePath: 相对路径，例如 "models/xxx" 或 "model_storage/xxx" 或 "development/xxx"
@@ -64,7 +65,7 @@ func getPathPrefix(pathType ModelPathType) string {
 //   - pathType: 路径类型，用于确定前缀路径（只到 AssetsMount 一级）
 //
 // 返回:
-//   - string: 绝对路径（不带协议前缀），例如 "/public/platform-assets/models/xxx"
+//   - string: 绝对路径（不带协议前缀），例如 "{sharefs_root}/platform-assets/models/xxx"
 func FormAbsoluteFromRelativePath(relativePath string, pathType ModelPathType) string {
 	if relativePath == "" {
 		return ""
@@ -72,6 +73,18 @@ func FormAbsoluteFromRelativePath(relativePath string, pathType ModelPathType) s
 
 	// 规范化相对路径，去掉开头的斜杠
 	relativePath = commonutil.NormalizeRelativePath(relativePath)
+
+	// 对于 ModelPathTypeSaveAs 类型，如果相对路径已经包含 development/ 前缀，需要去掉
+	// 因为 getPathPrefix 返回的路径已经包含了 development 目录
+	if pathType == ModelPathTypeSaveAs {
+		// 去掉开头的 development/ 前缀（如果存在）
+		if strings.HasPrefix(relativePath, types.PlatformDevelopmentDir+"/") {
+			relativePath = strings.TrimPrefix(relativePath, types.PlatformDevelopmentDir+"/")
+		} else if relativePath == types.PlatformDevelopmentDir {
+			// 如果相对路径就是 "development"，则设为空字符串
+			relativePath = ""
+		}
+	}
 
 	// 获取路径前缀
 	prefix := getPathPrefix(pathType)
@@ -131,7 +144,8 @@ func FormatProtocolPathForAPI(relativePath string, pathType ModelPathType) strin
 //   - /sharefs-root/platform-assets/models/xxx (local 格式)
 //
 // 参数:
-//   - fullPath: 完整路径，例如 "hostpath:///public/platform-assets/models/xxx" 或 "pvc://my-pvc:platform-assets/models/xxx"
+//   - fullPath: 完整路径，例如 "hostpath://{sharefs_root}/platform-assets/models/xxx" 或 "pvc://my-pvc:platform-assets/models/xxx"
+//     其中 {sharefs_root} 从配置中读取（types.GetSharefsRoot()）
 //   - pathType: 路径类型，用于确定如何解析路径
 //
 // 返回:
@@ -188,7 +202,8 @@ func ParsePathFromAPI(fullPath string, pathType ModelPathType) (string, error) {
 //  4. 提取相对路径部分并规范化（返回包含 models/ 或 model_storage/ 的相对路径）
 //
 // 参数:
-//   - fullPath: 完整路径（已去掉协议前缀），例如 "/public/platform-assets/models/xxx" 或 "platform-assets/models/xxx"
+//   - fullPath: 完整路径（已去掉协议前缀），例如 "{sharefs_root}/platform-assets/models/xxx" 或 "platform-assets/models/xxx"
+//     其中 {sharefs_root} 从配置中读取（types.GetSharefsRoot()）
 //   - pathType: 路径类型，用于确定如何解析路径
 //
 // 返回:

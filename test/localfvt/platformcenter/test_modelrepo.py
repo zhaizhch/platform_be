@@ -12,9 +12,9 @@
 from test.localfvt.utils import header
 import traceback
 import pytest
-import re
 import uuid
-import time
+import yaml
+import pathlib
 from test.localfvt.utils import(SHARE_SCOPE_PLATFORM, SHARE_SCOPE_ORGANIZATION, SHARE_SCOPE_PROJECT,
                                 SHARE_SCOPE_USER, SHARE_SCOPE_UNKNOWN, OWNER_TYPE_USER, OWNER_TYPE_PROJECT, OWNER_TYPE_ORGANIZATION, OWNER_TYPE_PLATFORM, ORG_UNIT_TYPE_PLATFORM, ORG_UNIT_TYPE_ORGANIZATION, ORG_UNIT_TYPE_PROJECT)
 
@@ -3274,8 +3274,13 @@ class TestModelRepo:
 
             # 构造 hostpath saveas_storage_path，仅用于验证路径校验和解析流程
             # 注意：localfvt 环境中不要求该路径真实存在，worker 可能返回 SOURCE_PATH_NOT_FOUND，这里只关注 PC 层行为
-            # 这里直接使用与默认配置一致的 sharefs_root（见 configuration_test 中的断言）
-            sharefs_root = "/public"
+            # 从配置文件中读取 sharefs_root，确保与后端配置一致
+            config_path = pathlib.Path(__file__).parent.parent.parent.parent / "configs" / "platform" / "common" / "common.yaml"
+            with open(config_path, encoding='utf-8') as f:
+                config = yaml.safe_load(f)
+            sharefs_root = config.get("common", {}).get("sharefs_root", "/opt")
+            if not sharefs_root:
+                raise ValueError("sharefs_root is not configured in configs/platform/common/common.yaml")
             saveas_storage_path = f"hostpath://{sharefs_root}/development/test-org/test-project/test-user/saveas-test-result"
             print(f"Using saveas_storage_path: {saveas_storage_path}")
 
@@ -3306,6 +3311,70 @@ class TestModelRepo:
             # - 400 且错误码为 SOURCE_PATH_NOT_FOUND：说明路径本身不存在，但路径校验和解析流程已通过
             assert status_saveas in (200, 400), \
                 f"unexpected status for SAVE_AS creation: {status_saveas}, body={body_saveas}"
+
+            # 如果创建成功（status=200），验证返回的 saveas_storage_path 路径格式
+            if status_saveas == 200:
+                created_revision_id = None
+                if hasattr(body_saveas, 'revision_id'):
+                    created_revision_id = body_saveas.revision_id
+                elif hasattr(body_saveas, 'revision') and hasattr(body_saveas.revision, 'id'):
+                    created_revision_id = body_saveas.revision.id
+                elif isinstance(body_saveas, dict):
+                    created_revision_id = body_saveas.get('revision_id') or \
+                                        (body_saveas.get('revision', {}).get('id') if isinstance(body_saveas.get('revision'), dict) else None)
+                
+                if created_revision_id:
+                    print(f"\nCreated SAVE_AS revision ID: {created_revision_id}")
+                    print("Verifying saveas_storage_path in revision detail...")
+                    
+                    # 获取版本详情
+                    get_status, _, get_body = client.get(
+                        f"/api/v2/models/{saveas_model_id}/revisions/{created_revision_id}",
+                        headers=full_header
+                    )
+                    
+                    assert get_status == 200, f"Failed to get revision detail: {get_status}, body={get_body}"
+                    
+                    # 获取 saveas_storage_path
+                    saveas_path = None
+                    if hasattr(get_body, 'revision'):
+                        revision = get_body.revision
+                        if hasattr(revision, 'saveas_storage_path'):
+                            saveas_path = revision.saveas_storage_path
+                    elif isinstance(get_body, dict):
+                        revision = get_body.get('revision', {})
+                        saveas_path = revision.get('saveas_storage_path') if isinstance(revision, dict) else None
+                    
+                    if saveas_path:
+                        print(f"saveas_storage_path from API: {saveas_path}")
+                        
+                        # 验证路径格式：应该以 hostpath:// 开头
+                        assert saveas_path.startswith("hostpath://"), \
+                            f"saveas_storage_path should start with 'hostpath://', got: {saveas_path}"
+                        
+                        # 验证路径中没有重复的 development/ 前缀
+                        # 去掉协议前缀后，路径应该是 /sharefs_root/development/...，不应该有 /development/development/
+                        path_without_protocol = saveas_path.replace("hostpath://", "")
+                        development_count = path_without_protocol.count("/development/")
+                        assert development_count <= 1, \
+                            f"saveas_storage_path should contain at most one '/development/' prefix, " \
+                            f"got {development_count} occurrences in: {saveas_path}"
+                        
+                        # 验证路径结构：应该包含 sharefs_root 和 development
+                        assert sharefs_root in path_without_protocol, \
+                            f"saveas_storage_path should contain sharefs_root '{sharefs_root}', got: {saveas_path}"
+                        
+                        # 验证路径前缀：应该是 /sharefs_root/development/...，而不是 /sharefs_root/development/development/...
+                        expected_prefix = f"{sharefs_root}/development/"
+                        if path_without_protocol.startswith(expected_prefix):
+                            path_after_prefix = path_without_protocol[len(expected_prefix):]
+                            assert not path_after_prefix.startswith("development/"), \
+                                f"saveas_storage_path should not have duplicate 'development/' prefix, " \
+                                f"got: {saveas_path}"
+                        
+                        print(f"✓ saveas_storage_path validation passed: {saveas_path}")
+                    else:
+                        print("⚠ Warning: saveas_storage_path not found in revision detail response")
 
             # 使用已存在的测试数据（从 03-models.sql）
             # 使用 testuser-3 (ID=5) 拥有的模型和版本
@@ -3837,6 +3906,67 @@ WHERE id = '{shared_revision_id}';
                         expected = expected_map[revision_info.revision_id]
                         expected_source_name = expected["expected_source_name"]
                         import_method = expected["import_method"]
+                        
+                        # 对于 SAVE_AS 类型的版本，验证 saveas_storage_path 路径格式
+                        if import_method == "SAVE_AS":
+                            # 获取版本详情以检查 saveas_storage_path
+                            get_revision_status, _, get_revision_body = client.get(
+                                f"/api/v2/models/{revision_info.model_id}/revisions/{revision_info.revision_id}",
+                                headers=full_header
+                            )
+                            
+                            if get_revision_status == 200:
+                                saveas_path = None
+                                if hasattr(get_revision_body, 'revision'):
+                                    revision = get_revision_body.revision
+                                    if hasattr(revision, 'saveas_storage_path'):
+                                        saveas_path = revision.saveas_storage_path
+                                elif isinstance(get_revision_body, dict):
+                                    revision = get_revision_body.get('revision', {})
+                                    saveas_path = revision.get('saveas_storage_path') if isinstance(revision, dict) else None
+                                
+                                if saveas_path:
+                                    print(f"  SaveAs Storage Path: {saveas_path}")
+                                    
+                                    # 验证路径格式：应该以 hostpath:// 或 pvc:// 开头
+                                    assert saveas_path.startswith(("hostpath://", "pvc://", "/")), \
+                                        f"saveas_storage_path should start with 'hostpath://', 'pvc://' or '/', got: {saveas_path}"
+                                    
+                                    # 验证路径中没有重复的 development/ 前缀
+                                    path_for_check = saveas_path
+                                    if saveas_path.startswith("hostpath://"):
+                                        path_for_check = saveas_path.replace("hostpath://", "")
+                                    elif saveas_path.startswith("pvc://"):
+                                        # 对于 pvc:// 格式，提取路径部分（pvc://pvc-name:path）
+                                        pvc_path = saveas_path.replace("pvc://", "")
+                                        if ":" in pvc_path:
+                                            path_for_check = pvc_path.split(":", 1)[1]
+                                        else:
+                                            path_for_check = pvc_path
+                                    
+                                    # 统计 /development/ 的出现次数（只检查前缀部分，不检查嵌套目录）
+                                    # 路径应该是 /sharefs_root/development/...，不应该有 /development/development/
+                                    development_count = path_for_check.count("/development/")
+                                    assert development_count <= 1, \
+                                        f"saveas_storage_path should contain at most one '/development/' prefix, " \
+                                        f"got {development_count} occurrences in: {saveas_path}"
+                                    
+                                    # 验证路径前缀：如果是 hostpath 或 local 格式，应该包含 development 目录
+                                    if saveas_path.startswith("hostpath://") or saveas_path.startswith("/"):
+                                        # 检查路径前缀部分是否有重复的 development/
+                                        if "/development/" in path_for_check:
+                                            parts = path_for_check.split("/development/", 1)
+                                            if len(parts) == 2:
+                                                path_after_first_development = parts[1]
+                                                assert not path_after_first_development.startswith("development/"), \
+                                                    f"saveas_storage_path should not have duplicate 'development/' prefix, " \
+                                                    f"got: {saveas_path}"
+                                    
+                                    print(f"  ✓ saveas_storage_path validation passed for SAVE_AS revision")
+                                else:
+                                    print(f"  ⚠ Warning: saveas_storage_path not found for SAVE_AS revision {revision_info.revision_id}")
+                            else:
+                                print(f"  ⚠ Warning: Failed to get revision detail for path validation: {get_revision_status}")
                         
                         print(f"  Import Method: {import_method}")
                         print(f"  Expected Source Name: {expected_source_name}")

@@ -9,6 +9,7 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	commonutil "gitlab.bjuci.io/platform-be/internal/common/util"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -514,6 +515,172 @@ func TestParsePathFromAPI_EdgeCases(t *testing.T) {
 				} else {
 					// For most cases, result should not be empty
 					assert.NotEmpty(t, result)
+				}
+			}
+		})
+	}
+}
+
+// TestFormAbsoluteFromRelativePath_SaveAsDevelopmentPrefix tests the fix for duplicate development/ prefix
+// This test verifies that when saveas_storage_path already contains development/ prefix,
+// it won't be duplicated when formatting the path for API response
+func TestFormAbsoluteFromRelativePath_SaveAsDevelopmentPrefix(t *testing.T) {
+	setupTestConfig(t)
+	sharefsRoot := types.GetSharefsRoot()
+	developmentMountPoint := types.GetPlatformDevelopmentMountPoint()
+
+	tests := []struct {
+		name         string
+		relativePath string
+		pathType     ModelPathType
+		expected     string // Expected absolute path (without protocol prefix)
+	}{
+		{
+			name:         "saveas path with development prefix - should remove duplicate",
+			relativePath: types.PlatformDevelopmentDir + "/deepseek-ai_DeepSeek-OCR/master",
+			pathType:     ModelPathTypeSaveAs,
+			expected:     developmentMountPoint + "/deepseek-ai_DeepSeek-OCR/master",
+		},
+		{
+			name:         "saveas path without development prefix - should work normally",
+			relativePath: "deepseek-ai_DeepSeek-OCR/master",
+			pathType:     ModelPathTypeSaveAs,
+			expected:     developmentMountPoint + "/deepseek-ai_DeepSeek-OCR/master",
+		},
+		{
+			name:         "saveas path is just development - should handle correctly",
+			relativePath: types.PlatformDevelopmentDir,
+			pathType:     ModelPathTypeSaveAs,
+			expected:     developmentMountPoint,
+		},
+		{
+			name:         "saveas path with nested development - should only remove first occurrence",
+			relativePath: types.PlatformDevelopmentDir + "/test-project/development/model",
+			pathType:     ModelPathTypeSaveAs,
+			expected:     developmentMountPoint + "/test-project/development/model",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := FormAbsoluteFromRelativePath(tt.relativePath, tt.pathType)
+
+			// Normalize both expected and result for comparison
+			expectedNormalized := commonutil.NormalizePath(tt.expected)
+			resultNormalized := commonutil.NormalizePath(result)
+
+			assert.Equal(t, expectedNormalized, resultNormalized,
+				"FormAbsoluteFromRelativePath(%q, %q) = %q, want %q",
+				tt.relativePath, tt.pathType, resultNormalized, expectedNormalized)
+
+			// Verify no duplicate development/ prefix in the result
+			// Only check the prefix part, not nested directories
+			// The path should start with sharefsRoot + "/" + development + "/"
+			expectedPrefix := sharefsRoot + "/" + types.PlatformDevelopmentDir + "/"
+			if !strings.HasPrefix(resultNormalized, expectedPrefix) {
+				// If path doesn't start with expected prefix, check if it's just the mount point
+				if resultNormalized != developmentMountPoint {
+					t.Errorf("Result should start with %q or be equal to %q, got %q",
+						expectedPrefix, developmentMountPoint, resultNormalized)
+				}
+			} else {
+				// Check that there's no duplicate development/ right after the mount point
+				pathAfterMountPoint := strings.TrimPrefix(resultNormalized, developmentMountPoint+"/")
+				if strings.HasPrefix(pathAfterMountPoint, types.PlatformDevelopmentDir+"/") {
+					t.Errorf("Result should not have duplicate 'development/' prefix right after mount point, got %q",
+						resultNormalized)
+				}
+			}
+
+			// Verify the result contains the development mount point
+			assert.Contains(t, resultNormalized, sharefsRoot,
+				"Result should contain sharefsRoot: %q", sharefsRoot)
+		})
+	}
+}
+
+// TestFormatProtocolPathForAPI_SaveAsDevelopmentPrefix tests FormatProtocolPathForAPI with saveas paths
+// that already contain development/ prefix to ensure no duplication
+func TestFormatProtocolPathForAPI_SaveAsDevelopmentPrefix(t *testing.T) {
+	setupTestConfig(t)
+	sharefsRoot := types.GetSharefsRoot()
+	sharefsMethod := types.GetSharefsMethod()
+
+	tests := []struct {
+		name         string
+		relativePath string
+		pathType     ModelPathType
+		checkFunc    func(t *testing.T, result string)
+	}{
+		{
+			name:         "saveas path with development prefix - hostpath protocol",
+			relativePath: types.PlatformDevelopmentDir + "/deepseek-ai_DeepSeek-OCR/master",
+			pathType:     ModelPathTypeSaveAs,
+			checkFunc: func(t *testing.T, result string) {
+				if sharefsMethod == "hostpath" {
+					assert.True(t, strings.HasPrefix(result, "hostpath://"),
+						"Result should start with hostpath://, got: %q", result)
+					// Remove protocol prefix for path checking
+					pathWithoutProtocol := strings.TrimPrefix(result, "hostpath://")
+					// Verify no duplicate development/ prefix (only check prefix, not nested directories)
+					developmentMountPoint := types.GetPlatformDevelopmentMountPoint()
+					if strings.HasPrefix(pathWithoutProtocol, developmentMountPoint+"/") {
+						pathAfterMountPoint := strings.TrimPrefix(pathWithoutProtocol, developmentMountPoint+"/")
+						if strings.HasPrefix(pathAfterMountPoint, types.PlatformDevelopmentDir+"/") {
+							t.Errorf("Path should not have duplicate 'development/' prefix right after mount point, got %q",
+								pathWithoutProtocol)
+						}
+					}
+					// Verify the path structure
+					expectedPath := sharefsRoot + "/" + types.PlatformDevelopmentDir + "/deepseek-ai_DeepSeek-OCR/master"
+					assert.Contains(t, pathWithoutProtocol, expectedPath,
+						"Path should contain expected structure")
+				}
+			},
+		},
+		{
+			name:         "saveas path without development prefix - should still work",
+			relativePath: "test-project/model",
+			pathType:     ModelPathTypeSaveAs,
+			checkFunc: func(t *testing.T, result string) {
+				assert.NotEmpty(t, result)
+				// Remove protocol prefix if exists
+				pathWithoutProtocol := result
+				if strings.HasPrefix(result, "hostpath://") {
+					pathWithoutProtocol = strings.TrimPrefix(result, "hostpath://")
+				}
+				// Should contain development directory
+				assert.Contains(t, pathWithoutProtocol, types.PlatformDevelopmentDir,
+					"Path should contain development directory")
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := FormatProtocolPathForAPI(tt.relativePath, tt.pathType)
+
+			assert.NotEmpty(t, result, "Result should not be empty")
+
+			if tt.checkFunc != nil {
+				tt.checkFunc(t, result)
+			}
+
+			// Common verification: no duplicate development/ prefix in the result
+			// Only check the prefix part, not nested directories
+			resultForCheck := result
+			if strings.HasPrefix(result, "hostpath://") {
+				resultForCheck = strings.TrimPrefix(result, "hostpath://")
+			}
+			// Check that the path starts with sharefsRoot + "/" + development + "/"
+			expectedPrefix := sharefsRoot + "/" + types.PlatformDevelopmentDir + "/"
+			if strings.HasPrefix(resultForCheck, expectedPrefix) {
+				// Check that there's no duplicate development/ right after the mount point
+				developmentMountPoint := types.GetPlatformDevelopmentMountPoint()
+				pathAfterMountPoint := strings.TrimPrefix(resultForCheck, developmentMountPoint+"/")
+				if strings.HasPrefix(pathAfterMountPoint, types.PlatformDevelopmentDir+"/") {
+					t.Errorf("Result should not have duplicate 'development/' prefix right after mount point, got %q",
+						result)
 				}
 			}
 		})
