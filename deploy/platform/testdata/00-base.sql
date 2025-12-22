@@ -12,6 +12,28 @@ INSERT INTO users (id, username, display_name, password_hash, email) VALUES
 (12, 'testuser-10', '测试用户10', '$2a$12$Gx88UsJNoGJK9NFzGPpMMuFtcQmMdOdc2fma1szcYrVRl23wH3Cne', 'testuser-10@test.com'),
 (100,'guest','guest','$2a$10$ALkGG9hzKlkD869DhjVB5uqK0f0X82qy2kEH0h2T0S/ksxqjAJCBu', 'guest@test.com')
 ON CONFLICT (id) DO NOTHING;
+
+-- 用于fvt的serive token对应的APIKey
+INSERT INTO tb_apikey (
+    id,
+    user_name,
+    user_id,
+    description,
+    key,
+    iv,
+    expire_time,
+    valid_period
+) VALUES (
+             '019b448a-2e02-7c11-8895-50d1885b5267',
+             'service-user',
+             2,
+             'APIKey for internal services',
+             'NTw1k+ZoY1RP8vMiJ/6yJBCLzYarkTNr9K2Dwnpj4nw=',
+             '31r8DmRbhhVkAUDbUiaFxg==',
+             2081741465,
+             315360000
+);
+
 /*
 创建以下组织、项目、队列结构树
 
