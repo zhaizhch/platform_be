@@ -112,9 +112,6 @@ func buildEnv(
 	// 添加配置环境变量
 	jobContainer.Env = append(jobContainer.Env, buildConfigEnvVars(trainConfig)...)
 
-	// 添加DL_WORK_DIR环境变量
-	crd.AddDLWorkDirEnvVar(jobContainer, req.GetHeader().GetUser().GetUsername())
-
 	// 添加内置镜像环境变量
 	crdCommnon.AddStockImageEnv(jobContainer, &trainDetail.TrainResults.RuntimeInfo)
 

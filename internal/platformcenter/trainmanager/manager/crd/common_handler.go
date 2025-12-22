@@ -5,10 +5,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"path/filepath"
 
 	"gitlab.bjuci.io/platform-be/internal/common/config"
-	"gitlab.bjuci.io/platform-be/internal/common/hierarchy"
 	"gitlab.bjuci.io/platform-be/internal/common/offlinejob/crd"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api"
@@ -142,19 +140,6 @@ func BuildDLJobParamsWithBase64(
 	base64Str := base64.StdEncoding.EncodeToString(jsonData)
 
 	return base64Str, nil
-}
-
-// AddDLWorkDirEnvVar adds DL_WORK_DIR environment variable to the container
-func AddDLWorkDirEnvVar(container *corev1.Container, userName string) {
-	if container == nil {
-		return
-	}
-	// DL_WORK_DIR -- the path which contains the user code
-	container.Env = append(container.Env, corev1.EnvVar{
-		Name: "DL_WORK_DIR",
-		Value: filepath.Join(crd.Sep, hierarchy.WORKSPACE, userName,
-			hierarchy.JobResultPath),
-	})
 }
 
 // CalculateNodeTotal 计算job节点总数

@@ -91,13 +91,6 @@ func buildEnv(
 	}
 	jobContainer.Env = append(jobContainer.Env, jobParamsEnvVars...)
 
-	// 添加配置环境变量
-	// DL_WORK_DIR -- the path which contains the user code
-	jobContainer.Env = append(jobContainer.Env, corev1.EnvVar{
-		Name:  types.EnvDLWorkDir,
-		Value: filepath.Join(crdCommnon.Sep, hierarchy.WORKSPACE, req.GetHeader().GetUser().Username),
-	})
-
 	// 音频模型增加环境变量
 	if req.GetInputDataType() == data.InferOfflineTypeList[1] {
 		jobContainer.Env = append(jobContainer.Env, corev1.EnvVar{

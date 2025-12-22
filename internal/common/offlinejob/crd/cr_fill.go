@@ -581,6 +581,10 @@ func AddUserOutputEnv(container *corev1.Container, datasets, models []*pbcommon.
 			Name:  "DL_WORK_RESULT_DIR",
 			Value: filepath.Join(Sep, hierarchy.WORKSPACE, userName, hierarchy.JobResultPath),
 		},
+		corev1.EnvVar{
+			Name:  "DL_WORK_DIR",
+			Value: filepath.Join(Sep, hierarchy.WORKSPACE, userName),
+		},
 	)
 }
 

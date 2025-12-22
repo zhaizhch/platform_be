@@ -167,13 +167,6 @@ func buildEnv(
 	// 添加配置环境变量
 	jobContainer.Env = append(jobContainer.Env, buildConfigEnvVars(trainConfig)...)
 
-	// DL_WORK_DIR -- the path which contains the user code
-	jobContainer.Env = append(jobContainer.Env, corev1.EnvVar{
-		Name: "DL_WORK_DIR",
-		Value: filepath.Join(crd.Sep, hierarchy.WORKSPACE, req.GetHeader().GetUser().Username,
-			hierarchy.JobResultPath),
-	})
-
 	// 添加运行时环境变量
 	jobContainer.Env = append(jobContainer.Env, buildRuntimeEnvVars(req, trainDetail)...)
 
@@ -249,6 +242,11 @@ func buildJobParamsEnvVars(
 		{
 			Name:  "DL_JOB_ROLE",
 			Value: role,
+		},
+		{
+			Name: "DL_WORK_DIR",
+			Value: filepath.Join(crd.Sep, hierarchy.WORKSPACE, req.GetHeader().GetUser().Username,
+				hierarchy.JobResultPath),
 		},
 	}...)
 
