@@ -53,6 +53,8 @@ func TestExtractHyperParamsFromRequest(t *testing.T) {
 		ExtraParams: map[string]interface{}{
 			"custom_param1": "value1",
 			"custom_param2": 123,
+			"bf16":          "false",
+			"test":          "true",
 		},
 		FSDPParams: &entity.FSDPParams{
 			FSDPAutoWrapPolicy:         "TRANSFORMER_BASED_WRAP",
@@ -94,6 +96,8 @@ func TestExtractHyperParamsFromRequest(t *testing.T) {
 	extraParamsMap := map[string]interface{}{
 		"custom_param1": "value1",
 		"custom_param2": 123,
+		"bf16":          "false",
+		"fp16":          "true",
 	}
 
 	extraParams, err := structpb.NewStruct(extraParamsMap)
