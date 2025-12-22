@@ -724,7 +724,7 @@ func getProjectIDsByOrganization(ctx context.Context, db *gorm.DB, orgID types.U
 //   - bool: 是否有权限
 //   - error: 检查失败时的错误信息
 //
-//nolint:funlen // 函数包含复杂的权限检查逻辑，需要处理多种模型类型和权限场景
+//nolint:funlen,gocyclo // 函数包含复杂的权限检查逻辑，需要处理多种模型类型和权限场景
 func CheckModelAccessPermission(
 	ctx context.Context,
 	modelEntity *domain.ModelEntity,
