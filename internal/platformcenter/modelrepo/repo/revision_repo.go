@@ -129,6 +129,22 @@ type ModelRevisionRepo interface {
 		paging *domain.PagingRequest,
 	) ([]*domain.ModelRevisionEntity, error)
 
+	// BatchListModelRevisions 批量列出多个模型的版本
+	// 根据模型ID列表批量查询版本，返回按模型ID分组的版本映射
+	// 用于优化 N+1 查询问题，一次性查询多个模型的版本
+	// 参数:
+	//   - ctx: 上下文
+	//   - tx: 数据库连接或事务实例
+	//   - modelIDs: 模型ID列表
+	// 返回:
+	//   - map[types.UUID][]*domain.ModelRevisionEntity: 按模型ID分组的版本映射
+	//   - error: 查询失败时的错误信息
+	BatchListModelRevisions(
+		ctx context.Context,
+		tx *gorm.DB,
+		modelIDs []types.UUID,
+	) (map[types.UUID][]*domain.ModelRevisionEntity, error)
+
 	// GetLatestModelRevision 获取模型的最新版本
 	// 查询指定模型的最新版本（按创建时间排序的第一个）
 	// 参数:
