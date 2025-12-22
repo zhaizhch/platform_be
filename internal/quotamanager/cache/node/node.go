@@ -55,6 +55,9 @@ func (n *TreeNode[T, V]) RemoveChild(child *TreeNode[T, V]) {
 
 // FindNodeByID searches for a node with the specified id in the tree rooted at the current node.
 func (n *TreeNode[T, V]) FindNodeByID(id V) *TreeNode[T, V] {
+	if n == nil {
+		return nil
+	}
 	if n.id == id {
 		return n
 	}
