@@ -8,6 +8,7 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/db"
 	"gitlab.bjuci.io/platform-be/internal/common/util"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/domain"
 	"gitlab.bjuci.io/platform-be/internal/report/model"
 	"gitlab.bjuci.io/platform-be/internal/report/prometheus"
 )
@@ -42,10 +43,19 @@ func scrapeFromQuota(now time.Time) {
 	})
 }
 
+// activeJobStates is a list of job states that are responsible for quota-in-use.
+var activeJobStates = []domain.JobState{
+	domain.JobStateScheduled,
+	domain.JobStateStarting,
+	domain.JobStateRunning,
+	domain.JobStateStopping,
+}
+
 // Scrapes allocations and usages for job scopes.
 func scrapeFromPrometheus(now time.Time) {
 	podData := etlFromPrometheus()
-	db.From[_Job]().Where("deleted_at IS NULL").Select("id, job_quota_request_detail").FindInBatches(func(raws []_Job) {
+	query := "id, job_quota_request_detail"
+	db.From[_Job]().Wherekv("state", activeJobStates).Select(query).FindInBatches(func(raws []_Job) {
 		jobCodes := util.Map(raws, func(i int) string { return raws[i].ID.String() })
 		scopeIDs := util.Mapify[int32](model.Scopes().Wherekv("code", jobCodes).Pluck("code", "id"))
 		machineCodes := slices.Concat(util.Map(raws, func(i int) []string { return raws[i].machineCodes() })...)
@@ -88,7 +98,7 @@ func sumUp(now time.Time) {
 			sub_gpu_mem_size = t.sub_gpu_mem_size
 		FROM (
 			SELECT
-				report_usages.created_at, report_scopes.scope_id, report_usages.machine_id, report_usages.priority_id,
+				report_scopes.scope_id, report_usages.machine_id, report_usages.priority_id,
 				sum(used_cpu_core_num) used_cpu_core_num,
 				sum(used_mem_size) used_mem_size,
 				sum(used_gpu_num) used_gpu_num,
@@ -99,15 +109,15 @@ func sumUp(now time.Time) {
 				sum(gpu_mem_size) sub_gpu_mem_size
 			FROM report_scopes
 			JOIN report_usages ON report_scopes.id = report_usages.scope_id
-			WHERE report_scopes.level = ? AND report_usages.created_at = ?
-			GROUP BY 1, 2, 3, 4
+			WHERE report_scopes.level in ? AND report_usages.created_at = ?
+			GROUP BY 1, 2, 3
 		) t
-		WHERE report_usages.created_at = t.created_at
+		WHERE report_usages.created_at = ?
 		AND report_usages.scope_id = t.scope_id
 		AND report_usages.machine_id = t.machine_id
 		AND report_usages.priority_id = t.priority_id
 	`
-	util.Each(levels, func(i int) { db.Report().Exec(sql, levels[i], now) })
+	util.Each(levels, func(i int) { db.Report().Exec(sql, levels[i], now, now) })
 	sql = `
 		UPDATE report_usages
 		SET
@@ -128,22 +138,22 @@ func sumUp(now time.Time) {
 			leaf_gpu_mem_size = t.leaf_gpu_mem_size
 		FROM (
 			SELECT
-				report_usages.created_at, report_scopes.scope_id, report_usages.machine_id, report_usages.priority_id,
+				report_scopes.scope_id, report_usages.machine_id, report_usages.priority_id,
 				sum(leaf_cpu_core_num) leaf_cpu_core_num,
 				sum(leaf_mem_size) leaf_mem_size,
 				sum(leaf_gpu_num) leaf_gpu_num,
 				sum(leaf_gpu_mem_size) leaf_gpu_mem_size
 			FROM report_scopes
 			JOIN report_usages ON report_scopes.id = report_usages.scope_id
-			WHERE report_scopes.level = ? AND report_usages.created_at = ?
-			GROUP BY 1, 2, 3, 4
+			WHERE report_scopes.level in ? AND report_usages.created_at = ?
+			GROUP BY 1, 2, 3
 		) t
-		WHERE report_usages.created_at = t.created_at
+		WHERE report_usages.created_at = ?
 		AND report_usages.scope_id = t.scope_id
 		AND report_usages.machine_id = t.machine_id
 		AND report_usages.priority_id = t.priority_id
 	`
-	util.Each(levels, func(i int) { db.Report().Exec(sql, levels[i], now) })
+	util.Each(levels, func(i int) { db.Report().Exec(sql, levels[i], now, now) })
 }
 
 func etlFromPrometheus() _Data {
