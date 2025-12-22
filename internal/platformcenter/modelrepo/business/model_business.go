@@ -448,13 +448,19 @@ func (b *modelBusiness) CheckModelAccessPermission(
 	logger := trace.GetLogger(ctx)
 	logger.Infof("CheckModelAccessPermission called with ModelID: %s", req.ModelID)
 
-	// 从header context中获取用户信息
+	// 从header context中获取用户信息和管理模式
 	header, ok := types.HeaderFromContext(ctx)
 	if !ok {
 		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
 	}
 	userID, _, _, traceID := types.GetHeaderInfo(header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+
+	// 获取管理模式
+	inManagementMode := false
+	if header.Context != nil {
+		inManagementMode = header.Context.GetInManagementMode()
+	}
 
 	if req.ModelID == "" {
 		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "model id is empty")
@@ -515,7 +521,7 @@ func (b *modelBusiness) CheckModelAccessPermission(
 		logger.Infof("Successfully retrieved model entity: ID=%s, Name=%s", entity.ID.String(), entity.Name)
 
 		// 检查权限（检查模型归属和权限）
-		hasPermission, err := CheckModelAccessPermission(ctx, entity, userID, b.authClient)
+		hasPermission, err := CheckModelAccessPermission(ctx, entity, userID, inManagementMode, b.authClient)
 		if err != nil {
 			return err
 		}

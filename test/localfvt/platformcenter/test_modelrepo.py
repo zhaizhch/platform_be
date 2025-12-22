@@ -8178,6 +8178,129 @@ WHERE id = '{shared_revision_id}';
                 assert status in [401, 403], f"Missing auth should return 401 or 403, got {status}"
                 print(f"✓ Missing authentication correctly rejected with status {status}")
 
+            # ==================== 测试管理模式 ====================
+            print("\n=== Testing CheckModelAccessPermission in Management Mode ===")
+            
+            # 测试7: ORGANIZATION 级别模型 - 管理模式
+            if "ORGANIZATION" in model_ids:
+                print("\n--- Test 7: ORGANIZATION Level Model in Management Mode ---")
+                model_id = model_ids["ORGANIZATION"]
+                
+                # 使用管理模式 header（没有 org_id 和 project_id）
+                management_header = header.get_request_header(in_management_mode=True)
+                management_full_header = {**basic_auth_header, **management_header}
+                
+                status, _, body = client.post(
+                    f"/api/v2/models/{model_id}:checkAccessPermission",
+                    headers=management_full_header,
+                    body={}
+                )
+                print(f"CheckModelAccessPermission for ORGANIZATION model {model_id} (management mode) -> status: {status}")
+                
+                assert status == 200, f"ORGANIZATION model permission check in management mode should return 200, got {status}"
+                assert body is not None, "Response body should not be None"
+                has_permission = getattr(body, 'has_permission', False)
+                assert hasattr(body, 'owner_type'), "Response should have owner_type field"
+                assert body.owner_type == OWNER_TYPE_ORGANIZATION, f"Expected owner_type={OWNER_TYPE_ORGANIZATION}, got {body.owner_type}"
+                
+                # 在管理模式下，管理员应该有权限
+                if has_permission:
+                    assert hasattr(body, 'organization_id'), "Response should have organization_id when has_permission=true"
+                    if body.organization_id:
+                        print(f"✓ ORGANIZATION model has permission in management mode: organization_id={body.organization_id}")
+                else:
+                    print(f"✓ ORGANIZATION model no permission in management mode (user may not have admin permission)")
+                print(f"  has_permission={has_permission}, owner_type={body.owner_type}")
+
+            # 测试8: PROJECT 级别模型 - 管理模式
+            if "PROJECT" in model_ids:
+                print("\n--- Test 8: PROJECT Level Model in Management Mode ---")
+                model_id = model_ids["PROJECT"]
+                
+                # 使用管理模式 header（没有 org_id 和 project_id）
+                management_header = header.get_request_header(in_management_mode=True)
+                management_full_header = {**basic_auth_header, **management_header}
+                
+                status, _, body = client.post(
+                    f"/api/v2/models/{model_id}:checkAccessPermission",
+                    headers=management_full_header,
+                    body={}
+                )
+                print(f"CheckModelAccessPermission for PROJECT model {model_id} (management mode) -> status: {status}")
+                
+                assert status == 200, f"PROJECT model permission check in management mode should return 200, got {status}"
+                assert body is not None, "Response body should not be None"
+                has_permission = getattr(body, 'has_permission', False)
+                assert hasattr(body, 'owner_type'), "Response should have owner_type field"
+                assert body.owner_type == OWNER_TYPE_PROJECT, f"Expected owner_type={OWNER_TYPE_PROJECT}, got {body.owner_type}"
+                
+                # 在管理模式下，管理员应该有权限
+                if has_permission:
+                    assert hasattr(body, 'organization_id'), "Response should have organization_id when has_permission=true"
+                    assert hasattr(body, 'project_id'), "Response should have project_id when has_permission=true"
+                    if body.organization_id and body.project_id:
+                        print(f"✓ PROJECT model has permission in management mode: organization_id={body.organization_id}, project_id={body.project_id}")
+                else:
+                    print(f"✓ PROJECT model no permission in management mode (user may not have admin permission)")
+                print(f"  has_permission={has_permission}, owner_type={body.owner_type}")
+
+            # 测试9: USER 级别模型 - 管理模式
+            if "USER" in model_ids:
+                print("\n--- Test 9: USER Level Model in Management Mode ---")
+                model_id = model_ids["USER"]
+                
+                # 使用管理模式 header（没有 org_id 和 project_id）
+                management_header = header.get_request_header(in_management_mode=True)
+                management_full_header = {**basic_auth_header, **management_header}
+                
+                status, _, body = client.post(
+                    f"/api/v2/models/{model_id}:checkAccessPermission",
+                    headers=management_full_header,
+                    body={}
+                )
+                print(f"CheckModelAccessPermission for USER model {model_id} (management mode) -> status: {status}")
+                
+                assert status == 200, f"USER model permission check in management mode should return 200, got {status}"
+                assert body is not None, "Response body should not be None"
+                has_permission = getattr(body, 'has_permission', False)
+                assert hasattr(body, 'owner_type'), "Response should have owner_type field"
+                assert body.owner_type == OWNER_TYPE_USER, f"Expected owner_type={OWNER_TYPE_USER}, got {body.owner_type}"
+                
+                # 在管理模式下，如果用户有项目的 view user model 权限，应该有权限
+                if has_permission:
+                    assert hasattr(body, 'user_id'), "Response should have user_id when has_permission=true"
+                    assert hasattr(body, 'project_id'), "Response should have project_id when has_permission=true"
+                    assert hasattr(body, 'organization_id'), "Response should have organization_id when has_permission=true"
+                    if body.user_id and body.project_id and body.organization_id:
+                        print(f"✓ USER model has permission in management mode: user_id={body.user_id}, project_id={body.project_id}, organization_id={body.organization_id}")
+                else:
+                    print(f"✓ USER model no permission in management mode (user may not have view user model permission)")
+                print(f"  has_permission={has_permission}, owner_type={body.owner_type}")
+
+            # 测试10: PLATFORM 级别模型 - 管理模式（应该和普通模式一样，所有用户都可以访问）
+            if "PLATFORM" in model_ids:
+                print("\n--- Test 10: PLATFORM Level Model in Management Mode ---")
+                model_id = model_ids["PLATFORM"]
+                
+                # 使用管理模式 header（没有 org_id 和 project_id）
+                management_header = header.get_request_header(in_management_mode=True)
+                management_full_header = {**basic_auth_header, **management_header}
+                
+                status, _, body = client.post(
+                    f"/api/v2/models/{model_id}:checkAccessPermission",
+                    headers=management_full_header,
+                    body={}
+                )
+                print(f"CheckModelAccessPermission for PLATFORM model {model_id} (management mode) -> status: {status}")
+                
+                assert status == 200, f"PLATFORM model permission check in management mode should succeed, got {status}"
+                assert body is not None, "Response body should not be None"
+                has_permission = getattr(body, 'has_permission', False)
+                assert has_permission is True, f"PLATFORM model should have permission in management mode, got {has_permission}"
+                assert hasattr(body, 'owner_type'), "Response should have owner_type field"
+                assert body.owner_type == OWNER_TYPE_PLATFORM, f"Expected owner_type={OWNER_TYPE_PLATFORM}, got {body.owner_type}"
+                print(f"✓ PLATFORM model permission check in management mode passed: has_permission={has_permission}, owner_type={body.owner_type}")
+
             print("\n✓ CheckModelAccessPermission test completed")
 
         except Exception as e:

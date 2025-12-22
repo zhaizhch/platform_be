@@ -717,6 +717,7 @@ func getProjectIDsByOrganization(ctx context.Context, db *gorm.DB, orgID types.U
 //   - ctx: 上下文
 //   - modelEntity: 模型实体
 //   - currentUserID: 当前用户ID
+//   - inManagementMode: 是否在管理模式
 //   - authClient: 权限检查客户端
 //
 // 返回:
@@ -728,6 +729,7 @@ func CheckModelAccessPermission(
 	ctx context.Context,
 	modelEntity *domain.ModelEntity,
 	currentUserID int64,
+	inManagementMode bool,
 	authClient clients.AuthClient,
 ) (bool, error) {
 	if modelEntity == nil {
@@ -765,7 +767,7 @@ func CheckModelAccessPermission(
 		// 检查用户是否有该组织的 view shared model 权限
 		err := authClient.CheckOrganizationPermissions(
 			ctx,
-			false, // 不使用管理模式
+			inManagementMode,
 			currentUserID,
 			*modelEntity.OrganizationID,
 			domain.PermissionViewSharedModel,
@@ -808,7 +810,7 @@ func CheckModelAccessPermission(
 		// 检查用户是否有该项目的 view shared model 权限
 		err := authClient.CheckProjectPermissions(
 			ctx,
-			false, // 不使用管理模式
+			inManagementMode,
 			currentUserID,
 			modelEntity.OrganizationID,
 			*modelEntity.ProjectID,
@@ -826,7 +828,7 @@ func CheckModelAccessPermission(
 		return true, nil
 
 	case types.OwnerTypeUser:
-		// 个人模型：检查 ownerID 是否等于当前用户ID
+		// 个人模型：检查所有者权限
 		if modelEntity.OwnerID == nil {
 			return false, commonerrors.NewRPCErrorf(
 				codes.PermissionDenied,
@@ -839,9 +841,57 @@ func CheckModelAccessPermission(
 				"current user id is empty",
 			)
 		}
-		// 只有 ownerID 等于当前用户ID 时才有权限
-		if *modelEntity.OwnerID != currentUserID {
+		// 如果owner id和当前userid一致，权限通过
+		if *modelEntity.OwnerID == currentUserID {
+			return true, nil
+		}
+
+		// 如果不一致，根据管理模式进行权限检查
+		if !inManagementMode {
+			// 非管理模式：返回没有权限
 			return false, nil
+		}
+
+		// 管理模式：使用模型的 ProjectID/OrganizationID 检查权限，透传 inManagementMode 参数
+		// 对于 OwnerTypeUser 模型，ProjectID 和 OrganizationID 都必须存在
+		if modelEntity.ProjectID == nil {
+			return false, commonerrors.NewRPCErrorf(
+				codes.PermissionDenied,
+				"user model missing project ID",
+			)
+		}
+		if modelEntity.OrganizationID == nil {
+			return false, commonerrors.NewRPCErrorf(
+				codes.PermissionDenied,
+				"user model missing organization ID",
+			)
+		}
+		// 检查authClient是否为nil，避免空指针错误
+		if authClient == nil {
+			trace.GetLogger(ctx).Errorf(
+				"CheckModelAccessPermission: authClient is nil for user model in management mode - modelID=%s",
+				modelEntity.ID.String())
+			return false, commonerrors.NewRPCErrorf(
+				codes.UnknownInternalError,
+				"auth client is not configured",
+			)
+		}
+		// 使用模型的 ProjectID 和 OrganizationID 检查权限，透传 inManagementMode 参数
+		err := authClient.CheckProjectPermissions(
+			ctx,
+			inManagementMode,
+			currentUserID,
+			modelEntity.OrganizationID,
+			*modelEntity.ProjectID,
+			domain.PermissionViewUserModel,
+		)
+		if err != nil {
+			// 如果是权限被拒绝，这是正常的业务逻辑，返回 false, nil
+			if commonerrors.IsError(err, codes.PermissionDenied) {
+				return false, nil
+			}
+			// 系统错误，向上传播
+			return false, err
 		}
 		return true, nil
 
