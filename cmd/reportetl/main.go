@@ -15,7 +15,7 @@ import (
 func main() {
 	period, err := time.ParseDuration(env.GetEnv("REPORT_ETL_PERIOD"))
 	if err != nil {
-		period = 60 * time.Second
+		period = 30 * time.Second
 	}
 	tickWithGracefulShutdown(period, etl.All)
 }
