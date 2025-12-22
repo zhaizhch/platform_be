@@ -510,7 +510,29 @@ func mergeExtraParams(extraParams *structpb.Struct, hyperParams map[string]inter
 	// 将struct pb.Struct转换为map[string]interface{}
 	extraParamsMap := make(map[string]interface{})
 	for k, v := range extraParams.Fields {
-		extraParamsMap[k] = v.AsInterface()
+		// 特别处理布尔类型，确保它们保持布尔类型而不是转换为字符串
+		// 检查是否为布尔类型（包括true和false）
+		if _, ok := v.GetKind().(*structpb.Value_BoolValue); ok {
+			extraParamsMap[k] = v.GetBoolValue()
+			continue
+		}
+
+		// 其他类型使用默认的AsInterface()方法
+		value := v.AsInterface()
+		// 特殊处理字符串形式的布尔值
+		str, ok := value.(string)
+		if !ok {
+			extraParamsMap[k] = value
+			continue
+		}
+
+		if str == "true" {
+			extraParamsMap[k] = true
+		} else if str == "false" {
+			extraParamsMap[k] = false
+		} else {
+			extraParamsMap[k] = value
+		}
 	}
 	maps.Copy(hyperParams, extraParamsMap)
 
