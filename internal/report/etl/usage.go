@@ -1,6 +1,7 @@
 package etl
 
 import (
+	"fmt"
 	"math"
 	"slices"
 	"strconv"
@@ -70,7 +71,7 @@ func scrapeFromPrometheus(now time.Time) {
 				jobData[scopeID] = map[string]float64{}
 			}
 			for target, value := range podData[rawPods[i].Name] {
-				jobData[scopeID][target] += value // FIXME: Sum up pods data for every job CURRENTLY
+				jobData[scopeID][target] += value
 			}
 		}
 		usages := slices.Concat(util.Map(raws, func(i int) []model.Usage {
@@ -109,7 +110,7 @@ func sumUp(now time.Time) {
 				sum(gpu_mem_size) sub_gpu_mem_size
 			FROM report_scopes
 			JOIN report_usages ON report_scopes.id = report_usages.scope_id
-			WHERE report_scopes.level in ? AND report_usages.created_at = ?
+			WHERE report_scopes.level = ? AND report_usages.created_at = ?
 			GROUP BY 1, 2, 3
 		) t
 		WHERE report_usages.created_at = ?
@@ -145,7 +146,7 @@ func sumUp(now time.Time) {
 				sum(leaf_gpu_mem_size) leaf_gpu_mem_size
 			FROM report_scopes
 			JOIN report_usages ON report_scopes.id = report_usages.scope_id
-			WHERE report_scopes.level in ? AND report_usages.created_at = ?
+			WHERE report_scopes.level = ? AND report_usages.created_at = ?
 			GROUP BY 1, 2, 3
 		) t
 		WHERE report_usages.created_at = ?
@@ -169,15 +170,24 @@ func etlFromPrometheus() _Data {
 		target := targets[i]
 		queries := targetQueries[target]
 		for i := range queries {
-			results := prometheus.SimpleQuery(queries[i], nil)
+			query := fmt.Sprintf("sum(%s) by (pod)", queries[i]) // Sum up pods data for corresponding jobs
+			results := prometheus.SimpleQuery(query, nil)
 			for _, result := range results {
-				if podName, ok := result["metric"].(util.M)["pod"].(string); ok {
-					if _, ok := data[podName]; !ok {
-						data[podName] = map[string]float64{}
-					}
-					if value, err := strconv.ParseFloat(result["value"].([]any)[1].(string), 64); err == nil {
-						data[podName][target] += value // FIXME: Sum up queries data for every pod CURRENTLY
-					}
+				resultMetric, _ := result["metric"].(util.M)
+				podName, _ := resultMetric["pod"].(string)
+				if podName == "" {
+					continue
+				}
+				if _, ok := data[podName]; !ok {
+					data[podName] = map[string]float64{}
+				}
+				resultValue, _ := result["value"].([]any)
+				if len(resultValue) < 2 {
+					continue
+				}
+				stringValue, _ := resultValue[1].(string)
+				if value, err := strconv.ParseFloat(stringValue, 64); err == nil {
+					data[podName][target] = value
 				}
 			}
 		}
