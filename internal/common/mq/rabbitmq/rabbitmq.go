@@ -728,14 +728,11 @@ func (r *RabbitMQ) republishMessage(msg *amqp.Delivery) {
 		})
 	if err != nil {
 		zap.S().Errorf("Failed to republish message for retry: %v", err)
-		// 确认原始消息
-		if ackErr := msg.Ack(false); ackErr != nil {
-			zap.S().Errorf("Failed to acknowledge original message: %v", ackErr)
-		}
+		// 失败时不能确认原始消息
 		return
 	}
 
-	// 确认原始消息
+	// 只有重新发布成功才进行确认原始消息
 	if ackErr := msg.Ack(false); ackErr != nil {
 		zap.S().Errorf("Failed to acknowledge original message: %v", ackErr)
 	}
