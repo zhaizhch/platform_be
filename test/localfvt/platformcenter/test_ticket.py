@@ -1,3 +1,5 @@
+from operator import contains
+
 import pytest
 import uuid
 from test.localfvt.utils import header
@@ -794,6 +796,7 @@ class TestTicketManagerGetByID:
         assert res_body.type == "DATA_IMPORT"
         assert res_body.status == "TO_BE_PROCESSED"
         assert res_body.data_import_info is not None
+        assert  contains(res_body.data_import_info.path, "hostpath")
         assert res_body.activity_logs is not None
         print(
             f"成功获取工单详情: {res_body.title}, 活动日志数: {len(res_body.activity_logs)}"
