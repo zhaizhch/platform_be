@@ -119,7 +119,7 @@ func (b *FailoverBusiness) RecoverDeletingRevisions(ctx context.Context) error {
 		}
 	}
 
-	logger.Infof("Completed recovering deleting revisions",
+	logger.Infow("Completed recovering deleting revisions",
 		"count", len(revisions))
 	return nil
 }
@@ -351,7 +351,7 @@ func (b *FailoverBusiness) RecoverStuckImportingRevisions(ctx context.Context) e
 		}
 	}
 
-	logger.Infof("Completed recovering importing revisions",
+	logger.Infow("Completed recovering importing revisions",
 		"count", len(revisions))
 	return nil
 }
@@ -476,7 +476,7 @@ func (b *FailoverBusiness) RecoverStuckAllocatedRevisions(ctx context.Context) e
 		}
 	}
 
-	logger.Infof("Completed recovering allocated revisions",
+	logger.Infow("Completed recovering allocated revisions",
 		"count", len(revisions))
 	return nil
 }
@@ -1003,7 +1003,7 @@ func (b *FailoverBusiness) RecoverModelsWithoutRevisions(ctx context.Context) er
 		}
 	}
 
-	logger.Infof("Completed recovering models without revisions",
+	logger.Infow("Completed recovering models without revisions",
 		"count", len(models))
 	return nil
 }
@@ -1030,7 +1030,8 @@ func (b *FailoverBusiness) recoverSingleModelWithoutRevisions(
 	logger := trace.GetLogger(ctx)
 	logger.Warnw("Model has no revision after grace period, deleting model",
 		"model_id", model.ID.String(),
-		"time_since_creation", timeSinceCreation)
+		"time_since_creation", timeSinceCreation.String(),
+		"time_since_creation_seconds", timeSinceCreation.Seconds())
 
 	// 在事务中删除 model
 	// 注意：删除 model 不需要调用 worker 或释放配额，因为 model 没有 revision，没有分配配额
@@ -1078,7 +1079,8 @@ func (b *FailoverBusiness) recoverSingleModelWithoutRevisions(
 
 		logger.Infow("Successfully deleted model without revisions",
 			"model_id", model.ID.String(),
-			"time_since_creation", timeSinceCreation)
+			"time_since_creation", timeSinceCreation.String(),
+			"time_since_creation_seconds", timeSinceCreation.Seconds())
 		return nil
 	})
 }
