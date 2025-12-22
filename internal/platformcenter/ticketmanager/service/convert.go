@@ -8,9 +8,11 @@ import (
 	"strings"
 	"time"
 
+	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/constants"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/utils"
 	modelrepoapi "gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
 	modelinternalapi "gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/service"
@@ -237,7 +239,7 @@ func (s *TicketManagerService) convertExtraInfo(
 				VersionId:         dataImportInfo.VersionId,
 				Category:          dataImportInfo.Category,
 				Format:            dataImportInfo.Format,
-				Path:              dataImportInfo.Path,
+				Path:              utils.ConstructFullStoragePath(dataImportInfo.Path, &config.GetConfig().Common),
 				Size:              dataImportInfo.Size,
 				AllowedExtensions: allowedExtensions,
 				DatasetName:       datasetName,
