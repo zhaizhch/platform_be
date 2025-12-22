@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"gitlab.bjuci.io/platform-be/internal/jobmanager/controller"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/controller/scheduler"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/resource"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/domain"
@@ -14,7 +15,7 @@ import (
 
 type (
 	startOpHandler struct {
-		commonOpHandler
+		controller.CommonOpHandler
 	}
 )
 
@@ -71,6 +72,7 @@ func (s *startOpHandler) postScheduled(op *domain.JobOperation) (ok bool) {
 		return s.UpdateStatusWithJobLock(op,
 			func(job *domain.Job) {
 				job.Status.State = domain.JobStateScheduled
+				job.Status.StateReason = "" // 清空state reason
 				job.Status.StartedAt = &now
 			},
 			func(opStatus *domain.OperationStatus) {
@@ -87,7 +89,7 @@ func (s *startOpHandler) postScheduled(op *domain.JobOperation) (ok bool) {
 		return false
 	}
 
-	jmutil.NotifyJobStateAsync(s.mq, op.Metadata.Job)
+	jmutil.NotifyJobStateAsync(s.MQ, op.Metadata.Job)
 
 	zap.S().Infof("startOpHandler.postScheduled %s ok", op)
 	return true
@@ -105,7 +107,7 @@ func (s *startOpHandler) rollBackOp(op *domain.JobOperation, err error) {
 		return
 	}
 
-	jmutil.NotifyJobStateAsync(s.mq, op.Metadata.Job)
+	jmutil.NotifyJobStateAsync(s.MQ, op.Metadata.Job)
 
 	zap.S().Infof("startOpHandler.rollBackOp %s ok", op)
 }
@@ -116,7 +118,7 @@ func (s *startOpHandler) doRollBackOp(op *domain.JobOperation, err error) error 
 	defer job.Lock.Unlock()
 
 	if op.Obsoleted() {
-		return ErrOperationObsolete
+		return controller.ErrOperationObsolete
 	}
 
 	if _, err := resource.Repo.DeleteJobResources(context.Background(), op.Spec.K8sObjects); err != nil {
@@ -156,7 +158,7 @@ func (s *startOpHandler) execute(op *domain.JobOperation) {
 		return
 	}
 
-	jmutil.NotifyJobStateAsync(s.mq, op.Metadata.Job)
+	jmutil.NotifyJobStateAsync(s.MQ, op.Metadata.Job)
 
 	zap.S().Infof("startOpHandler.doExecution %s ok", op)
 }
@@ -167,7 +169,7 @@ func (s *startOpHandler) doExecution(op *domain.JobOperation) error {
 	defer job.Lock.Unlock()
 
 	if op.Obsoleted() {
-		return ErrOperationObsolete
+		return controller.ErrOperationObsolete
 	}
 
 	if err := resource.Repo.CreateJobResources(context.Background(), job, op.Spec.K8sObjects); err != nil {
@@ -205,7 +207,7 @@ func (s *startOpHandler) postStartedAndFinish(op *domain.JobOperation) {
 		return
 	}
 
-	jmutil.NotifyJobStateAsync(s.mq, op.Metadata.Job)
+	jmutil.NotifyJobStateAsync(s.MQ, op.Metadata.Job)
 
 	zap.S().Infof("startOpHandler.postStarted %s ok", op)
 }

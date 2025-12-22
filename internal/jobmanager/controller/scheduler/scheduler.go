@@ -11,8 +11,10 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/controller/framework"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/api"
+	"gitlab.bjuci.io/platform-be/internal/jobmanager/controller"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/convert"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/domain"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/jmutil"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	qmpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
@@ -37,6 +39,11 @@ var globalScheduler *scheduler
 // orderedPriorities 任务优先级排序
 var orderedPriorities = []domain.JobPriority{domain.PriorityHigh, domain.PriorityMedium, domain.PriorityLow}
 
+const (
+	// StateReasonPrecheckFailed 状态原因：预检查失败————例如，本操作所申请的任务配额超过了所在队列的配额上限
+	StateReasonPrecheckFailed = "PrecheckFailed"
+)
+
 type (
 	scheduler struct {
 		// SchedulePeriod is period between each scheduling cycle
@@ -46,6 +53,9 @@ type (
 		// queueMap is map of queues
 		queueMap map[types.QueueID]*queue
 		lock     sync.Mutex
+		// 调度循环编号
+		loopNo int
+		controller.CommonOpHandler
 	}
 
 	// queue 是调度的队列
@@ -60,8 +70,6 @@ type (
 
 	// operation 是调度的单元
 	operation struct {
-		// pendingForever == true when qm returns result == PreCheckFailed
-		pendingForever bool
 		// job is job related to
 		job *domain.Job
 		// op is operation
@@ -70,6 +78,8 @@ type (
 		done func()
 		// queue is which this unit belonging to
 		queue *queue
+		// skipLoopNo means skipping the {skipLoopNo}th scheduling
+		skipLoopNo int
 	}
 )
 
@@ -83,6 +93,7 @@ func (sch *scheduler) Initialize(opt *framework.ControllerOption) error {
 	sch.schedulePeriod = opt.SchedulePeriod
 	sch.qmClient = opt.ResourceClient.GetQMClient()
 	sch.queueMap = make(map[types.QueueID]*queue)
+	sch.CommonOpHandler = controller.CommonOpHandler{MQ: opt.Components.GetMQ()}
 	return nil
 }
 
@@ -93,6 +104,7 @@ func (sch *scheduler) Run(stopCh <-chan struct{}) {
 }
 
 func (sch *scheduler) mainLoop() {
+	sch.loopNo++
 	sch.sched(domain.PriorityHigh, nil)
 	sch.sched(domain.PriorityMedium, nil)
 	sch.sched(domain.PriorityLow, nil)
@@ -185,8 +197,9 @@ func (sch *scheduler) handleQuotaResp(op *operation, result qmpb.Result) (pass b
 	case qmpb.Result_FAILED:
 		zap.S().Infof("scheduler.PutJobQuota denied for %s", op.op)
 	case qmpb.Result_PRECHECK_FAILED:
-		op.pendingForever = true
-		pass = true
+		op.skipLoopNo = sch.loopNo      // precheck失败，本轮调度不再尝试本op
+		pass = true                     // 继续调度下一个op
+		sch.handlePrecheckFailed(op.op) // 更新任务的状态原因为precheck failed
 		zap.S().Infof("scheduler.PutJobQuota preCheck failed for %s", op.op)
 	case qmpb.Result_SUCCESS:
 		op.op.Status.PassSched = true
@@ -195,6 +208,44 @@ func (sch *scheduler) handleQuotaResp(op *operation, result qmpb.Result) (pass b
 		pass = true
 	}
 	return pass
+}
+
+func (sch *scheduler) handlePrecheckFailed(op *domain.JobOperation) {
+	// 只处理一次
+	if op.Metadata.Job.Status.StateReason == StateReasonPrecheckFailed {
+		return
+	}
+
+	// 重试
+	if err := sch.HandleWithRetry(op, func() error {
+		return sch.doHandlePrecheckFailed(op)
+	}); err != nil {
+		zap.S().Warnf("scheduler.handlePrecheckFailed %s failed: %v", op, err)
+		return
+	}
+
+	jmutil.NotifyJobStateAsync(sch.MQ, op.Metadata.Job)
+
+	zap.S().Infof("scheduler.handlePrecheckFailed %s ok", op)
+}
+
+func (sch *scheduler) doHandlePrecheckFailed(op *domain.JobOperation) error {
+	job := op.Metadata.Job
+	job.Lock.Lock()
+	defer job.Lock.Unlock()
+
+	if op.Obsoleted() {
+		return controller.ErrOperationObsolete
+	}
+
+	// 这个版本先不考虑扩容操作precheck failed时改state reason的需求
+	if job.Status.State != domain.JobStatePending {
+		return controller.ErrJobStateChanged
+	}
+
+	return sch.UpdateStatusTx(op, func(job *domain.Job) {
+		job.Status.StateReason = StateReasonPrecheckFailed
+	}, nil)
 }
 
 func (sch *scheduler) pickOps(priority domain.JobPriority, filterQueues set.Set[types.QueueID]) []*operation {
@@ -364,8 +415,9 @@ func (q *queue) pickListOps(l *list.List, f func(op *operation) (picked, continu
 			op.done()
 			continue
 		}
-		// 当op是永久pending时，跳过
-		if op.pendingForever {
+		// 普通op的skipLoopNo是0，scheduler.loopNo从1开始自增
+		// 当op的本轮调度响应是PreCheckFailed时，须跳过本轮调度
+		if op.skipLoopNo == globalScheduler.loopNo {
 			continue
 		}
 		picked, continued := f(op)

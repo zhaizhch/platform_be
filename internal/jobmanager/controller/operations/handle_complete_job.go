@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"gitlab.bjuci.io/platform-be/internal/jobmanager/controller"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/controller/scheduler"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/resource"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/domain"
@@ -24,7 +25,7 @@ type (
 	completeOpType int32
 
 	completeOpHandler struct {
-		commonOpHandler
+		controller.CommonOpHandler
 		CompleteOpType completeOpType
 	}
 )
@@ -58,7 +59,7 @@ func (s *completeOpHandler) postResourceDeletedAndFinish(op *domain.JobOperation
 		return
 	}
 
-	jmutil.NotifyJobStateAsync(s.mq, op.Metadata.Job)
+	jmutil.NotifyJobStateAsync(s.MQ, op.Metadata.Job)
 
 	zap.S().Infof("completeOpHandler.postScheduled %s ok", op)
 }
@@ -69,7 +70,7 @@ func (s *completeOpHandler) doPostResourceDeletedAndFinish(op *domain.JobOperati
 	defer job.Lock.Unlock()
 
 	if op.Obsoleted() {
-		return ErrOperationObsolete
+		return controller.ErrOperationObsolete
 	}
 
 	if err := scheduler.ReleaseJobQuota(op); err != nil {
@@ -137,7 +138,7 @@ func (s *completeOpHandler) doExecution(op *domain.JobOperation) (err error) {
 	defer job.Lock.Unlock()
 
 	if op.Obsoleted() {
-		return ErrOperationObsolete
+		return controller.ErrOperationObsolete
 	}
 
 	// 仅当任务成功结束时删除k8s资源，任务失败时保留资源用于排查问题

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/cache"
+	"gitlab.bjuci.io/platform-be/internal/jobmanager/controller"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/controller/scheduler"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/resource"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/domain"
@@ -17,7 +18,7 @@ import (
 
 type (
 	stopOpHandler struct {
-		commonOpHandler
+		controller.CommonOpHandler
 		andDelete bool
 	}
 )
@@ -76,7 +77,7 @@ func (s *stopOpHandler) deleteJob(op *domain.JobOperation) {
 
 	cache.UnsetJob(op.Metadata.Job)
 
-	jmutil.NotifyJobStateAsync(s.mq, op.Metadata.Job)
+	jmutil.NotifyJobStateAsync(s.MQ, op.Metadata.Job)
 
 	zap.S().Infof("stopOpHandler.finishOp %s ok", op)
 }
@@ -87,7 +88,7 @@ func (s *stopOpHandler) doDeleteJob(op *domain.JobOperation) error {
 	defer job.Lock.Unlock()
 
 	if op.Obsoleted() {
-		return ErrOperationObsolete
+		return controller.ErrOperationObsolete
 	}
 
 	var err error
@@ -131,7 +132,7 @@ func (s *stopOpHandler) postScheduled(op *domain.JobOperation) {
 		return
 	}
 
-	jmutil.NotifyJobStateAsync(s.mq, op.Metadata.Job)
+	jmutil.NotifyJobStateAsync(s.MQ, op.Metadata.Job)
 
 	zap.S().Infof("stopOpHandler.postScheduled %s ok", op)
 }
@@ -142,7 +143,7 @@ func (s *stopOpHandler) doPostScheduled(op *domain.JobOperation) error {
 	defer job.Lock.Unlock()
 
 	if op.Obsoleted() {
-		return ErrOperationObsolete
+		return controller.ErrOperationObsolete
 	}
 
 	now := time.Now()
@@ -198,7 +199,7 @@ func (s *stopOpHandler) doExecution(op *domain.JobOperation) error {
 	defer job.Lock.Unlock()
 
 	if op.Obsoleted() {
-		return ErrOperationObsolete
+		return controller.ErrOperationObsolete
 	}
 
 	if affectedResources, err := resource.Repo.DeleteJobResources(context.Background(), job.Spec.K8sObjects); err != nil {

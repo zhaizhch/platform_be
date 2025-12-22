@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"gitlab.bjuci.io/platform-be/internal/jobmanager/controller"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/controller/scheduler"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/resource"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/domain"
@@ -14,7 +15,7 @@ import (
 
 type (
 	scaleOpHandler struct {
-		commonOpHandler
+		controller.CommonOpHandler
 	}
 )
 
@@ -75,7 +76,7 @@ func (s *scaleOpHandler) postScheduled(op *domain.JobOperation) (ok bool) {
 		return false
 	}
 
-	jmutil.NotifyJobStateAsync(s.mq, op.Metadata.Job)
+	jmutil.NotifyJobStateAsync(s.MQ, op.Metadata.Job)
 
 	zap.S().Infof("scaleOpHandler.postScheduled %s ok", op)
 	return true
@@ -97,7 +98,7 @@ func (s *scaleOpHandler) executeAndFinish(op *domain.JobOperation) {
 		return
 	}
 
-	jmutil.NotifyJobStateAsync(s.mq, op.Metadata.Job)
+	jmutil.NotifyJobStateAsync(s.MQ, op.Metadata.Job)
 
 	zap.S().Infof("scaleOpHandler.doExecution %s ok", op)
 }
@@ -108,7 +109,7 @@ func (s *scaleOpHandler) doExecutionAndFinish(op *domain.JobOperation) error {
 	defer job.Lock.Unlock()
 
 	if op.Obsoleted() {
-		return ErrOperationObsolete
+		return controller.ErrOperationObsolete
 	}
 
 	if err := resource.Repo.UpdateJobResources(context.Background(), job, job.Spec.K8sObjects, op.Spec.K8sObjects); err != nil {
