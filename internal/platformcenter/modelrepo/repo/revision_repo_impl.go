@@ -576,6 +576,7 @@ func (r *modelRevisionRepoImpl) BatchPreCheckRevisionInfo(
 	var selectFields string
 	if includeModel {
 		// 包含模型信息时，需要 JOIN models 表
+		// 对于 SAVE_AS 方式，使用 model 的 source_model_id 而不是 model_revision_sources 的 source_model_id
 		selectFields = `
 			mr.id as revision_id, 
 			mr.model_id, 
@@ -584,7 +585,7 @@ func (r *modelRevisionRepoImpl) BatchPreCheckRevisionInfo(
 			CASE 
 				WHEN mr.import_method = 'DOWNLOAD' THEN mrs.source_model_id
 				WHEN mr.import_method = 'MANUAL_UPLOAD' THEN mr.upload_model_id
-				WHEN mr.import_method = 'SAVE_AS' THEN COALESCE(mrs.source_model_id, mr.upload_model_id)
+				WHEN mr.import_method = 'SAVE_AS' THEN COALESCE(m.source_model_id, mr.upload_model_id)
 				WHEN mr.import_method = 'SHARE' THEN COALESCE(mrs.source_model_id, mr.upload_model_id)
 				ELSE NULL
 			END as source_name,

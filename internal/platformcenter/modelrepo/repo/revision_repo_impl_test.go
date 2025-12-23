@@ -327,6 +327,205 @@ func TestBatchPreCheckRevisionInfoShareSourceName(t *testing.T) {
 	}
 }
 
+// TestBatchPreCheckRevisionInfoSaveAsSourceName 验证 SAVE_AS 导入方式下 source_name 的取值
+// 当 includeModel=true 时，应该返回 model 的 source_model_id 而不是 model_revision_sources 的 source_model_id
+func TestBatchPreCheckRevisionInfoSaveAsSourceName(t *testing.T) {
+	ctx := context.Background()
+
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("Failed to connect to database: %v", err)
+	}
+
+	// 创建所需表
+	if err := db.AutoMigrate(&domain.ModelEntity{}, &domain.ModelRevisionEntity{}, &domain.ModelRevisionSourceEntity{}); err != nil {
+		t.Fatalf("Failed to migrate database: %v", err)
+	}
+
+	repo := NewModelRevisionRepo(db).(*modelRevisionRepoImpl)
+
+	// 准备测试数据
+	// model 的 source_model_id
+	modelSourceModelID := "model-source-model-id"
+
+	// source 的 source_model_id（应该被忽略）
+	sourceSourceModelID := "source-source-model-id"
+
+	sourceID := types.NewUUID()
+	source := &domain.ModelRevisionSourceEntity{
+		BaseModel:       types.BaseModel{ID: sourceID},
+		SourceModelID:   &sourceSourceModelID, // 这个值应该被忽略
+		State:           types.RevisionSourceStateCompleted,
+		FileStoragePath: "path1",
+	}
+
+	// 创建 SAVE_AS 的 revision
+	revID := types.NewUUID()
+	modelID := types.NewUUID()
+	model := &domain.ModelEntity{
+		BaseModel:     types.BaseModel{ID: modelID},
+		Name:          "saveas-model",
+		Type:          "LLM",
+		Usage:         "GENERAL",
+		Language:      "EN",
+		CreatorID:     1,
+		OwnerType:     int32(types.OwnerTypeUser),
+		Readme:        "readme",
+		SourceModelID: &modelSourceModelID, // model 的 source_model_id，这个应该被使用
+	}
+	revision := &domain.ModelRevisionEntity{
+		BaseModel:    types.BaseModel{ID: revID},
+		Name:         "saveas-rev",
+		ModelID:      modelID,
+		State:        string(types.RevisionStateAvailable),
+		ImportMethod: string(types.ImportMethodSaveAs),
+		SourceID:     &sourceID,
+		Readme:       "readme",
+	}
+
+	// 先创建 source，再创建 model，再创建 revision，满足外键约束
+	if err := db.Create(source).Error; err != nil {
+		t.Fatalf("failed to create source: %v", err)
+	}
+	if err := db.Create(model).Error; err != nil {
+		t.Fatalf("failed to create model: %v", err)
+	}
+	if err := db.Create(revision).Error; err != nil {
+		t.Fatalf("failed to create revision: %v", err)
+	}
+
+	// 测试 includeModel=true 的情况：应该返回 model 的 source_model_id
+	infos, err := repo.BatchPreCheckRevisionInfo(ctx, db, []string{revID.String()}, true)
+	if err != nil {
+		t.Fatalf("BatchPreCheckRevisionInfo returned error: %v", err)
+	}
+
+	if len(infos) != 1 {
+		t.Fatalf("expected 1 revision info, got %d", len(infos))
+	}
+
+	// 验证 source_name 是 model 的 source_model_id，而不是 source 的 source_model_id
+	if infos[0].SourceName != modelSourceModelID {
+		t.Errorf(
+			"SAVE_AS revision source_name expected model's source_model_id '%s', got '%s'",
+			modelSourceModelID,
+			infos[0].SourceName,
+		)
+	}
+
+	// 验证不是 source 的 source_model_id
+	if infos[0].SourceName == sourceSourceModelID {
+		t.Errorf("SAVE_AS revision source_name should not be source's source_model_id '%s'", sourceSourceModelID)
+	}
+
+	// 测试 includeModel=false 的情况：应该返回 source 的 source_model_id（原有逻辑）
+	infos2, err := repo.BatchPreCheckRevisionInfo(ctx, db, []string{revID.String()}, false)
+	if err != nil {
+		t.Fatalf("BatchPreCheckRevisionInfo returned error: %v", err)
+	}
+
+	if len(infos2) != 1 {
+		t.Fatalf("expected 1 revision info, got %d", len(infos2))
+	}
+
+	// 当 includeModel=false 时，应该使用 source 的 source_model_id
+	if infos2[0].SourceName != sourceSourceModelID {
+		t.Errorf(
+			"SAVE_AS revision source_name (includeModel=false) expected source's source_model_id '%s', got '%s'",
+			sourceSourceModelID,
+			infos2[0].SourceName,
+		)
+	}
+
+	t.Log("✓ BatchPreCheckRevisionInfo SAVE_AS source_name test passed")
+}
+
+// TestBatchPreCheckRevisionInfoSaveAsSourceNameFallback 验证 SAVE_AS 导入方式下 source_name 的 fallback 逻辑
+// 当 includeModel=true 且 model 的 source_model_id 为 NULL 时，应该 fallback 到 upload_model_id
+func TestBatchPreCheckRevisionInfoSaveAsSourceNameFallback(t *testing.T) {
+	ctx := context.Background()
+
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("Failed to connect to database: %v", err)
+	}
+
+	// 创建所需表
+	if err := db.AutoMigrate(&domain.ModelEntity{}, &domain.ModelRevisionEntity{}, &domain.ModelRevisionSourceEntity{}); err != nil {
+		t.Fatalf("Failed to migrate database: %v", err)
+	}
+
+	repo := NewModelRevisionRepo(db).(*modelRevisionRepoImpl)
+
+	// 准备测试数据：model 的 source_model_id 为 NULL，使用 upload_model_id 作为 fallback
+	uploadModelID := "upload/model-id"
+
+	sourceID := types.NewUUID()
+	source := &domain.ModelRevisionSourceEntity{
+		BaseModel:       types.BaseModel{ID: sourceID},
+		State:           types.RevisionSourceStateCompleted,
+		FileStoragePath: "path1",
+		// source 的 source_model_id 也为 NULL
+	}
+
+	// 创建 SAVE_AS 的 revision
+	revID := types.NewUUID()
+	modelID := types.NewUUID()
+	model := &domain.ModelEntity{
+		BaseModel: types.BaseModel{ID: modelID},
+		Name:      "saveas-model-fallback",
+		Type:      "LLM",
+		Usage:     "GENERAL",
+		Language:  "EN",
+		CreatorID: 1,
+		OwnerType: int32(types.OwnerTypeUser),
+		Readme:    "readme",
+		// model 的 source_model_id 为 NULL
+	}
+	revision := &domain.ModelRevisionEntity{
+		BaseModel:     types.BaseModel{ID: revID},
+		Name:          "saveas-rev-fallback",
+		ModelID:       modelID,
+		State:         string(types.RevisionStateAvailable),
+		ImportMethod:  string(types.ImportMethodSaveAs),
+		SourceID:      &sourceID,
+		UploadModelID: &uploadModelID, // 应该作为 fallback
+		Readme:        "readme",
+	}
+
+	// 先创建 source，再创建 model，再创建 revision，满足外键约束
+	if err := db.Create(source).Error; err != nil {
+		t.Fatalf("failed to create source: %v", err)
+	}
+	if err := db.Create(model).Error; err != nil {
+		t.Fatalf("failed to create model: %v", err)
+	}
+	if err := db.Create(revision).Error; err != nil {
+		t.Fatalf("failed to create revision: %v", err)
+	}
+
+	// 测试 includeModel=true 的情况：应该 fallback 到 upload_model_id
+	infos, err := repo.BatchPreCheckRevisionInfo(ctx, db, []string{revID.String()}, true)
+	if err != nil {
+		t.Fatalf("BatchPreCheckRevisionInfo returned error: %v", err)
+	}
+
+	if len(infos) != 1 {
+		t.Fatalf("expected 1 revision info, got %d", len(infos))
+	}
+
+	// 验证 source_name 是 upload_model_id（因为 model 的 source_model_id 为 NULL）
+	if infos[0].SourceName != uploadModelID {
+		t.Errorf(
+			"SAVE_AS revision source_name (fallback) expected upload_model_id '%s', got '%s'",
+			uploadModelID,
+			infos[0].SourceName,
+		)
+	}
+
+	t.Log("✓ BatchPreCheckRevisionInfo SAVE_AS source_name fallback test passed")
+}
+
 // TestBatchGetModelRevisionQuotaUsages_SoftDelete 确保软删除的版本不会被统计
 func TestBatchGetModelRevisionQuotaUsages_SoftDelete(t *testing.T) {
 	ctx := context.Background()
