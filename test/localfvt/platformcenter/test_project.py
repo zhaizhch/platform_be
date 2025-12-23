@@ -758,6 +758,38 @@ class TestProjectManager:
         assert not hasattr(res_body.page, 'total')
 
     @pytest.mark.smoke
+    def test_storage_kept_RBAC(self, ctx, platform_auth_headers):
+        client,header_admin,header_guest = start_and_init(ctx,platform_auth_headers)
+
+        headers = header.get_request_header(in_management_mode=True)
+
+        # 从项目中删除成员并保留存储->以组织管理员查看保留存储
+        print(f"✅ 验证以组织管理员查询底层项目删除用户的保留存储")
+        # 从项目删除成员
+        projectID="1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
+        status,res_body = rm_member_in_orgunit(ctx,header_admin,"project",projectID,10,True)
+        assert status == 200
+        validate_member_deleted(ctx,header_admin,"project",projectID,"testuser-8",True)
+        # 以上层组织管理员查询
+        headers.update(header.get_basic_auth_header("testuser-7", "testuser-7"))
+        status, _, res_body = client.get(f"/api/v2/storage-kept?type=member", headers=headers)
+        assert status == 200
+        assert res_body.page.total == '1'
+
+        print(f"✅ 验证以项目管理员查询项目删除用户的保留存储")
+        headers.update(header.get_basic_auth_header("testuser-8", "testuser-8"))
+        status, _, res_body = client.get(f"/api/v2/storage-kept?type=member", headers=headers)
+        assert status == 200
+        assert res_body.page.total == '1'
+
+        print(f"✅ 验证以组织管理员查询非底层项目删除用户的保留存储")
+        # 以其他组织管理员查询
+        headers.update(header.get_basic_auth_header("testuser-3", "testuser-3"))
+        status, _, res_body = client.get(f"/api/v2/storage-kept?type=member", headers=headers)
+        assert status == 200
+        assert not hasattr(res_body.page, 'total')
+
+    @pytest.mark.smoke
     def test_pm_normal_user_angle(self, ctx, platform_auth_headers):
         """ Project Manager normal user angle related RESTful test """
         platformcenter = ctx.grpc_server("PlatformCenter")
