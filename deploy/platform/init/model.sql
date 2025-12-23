@@ -52,7 +52,7 @@ INSERT INTO models (
 
 (
     '550e8400-e29b-41d4-a716-446655440002'::UUID,        -- id
-    'DeepSeek-V3.2',                                     -- name
+    'Qwen3-235B-A22B',                                   -- name
     'LLM',                                               -- type
     'CHAT',                                              -- usage
     'CN_EN',                                             -- language
@@ -67,16 +67,16 @@ INSERT INTO models (
     4,                                                   -- owner_type (PLATFORM)
     
     '["pytorch", "transformers"]'::JSONB,                -- frameworks
-    'DeepSeek团队发布的高性能开源大语言模型，具备强大的推理能力和多语言支持，相比前代在推理、代码等方面有显著提升',  -- description
-    E'# DeepSeek-V3.2\n\nDeepSeek-V3.2 is an upgraded large language model released by the DeepSeek team, bringing **significant improvements over previous DeepSeek-V3 versions** in reasoning, coding, multilingual understanding, and complex task solving.\n\nBased on the public description of DeepSeek-V3-0324 on ModelScope, V3.2 provides:\n\n- **Stronger reasoning ability**: Substantial gains on benchmarks such as MMLU-Pro, GPQA, AIME, and LiveCodeBench\n- **Better code generation**: Produces more executable and visually appealing front-end code\n- **Enhanced Chinese writing**: Higher-quality long-form Chinese writing with improved style and content\n- **Improved Chinese search & analysis**: More detailed and structured analytical outputs\n- **More reliable function-calling**: Fixes issues in earlier versions and improves tool calling accuracy\n\n## Key Features\n\n- **Advanced Reasoning**: Excellent performance on math, coding, and complex reasoning tasks\n- **Multilingual Support**: Strong support for Chinese, English, and more\n- **Long Context**: Supports extended context windows (up to 128K tokens)\n- **Production Readiness**: Optimized for stability and real-world deployment\n\n## Model Specifications\n\n- **Context Length**: 128K tokens (131072)\n- **Languages**: Chinese, English, and more\n- **Architecture**: Transformer-based\n- **Model Family**: DeepSeek\n\n## Use Cases\n\n- Complex reasoning and problem solving\n- Code generation and code understanding\n- Multilingual conversational AI\n- Long-context understanding and document analysis\n- RAG and tool-calling intensive applications\n\n## Performance & Deployment\n\nDeepSeek-V3.2 achieves significantly better results than previous DeepSeek-V3 variants on several public benchmarks.\nThe official documentation recommends using SGLang for local deployment and optimized inference on NVIDIA / AMD GPUs.\n\nFor more details, please refer to the ModelScope page: https://modelscope.cn/models/deepseek-ai/DeepSeek-V3.2/summary',  -- readme
+    'Qwen团队发布的235B参数规模的超大规模语言模型，具备强大的推理能力和多语言支持，在各项基准测试中表现卓越',  -- description
+    E'# Qwen3-235B-A22B\n\nQwen3-235B-A22B is an ultra-large language model developed by Qwen team with 235 billion parameters. It represents a significant advancement in large-scale language modeling, demonstrating exceptional performance across various benchmarks and tasks.\n\n## Key Features\n\n- **Ultra-Large Scale**: 235 billion parameters for state-of-the-art performance\n- **Advanced Reasoning**: Excellent performance on math, coding, and complex reasoning tasks\n- **Multilingual Support**: Strong support for Chinese, English, and multiple other languages\n- **Long Context**: Supports extended context windows for comprehensive understanding\n- **Production Ready**: Optimized for stability and real-world deployment scenarios\n\n## Model Specifications\n\n- **Parameters**: 235B\n- **Context Length**: 128K tokens (131072)\n- **Languages**: Chinese, English, and more\n- **Architecture**: Transformer-based\n- **Model Family**: Qwen\n\n## Use Cases\n\n- Complex reasoning and problem solving\n- Code generation and code understanding\n- Multilingual conversational AI\n- Long-context understanding and document analysis\n- RAG and tool-calling intensive applications\n- High-performance AI applications requiring state-of-the-art capabilities\n\n## Performance & Deployment\n\nQwen3-235B-A22B achieves outstanding results across multiple public benchmarks, demonstrating superior capabilities in reasoning, coding, and multilingual understanding.\nThe model is designed for deployment on high-performance GPU clusters and optimized inference infrastructure.\n\nFor more details, please refer to the ModelScope page: https://modelscope.cn/models/Qwen/Qwen3-235B-A22B',  -- readme
     'CREATED',                                           -- state
     
     'MODELSCOPE',                                        -- source_website
-    'deepseek-ai/DeepSeek-V3.2',                         -- source_model_id
+    'Qwen/Qwen3-235B-A22B',                              -- source_model_id
     
-    '{"model_family": "deepseek-ai", "support_thinking": true, "max_context_length": 131072}'::JSONB,  -- specs (具备强大的推理能力)
+    '{"model_family": "Qwen", "support_thinking": true, "max_context_length": 131072}'::JSONB,  -- specs (具备强大的推理能力)
     '{
-        "estimate_total_size": "689.51GB",
+        "estimate_total_size": "470GB",
         "input_example": [
             {
                 "role": "user",
