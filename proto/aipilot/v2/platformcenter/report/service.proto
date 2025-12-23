@@ -78,4 +78,10 @@ service ReportService {
       get: "/api/v2/report/prometheus/query_range"
     };
   }
+
+  rpc PrometheusAlerts (prometheus.Alerts.Request) returns (prometheus.Alerts.Response) {
+    option (google.api.http) = {
+      get: "/api/v2/report/prometheus/alerts"
+    };
+  }
 }

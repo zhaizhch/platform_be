@@ -2,11 +2,14 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
 
+	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/config"
+	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/report/prometheus"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/report/prometheus"
@@ -34,7 +37,7 @@ func (*ReportService) PrometheusQuery(_ context.Context, req *pb.Query_Request) 
 		return prometheus.Query[any](query, &at)
 	})
 	if err != nil {
-		return nil, err
+		return nil, errors.NewRPCError(codes.ConnectError, err.Error())
 	}
 	return &pb.Query_Response{Dataset: dataset}, nil
 }
@@ -51,9 +54,37 @@ func (*ReportService) PrometheusQrange(_ context.Context, req *pb.Qrange_Request
 		return prometheus.Qrange[any](query, &start, &end, &step)
 	})
 	if err != nil {
-		return nil, err
+		return nil, errors.NewRPCError(codes.ConnectError, err.Error())
 	}
 	return &pb.Qrange_Response{Dataset: dataset}, nil
+}
+
+// PrometheusAlerts action.
+func (*ReportService) PrometheusAlerts(_ context.Context, req *pb.Alerts_Request) (*pb.Alerts_Response, error) {
+	if ok, err := prometheusAuthorized(req.Header); !ok {
+		return nil, err
+	}
+	result, err := prometheus.Alerts()
+	if err != nil {
+		return nil, errors.NewRPCError(codes.ConnectError, err.Error())
+	}
+	alerts := make([]*structpb.Struct, len(result.Alerts))
+	for i := range result.Alerts {
+		bytes, err := json.Marshal(result.Alerts[i])
+		if err != nil {
+			return nil, errors.NewRPCError(codes.ConnectError, err.Error())
+		}
+		m := map[string]any{}
+		if err := json.Unmarshal(bytes, &m); err != nil {
+			return nil, errors.NewRPCError(codes.ConnectError, err.Error())
+		}
+		newStruct, err := structpb.NewStruct(m)
+		if err != nil {
+			return nil, errors.NewRPCError(codes.ConnectError, err.Error())
+		}
+		alerts[i] = newStruct
+	}
+	return &pb.Alerts_Response{Alerts: alerts}, nil
 }
 
 func merge(

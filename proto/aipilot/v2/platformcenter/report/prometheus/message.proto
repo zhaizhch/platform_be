@@ -47,3 +47,13 @@ message Qrange {
     google.protobuf.Struct dataset = 11;
   }
 }
+
+message Alerts {
+  message Request {
+    aipilot.v2.common.Header header= 1;
+  }
+
+  message Response {
+    repeated google.protobuf.Struct alerts = 11;
+  }
+}
