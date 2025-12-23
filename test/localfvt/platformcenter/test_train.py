@@ -957,12 +957,24 @@ class TestTrainManager:
         assert status_final == 200
 
         # 验证终态任务已被软删除（再次查询应该找不到）
-        get_status_final, _, get_res_body_final = client.get("/api/v2/finetunes/{}".format(train_id_final),
-                                                 headers=headers)
-        print("获取终态任务详情状态码: {}".format(get_status_final))
-        print("获取终态任务详情响应体: {}".format(get_res_body_final))
+        # 由于软删除是异步操作，可能需要一些时间来更新数据库，所以添加重试逻辑
+        import time
+        found = True
+        max_retries = 10  # 最多重试10次
+        retry_delay = 0.5  # 每次重试间隔0.5秒
+        
+        for i in range(max_retries):
+            get_status_final, _, get_res_body_final = client.get("/api/v2/finetunes/{}".format(train_id_final),
+                                                             headers=headers)
+            if get_status_final == 404:
+                found = False
+                break
+            time.sleep(retry_delay)  # 等待一段时间再重试
+        
+        print("删除终态任务后获取任务详情状态码: {}".format(get_status_final))
+        print("删除终态任务后获取任务详情响应体: {}".format(get_res_body_final))
 
-        assert get_status_final == 404
+        assert not found, f"Expected task {train_id_final} to be soft-deleted, but it was still found after {max_retries} retries"
 
     # 单个删除
     @pytest.mark.smoke
@@ -1094,12 +1106,24 @@ class TestTrainManager:
         assert status_final == 200
 
         # 验证终态任务已被软删除（再次查询应该找不到）
-        get_status_final, _, get_res_body_final = client.get("/api/v2/finetunes/{}".format(train_id_final),
-                                                 headers=headers)
+        # 由于软删除是异步操作，可能需要一些时间来更新数据库，所以添加重试逻辑
+        import time
+        found = True
+        max_retries = 10  # 最多重试10次
+        retry_delay = 0.5  # 每次重试间隔0.5秒
+        
+        for i in range(max_retries):
+            get_status_final, _, get_res_body_final = client.get("/api/v2/finetunes/{}".format(train_id_final),
+                                                             headers=headers)
+            if get_status_final == 404:
+                found = False
+                break
+            time.sleep(retry_delay)  # 等待一段时间再重试
+        
         print("删除终态任务后获取任务详情状态码: {}".format(get_status_final))
         print("删除终态任务后获取任务详情响应体: {}".format(get_res_body_final))
 
-        assert get_status_final == 404
+        assert not found, f"Expected task {train_id_final} to be soft-deleted, but it was still found after {max_retries} retries"
 
     # 单个取消
     @pytest.mark.smoke
