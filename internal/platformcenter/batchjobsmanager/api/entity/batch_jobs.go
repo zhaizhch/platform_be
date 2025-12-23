@@ -59,6 +59,8 @@ type BatchRuntimeConfig struct {
 	SystemPrompt string `json:"system_prompt"`
 	// 用户提示
 	UserPrompt string `json:"user_prompt"`
+	// 其他自定义参数,以map形式存储
+	ExtraParams map[string]interface{} `json:"extra_params,omitempty"`
 }
 
 // Value 实现 driver.Valuer 接口，用于将 BatchRuntimeConfig 序列化为 JSON 存储到数据库

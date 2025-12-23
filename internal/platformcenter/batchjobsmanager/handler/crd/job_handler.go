@@ -200,6 +200,9 @@ func buildDLJobParamsWithBase64(
 		types.ParamMaxTokens: types.DefaultMaxTokens,
 	}
 
+	// 合并ExtraParams
+	crdCommnon.MergeExtraParams(req.GetRuntimeConfig().GetExtraParams(), params)
+
 	// 转换为JSON字符串
 	jsonData, err := json.Marshal(params)
 	if err != nil {

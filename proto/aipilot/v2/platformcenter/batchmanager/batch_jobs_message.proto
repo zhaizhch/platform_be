@@ -296,4 +296,7 @@ message RuntimeConfig {
 
   // 是否是专家模式
   bool is_expert_mode = 4;
+
+  // 其他自定义参数,以map形式存储
+  google.protobuf.Struct extra_params = 5;
 }

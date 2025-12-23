@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"testing"
 
+	"gitlab.bjuci.io/platform-be/internal/common/offlinejob/crd"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
 
 	"github.com/stretchr/testify/assert"
@@ -104,7 +105,7 @@ func TestExtractHyperParamsFromRequest(t *testing.T) {
 	assert.NoError(t, err)
 
 	// 调用mergeExtraParams函数
-	mergeExtraParams(extraParams, target)
+	crd.MergeExtraParams(extraParams, target)
 	// 打印输出结果
 	fmt.Println("Output:")
 	jsonData, _ = json.MarshalIndent(target, "", "  ")

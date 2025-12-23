@@ -921,7 +921,8 @@ class TestBatchJobService:
             "runtime_config": {
                 "envs": {"key": "value"},
                 "queue_id": self.queue_id,
-                "priority": self.priority
+                "priority": self.priority,
+                "extra_params": {"extra_param": "value"},
             },
             "resource_config": {
                 "Worker": {

@@ -3,6 +3,7 @@ package crd
 
 import (
 	"fmt"
+	"maps"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -18,6 +19,7 @@ import (
 
 	v1 "github.com/kubeflow/training-operator/pkg/apis/kubeflow.org/v1"
 	"go.uber.org/zap"
+	"google.golang.org/protobuf/types/known/structpb"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -615,4 +617,42 @@ func AddAllResource(resourceMap map[string]*pbcommon.ComputingQuotaItem) ([]*pbc
 	}
 
 	return resourceGroups, nil
+}
+
+// MergeExtraParams 微调/批量推理低代码模式使用 合并额外参数
+func MergeExtraParams(extraParams *structpb.Struct, hyperParams map[string]interface{}) {
+	if extraParams == nil {
+		return
+	}
+	// 将struct pb.Struct转换为map[string]interface{}
+	extraParamsMap := make(map[string]interface{})
+	for k, v := range extraParams.Fields {
+		// 特别处理布尔类型，确保它们保持布尔类型而不是转换为字符串
+		// 检查是否为布尔类型（包括true和false）
+		if _, ok := v.GetKind().(*structpb.Value_BoolValue); ok {
+			extraParamsMap[k] = v.GetBoolValue()
+			continue
+		}
+
+		// 其他类型使用默认的AsInterface()方法
+		value := v.AsInterface()
+		// 特殊处理字符串形式的布尔值
+		str, ok := value.(string)
+		if !ok {
+			extraParamsMap[k] = value
+			continue
+		}
+
+		if str == "true" {
+			extraParamsMap[k] = true
+		} else if str == "false" {
+			extraParamsMap[k] = false
+		} else {
+			extraParamsMap[k] = value
+		}
+	}
+	maps.Copy(hyperParams, extraParamsMap)
+
+	// 删除 extra_params 结构本身，避免保留嵌套结构
+	delete(hyperParams, "extra_params")
 }
