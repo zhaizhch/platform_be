@@ -688,6 +688,12 @@ func (s *TicketManagerService) handleBusinessError(err error) error {
 		return nil
 	}
 
+	// If the error is already an RPCError (e.g., from modelrepo service), return it directly
+	// This preserves the original error code and message from downstream services
+	if commonerrors.IsRPCError(err) {
+		return err
+	}
+
 	// Handle specific business errors
 	switch {
 	case errors.Is(err, api.ErrNotFound):
