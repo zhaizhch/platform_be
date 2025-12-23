@@ -1646,16 +1646,18 @@ func isIDInVisibleList(targetID types.UUID, visibleIDs []types.UUID) bool {
 func (dm *datasetManager) filterOwnershipsByScope(
 	ctx context.Context,
 	userID int64,
+	projectIDs []types.UUID,
+	organizationIDs []types.UUID,
 	filter *api.DatasetFilter,
 ) {
 	log := trace.GetLogger(ctx)
 	log.Debugf("filterOwnershipsByScope called for user %d with initial ownerships: %v", userID, filter.Ownerships)
 	// Calculate available ownerships based on visible scopes
 	var availableOwnerships []types.OwnerType
-	if len(filter.VisibilityFilter.Projects) > 0 {
+	if len(projectIDs) > 0 {
 		availableOwnerships = append(availableOwnerships, types.OwnerTypeProject, types.OwnerTypeUser)
 	}
-	if len(filter.VisibilityFilter.Organizations) > 0 {
+	if len(organizationIDs) > 0 {
 		availableOwnerships = append(availableOwnerships, types.OwnerTypeOrganization)
 	}
 	if authmanagerInternalAPI.IsGlobalAdmin(dm.db, userID) {
@@ -1671,32 +1673,6 @@ func (dm *datasetManager) filterOwnershipsByScope(
 		filter.Ownerships = availableOwnerships
 	}
 	log.Debugf("Final filtered ownerships for user %d: %v", userID, filter.Ownerships)
-
-	// 根据过滤后的ownerships，调整visibilityFilter
-	var visOrgs []types.UUID
-	var visProjs []types.UUID
-	for _, ownership := range filter.Ownerships {
-		switch ownership {
-		case types.OwnerTypeProject:
-			visProjs = append(visProjs, filter.VisibilityFilter.Projects...)
-		case types.OwnerTypeOrganization:
-			visOrgs = append(visOrgs, filter.VisibilityFilter.Organizations...)
-		case types.OwnerTypePlatform:
-			visOrgs = []types.UUID{}
-			visProjs = []types.UUID{}
-		case types.OwnerTypeUser:
-			// User-owned datasets can exist in any of the visible orgs/projects
-			visOrgs = append(visOrgs, filter.VisibilityFilter.Organizations...)
-			visProjs = append(visProjs, filter.VisibilityFilter.Projects...)
-		default:
-			visOrgs = []types.UUID{}
-			visProjs = []types.UUID{}
-		}
-	}
-	filter.VisibilityFilter.Organizations = visOrgs
-	filter.VisibilityFilter.Projects = visProjs
-	log.Debugf("Adjusted visibility filter for user %d: Organizations=%v, Projects=%v",
-		userID, filter.VisibilityFilter.Organizations, filter.VisibilityFilter.Projects)
 }
 
 // listDatasetsInManagementMode lists datasets in management mode
@@ -1717,10 +1693,24 @@ func (dm *datasetManager) listDatasetsInManagementMode(
 	projectIDs := adminScope.ProjectIDs()
 	organizationIDs := adminScope.OrganizationIDs()
 
+	log.Infof(
+		"User %d admin scope - projectIDs: %v, organizationIDs: %v",
+		header.GetUser().GetId(),
+		projectIDs,
+		organizationIDs,
+	)
+
+	// Filter ownerships based on available scopes
+	dm.filterOwnershipsByScope(ctx, header.GetUser().GetId(), projectIDs, organizationIDs, filter)
+
 	headerOrgID, headerProjID, err := types.ExtractOrgAndProjectIDs(header)
 	if err != nil {
 		return nil, 0, err
 	}
+
+	// Set OrganizationID and ProjectID in filter from header
+	filter.OrganizationID = headerOrgID
+	filter.ProjectID = headerProjID
 
 	log.Infof(
 		"User %d has admin scope - projects: %v, organizations: %v, headerOrgID: %v, headerProjID: %v",
@@ -1731,27 +1721,41 @@ func (dm *datasetManager) listDatasetsInManagementMode(
 		headerProjID,
 	)
 
+	// If neither organization ID nor project ID is provided in header
+	filter.VisibilityFilter.Organizations = organizationIDs // only contains orgs user can manage
+	filter.VisibilityFilter.Projects = projectIDs           // only contains projects user can manage
+
+	if !headerOrgID.IsEmpty() {
+		// Calculate intersection: headerOrgID ∩ organizationIDs
+		intersectionOrgs := lo.Intersect([]types.UUID{headerOrgID}, organizationIDs)
+		filter.VisibilityFilter.Organizations = intersectionOrgs
+
+		// Get all projects in the organization
+		orgProjectIDs, err := auth.GetProjectIDsByOrganization(ctx, dm.db, headerOrgID)
+		if err != nil {
+			log.Errorf("Failed to get projects for organization %s: %v", headerOrgID.String(), err)
+			return nil, 0, NewErrInternal(fmt.Errorf("failed to get projects for organization: %w", err))
+		}
+
+		// Calculate intersection: organization projects ∩ admin scope projects
+		intersection := lo.Intersect(orgProjectIDs, projectIDs)
+		filter.VisibilityFilter.Projects = intersection
+
+		log.Infof(
+			"User %d has access to %d projects in organization %s",
+			header.GetUser().GetId(),
+			len(intersection),
+			headerOrgID.String(),
+		)
+	}
+
 	if !headerProjID.IsEmpty() {
 		if !adminScope.HasProject(headerProjID) {
 			return nil, 0, platformapi.ErrPermissionDenied
 		}
 		filter.VisibilityFilter.Projects = []types.UUID{headerProjID}
-	} else {
-		filter.VisibilityFilter.Projects = projectIDs // only contains projects user can manage
-	}
-
-	if headerProjID.IsEmpty() && !headerOrgID.IsEmpty() {
 		filter.VisibilityFilter.Organizations = []types.UUID{headerOrgID}
-		filter.VisibilityFilter.Op = api.VisibilityOpAnd
 	}
-
-	if headerProjID.IsEmpty() && headerOrgID.IsEmpty() {
-		filter.VisibilityFilter.Organizations = organizationIDs // only contains orgs user can manage
-		filter.VisibilityFilter.Op = api.VisibilityOpOr
-	}
-
-	// Filter ownerships based on available scopes
-	dm.filterOwnershipsByScope(ctx, header.GetUser().GetId(), filter)
 
 	log.Infof("Calling datasetRepo.List with filter: %+v", filter)
 

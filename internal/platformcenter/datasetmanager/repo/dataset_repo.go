@@ -97,6 +97,16 @@ func (r *DatasetRepository) applyFilters(query *gorm.DB, filter *api.DatasetFilt
 		query = query.Where("name LIKE ?", "%"+*filter.Name+"%")
 	}
 
+	// Apply organization ID filter if provided
+	if !filter.OrganizationID.IsEmpty() {
+		query = query.Where("organization_id = ?", filter.OrganizationID)
+	}
+
+	// Apply project ID filter if provided
+	if !filter.ProjectID.IsEmpty() {
+		query = query.Where("project_id = ?", filter.ProjectID)
+	}
+
 	// Apply category filter if provided
 	if len(filter.Category) > 0 {
 		query = query.Where("category IN ?", filter.Category)
@@ -110,12 +120,7 @@ func (r *DatasetRepository) applyFilters(query *gorm.DB, filter *api.DatasetFilt
 	// Apply availability filter if provided
 	query = r.applyAvailabilityFilter(query, filter)
 
-	// Apply ownerships filter if provided
-	if len(filter.Ownerships) > 0 {
-		query = query.Where("owner_type IN ?", filter.Ownerships)
-	}
-
-	// Apply scope-based filtering
+	// Apply scope-based filtering with ownership
 	query = r.applyScopeFilter(query, filter)
 
 	// Apply owner ID filter
@@ -123,56 +128,9 @@ func (r *DatasetRepository) applyFilters(query *gorm.DB, filter *api.DatasetFilt
 		query = query.Where("owner_id = ?", filter.OwnerID)
 	}
 
-	// Apply visibility filter
-	query = r.applyVisibilityFilter(query, &filter.VisibilityFilter)
-
-	// Apply status filter
+	// Apply status filterapplyVisibilityFilter
 	if len(filter.Statuses) > 0 {
 		query = query.Where("status IN ?", filter.Statuses)
-	}
-
-	return query
-}
-
-// applyVisibilityFilter applies the visibility filter to the query
-func (r *DatasetRepository) applyVisibilityFilter(query *gorm.DB, v *api.VisibilityFilter) *gorm.DB {
-	hasOrgs := len(v.Organizations) > 0
-	hasProjs := len(v.Projects) > 0
-
-	if !hasOrgs && !hasProjs {
-		return query
-	}
-
-	op := v.Op
-	if op == "" {
-		op = api.VisibilityOpAnd // Default to AND operation
-	}
-
-	switch op {
-	case api.VisibilityOpOr:
-		var conditions []string
-		var args []interface{}
-
-		if hasOrgs {
-			conditions = append(conditions, "organization_id IN (?)")
-			args = append(args, v.Organizations)
-		}
-		if hasProjs {
-			conditions = append(conditions, "project_id IN (?)")
-			args = append(args, v.Projects)
-		}
-
-		if len(conditions) > 0 {
-			whereClause := "(" + strings.Join(conditions, " OR ") + ")"
-			query = query.Where(whereClause, args...)
-		}
-	case api.VisibilityOpAnd:
-		if hasOrgs {
-			query = query.Where("organization_id IN ?", v.Organizations)
-		}
-		if hasProjs {
-			query = query.Where("project_id IN ?", v.Projects)
-		}
 	}
 
 	return query
@@ -190,27 +148,65 @@ func (r *DatasetRepository) applyAvailabilityFilter(query *gorm.DB, filter *api.
 	return query
 }
 
-// applyScopeFilter applies the scope-based filtering to the query
+// applyScopeFilter applies ownership-based filtering combined with visibility filter
+// Different ownerships are combined with OR logic:
+// - Platform shared: owner_type = 4
+// - Organization shared: owner_type = 3 AND organization_id IN filter.VisibilityFilter.Organizations
+// - Project shared: owner_type = 2 AND project_id IN filter.VisibilityFilter.Projects
+// - Personal: owner_type = 1 AND project_id IN filter.VisibilityFilter.Projects
 func (r *DatasetRepository) applyScopeFilter(query *gorm.DB, filter *api.DatasetFilter) *gorm.DB {
-	switch filter.ScopeType {
-	case types.OwnerTypePlatform:
-		// For platform scope, no additional filtering needed for now
-	case types.OwnerTypeOrganization:
-		// For organization scope, filter by organization ID
-		if !filter.OrganizationID.IsEmpty() {
-			query = query.Where("organization_id = ?", filter.OrganizationID)
-		}
-	case types.OwnerTypeProject:
-		// For project scope, filter by project ID
-		if !filter.ProjectID.IsEmpty() {
-			query = query.Where("project_id = ?", filter.ProjectID)
-		}
-	default:
-		// For unsupported scope types, add a condition that will return empty result
-		if filter.ScopeType != 0 {
-			query = query.Where("1 = 0")
+	if len(filter.Ownerships) == 0 {
+		// If no ownerships specified, return no data
+		return query.Where("1 = 0")
+	}
+
+	var conditions []string
+	var args []interface{}
+
+	for _, ownership := range filter.Ownerships {
+		switch ownership {
+		case types.OwnerTypePlatform:
+			// Platform shared datasets - no additional filtering
+			conditions = append(conditions, "owner_type = ?")
+			args = append(args, types.OwnerTypePlatform)
+
+		case types.OwnerTypeOrganization:
+			// Organization shared datasets with visible organizations
+			if len(filter.VisibilityFilter.Organizations) > 0 {
+				conditions = append(conditions, "(owner_type = ? AND organization_id IN ?)")
+				args = append(args, types.OwnerTypeOrganization, filter.VisibilityFilter.Organizations)
+			}
+
+		case types.OwnerTypeProject:
+			// Project shared datasets with visible projects
+			if len(filter.VisibilityFilter.Projects) > 0 {
+				conditions = append(conditions, "(owner_type = ? AND project_id IN ?)")
+				args = append(args, types.OwnerTypeProject, filter.VisibilityFilter.Projects)
+			}
+
+		case types.OwnerTypeUser:
+			// Personal datasets with visible projects
+			if len(filter.VisibilityFilter.Projects) > 0 {
+				conditions = append(conditions, "(owner_type = ? AND project_id IN ?)")
+				args = append(args, types.OwnerTypeUser, filter.VisibilityFilter.Projects)
+			}
+
+		default:
+			// Unsupported ownership type - panic
+			panic(fmt.Sprintf("unsupported ownership type: %d", ownership))
 		}
 	}
+
+	if len(conditions) > 0 {
+		// Combine all conditions with OR
+		whereClause := "(" + strings.Join(conditions, " OR ") + ")"
+		query = query.Where(whereClause, args...)
+	} else {
+		// If ownerships were specified but no conditions were generated (e.g. empty visibility lists),
+		// it means no datasets match the criteria.
+		return query.Where("1 = 0")
+	}
+
 	return query
 }
 
