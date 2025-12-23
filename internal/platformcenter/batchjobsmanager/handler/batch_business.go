@@ -321,6 +321,7 @@ func handleTrainCodeConfigField(entity *entity.BatchJobsEntity, detail *pbcommon
 		detail.CodeSource = entity.JobCode.CodeSource
 		detail.CodeAddress = entity.JobCode.CodeAddress
 		detail.LaunchCmd = entity.JobCode.LaunchCmd
+		detail.Branch = entity.JobCode.Branch
 	}
 }
 

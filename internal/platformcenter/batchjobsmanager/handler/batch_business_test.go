@@ -342,6 +342,7 @@ func TestHandleTrainCodeConfigField(t *testing.T) {
 			CodeSource:  "git",
 			CodeAddress: "https://github.com/test/repo.git",
 			LaunchCmd:   "python train.py",
+			Branch:      "main",
 		},
 	}
 
@@ -354,4 +355,5 @@ func TestHandleTrainCodeConfigField(t *testing.T) {
 	assert.Equal(t, "git", detail.CodeSource)
 	assert.Equal(t, "https://github.com/test/repo.git", detail.CodeAddress)
 	assert.Equal(t, "python train.py", detail.LaunchCmd)
+	assert.Equal(t, "main", detail.Branch)
 }
