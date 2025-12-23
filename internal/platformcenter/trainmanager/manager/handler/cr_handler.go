@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sync"
 
+	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/runtime"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
@@ -117,6 +118,7 @@ func buildFineTuneJobCR(req *pb.CreateFinetunesTaskRequest,
 		req.GetHeader().GetContext().GetProjectId(),
 		req.GetHeader().GetUser().GetId(),
 		trainDetail.TrainResults.TaskKeyInfo.TaskAPIKey,
+		nil,
 		adapter,
 		factory)
 	if err != nil {
@@ -132,17 +134,25 @@ func generateSecretCR(
 	projectID string,
 	userID int64,
 	taskAPIKey string,
+	storageInfo *commonapi.TaskKeyInfo,
 	adapter *TrainingAdapter,
 	factory *runtime.FactoryWithAdapter,
 ) (*corev1.Secret, error) {
 	config := trainutils.GetTrainConfig()
+	var storageID, storageKey string
+	if storageInfo != nil {
+		storageID = storageInfo.ID
+		storageKey = storageInfo.TaskAPIKey
+	}
 	// secret参数
 	secretParams := map[string]any{
-		"train_id":     trainID,
-		"project_id":   projectID,
-		"user_id":      fmt.Sprintf("%d", userID),
-		"task_api_key": base64.StdEncoding.EncodeToString([]byte(taskAPIKey)),
-		"namespace":    config.Pod.Namespace,
+		"train_id":          trainID,
+		"project_id":        projectID,
+		"user_id":           fmt.Sprintf("%d", userID),
+		"task_api_key":      base64.StdEncoding.EncodeToString([]byte(taskAPIKey)),
+		"namespace":         config.Pod.Namespace,
+		"access_key_id":     storageID,
+		"secret_access_key": storageKey,
 	}
 	// 生成secret CR
 	secretOrigin, err := factory.GenerateCR("dl-training/secret_default",
@@ -215,6 +225,7 @@ func BuildTrainJobCR(req *pb.CreateTrainingsTaskRequest,
 		req.GetHeader().GetContext().GetProjectId(),
 		req.GetHeader().GetUser().GetId(),
 		trainDetail.TrainResults.TaskKeyInfo.TaskAPIKey,
+		&trainDetail.TrainResults.StorageTokenInfo,
 		adapter,
 		factory)
 	if err != nil {

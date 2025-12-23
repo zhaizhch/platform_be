@@ -55,21 +55,26 @@ func BuildOfflineInferPyTorchJobTemplate(req *pb.CreateBatchJobRequest,
 		batchJob.JobID.String(), string(types.WorkloadTypeBatchInfer), kubeflowv1.PyTorchJobKind, "")
 	job.ObjectMeta = *jobObjectMeat
 
-	// Calculate nodeTotal first, there is only one pod current version
-	// Fill Spec info
+	// 4 Calculate nodeTotal first, there is only one pod current version
+	// 5 Fill Spec info
 	if err := processReplicaSpec(&job, req, batchJob, trainConfig, machineModel); err != nil {
 		return nil, err
 	}
 
-	// Overall strategy - if workerNum =1, only worker exists
+	// 6 Overall strategy
+	// 6.1 if workerNum =1, only worker exists
 	job.Spec.PyTorchReplicaSpecs[kubeflowv1.PyTorchJobReplicaTypeMaster] = nil
 
-	// RunPolicy
+	// 6.2 RunPolicy
 	if err := crd.BuildRunPolicy(&job.Spec.RunPolicy,
 		req.GetRuntimeConfig().GetQueueId(), req.GetRuntimeConfig().GetPriority()); err != nil {
 		zap.S().Errorf("[Kubeflow Template] Failed to set RunPolicy: %v", err)
 		return nil, fmt.Errorf("failed to set RunPolicy: %w", err)
 	}
+
+	// 6.3 挂载网盘
+	crd.AddCloudStorageCR(&job.Spec.PyTorchReplicaSpecs[kubeflowv1.PyTorchJobReplicaTypeWorker].Template,
+		req.GetTrainCodeConfig().GetCodeSource(), batchJob.JobID.String())
 
 	return &job, nil
 }
@@ -161,6 +166,5 @@ func buildReplicaSpec(
 			return fmt.Errorf("failed to set %s init container environment variables: %w", role, err)
 		}
 	}
-
 	return nil
 }

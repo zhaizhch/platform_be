@@ -3,6 +3,7 @@ package handler
 
 import (
 	"context"
+	"encoding/base64"
 	stderrors "errors"
 	"time"
 
@@ -24,6 +25,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/internalapi"
 	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/batchmanager"
+	pbstorage "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/cloudstoragemanager"
 	pbdataset "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
 	pbimage "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/imagemanager"
 	pbjm "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
@@ -52,6 +54,7 @@ type BatchHandler struct {
 	modelClient   pbmodel.ModelServiceClient
 	runtimeClient pbruntime.RuntimeServiceClient
 	jmClient      pbjm.JobManagerServiceClient
+	storageClient pbstorage.CloudStorageServiceClient
 }
 
 // GetBatchJobsManager 返回批处理任务管理器接口
@@ -578,6 +581,21 @@ func (h *BatchHandler) CreateBatchJob(
 		return nil, err
 	}
 	batchJobEntity.RunResult.Location = offlinejob.BuildOutputLocation(req.GetHeader(), batchJobEntity.JobID.String())
+	// 3.1.2 生成存储token
+	if req.GetTrainCodeConfig().GetCodeSource() == types.CodeSourceList[1] {
+		resp, err := h.storageClient.GetToken(ctx,
+			&pbstorage.GetTokenRequest{
+				Header: req.GetHeader(),
+			})
+		if err != nil {
+			return nil, errors.NewRPCErrorf(codes.TrainExternalServiceError, "failed to get personal storage: %v", err)
+		}
+		batchJobEntity.RunResult.StorageTokenInfo.ID = base64.StdEncoding.EncodeToString([]byte(resp.GetAccessKeyId()))
+		batchJobEntity.RunResult.StorageTokenInfo.TaskAPIKey = base64.StdEncoding.EncodeToString(
+			[]byte(resp.GetSecretAccessKey()))
+		logger.Infof("[batch-job-service] generate storage secret successfully: %v",
+			batchJobEntity.RunResult.StorageTokenInfo)
+	}
 	// 3.2 获取vendor
 	machineModel, err := internalapi.GetPhysicalMachineModel(
 		ctx,
@@ -592,7 +610,7 @@ func (h *BatchHandler) CreateBatchJob(
 
 	// 4 构建实体 落盘init状态
 	// 4.1 组装yaml
-	crd, err := BuildBatchJobCR(req, batchJobEntity, h.factory, machineModel)
+	crd, secret, err := BuildBatchJobCR(req, batchJobEntity, h.factory, machineModel)
 	if err != nil {
 		zap.S().Errorf("build batch job cr failed: %v", err)
 		return nil, errors.NewRPCErrorf(codes.CreateTrainTaskFailed, "failed to create %s: %v", req.GetJobType(), err)
@@ -608,7 +626,7 @@ func (h *BatchHandler) CreateBatchJob(
 		return nil, dealManagerError(err)
 	}
 	// 5 调用JM创建任务 如成功 更新状态为Start
-	if _, err := external.CreateTrainingJob(ctx, req, batchJobEntity, h.jmClient,
+	if _, err := external.CreateTrainingJob(ctx, req, batchJobEntity, h.jmClient, secret,
 		commonpb.WorkloadType_BATCH_INFER); err != nil {
 		zap.S().Errorf("submit job failed: %v", err)
 		// 6 返回成功
@@ -806,6 +824,7 @@ func (h *BatchHandler) InitGRPCClients(qmEndpoint string, commonConn *grpc.Clien
 	h.runtimeClient = pbruntime.NewRuntimeServiceClient(commonConn)
 	h.jmClient = pbjm.NewJobManagerServiceClient(commonConn)
 	h.quotaClient = pbquota.NewQuotaManagerServiceClient(commonConn)
+	h.storageClient = pbstorage.NewCloudStorageServiceClient(commonConn)
 
 	// 初始化quota manager gRPC客户端
 	quotaConn, err := grpc.NewClient(

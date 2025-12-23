@@ -606,6 +606,86 @@ func AddEnvByExtraMap(container *corev1.Container, extraMap map[string]string) {
 	}
 }
 
+// AddCloudStorageCR 添加云存储CR环境变量
+func AddCloudStorageCR(templateSpec *corev1.PodTemplateSpec,
+	codeSource string,
+	trainID string,
+) {
+	if templateSpec == nil {
+		return
+	}
+
+	if codeSource == types.CodeSourceList[1] {
+		addStorageTokenEnv(templateSpec, trainID)
+		addStorageTokenMount(templateSpec)
+	}
+}
+
+// AddStorageTokenEnv 添加存储token环境变量
+func addStorageTokenEnv(templateSpec *corev1.PodTemplateSpec, trainID string) {
+	if templateSpec == nil {
+		return
+	}
+
+	trainConfig := config.GetConfig().Train
+	secretName := fmt.Sprintf("train-secret-%s", trainID)
+	for i := range templateSpec.Spec.Containers {
+		container := &templateSpec.Spec.Containers[i]
+		container.Env = append(container.Env,
+			corev1.EnvVar{
+				Name:  types.EnvDLPersonalDriveEndpoint,
+				Value: trainConfig.Basic.StorageURL,
+			},
+			corev1.EnvVar{
+				Name: types.EnvAwsAccessKeyID,
+				ValueFrom: &corev1.EnvVarSource{
+					SecretKeyRef: &corev1.SecretKeySelector{
+						LocalObjectReference: corev1.LocalObjectReference{
+							Name: secretName,
+						},
+						Key: types.ParamAccessKeyID,
+					},
+				},
+			},
+			corev1.EnvVar{
+				Name: types.EnvAwsSecretAccessKey,
+				ValueFrom: &corev1.EnvVarSource{
+					SecretKeyRef: &corev1.SecretKeySelector{
+						LocalObjectReference: corev1.LocalObjectReference{
+							Name: secretName,
+						},
+						Key: types.ParamSecretAccessKey,
+					},
+				},
+			},
+		)
+	}
+}
+
+// AddStorageTokenMount 添加存储token挂载
+func addStorageTokenMount(templateSpec *corev1.PodTemplateSpec) {
+	if templateSpec == nil {
+		return
+	}
+
+	// 添加卷定义
+	templateSpec.Spec.Volumes = append(templateSpec.Spec.Volumes, corev1.Volume{
+		Name: types.ParamMinioMountName,
+		VolumeSource: corev1.VolumeSource{
+			EmptyDir: &corev1.EmptyDirVolumeSource{},
+		},
+	})
+
+	// 为所有容器添加挂载点
+	for i := range templateSpec.Spec.Containers {
+		container := &templateSpec.Spec.Containers[i]
+		container.VolumeMounts = append(container.VolumeMounts, corev1.VolumeMount{
+			Name:      types.ParamMinioMountName,
+			MountPath: types.DefaultDLPersonalDriveMount,
+		})
+	}
+}
+
 // AddAllResource 计算资源
 func AddAllResource(resourceMap map[string]*pbcommon.ComputingQuotaItem) ([]*pbcommon.ComputingQuotaItem, error) {
 	if len(resourceMap) == 0 {

@@ -25,6 +25,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/manager/errorutil"
 	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbauth "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/authmanager"
+	pbstorage "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/cloudstoragemanager"
 	pbdataset "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
 	pbimage "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/imagemanager"
 	pbjm "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
@@ -56,6 +57,7 @@ type TrainHandler struct {
 	runtimeClient pbruntime.RuntimeServiceClient
 	jmClient      pbjm.JobManagerServiceClient
 	authClient    pbauth.AuthServiceClient
+	storageClient pbstorage.CloudStorageServiceClient
 }
 
 // NewTrainHandler 创建一个新的训练任务处理器实例
@@ -686,7 +688,7 @@ func (h *TrainHandler) CreateTrainTask(
 	trainEntity.TrainResults.Location = crd.BuildOutputLocation(req.GetHeader(),
 		trainID.String()) + crd.Sep + types.ParamOutputSuffix
 
-	// 3.1 生成secret
+	// 3.1.1 生成secret
 	resp, err := internalapi.GenerateSecret(ctx, trainID.String(), h.authClient)
 	if err != nil {
 		return nil, err
@@ -694,6 +696,20 @@ func (h *TrainHandler) CreateTrainTask(
 	trainEntity.TrainResults.TaskKeyInfo.ID = resp.GetId()
 	trainEntity.TrainResults.TaskKeyInfo.TaskAPIKey = resp.GetTaskApiKey()
 	logger.Infof("[train-service] generate secret successfully: %v", trainEntity.TrainResults.TaskKeyInfo)
+	// 3.1.2 生成存储token
+	if req.GetTrainCode().GetCodeSource() == types.CodeSourceList[1] {
+		resp, err := h.storageClient.GetToken(ctx,
+			&pbstorage.GetTokenRequest{
+				Header: req.GetHeader(),
+			})
+		if err != nil {
+			return nil, errors.NewRPCErrorf(codes.TrainExternalServiceError, "failed to get personal storage: %v", err)
+		}
+		trainEntity.TrainResults.StorageTokenInfo.ID = resp.GetAccessKeyId()
+		trainEntity.TrainResults.StorageTokenInfo.TaskAPIKey = resp.GetSecretAccessKey()
+		logger.Infof("[train-service] generate storage secret successfully: %v",
+			trainEntity.TrainResults.StorageTokenInfo)
+	}
 
 	// 3.2 获取vendor
 	machineModel, err := internalapi.GetPhysicalMachineModel(
@@ -857,7 +873,6 @@ func (h *TrainHandler) CheckTrainResource(
 	if err != nil {
 		return nil, errors.NewRPCErrorf(codes.BatchJobExternalServiceError, "failed to check image status: %v", err)
 	}
-
 	imageType := imageResponse.GetType()
 	// 初始化Envs map以防止nil map panic
 	if trainEntity.TrainResults.RuntimeInfo.Envs == nil {
@@ -872,7 +887,6 @@ func (h *TrainHandler) CheckTrainResource(
 	runtimeInfo.Image = imageResponse.Fqin
 	runtimeInfo.Launcher = req.GetTrainCode().GetLaunchCmd()
 	trainEntity.TrainResults.RuntimeInfo = runtimeInfo
-
 	// 将 req.GetRuntimeConfig().GetResourceGroups()这个map的value转换成[]*commonPb.ComputingQuotaItem
 	resourceGroups := make([]*commonpb.ComputingQuotaItem, 0, len(req.GetRuntimeConfig().GetResourceGroups()))
 	for _, item := range req.GetRuntimeConfig().GetResourceGroups() {
@@ -889,7 +903,6 @@ func (h *TrainHandler) CheckTrainResource(
 	if err != nil {
 		return nil, errors.NewRPCErrorf(codes.QuotaNotEnough, "failed to check quota: %v", err)
 	}
-
 	if !resp.GetPass() {
 		return nil, errors.NewRPCErrorf(codes.QuotaNotEnough, "%s", "quota not enough")
 	}
@@ -911,6 +924,7 @@ func (h *TrainHandler) InitGRPCClients(qmEndpoint string, commonConn *grpc.Clien
 	h.jmClient = pbjm.NewJobManagerServiceClient(commonConn)
 	h.quotaClient = pbquota.NewQuotaManagerServiceClient(commonConn)
 	h.authClient = pbauth.NewAuthServiceClient(commonConn)
+	h.storageClient = pbstorage.NewCloudStorageServiceClient(commonConn)
 
 	// 初始化quota manager gRPC客户端
 	quotaConn, err := grpc.NewClient(

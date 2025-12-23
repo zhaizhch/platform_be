@@ -221,7 +221,7 @@ func isRuntimeImageZero(ri *api.RuntimeImage) bool {
 }
 
 // isTaskKeyInfoZero 检查TaskKeyInfo是否为零值
-func isTaskKeyInfoZero(tki *entity.TaskKeyInfo) bool {
+func isTaskKeyInfoZero(tki *api.TaskKeyInfo) bool {
 	return tki.ID == "" && tki.TaskAPIKey == ""
 }
 

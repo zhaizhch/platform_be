@@ -105,6 +105,8 @@ type RunResult struct {
 	RuntimeInfo api.RuntimeImage `json:"runtime_info,omitempty"`
 	// 训练生成的yaml
 	Yaml interface{} `json:"yaml,omitempty"`
+	// StorageTokenInfo 存储凭证,可选
+	StorageTokenInfo api.TaskKeyInfo `json:"storage_token_info,omitempty"`
 }
 
 // isEmpty 检查 RunResult 是否为空
