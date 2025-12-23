@@ -104,7 +104,7 @@ func (s *DatasetManagerService) ListDatasets(
 
 	// Handle paging - use default values if paging is nil
 	paging := types.NewPagingFromRequest(request.Paging)
-	logger.Debugf("request to list datasets: filter=%+v, paging=%+v", filter, paging)
+	logger.Infof("request to list datasets: filter=%+v, paging=%+v", filter, paging)
 
 	// 4. Call business layer to list datasets
 	datasets, total, err := s.datasetManager.ListDatasets(ctx, request.Header, paging, filter)

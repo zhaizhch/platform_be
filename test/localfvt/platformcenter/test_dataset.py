@@ -2556,7 +2556,7 @@ class TestDatasetManager:
             print("\n=== Test 1: Project Level Management Mode ===")
 
             # 1.1: 有项目管理员权限的用户（使用 admin）
-            print("\n--- Test 1.1: User with project admin permission ---")
+            print("\n--- Test 1.1: User with project admin permission with org id ---")
             project_header_admin = header.get_request_header(
                 organization=org_id, in_management_mode=True
             )
@@ -2567,6 +2567,31 @@ class TestDatasetManager:
                 headers=full_header_admin,
             )
             print(f"Status: {status}")
+            print(f"Listbody: {body}")
+            
+            # Verify the list result has 8 datasets
+            assert status == 200, f"Expected status 200, got {status}"
+            assert hasattr(body, 'dataset_items'), "Response should have dataset_items attribute"
+            assert hasattr(body, 'paging'), "Response should have paging attribute"
+            assert int(body.paging.total) == 8, f"Expected paging.total=8, got {body.paging.total}"
+            print(f"✓ Verified: List result has 8 datasets ( paging.total: {body.paging.total})")
+
+            print("\n--- Test 1.1: User with project admin permission with pro id ---")
+            project_header_admin = header.get_request_header(
+                organization=org_id, project=project_id, in_management_mode=True
+            )
+            full_header_admin = {**admin_headers, **project_header_admin}
+
+            status, _, body = client.get(
+                "/api/v2/datasets?paging.page=1&paging.page_size=10",
+                headers=full_header_admin,
+            )
+            print(f"Status: {status}")
+            assert status == 200, f"Expected status 200, got {status}"
+            assert hasattr(body, 'dataset_items'), "Response should have dataset_items attribute"
+            assert hasattr(body, 'paging'), "Response should ha  ve paging attribute"
+            assert int(body.paging.total) == 4, f"Expected paging.total=4, got {body.paging.total}"
+            print(f"✓ Verified: List result has 4 datasets ( paging.total: {body.paging.total})")
 
             if status == 200:
                 assert body is not None
@@ -2592,7 +2617,7 @@ class TestDatasetManager:
                 print(f"  ⚠️  Unexpected status: {status}")
 
             # 1.2: 没有项目管理员权限的用户（使用 testuser-1）
-            print("\n--- Test 1.2: User without project admin permission ---")
+            print("\n--- Test 1.2: User without project admin permission with project id ---")
             project_header_user = header.get_request_header(
                 organization=org_id, project=project_id, in_management_mode=True
             )
@@ -2603,6 +2628,7 @@ class TestDatasetManager:
                 headers=full_header_user,
             )
             print(f"Status: {status}")
+            assert status == 403
 
             if status == 403:
                 print("✓ User without project admin permission correctly denied")
@@ -2635,6 +2661,12 @@ class TestDatasetManager:
                 headers=full_header_admin,
             )
             print(f"Status: {status}")
+            # Verify the list result has 8 datasets
+            assert status == 200, f"Expected status 200, got {status}"
+            assert hasattr(body, 'dataset_items'), "Response should have dataset_items attribute"
+            assert hasattr(body, 'paging'), "Response should have paging attribute"
+            assert int(body.paging.total) == 8, f"Expected paging.total=8, got {body.paging.total}"
+            print(f"✓ Verified: List result has 8 datasets (paging.total: {body.paging.total})")
 
             if status == 200:
                 assert body is not None
@@ -2659,6 +2691,7 @@ class TestDatasetManager:
             else:
                 print(f"  ⚠️  Unexpected status: {status}")
 
+
             # 2.2: 没有组织管理员权限的用户
             print("\n--- Test 2.2: User without organization admin permission ---")
 
@@ -2673,6 +2706,16 @@ class TestDatasetManager:
                 headers=full_header_user,
             )
             print(f"Status: {status}")
+            print(f"没有管理组织权限: {body}")
+            
+            # Verify the response has no dataset results
+            assert status == 200, f"Expected status 200, got {status}"
+            assert hasattr(body, 'paging'), "Response should have paging attribute"
+        
+            # Verify paging shows 0 or no total
+            if hasattr(body.paging, 'total'):
+                assert body.paging.total == 0 or body.paging.total is None, f"Expected paging.total=0, got {body.paging.total}"
+                print(f"✓ Verified: paging.total is {body.paging.total}")
 
             if status == 403:
                 print("✓ User without organization admin permission correctly denied")
@@ -2719,6 +2762,12 @@ class TestDatasetManager:
                 headers=full_header_org1,
             )
             print(f"Status: {status}")
+                        # Verify the list result has 8 datasets
+            assert status == 200, f"Expected status 200, got {status}"
+            assert hasattr(body, 'dataset_items'), "Response should have dataset_items attribute"
+            assert hasattr(body, 'paging'), "Response should have paging attribute"
+            assert int(body.paging.total) == 6, f"Expected paging.total=6, got {body.paging.total}"
+            print(f"✓ Verified: List result has 6 datasets ( paging.total: {body.paging.total})")
 
             if status == 200:
                 assert body is not None
@@ -2821,6 +2870,12 @@ class TestDatasetManager:
                 headers=full_header_admin,
             )
             print(f"Status: {status}")
+                        # Verify the list result has 8 datasets
+            assert status == 200, f"Expected status 200, got {status}"
+            assert hasattr(body, 'dataset_items'), "Response should have dataset_items attribute"
+            assert hasattr(body, 'paging'), "Response should have paging attribute"
+            assert int(body.paging.total) == 12, f"Expected paging.total=12, got {body.paging.total}"
+            print(f"✓ Verified: List result has 12 datasets (paging.total: {body.paging.total})")
 
             if status == 200:
                 assert body is not None
