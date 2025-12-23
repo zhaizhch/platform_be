@@ -639,8 +639,9 @@ func addProjectVisibility(q *gorm.DB, param api.VisibilityParams) *gorm.DB {
 func addPersonalVisibility(q *gorm.DB, param api.VisibilityParams) *gorm.DB {
 	OwnerID := param.GetOwnerID()
 	ProjIDs := param.GetVisibleProjects()
-	if len(ProjIDs) > 0 && OwnerID > 0 {
-		// 如果 ProjIDs 不为空，则查看个人在可见项目中的私有服务
+
+	// 如果 OwnerID > 0 且 ProjIDs 不为空，则查看个人在可见项目中的私有服务
+	if OwnerID > 0 && len(ProjIDs) > 0 {
 		return q.Or(
 			"scope_type = ? AND owner_id = ? AND project_id IN ?",
 			int32(types.OwnerTypeUser),
@@ -650,9 +651,11 @@ func addPersonalVisibility(q *gorm.DB, param api.VisibilityParams) *gorm.DB {
 	}
 
 	if OwnerID > 0 {
-		return q.Or("scope_type = ? AND owner_id = ?", int32(types.OwnerTypeUser), OwnerID)
+		// 如果 OwnerID > 0 但 ProjIDs 为空，说明当前范围内没有项目，直接返回（个人服务一定在项目里）
+		return q
 	}
 
+	// 如果没有 OwnerID，但有 ProjIDs，则查看指定项目中的所有个人服务
 	if len(ProjIDs) > 0 {
 		return q.Or("scope_type = ? AND project_id IN ?", int32(types.OwnerTypeUser), ProjIDs)
 	}

@@ -70,6 +70,14 @@ INSERT INTO organizations (id, name, creator, owner, description, status) VALUES
     4,      -- testuser-2 的 id=4
     '测试组织2',
     'active'
+),
+(
+    'e0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c7',
+    '组织3',
+    1,      -- admin
+    7,      -- testuser-5 的 id=7
+    '测试用于空组织查询的空组织',
+    'active'
 )
 ON CONFLICT (id) DO NOTHING;
 INSERT INTO projects (id, organization_id, name, creator, owner, description, status) VALUES
@@ -206,7 +214,9 @@ INSERT INTO user_peer_relations (id, user_id, peer_type, peer_id, status) VALUES
 ('f47ac10b-58cc-4372-a567-0e02b2c3d479', 9, 'organization', 'f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6', 'active'),
 ('623e4567-e89b-12d3-a456-426614174005', 10, 'organization', 'f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6', 'active'),
 ('723e4567-e89b-12d3-a456-426614174006', 11, 'organization', 'f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6', 'active'),
-('823e4567-e89b-12d3-a456-426614174007', 12, 'organization', 'f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6', 'active')
+('823e4567-e89b-12d3-a456-426614174007', 12, 'organization', 'f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6', 'active'),
+-- 空组织的成员 testuser-5
+('a23e4567-e89b-12d3-a456-426614174010', 7, 'organization', 'e0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c7', 'active')
 ON CONFLICT (id) DO NOTHING;
 
 -- 项目关系
@@ -346,5 +356,8 @@ INSERT INTO user_relation_roles (id, user_peer_relation_id, role_id) VALUES
 -- 组织2-项目B-queue222 (testuser-10 普通用户 -> QueueUser (9))
 ('c23e4567-e89b-12d3-a456-426614175031', 'c23e4567-e89b-12d3-a456-426614174028', 9),
 -- admin用户(1)在项目B中 -> ProjectAdmin (6)
-('c23e4567-e89b-12d3-a456-426614174099', 'c23e4567-e89b-12d3-a456-426614174099', 6)
+('c23e4567-e89b-12d3-a456-426614174099', 'c23e4567-e89b-12d3-a456-426614174099', 6),
+
+-- 空组织的owner (testuser-5) -> OrganizationAdmin (3)
+('d23e4567-e89b-12d3-a456-426614175032', 'a23e4567-e89b-12d3-a456-426614174010', 3)
 ON CONFLICT (id) DO NOTHING;

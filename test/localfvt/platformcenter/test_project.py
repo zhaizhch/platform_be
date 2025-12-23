@@ -986,13 +986,13 @@ class TestProjectManager:
         status, _, res_body = client.get(f"/api/v2/projects/manageable", headers=header_user5)
         assert status == 200
         print(f"✅ 查询testuser-5的可管理完整树成功: {res_body}")
-        assert len(res_body.organization_project_list) == 1
-        assert res_body.organization_project_list[0].organization_info.id=="a1b2c3d4-e5f6-4890-abcd-ef1234567890"
-        assert res_body.organization_project_list[0].organization_info.name=="组织1"
-        assert not hasattr(res_body.organization_project_list[0],'is_manageable')
-        assert len(res_body.organization_project_list[0].user_project_list) == 1
-        assert res_body.organization_project_list[0].user_project_list[0].project_info.id=="b2c3d4e5-f6a7-4891-bcde-f23456789012"
-        assert res_body.organization_project_list[0].user_project_list[0].project_info.name=="项目A"
+        assert len(res_body.organization_project_list) == 2
+        assert res_body.organization_project_list[1].organization_info.id=="a1b2c3d4-e5f6-4890-abcd-ef1234567890"
+        assert res_body.organization_project_list[1].organization_info.name=="组织1"
+        assert not hasattr(res_body.organization_project_list[1],'is_manageable')
+        assert len(res_body.organization_project_list[1].user_project_list) == 1
+        assert res_body.organization_project_list[1].user_project_list[0].project_info.id=="b2c3d4e5-f6a7-4891-bcde-f23456789012"
+        assert res_body.organization_project_list[1].user_project_list[0].project_info.name=="项目A"
 
         status, _, res_body = client.get(f"/api/v2/projects/manageable", headers=header_user1)
         assert status == 200
@@ -1008,13 +1008,13 @@ class TestProjectManager:
         headers=header_user5)
         assert status == 200
         print(f"✅ 查询testuser-5的组织结构可管理完整树成功: {res_body}")
-        assert len(res_body.organization_project_list) == 1
-        assert res_body.organization_project_list[0].organization_info.id=="a1b2c3d4-e5f6-4890-abcd-ef1234567890"
-        assert res_body.organization_project_list[0].organization_info.name=="组织1"
-        assert not hasattr(res_body.organization_project_list[0],'is_manageable')
-        assert len(res_body.organization_project_list[0].user_project_list) == 1
-        assert res_body.organization_project_list[0].user_project_list[0].project_info.id=="b2c3d4e5-f6a7-4891-bcde-f23456789012"
-        assert res_body.organization_project_list[0].user_project_list[0].project_info.name=="项目A"
+        assert len(res_body.organization_project_list) == 2
+        assert res_body.organization_project_list[1].organization_info.id=="a1b2c3d4-e5f6-4890-abcd-ef1234567890"
+        assert res_body.organization_project_list[1].organization_info.name=="组织1"
+        assert not hasattr(res_body.organization_project_list[1],'is_manageable')
+        assert len(res_body.organization_project_list[1].user_project_list) == 1
+        assert res_body.organization_project_list[1].user_project_list[0].project_info.id=="b2c3d4e5-f6a7-4891-bcde-f23456789012"
+        assert res_body.organization_project_list[1].user_project_list[0].project_info.name=="项目A"
 
         status, _, res_body = client.get(f"/api/v2/projects/manageable?is_orgunit_manageable_tree=true",
         headers=header_user1)
@@ -1030,11 +1030,13 @@ class TestProjectManager:
         headers=header_admin)
         assert status == 200
         print(f"✅ 查询admin的组织结构可管理完整树成功: {res_body}")
-        assert len(res_body.organization_project_list) == 2
+        assert len(res_body.organization_project_list) == 3
         assert res_body.organization_project_list[0].is_manageable==True
         assert len(res_body.organization_project_list[0].user_project_list) == 2
         assert res_body.organization_project_list[1].is_manageable==True
         assert len(res_body.organization_project_list[1].user_project_list) == 2
+        assert res_body.organization_project_list[2].is_manageable==True
+        assert not hasattr(res_body.organization_project_list[2], 'user_project_list')
 
         # 以平台管理员查询>20个可管理组织-项目树
         for i in range(1, 21):  # 从1到20
@@ -1044,8 +1046,8 @@ class TestProjectManager:
         status, _, res_body = client.get(f"/api/v2/projects/manageable?is_orgunit_manageable_tree=true",
         headers=header_admin)
         assert status == 200
-        assert len(res_body.organization_project_list) == 22
-        for i in range(1, 22):
+        assert len(res_body.organization_project_list) == 23
+        for i in range(1, 23):
             assert res_body.organization_project_list[i].is_manageable==True
         print(f"✅ 查询admin的组织结构可管理完整树(>20节点)成功")
 
@@ -1136,7 +1138,7 @@ class TestProjectManager:
         status, _, res_body = client.get(f"/api/v2/org-units/statistics?org_unit_type=platform", headers=header_admin)
         assert status == 200
         print(f"✅查询平台的组织状态统计成功: {res_body}")
-        assert res_body.statusNumCount.active=='2'
+        assert res_body.statusNumCount.active=='3'
 
         organizationID="f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
         status, _, res_body = client.get(f"/api/v2/org-units/statistics?org_unit_type=organization&org_unit_id={organizationID}", headers=header_admin)
@@ -1150,7 +1152,7 @@ class TestProjectManager:
         status, _, res_body = client.get(f"/api/v2/org-units/statistics?org_unit_type=platform", headers=header_admin)
         assert status == 200
         print(f"✅查询冻结组织1后组织状态统计成功: {res_body}")
-        assert res_body.statusNumCount.active=='1'
+        assert res_body.statusNumCount.active=='2'
         assert res_body.statusNumCount.frozen=='1'
 
         projectID_A = "1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
