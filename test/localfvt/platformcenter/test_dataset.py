@@ -3600,3 +3600,97 @@ class TestDatasetManager:
         assert int(personal_count) == expected_personal, f"私有数据集统计不一致: {personal_count} vs {expected_personal}"
 
         print("组织级别过滤和统计测试通过")
+
+        """测试空组织（无项目）下的数据集列表和统计"""
+        # 1. 准备 Admin Header 用于创建组织
+        header_admin_global = platform_auth_headers["admin"]
+        header_admin = header.get_request_header(in_management_mode=True)
+        header_admin.update(header_admin_global)
+        
+        # 2. 创建新组织
+        random_suffix = str(uuid.uuid4())[:8]
+        org_name = f"EmptyOrg-{random_suffix}"
+        create_org_body = {
+            "name": org_name,
+            "owner_id": 1, # Admin as owner
+            "description": "Empty organization for testing",
+            "computing_quota_item_list": [
+                {
+                    "resource_spec":{
+                        "machine_model":"A100-1",
+                        "accelerator_count":1,
+                        "cpu_cores":4,
+                        "host_mem_mib": 2000
+                    },
+                    "priority": "guaranteed"
+                }
+            ],
+            "storage_quota":{
+                "development_quota":{
+                    "total_quota": 20,
+                    "share_quota": 5
+                },
+                "asset_quota":{
+                    "total_quota": 10,
+                    "share_quota": 2
+                }
+            }
+        }
+        
+        status, _, res_body = client.post("/api/v2/org-units/organizations", body=create_org_body, headers=header_admin)
+        assert status == 200
+        org_id = res_body.id
+        print(f"创建空组织成功，组织ID: {org_id}")
+
+        # 3. 将已有的用户 testuser-7 (ID=9) 添加到组织，角色为普通成员 (role_id=4)
+        user_id = 9 # testuser-7
+        status, res_body = add_member_in_orgunit(
+            ctx, header_admin, "organization", org_id, user_id, [4], 0, 0
+        )
+        assert status == 200
+        print(f"添加用户 testuser-7 到组织成功")
+
+        # 4. 构造 testuser-7 的请求头，使用新的 Organization-ID
+        user_headers = {
+            **platform_auth_headers["testuser-7"],
+            "Content-Type": "application/json",
+            "Organization-ID": org_id,
+        }
+        
+        # 5. 获取个人数据集列表 (Tab Type 2)
+        status, _, res_body = client.get(
+            "/api/v2/datasets?list_type=WORK&tab_type=PERSONAL", 
+            headers=user_headers
+        )
+        assert status == 200
+        print(f"个人数据集列表: {res_body}")
+        if hasattr(res_body, "dataset_items"):
+            assert len(res_body.dataset_items) == 0
+        if hasattr(res_body.paging, "total"):
+            assert int(res_body.paging.total) == 0
+
+        # 6. 获取共享数据集列表 (Tab Type 1) - 检查组织和项目归属
+        status, _, res_body = client.get(
+            "/api/v2/datasets?list_type=WORK&tab_type=SHARE", 
+            headers=user_headers
+        )
+        assert status == 200
+        print(f"共享数据集列表: {res_body}")
+        
+        # 过滤出属于该组织或项目的数据集 (应该为0)
+        if hasattr(res_body, "dataset_items"):
+            org_datasets = [d for d in res_body.dataset_items if d.ownership == "organization"]
+            proj_datasets = [d for d in res_body.dataset_items if d.ownership == "project"]
+            
+            assert len(org_datasets) == 0
+            assert len(proj_datasets) == 0
+
+        # 7. 获取统计数据
+        status, _, res_body = client.get(
+            "/api/v2/datasets/statistic", 
+            headers=user_headers
+        )
+        assert status == 200
+        print(f"统计数据: {res_body}")
+        assert int(res_body.stats.personal) == 0
+        assert int(res_body.stats.shared) == 0

@@ -249,99 +249,14 @@ func (r *DatasetRepository) CountSharedByScopeWithParams(
 
 // applySharedScopeFilters applies scope-specific filters for shared datasets
 func (r *DatasetRepository) applySharedScopeFilters(query *gorm.DB, params *api.DatasetCountParams) *gorm.DB {
-	switch params.ScopeType {
-	case types.OwnerTypePlatform:
-		return r.applyPlatformScopeFilters(query, params)
-	case types.OwnerTypeOrganization:
-		return r.applyOrganizationScopeFilters(query, params)
-	case types.OwnerTypeProject:
-		return r.applyProjectScopeFilters(query, params)
-	default:
-		return nil
+	filter := &api.DatasetFilter{
+		ScopeType: params.ScopeType,
+		VisibilityFilter: api.VisibilityFilter{
+			Organizations: params.VisibleOrgs,
+			Projects:      params.VisibleProjects,
+		},
 	}
-}
-
-// applyPlatformScopeFilters applies platform scope filters for shared datasets
-func (r *DatasetRepository) applyPlatformScopeFilters(query *gorm.DB, params *api.DatasetCountParams) *gorm.DB {
-	// For platform scope, filter by visible organizations AND projects (union)
-	// Platform shared datasets don't need filtering
-	// Organization shared datasets need to match visible orgs
-	// Project shared datasets need to match visible projects
-	var conditions []string
-	var values []interface{}
-
-	// Platform shared (owner_type = 4) - no additional filtering
-	conditions = append(conditions, "owner_type = 4")
-
-	// Organization shared (owner_type = 3) with visible orgs
-	if len(params.VisibleOrgs) > 0 {
-		conditions = append(conditions, "(owner_type = 3 AND organization_id IN ?)")
-		values = append(values, params.VisibleOrgs)
-	}
-
-	// Project shared (owner_type = 2) with visible projects
-	if len(params.VisibleProjects) > 0 {
-		conditions = append(conditions, "(owner_type = 2 AND project_id IN ?)")
-		values = append(values, params.VisibleProjects)
-	}
-
-	if len(conditions) > 0 {
-		query = r.combineConditionsWithOr(query, conditions, values)
-	}
-
-	return query
-}
-
-// applyOrganizationScopeFilters applies organization scope filters for shared datasets
-func (r *DatasetRepository) applyOrganizationScopeFilters(query *gorm.DB, params *api.DatasetCountParams) *gorm.DB {
-	// For organization scope, filter by visible organization IDs OR visible project IDs within those organizations
-	var conditions []string
-	var values []interface{}
-
-	// Organization shared (owner_type = 3) with visible orgs
-	if len(params.VisibleOrgs) > 0 {
-		conditions = append(conditions, "(owner_type = 3 AND organization_id IN ?)")
-		values = append(values, params.VisibleOrgs)
-	}
-
-	// Project shared (owner_type = 2) with visible projects and organizations
-	if len(params.VisibleProjects) > 0 && len(params.VisibleOrgs) > 0 {
-		conditions = append(conditions, "(owner_type = 2 AND project_id IN ? AND organization_id IN ?)")
-		values = append(values, params.VisibleProjects, params.VisibleOrgs)
-	} else if len(params.VisibleProjects) > 0 {
-		conditions = append(conditions, "(owner_type = 2 AND project_id IN ?)")
-		values = append(values, params.VisibleProjects)
-	}
-
-	if len(conditions) > 0 {
-		query = r.combineConditionsWithOr(query, conditions, values)
-	}
-
-	return query
-}
-
-// applyProjectScopeFilters applies project scope filters for shared datasets
-func (r *DatasetRepository) applyProjectScopeFilters(query *gorm.DB, params *api.DatasetCountParams) *gorm.DB {
-	// For project scope, filter by visible project IDs
-	if len(params.VisibleProjects) > 0 {
-		return query.Where("(owner_type = 2 AND project_id IN ?)", params.VisibleProjects)
-	}
-	// If no visible projects, return nil to signal 0 count
-	return nil
-}
-
-// combineConditionsWithOr combines multiple conditions with OR operator
-func (r *DatasetRepository) combineConditionsWithOr(
-	query *gorm.DB,
-	conditions []string,
-	values []interface{},
-) *gorm.DB {
-	whereClause := "(" + conditions[0]
-	for i := 1; i < len(conditions); i++ {
-		whereClause += " OR " + conditions[i]
-	}
-	whereClause += ")"
-	return query.Where(whereClause, values...)
+	return r.applySharedScopeFilter(query, filter)
 }
 
 // CountPersonalByScopeWithParams 按参数范围统计个人数据集
@@ -355,6 +270,11 @@ func (r *DatasetRepository) CountPersonalByScopeWithParams(
 
 	// Filter for personal datasets (owner_type = 1 and owner_id = current user)
 	query = query.Where("owner_type = ? AND owner_id = ?", 1, params.OwnerID)
+
+	//  没有可见项目，直接返回0
+	if len(params.VisibleProjects) == 0 {
+		return 0, nil
+	}
 
 	if len(params.VisibleProjects) > 0 {
 		query = query.Where("project_id IN ?", params.VisibleProjects)
@@ -508,6 +428,9 @@ func (r *DatasetRepository) applyOrganizationScopeFilter(query *gorm.DB, params 
 		}
 		whereClause += ")"
 		query = query.Where(whereClause, values...)
+	} else {
+		// If no visible orgs and projects, add a condition that will return empty result
+		query = query.Where("1 = 0") // This will ensure no results
 	}
 
 	return query
@@ -579,6 +502,11 @@ func (r *DatasetRepository) ListPersonalByScopeWithParams(
 
 	if len(params.VisibilityFilter.Projects) > 0 {
 		query = query.Where("project_id IN ?", params.VisibilityFilter.Projects)
+	}
+
+	if len(params.VisibilityFilter.Projects) == 0 {
+		// If no visible projects, return empty result
+		return []*api.Dataset{}, 0, nil
 	}
 
 	// Count personal datasets
