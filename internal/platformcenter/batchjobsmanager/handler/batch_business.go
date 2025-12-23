@@ -588,6 +588,7 @@ func buildEntityFromRequest(req *pb.CreateBatchJobRequest, jobID types.UUID) *en
 			InputDataType: req.GetInputDataType(),
 			SystemPrompt:  req.GetSystemPrompt(),
 			UserPrompt:    req.GetUserPrompt(),
+			ExtraParams:   req.GetRuntimeConfig().GetExtraParams().AsMap(),
 		}
 	}
 
