@@ -594,27 +594,31 @@ func getStorageKeptPermissionCheck(
 	queryType string,
 ) (orgUnitIDs []types.UUID, err error) {
 	var permissionID apicommon.PlatformPermission
-	checkPermissionOnType := ""
+	var checkPermissionOnType []string
 	switch queryType {
 	case types.MemberStr:
 		permissionID = apicommon.PermissionManageMember
+		checkPermissionOnType = []string{types.OrganizationLevel, types.ProjectLevel}
 	case types.ProjectLevel:
 		permissionID = apicommon.PermissionDeleteProject
-		checkPermissionOnType = types.OrganizationLevel
+		checkPermissionOnType = []string{types.OrganizationLevel}
 	}
 
-	orgUnitIDs, err = getOrgUnitIDsWithPermission(
-		db,
-		userID,
-		apicommon.PermissionIDMap[permissionID],
-		checkPermissionOnType,
-		true)
-	if err != nil {
-		logMsg := fmt.Sprintf(
-			"unable to get %s list with userID %d and permission %v: %s",
-			queryType, userID, permissionID.String(), err)
-		logger.Errorf(logMsg)
-		return nil, errorrpc.NewRPCError(codes.PermissionDenied, logMsg)
+	for _, orgUnitType := range checkPermissionOnType {
+		orgUnitIDWithPermission, err := getOrgUnitIDsWithPermission(
+			db,
+			userID,
+			apicommon.PermissionIDMap[permissionID],
+			orgUnitType,
+			true)
+		if err != nil {
+			logMsg := fmt.Sprintf(
+				"unable to get %s list with userID %d and permission %v: %s",
+				queryType, userID, permissionID.String(), err)
+			logger.Errorf(logMsg)
+			return nil, errorrpc.NewRPCError(codes.PermissionDenied, logMsg)
+		}
+		orgUnitIDs = append(orgUnitIDs, orgUnitIDWithPermission...)
 	}
 
 	return orgUnitIDs, nil
