@@ -10571,3 +10571,227 @@ WHERE id = '{shared_revision_id}';
             import traceback
             traceback.print_exc()
             raise
+
+    @pytest.mark.smoke
+    def test_accept_revision(self, ctx):
+        """测试 AcceptRevision 接口：
+        1. 创建 IMPORTED 状态的模型和版本
+        2. 使用 service token 调用 AcceptRevision API
+        3. 验证版本状态变为 AVAILABLE
+        4. 验证配额被扣减（通过检查响应中的 quota_size）
+        """
+        import os
+        import time
+        import uuid
+        
+        try:
+            print("=" * 80)
+            print("Starting AcceptRevision test...")
+            print("=" * 80)
+            
+            # 步骤1: 获取 service token
+            print("\n=== Step 1: Get Service Token ===")
+            platformctl = ctx.platformctl("PlatformctlTool")
+            current_dir = os.getcwd()
+            tmp_file = os.path.join(current_dir, "platformctl.stdout")
+            platformctl.set_stdout(tmp_file)
+            platformctl.start()
+            
+            # 等待 platformctl 输出 service token
+            start_time = time.time()
+            api_key = None
+            while time.time() - start_time < 30:
+                if os.path.exists(tmp_file):
+                    file_size = os.path.getsize(tmp_file)
+                    if file_size > 0:
+                        with open(tmp_file, 'r', encoding='utf-8') as f:
+                            content = f.read()
+                        if "APIKey:" in content:
+                            key_part = content.split("APIKey:")[1]
+                            api_key = key_part.split('\n', 1)[0].strip()
+                            if len(api_key) > 0:
+                                print(f"✓ Service token obtained: {api_key[:20]}...")
+                                break
+                time.sleep(0.5)
+            else:
+                raise Exception("Failed to get service token from platformctl")
+            
+            os.remove(tmp_file)
+            
+            # 步骤2: 启动服务
+            print("\n=== Step 2: Start Services ===")
+            # 设置 SERVICE_TOKEN 环境变量给 PlatformCenter
+            platformcenter = ctx.grpc_server("PlatformCenter")
+            new_env_vars = {
+                'SERVICE_TOKEN': api_key
+            }
+            platformcenter.update_env(new_env_vars)
+            platformcenter.start(timeout=60)
+            time.sleep(2)  # 等待服务完全启动
+            
+            # 启动 QuotaManagerServer，AcceptRevision 需要连接配额服务扣减配额
+            quotamanager = ctx.grpc_server("QuotaManagerServer")
+            quotamanager_env_vars = {
+                'SERVICE_TOKEN': api_key
+            }
+            quotamanager.update_env(quotamanager_env_vars)
+            quotamanager.start(timeout=60)
+            time.sleep(2)  # 等待配额服务完全启动，确保 gRPC 连接可用
+            
+            print("✓ PlatformCenter and QuotaManagerServer started")
+            
+            # 步骤3: 准备测试数据
+            print("\n=== Step 3: Prepare Test Data ===")
+            db = ctx.pgsql_database("PlatformPgsqlDB")
+            
+            # 准备基础数据
+            project_id = "1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
+            org_id = "f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
+            creator_id = 9  # testuser-7
+            cluster_id = "00000000-0000-0000-0000-000000000001"
+            
+            model_id = str(uuid.uuid4())
+            revision_id = str(uuid.uuid4())
+            total_size = 10 * 1024 * 1024  # 10MB，用于配额扣减测试
+            
+            # 插入模型 (IMPORTED state = 4)
+            db.execute(
+                f"""
+                INSERT INTO models (id, name, type, usage, language, creator_id, owner_id, owner_type, state, created_at, updated_at, extra_info, frameworks, tags, cluster_id, readme, project_id, organization_id)
+                VALUES ('{model_id}', 'test-model-accept-revision', 'LLM', 'CHAT', 'EN', {creator_id}, {creator_id}, 1, 'IMPORTED', NOW(), NOW(), '{{}}', '[]', '[]', '{cluster_id}', '# Test Model', '{project_id}', '{org_id}')
+            """,
+                fetch=False,
+            )
+            print(f"✓ Created model: {model_id}")
+            
+            # 插入版本 (IMPORTED state = 4)
+            # 注意：total_size 是必填字段，AcceptRevision 需要基于实际大小扣减配额
+            db.execute(
+                f"""
+                INSERT INTO model_revisions (id, model_id, name, state, import_method, created_at, updated_at, extra_info, files, readme, total_size)
+                VALUES ('{revision_id}', '{model_id}', 'v1.0', 'IMPORTED', 'MANUAL_UPLOAD', NOW(), NOW(), '{{}}', '{{}}', '# Test Revision', {total_size})
+            """,
+                fetch=False,
+            )
+            print(f"✓ Created revision: {revision_id} (total_size: {total_size} bytes)")
+            
+            # 步骤4: 通过 gRPC 调用 AcceptRevision API
+            print("\n=== Step 4: Call AcceptRevision API (gRPC) ===")
+            grpc_client = platformcenter.client(endpoint="grpc", service="ModelService")
+            import aipilot.v2.platformcenter.modelrepo.messages_pb2 as modelrepo_pb2
+            import aipilot.v2.common.header_pb2 as header_pb2
+            
+            grpc_header = header_pb2.Header(
+                user=header_pb2.User(
+                    id=2,  # service-user
+                    username="service-user",
+                    is_service_user=True,
+                ),
+                token=f"APIKey {api_key}",
+                context=header_pb2.Context(
+                    organization_id=org_id,
+                    project_id=project_id,
+                    in_management_mode=True,
+                ),
+                trace=header_pb2.Trace(id=str(uuid.uuid4())),
+            )
+            
+            accept_req = modelrepo_pb2.AcceptRevisionRequest(
+                header=grpc_header,
+                revision_id=revision_id,
+            )
+            
+            response_body = grpc_client.AcceptRevision(accept_req)
+            
+            # 验证响应
+            assert response_body is not None, "AcceptRevision response should not be None"
+            assert hasattr(response_body, 'revision_id'), "Response should contain revision_id"
+            assert hasattr(response_body, 'model_id'), "Response should contain model_id"
+            assert hasattr(response_body, 'old_state'), "Response should contain old_state"
+            assert hasattr(response_body, 'new_state'), "Response should contain new_state"
+            assert hasattr(response_body, 'quota_size'), "Response should contain quota_size"
+            
+            assert response_body.revision_id == revision_id, f"Revision ID mismatch: expected {revision_id}, got {response_body.revision_id}"
+            assert response_body.model_id == model_id, f"Model ID mismatch: expected {model_id}, got {response_body.model_id}"
+            # 状态值应该是 "IMPORTED" 和 "AVAILABLE"
+            assert response_body.old_state == "IMPORTED", f"Old state should be IMPORTED, got {response_body.old_state}"
+            assert response_body.new_state == "AVAILABLE", f"New state should be AVAILABLE, got {response_body.new_state}"
+            quota_size_val = int(response_body.quota_size)
+            assert quota_size_val == total_size, f"Quota size mismatch: expected {total_size}, got {response_body.quota_size}"
+            
+            print(f"✓ AcceptRevision gRPC call successful")
+            print(f"  - Revision ID: {response_body.revision_id}")
+            print(f"  - Model ID: {response_body.model_id}")
+            print(f"  - Old State: {response_body.old_state}")
+            print(f"  - New State: {response_body.new_state}")
+            print(f"  - Quota Size: {quota_size_val} bytes ({quota_size_val / (1024*1024):.2f} MB)")
+            
+            # 步骤5: 验证版本状态已更新（REST 方式）
+            print("\n=== Step 5: Verify Revision State (REST) ===")
+            client = platformcenter.client(endpoint="restful")
+            basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
+            request_header = header.get_request_header(
+                organization=org_id,
+                project=project_id,
+            )
+            query_headers = {**basic_auth_header, **request_header}
+
+            status, _, revision_detail = client.get(
+                f"/api/v2/models/{model_id}/revisions/{revision_id}",
+                headers=query_headers,
+            )
+
+            assert status == 200, f"Failed to get revision detail: status {status}"
+            assert hasattr(revision_detail, "revision"), "Response should contain revision"
+            assert revision_detail.revision.state == "REVISION_AVAILABLE", (
+                f"Revision state should be REVISION_AVAILABLE, got {revision_detail.revision.state}"
+            )
+
+            print(f"✓ Revision state verified (REST): {revision_detail.revision.state}")
+            
+            # 步骤6: 测试配额不足的场景（可选）
+            print("\n=== Step 6: Test Insufficient Quota Scenario (Optional) ===")
+            # 创建一个超大版本的模型用于测试配额不足
+            model_id_2 = str(uuid.uuid4())
+            revision_id_2 = str(uuid.uuid4())
+            huge_size = 1024 * 1024 * 1024 * 1024  # 1TB，应该超过配额限制
+            
+            # 插入模型
+            db.execute(
+                f"""
+                INSERT INTO models (id, name, type, usage, language, creator_id, owner_id, owner_type, state, created_at, updated_at, extra_info, frameworks, tags, cluster_id, readme, project_id, organization_id)
+                VALUES ('{model_id_2}', 'test-model-insufficient-quota', 'LLM', 'CHAT', 'EN', {creator_id}, {creator_id}, 1, 'IMPORTED', NOW(), NOW(), '{{}}', '[]', '[]', '{cluster_id}', '# Test Model', '{project_id}', '{org_id}')
+            """,
+                fetch=False,
+            )
+            
+            # 插入版本
+            db.execute(
+                f"""
+                INSERT INTO model_revisions (id, model_id, name, state, import_method, created_at, updated_at, extra_info, files, readme, total_size)
+                VALUES ('{revision_id_2}', '{model_id_2}', 'v1.0', 'IMPORTED', 'MANUAL_UPLOAD', NOW(), NOW(), '{{}}', '{{}}', '# Test Revision', {huge_size})
+            """,
+                fetch=False,
+            )
+            
+            # 尝试调用 AcceptRevision，应该因为配额不足而失败
+            try:
+                grpc_client.AcceptRevision(
+                    modelrepo_pb2.AcceptRevisionRequest(
+                        header=grpc_header,
+                        revision_id=revision_id_2,
+                    )
+                )
+                print("⚠️  Insufficient quota scenario unexpectedly succeeded (check quota setup)")
+            except Exception as e:
+                print(f"✓ Insufficient quota scenario handled correctly: {e}")
+            
+            print("\n" + "=" * 80)
+            print("AcceptRevision Test Completed Successfully")
+            print("=" * 80)
+            
+        except Exception as e:
+            print(f"Error in test_accept_revision: {e}")
+            import traceback
+            traceback.print_exc()
+            raise

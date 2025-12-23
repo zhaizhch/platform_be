@@ -357,3 +357,18 @@ message CheckModelAccessPermissionResponse {
   optional int64 user_id = 5 [(validate.rules).int64.gt = 0]; // 用户ID（如果有）
   optional DenialReason denial_reason = 6; // 拒绝原因（仅在 has_permission=false 时返回）
 }
+
+// 验收模型版本请求（imported -> available）
+message AcceptRevisionRequest {
+  aipilot.v2.common.Header header = 1 [(validate.rules).message.required = true];
+  string revision_id = 2 [(validate.rules).string = {uuid: true}];
+}
+
+// 验收模型版本响应
+message AcceptRevisionResponse {
+  string revision_id = 1;
+  string model_id = 2;
+  string old_state = 3;
+  string new_state = 4;
+  int64 quota_size = 5;
+}

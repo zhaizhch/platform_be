@@ -4240,6 +4240,293 @@ func (b *modelRevisionBusiness) deductQuotaForRevision(
 	return nil
 }
 
+// AcceptRevision 验收通过 imported -> available，并基于实际大小扣减配额
+// 流程：
+// 1) 事务外查询 revision/model，获取配额拥有者信息与实际大小
+// 2) 事务外扣减配额（基于实际大小），失败直接返回
+// 3) 事务内校验状态与原子更新 revision 状态，并聚合更新 model 状态
+// 注：配额扣减是对预估值的修正，不在事务失败时回滚配额
+//
+//nolint:gocyclo,funlen // 逻辑清晰：按步骤分解，避免复杂嵌套
+func (b *modelRevisionBusiness) AcceptRevision(
+	ctx context.Context,
+	req *api.AcceptRevisionRequest,
+) (*api.AcceptRevisionResponse, error) {
+	logger := trace.GetLogger(ctx)
+
+	if req == nil {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "request cannot be nil")
+	}
+	revisionUUID, parseErr := types.ParseUUID(req.RevisionID)
+	if parseErr != nil {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid revision_id: %v", parseErr)
+	}
+	if b.quotaClient == nil {
+		return nil, errors.NewRPCErrorf(codes.ConnectError, "quota client is not initialized")
+	}
+
+	targetState := types.RevisionStateAvailable
+	logger.Infof("AcceptRevision: revisionID=%s, targetState=%s", revisionUUID.String(), targetState)
+
+	// ========== 事务外：查询基础信息 ==========
+	revisionEntity, err := b.revisionRepo.GetModelRevisionByID(ctx, b.db, &revisionUUID)
+	if err != nil {
+		if errors.IsError(err, codes.ModelRepoRevisionNotFound) || stderrors.Is(err, domain.ErrEntityNotFound) {
+			return nil, errors.NewRPCErrorf(
+				codes.ModelRepoRevisionNotFound,
+				"revision not found: %s",
+				revisionUUID.String(),
+			)
+		}
+		return nil, errors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "failed to get revision: %v", err)
+	}
+	if revisionEntity == nil {
+		return nil, errors.NewRPCErrorf(
+			codes.ModelRepoRevisionNotFound,
+			"revision not found: %s (entity is nil)",
+			revisionUUID.String(),
+		)
+	}
+
+	oldState := types.RevisionState(revisionEntity.State)
+	if !domain.ValidateRevisionState(oldState) {
+		return nil, errors.NewRPCErrorf(codes.ModelRepoRevisionStateInvalid,
+			"revision has invalid current state: %s (revisionID=%s)", oldState, revisionUUID.String())
+	}
+	if oldState == types.RevisionStateAvailable {
+		return nil, errors.NewRPCErrorf(
+			codes.ModelRepoRevisionStateInvalid,
+			"revision state is already AVAILABLE, this interface should not be called: revisionID=%s",
+			revisionUUID.String(),
+		)
+	}
+	if oldState != types.RevisionStateImported {
+		return nil, errors.NewRPCErrorf(codes.ModelRepoRevisionStateInvalid,
+			"revision state must be IMPORTED to transition to AVAILABLE, current state: %s (revisionID=%s)",
+			oldState, revisionUUID.String())
+	}
+	if err := domain.ValidateRevisionStateTransition(oldState, targetState); err != nil {
+		allowedTransitions, getAllowedErr := domain.GetDefaultStateMachine().GetAllowedTransitions(oldState)
+		if getAllowedErr == nil && len(allowedTransitions) > 0 {
+			allowedStatesStr := make([]string, len(allowedTransitions))
+			for i, state := range allowedTransitions {
+				allowedStatesStr[i] = string(state)
+			}
+			return nil, errors.NewRPCErrorf(
+				codes.ModelRepoRevisionStateInvalid,
+				"invalid state transition from %s to %s: %v (allowed transitions from %s: %v)",
+				oldState, targetState, err, oldState, allowedStatesStr)
+		}
+		return nil, errors.NewRPCErrorf(
+			codes.ModelRepoRevisionStateInvalid,
+			"invalid state transition from %s to %s: %v",
+			oldState, targetState, err)
+	}
+
+	modelEntity, err := b.modelRepo.GetModelByID(ctx, b.db, &revisionEntity.ModelID)
+	if err != nil {
+		if stderrors.Is(err, domain.ErrEntityNotFound) {
+			return nil, errors.NewRPCErrorf(
+				codes.ModelRepoModelNotFound,
+				"model not found: %s",
+				revisionEntity.ModelID.String(),
+			)
+		}
+		return nil, errors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "failed to get model: %v", err)
+	}
+	if modelEntity == nil {
+		return nil, errors.NewRPCErrorf(
+			codes.ModelRepoModelNotFound,
+			"model not found: %s (entity is nil)",
+			revisionEntity.ModelID.String(),
+		)
+	}
+
+	quotaSize := revisionEntity.TotalSize
+	if quotaSize <= 0 {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments,
+			"revision total_size must be greater than 0, got: %d (revisionID=%s)", quotaSize, revisionUUID.String())
+	}
+
+	ownerType, ownerID, projectID, err := getQuotaOwnerInfoFromModelEntity(modelEntity)
+	if err != nil {
+		return nil, errors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "failed to get quota owner info: %v", err)
+	}
+
+	logger.Infof(
+		"Preparing to deduct quota: revisionID=%s, modelID=%s, size=%d bytes (%.2f MB), ownerType=%v, ownerID=%s, projectID=%s",
+		revisionUUID.String(),
+		revisionEntity.ModelID.String(),
+		quotaSize,
+		float64(quotaSize)/(1024*1024),
+		ownerType,
+		ownerID,
+		projectID,
+	)
+
+	// ========== 事务外：扣减配额 ==========
+	success, err := b.quotaClient.DeductStorageQuota(
+		ctx,
+		ownerType,
+		ownerID,
+		projectID,
+		"model",
+		revisionUUID,
+		quotaSize,
+		false,
+	)
+	if err != nil {
+		if errors.IsRPCError(err) {
+			return nil, err
+		}
+		return nil, errors.NewRPCErrorf(codes.ConnectError, "failed to deduct storage quota: %v", err)
+	}
+	if !success {
+		return nil, errors.NewRPCErrorf(
+			codes.QuotaNotEnough,
+			"insufficient storage quota for revision %s, required: %d bytes (%.2f MB)",
+			revisionUUID.String(), quotaSize, float64(quotaSize)/(1024*1024))
+	}
+	logger.Infof("Successfully deducted storage quota: revisionID=%s, size=%d bytes (%.2f MB)",
+		revisionUUID.String(), quotaSize, float64(quotaSize)/(1024*1024))
+
+	// ========== 事务内：原子状态更新 + 聚合 ==========
+	var resp *api.AcceptRevisionResponse
+	txErr := b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		txRevisionRepo := repo.NewModelRevisionRepo(tx)
+		txModelRepo := repo.NewModelRepo(tx)
+		txBiz := NewModelRevisionBusiness(
+			txRevisionRepo,
+			txModelRepo,
+			nil,
+			nil,
+			tx,
+			b.workerClient,
+			b.externalClient,
+			b.quotaClient,
+			b.ticketClient,
+			b.jobClient,
+		)
+
+		currentRevisionEntity, err := txRevisionRepo.GetModelRevisionByIDForShare(ctx, tx, &revisionUUID)
+		if err != nil {
+			if stderrors.Is(err, domain.ErrEntityNotFound) {
+				return errors.NewRPCErrorf(
+					codes.ModelRepoRevisionNotFound,
+					"revision not found: %s",
+					revisionUUID.String(),
+				)
+			}
+			return errors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "failed to get revision for share: %v", err)
+		}
+		if currentRevisionEntity == nil {
+			return errors.NewRPCErrorf(
+				codes.ModelRepoRevisionNotFound,
+				"revision not found: %s (entity is nil)",
+				revisionUUID.String(),
+			)
+		}
+
+		currentState := types.RevisionState(currentRevisionEntity.State)
+		if currentState != types.RevisionStateImported {
+			if currentState == types.RevisionStateAvailable {
+				return errors.NewRPCErrorf(
+					codes.ModelRepoRevisionStateInvalid,
+					"revision state is already AVAILABLE, this interface should not be called: revisionID=%s",
+					revisionUUID.String(),
+				)
+			}
+			return errors.NewRPCErrorf(
+				codes.ModelRepoRevisionStateInvalid,
+				"revision state has changed from IMPORTED to %s, cannot proceed: revisionID=%s",
+				currentState, revisionUUID.String(),
+			)
+		}
+
+		excludeStates := []types.RevisionState{
+			types.RevisionStateAvailable,
+			types.RevisionStateUnavailable,
+			types.RevisionStateDeleting,
+			types.RevisionStateAllocated,
+			types.RevisionStateImporting,
+			types.RevisionStateCreated,
+		}
+		updated, err := txRevisionRepo.UpdateRevisionStateIfNotIn(ctx, tx, revisionUUID, targetState, excludeStates)
+		if err != nil {
+			return errors.NewRPCErrorf(
+				codes.ModelRepoFailOnDBOperations,
+				"failed to update revision state atomically: %v",
+				err,
+			)
+		}
+		if !updated {
+			recheckEntity, recheckErr := txRevisionRepo.GetModelRevisionByID(ctx, tx, &revisionUUID)
+			if recheckErr != nil {
+				return errors.NewRPCErrorf(
+					codes.ModelRepoFailOnDBOperations,
+					"failed to recheck revision state after atomic update failed: %v",
+					recheckErr,
+				)
+			}
+			if recheckEntity == nil {
+				return errors.NewRPCErrorf(
+					codes.ModelRepoRevisionNotFound,
+					"revision not found after atomic update failed: %s",
+					revisionUUID.String(),
+				)
+			}
+			recheckState := types.RevisionState(recheckEntity.State)
+			if recheckState == types.RevisionStateAvailable {
+				return errors.NewRPCErrorf(
+					codes.ModelRepoRevisionStateInvalid,
+					"revision state was updated to AVAILABLE by another process: revisionID=%s",
+					revisionUUID.String(),
+				)
+			}
+			return errors.NewRPCErrorf(
+				codes.ModelRepoRevisionStateInvalid,
+				"revision state was changed to %s by another process, cannot proceed: revisionID=%s",
+				recheckState, revisionUUID.String(),
+			)
+		}
+
+		updatedEntity, err := txRevisionRepo.GetModelRevisionByID(ctx, tx, &revisionUUID)
+		if err != nil {
+			return errors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "failed to get updated revision: %v", err)
+		}
+		if updatedEntity == nil {
+			return errors.NewRPCErrorf(
+				codes.ModelRepoRevisionNotFound,
+				"updated revision not found: %s",
+				revisionUUID.String(),
+			)
+		}
+
+		if err := txBiz.UpdateModelStateBasedOnRevisions(ctx, tx, updatedEntity.ModelID); err != nil {
+			return err
+		}
+
+		resp = &api.AcceptRevisionResponse{
+			RevisionID: revisionUUID.String(),
+			ModelID:    updatedEntity.ModelID.String(),
+			OldState:   string(oldState),
+			NewState:   string(targetState),
+			QuotaSize:  quotaSize,
+		}
+		return nil
+	})
+
+	if txErr != nil {
+		logger.Errorf(
+			"Failed to accept revision in transaction: revisionID=%s, error=%v (quota already deducted based on actual size, no need to release)",
+			revisionUUID.String(),
+			txErr,
+		)
+		return nil, txErr
+	}
+	return resp, nil
+}
+
 // ReleaseQuotaForRevision 为版本释放存储配额（公开方法，供 failover 使用）
 // 这是一个辅助函数，用于简化配额释放的重复逻辑
 //

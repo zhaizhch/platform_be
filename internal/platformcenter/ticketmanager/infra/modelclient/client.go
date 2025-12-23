@@ -114,3 +114,35 @@ func RemanualUpload(
 
 	return response, nil
 }
+
+// AcceptRevision calls the AcceptRevision method on the model repo service (imported -> available)
+// This function accepts a model revision and deducts quota
+// Parameters:
+//   - ctx: context for the operation
+//   - h: header containing user and request context information
+//   - revisionID: the ID of the revision
+//   - modelClient: the model service client
+//
+// Returns:
+//   - *pb.AcceptRevisionResponse: the response from the service
+//   - error: any error that occurred during the call
+func AcceptRevision(
+	ctx context.Context,
+	h *pbcommon.Header,
+	revisionID types.UUID,
+	modelClient pb.ModelServiceClient,
+) (*pb.AcceptRevisionResponse, error) {
+	// Prepare the request
+	request := &pb.AcceptRevisionRequest{
+		Header:     h,
+		RevisionId: revisionID.String(),
+	}
+
+	// Call the AcceptRevision RPC method
+	response, err := modelClient.AcceptRevision(ctx, request)
+	if err != nil {
+		return nil, err
+	}
+
+	return response, nil
+}
