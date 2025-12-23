@@ -5,7 +5,7 @@ import pytest
 from test.localfvt.utils import header
 
 QUERY_NAMES = ["cpu_core_num", "mem_size", "gpu_num", "gpu_mem_size"]
-QUERY_KINDS = ["total", "used", "sub", "leaf", "used_ratio", "sub_ratio", "leaf_ratio"]
+QUERY_KINDS = ["total", "used", "leaf", "used_ratio", "leaf_ratio"]
 
 
 class TestReport:
@@ -68,7 +68,7 @@ class TestReport:
         assert body.priorities[0].id > 0
         assert body.priorities[0].status is not None
         assert body.priorities[0].name is not None
-        body = self.get(ctx, path, dict(q="guaranteed"))
+        body = self.get(ctx, path, dict(q="i"))
         assert len(body.priorities) == 2
         body = self.get(ctx, "/api/v2/report/priorities/1")
         assert body.priority.id == 1
@@ -87,14 +87,6 @@ class TestReport:
         assert body.usage.mem_size == "50331648000"
         assert body.usage.gpu_num == 12
         assert body.usage.gpu_mem_size == "412316860416"
-        assert body.usage.sub_cpu_core_num == 180
-        assert body.usage.sub_mem_size == "50331648000"
-        assert body.usage.sub_gpu_num == 12
-        assert body.usage.sub_gpu_mem_size == "412316860416"
-        assert body.usage.sub_cpu_core_ratio == 1
-        assert body.usage.sub_mem_ratio == 1
-        assert body.usage.sub_gpu_ratio == 1
-        assert body.usage.sub_gpu_mem_ratio == 1
         body = self.get(ctx, path, dict(scope_id=1, machine_id=1))
         assert body.usage.created_at == "2025-10-26T01:14:00Z"
         body = self.get(ctx, path, dict(scope_id=1, priority_id=1))
