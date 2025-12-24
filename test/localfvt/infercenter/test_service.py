@@ -429,6 +429,18 @@ class TestServiceManager:
         assert int(res_body.stats.share) >= 2, f"组织级共享服务数应该至少为2"
         print(f"✅ 组织级统计: 总数={res_body.stats.total}, 共享={res_body.stats.share}")
 
+        # 空组织统计
+        empty_org_headers = get_request_header(organization="e0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c7")
+        empty_org_headers.update(platform_auth_headers["testuser-5"])
+        status, _, res_body = client.get(
+            "/api/v2/inferenceservices/report_by_scope?scope_type=3", headers=empty_org_headers
+        )
+        assert status == 200, f"统计推理服务列表失败, 响应: {res_body}"
+        print(f"推理服务组织统计数据: {res_body}")
+        assert int(res_body.stats.total) == 0, f"组织级服务总数应该为0"
+        assert int(res_body.stats.share) == 0, f"组织级共享服务数应该为0"
+        print(f"✅ 组织级统计: 总数={res_body.stats.total}, 共享={res_body.stats.share}")
+
         # 测试10: 使用过滤条件查询
         status, _, res_body = client.get(
             "/api/v2/inferenceservices?name=srv&state=3&health_status=1", headers=headers
