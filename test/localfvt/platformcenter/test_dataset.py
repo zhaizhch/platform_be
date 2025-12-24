@@ -3602,59 +3602,13 @@ class TestDatasetManager:
         print("组织级别过滤和统计测试通过")
 
         """测试空组织（无项目）下的数据集列表和统计"""
-        # 1. 准备 Admin Header 用于创建组织
-        header_admin_global = platform_auth_headers["admin"]
-        header_admin = header.get_request_header(in_management_mode=True)
-        header_admin.update(header_admin_global)
-        
-        # 2. 创建新组织
-        random_suffix = str(uuid.uuid4())[:8]
-        org_name = f"EmptyOrg-{random_suffix}"
-        create_org_body = {
-            "name": org_name,
-            "owner_id": 1, # Admin as owner
-            "description": "Empty organization for testing",
-            "computing_quota_item_list": [
-                {
-                    "resource_spec":{
-                        "machine_model":"A100-1",
-                        "accelerator_count":1,
-                        "cpu_cores":4,
-                        "host_mem_mib": 2000
-                    },
-                    "priority": "guaranteed"
-                }
-            ],
-            "storage_quota":{
-                "development_quota":{
-                    "total_quota": 20,
-                    "share_quota": 5
-                },
-                "asset_quota":{
-                    "total_quota": 10,
-                    "share_quota": 2
-                }
-            }
-        }
-        
-        status, _, res_body = client.post("/api/v2/org-units/organizations", body=create_org_body, headers=header_admin)
-        assert status == 200
-        org_id = res_body.id
-        print(f"创建空组织成功，组织ID: {org_id}")
-
-        # 3. 将已有的用户 testuser-7 (ID=9) 添加到组织，角色为普通成员 (role_id=4)
-        user_id = 9 # testuser-7
-        status, res_body = add_member_in_orgunit(
-            ctx, header_admin, "organization", org_id, user_id, [4], 0, 0
-        )
-        assert status == 200
-        print(f"添加用户 testuser-7 到组织成功")
+        empty_org_id = "e0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c7"
 
         # 4. 构造 testuser-7 的请求头，使用新的 Organization-ID
         user_headers = {
             **platform_auth_headers["testuser-7"],
             "Content-Type": "application/json",
-            "Organization-ID": org_id,
+            "Organization-ID": empty_org_id,
         }
         
         # 5. 获取个人数据集列表 (Tab Type 2)

@@ -216,7 +216,9 @@ INSERT INTO user_peer_relations (id, user_id, peer_type, peer_id, status) VALUES
 ('723e4567-e89b-12d3-a456-426614174006', 11, 'organization', 'f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6', 'active'),
 ('823e4567-e89b-12d3-a456-426614174007', 12, 'organization', 'f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6', 'active'),
 -- 空组织的成员 testuser-5
-('a23e4567-e89b-12d3-a456-426614174010', 7, 'organization', 'e0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c7', 'active')
+('a23e4567-e89b-12d3-a456-426614174010', 7, 'organization', 'e0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c7', 'active'),
+-- 空组织的成员 testuser-7
+('6a0394b0-c758-4c93-9c93-143af6917a01', 9, 'organization', 'e0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c7', 'active')
 ON CONFLICT (id) DO NOTHING;
 
 -- 项目关系
@@ -359,5 +361,8 @@ INSERT INTO user_relation_roles (id, user_peer_relation_id, role_id) VALUES
 ('c23e4567-e89b-12d3-a456-426614174099', 'c23e4567-e89b-12d3-a456-426614174099', 6),
 
 -- 空组织的owner (testuser-5) -> OrganizationAdmin (3)
-('d23e4567-e89b-12d3-a456-426614175032', 'a23e4567-e89b-12d3-a456-426614174010', 3)
+('d23e4567-e89b-12d3-a456-426614175032', 'a23e4567-e89b-12d3-a456-426614174010', 3),
+-- 空组织的owner (testuser-7) -> OrganizationAdmin (3)
+('0bd96bd5-d72a-40f1-a6ea-854a5956a98b', '6a0394b0-c758-4c93-9c93-143af6917a01', 3)
+
 ON CONFLICT (id) DO NOTHING;
