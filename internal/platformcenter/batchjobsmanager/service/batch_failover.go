@@ -53,8 +53,8 @@ func (b *batchJobLister) NewQueryParams() interface{} {
 			int(types.Scheduling), // 4
 			int(types.Running),    // 5
 			int(types.Canceling),  // 6
-
 		},
+		IsAdmin: true,
 	}
 }
 
