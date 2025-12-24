@@ -650,9 +650,10 @@ func (b *FailoverBusiness) retryDownloadRevision(
 		return fmt.Errorf("header is required for download revision operation")
 	}
 
+	serviceHeader := createServiceHeaderForWorker(header)
 	if err := b.workerClient.DownloadModel(
 		ctx,
-		header,
+		serviceHeader,
 		&revision.ModelID,
 		&revision.ID,
 		sourceInfo,
@@ -932,9 +933,10 @@ func (b *FailoverBusiness) retrySaveAsRevision(
 		return fmt.Errorf("header is required for save as revision operation")
 	}
 
+	serviceHeader := createServiceHeaderForWorker(header)
 	if err := b.workerClient.CopyModel(
 		ctx,
-		header,
+		serviceHeader,
 		&revision.ModelID,
 		&revision.ID,
 		*revision.SaveAsStoragePath,

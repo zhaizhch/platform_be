@@ -12,6 +12,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/constants"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
@@ -76,6 +77,17 @@ func NewModelRevisionBusiness(
 		ticketClient:   ticketClient,
 		jobClient:      jobClient,
 	}
+}
+
+// createServiceHeaderForWorker 创建用于调用 worker 的 service header
+// 保留原始 header 的 trace 信息以便链路追踪
+func createServiceHeaderForWorker(header *common.Header) *common.Header {
+	serviceHeader := util.CreateServiceHeader()
+	// 保留原始 header 的 trace 信息以便链路追踪
+	if header != nil && header.Trace != nil {
+		serviceHeader.Trace = header.Trace
+	}
+	return serviceHeader
 }
 
 // validateCreateRevisionRequest 验证创建版本请求的基本参数
@@ -268,7 +280,8 @@ func (b *modelRevisionBusiness) createModelRevision(
 
 		// 调用 worker 获取下载模型的大小
 		logger.Infof("Getting download model size: revisionID=%s", revisionEntity.ID.String())
-		modelSize, getSizeErr = b.workerClient.GetDownloadModelSize(ctx, header, sourceInfo)
+		serviceHeader := createServiceHeaderForWorker(header)
+		modelSize, getSizeErr = b.workerClient.GetDownloadModelSize(ctx, serviceHeader, sourceInfo)
 		if getSizeErr != nil {
 			logger.Errorf("Failed to get download model size: revisionID=%s, error=%v",
 				revisionEntity.ID.String(), getSizeErr)
@@ -320,7 +333,8 @@ func (b *modelRevisionBusiness) createModelRevision(
 		// 调用 worker 获取本地模型的大小，只传相对路径（例如：development/xxx）
 		logger.Infof("Getting local model size with relative path: revisionID=%s, relativePath=%s",
 			revisionEntity.ID.String(), relativeSaveAsPath)
-		modelSize, getSizeErr = b.workerClient.GetLocalModelSize(ctx, header, relativeSaveAsPath)
+		serviceHeader := createServiceHeaderForWorker(header)
+		modelSize, getSizeErr = b.workerClient.GetLocalModelSize(ctx, serviceHeader, relativeSaveAsPath)
 		if getSizeErr != nil {
 			logger.Errorf("Failed to get local model size: revisionID=%s, error=%v",
 				revisionEntity.ID.String(), getSizeErr)
@@ -738,9 +752,10 @@ func (b *modelRevisionBusiness) CreateModelRevision(
 				revisionEntity.ID.String(),
 				revisionEntity.SourceID.String(),
 			)
+			serviceHeader := createServiceHeaderForWorker(header)
 			createDirErr := b.workerClient.ManualUploadModel(
 				ctx,
-				header,
+				serviceHeader,
 				&modelUUID,
 				&revisionEntity.ID,
 				revisionEntity.SourceID,
@@ -872,7 +887,8 @@ func (b *modelRevisionBusiness) CreateModelRevision(
 		if workerDirCreated && req.Revision.ImportMethod == types.ImportMethodManualUpload {
 			logger.Infow("Cleaning up worker directories after transaction 3 failure: revisionID=%s",
 				revisionEntity.ID.String())
-			if cleanupErr := b.workerClient.DeleteRevision(ctx, header, &modelUUID, &revisionEntity.ID); cleanupErr != nil {
+			serviceHeader := createServiceHeaderForWorker(header)
+			if cleanupErr := b.workerClient.DeleteRevision(ctx, serviceHeader, &modelUUID, &revisionEntity.ID); cleanupErr != nil {
 				logger.Errorw("Failed to cleanup worker directories after transaction 3 failure",
 					"revision_id", revisionEntity.ID.String(),
 					"model_id", modelUUID.String(),
@@ -2327,7 +2343,9 @@ func (b *modelRevisionBusiness) GetModelRevisionDownloadProgress(
 	}
 
 	// 调用 worker 服务获取下载进度
-	progress, currentSize, totalSize, err := b.workerClient.GetDownloadProgress(ctx, header, &modelUUID, &revisionUUID)
+	serviceHeader := createServiceHeaderForWorker(header)
+	progress, currentSize, totalSize, err := b.workerClient.GetDownloadProgress(
+		ctx, serviceHeader, &modelUUID, &revisionUUID)
 	if err != nil {
 		logger := trace.GetLogger(ctx)
 		logger.Errorf("Failed to get download progress from worker: revisionID=%s, error=%v",
@@ -2490,7 +2508,8 @@ func (b *modelRevisionBusiness) RedownloadRevision(ctx context.Context, req *api
 	txErr := b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// 1. 调用 worker，外部服务调用，不在事务内
 		// 注意：虽然代码在事务内，但 worker 调用是外部服务，实际执行在事务外
-		workerClientErr := b.workerClient.RedownloadModel(ctx, header, &modelUUID, &revisionUUID, sourceInfo)
+		serviceHeader := createServiceHeaderForWorker(header)
+		workerClientErr := b.workerClient.RedownloadModel(ctx, serviceHeader, &modelUUID, &revisionUUID, sourceInfo)
 		if workerClientErr != nil {
 			logger := trace.GetLogger(ctx)
 			logger.Errorf("Failed to call worker for redownload: revisionID=%s, error=%v",
@@ -2745,9 +2764,10 @@ func (b *modelRevisionBusiness) RemanualUpload(
 				revisionUUID.String(),
 				entity.SourceID.String(),
 			)
+			serviceHeader := createServiceHeaderForWorker(header)
 			createDirErr := b.workerClient.ManualUploadModel(
 				ctx,
-				header,
+				serviceHeader,
 				&modelUUID,
 				&revisionUUID,
 				entity.SourceID,
@@ -2874,7 +2894,8 @@ func (b *modelRevisionBusiness) RemanualUpload(
 		if workerDirCreated && entity.SourceID != nil && !entity.SourceID.IsEmpty() {
 			logger.Infof("Cleaning up worker directories after transaction failure: revisionID=%s",
 				revisionUUID.String())
-			if cleanupErr := b.workerClient.DeleteRevision(ctx, header, &modelUUID, &revisionUUID); cleanupErr != nil {
+			serviceHeader := createServiceHeaderForWorker(header)
+			if cleanupErr := b.workerClient.DeleteRevision(ctx, serviceHeader, &modelUUID, &revisionUUID); cleanupErr != nil {
 				logger.Errorw("Failed to cleanup worker directories after transaction failure",
 					"revision_id", revisionUUID.String(),
 					"model_id", modelUUID.String(),
@@ -2945,9 +2966,10 @@ func (b *modelRevisionBusiness) CompleteUpload(
 	}
 
 	// 转发请求到 worker
+	serviceHeader := createServiceHeaderForWorker(header)
 	responseBody, err := b.workerClient.CompleteUpload(
 		ctx,
-		header,
+		serviceHeader,
 		&modelUUID,
 		&revisionUUID,
 		readmeFilename,
@@ -3855,9 +3877,10 @@ func (b *modelRevisionBusiness) callWorkerOrTicketSystem(
 			"source_version":  sourceVersion,
 		}
 
+		serviceHeader := createServiceHeaderForWorker(header)
 		err := b.workerClient.DownloadModel(
 			ctx,
-			header,
+			serviceHeader,
 			&modelID,
 			&revisionID,
 			sourceInfo,
@@ -3980,9 +4003,10 @@ func (b *modelRevisionBusiness) callWorkerOrTicketSystem(
 		}
 
 		// targetPath由worker服务根据revisionID自动计算，无需传入
+		serviceHeader := createServiceHeaderForWorker(header)
 		err := b.workerClient.CopyModel(
 			ctx,
-			header,
+			serviceHeader,
 			&modelID,
 			&revisionID,
 			relativeSaveAsPath,
@@ -4018,9 +4042,10 @@ func (b *modelRevisionBusiness) callWorkerOrTicketSystem(
 		// 调用 worker 的 ShareModel 方法，传入源版本的 SourceID
 		// 注意：worker 接口参数名是 sourceRevisionID，但实际传入的是 sourceID
 		// 这是为了保持接口一致性，worker 内部会使用这个 ID 作为 source ID
+		serviceHeader := createServiceHeaderForWorker(header)
 		err := b.workerClient.ShareModel(
 			ctx,
-			header,
+			serviceHeader,
 			&modelID,
 			&revisionID,
 			&sourceID, // 传入源版本的 SourceID
