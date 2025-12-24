@@ -3,6 +3,7 @@ package handler
 
 import (
 	"context"
+	"encoding/base64"
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/api"
@@ -705,8 +706,9 @@ func (h *TrainHandler) CreateTrainTask(
 		if err != nil {
 			return nil, errors.NewRPCErrorf(codes.TrainExternalServiceError, "failed to get personal storage: %v", err)
 		}
-		trainEntity.TrainResults.StorageTokenInfo.ID = resp.GetAccessKeyId()
-		trainEntity.TrainResults.StorageTokenInfo.TaskAPIKey = resp.GetSecretAccessKey()
+		trainEntity.TrainResults.StorageTokenInfo.ID = base64.StdEncoding.EncodeToString([]byte(resp.GetAccessKeyId()))
+		trainEntity.TrainResults.StorageTokenInfo.TaskAPIKey = base64.StdEncoding.EncodeToString(
+			[]byte(resp.GetSecretAccessKey()))
 		logger.Infof("[train-service] generate storage secret successfully: %v",
 			trainEntity.TrainResults.StorageTokenInfo)
 	}
