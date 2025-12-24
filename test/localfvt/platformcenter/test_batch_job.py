@@ -60,7 +60,8 @@ class TestBatchJobService:
                 '{"id": "dataset2", "name": "model", "rev": "v1"}',
                 '{"id": "test_image_id"}',
                 '{"expert_mode": true, "system_prompt":"what is it", "user_prompt":"what is it", '
-                '"input_data_type":"text", "envs": {"key":"value"}, "queue_id": "' + self.queue_id +'"}',
+                '"input_data_type":"text", "extra_params": {"extra":"value"}, "envs": {"key":"value"}, "queue_id": "' +
+                self.queue_id +'"}',
                 '{"worker": {"computing_resource_spec": {'
                     '"machine_model": "A100-2", '
                     '"accelerator_count": 1, '
@@ -922,7 +923,7 @@ class TestBatchJobService:
                 "envs": {"key": "value"},
                 "queue_id": self.queue_id,
                 "priority": self.priority,
-                "extra_params": {"extra_param": "value"},
+                "extra_params": {"extra_param": "1"},
             },
             "resource_config": {
                 "Worker": {
