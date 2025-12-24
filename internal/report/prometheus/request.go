@@ -75,6 +75,18 @@ func Hostnames() []string {
 	return hostnames
 }
 
+// Alerts from Prometheus.
+func Alerts() (*v1.AlertsResult, error) {
+	if err := newPrometheusAPI(); err != nil {
+		return nil, err
+	}
+	result, err := prometheusAPI.Alerts(context.Background())
+	if err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
 const hostnamesDuration = time.Minute
 
 var hostnamesFetchedAt = time.Now().Add(-hostnamesDuration)
