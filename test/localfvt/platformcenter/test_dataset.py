@@ -795,6 +795,39 @@ class TestDatasetManager:
         assert get_res_body.dataset_item.tags.environment == "test"
         print(f"验证更新后的数据集信息成功: {get_res_body}")
 
+        # 准备更新数据集的请求
+        update_dataset_request = {
+            "dataset_id": dataset_id,
+            "name": "UpdatedTestDataset",
+            "description": "This is an updated test dataset",
+        }
+
+        # 更新数据集
+        update_status, _, update_res_body = client.put(
+            f"/api/v2/datasets/{dataset_id}",
+            body=update_dataset_request,
+            headers=headers,
+        )
+
+        # 验证更新成功
+        assert update_status == 200
+        assert update_res_body.id == dataset_id
+        print(f"更新数据集成功: {update_res_body}")
+
+        # 验证更新后的数据集信息
+        get_status, _, get_res_body = client.get(
+            f"/api/v2/datasets/{dataset_id}", headers=headers
+        )
+
+        # 验证获取成功并且信息已更新
+        assert get_status == 200
+        assert get_res_body.dataset_item.name == "UpdatedTestDataset"
+        assert (
+                get_res_body.dataset_item.description == "This is an updated test dataset"
+        )
+        print(f"验证更新后的数据集信息成功: {get_res_body}")
+        assert hasattr(get_res_body.dataset_item, "tags") == False
+
         # 测试更新不存在的数据集
         invalid_dataset_id = "00000000-0000-0000-0000-000000000001"
         invalid_update_status, _, invalid_update_res_body = client.put(
