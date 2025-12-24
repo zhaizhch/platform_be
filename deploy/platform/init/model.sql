@@ -128,7 +128,7 @@ INSERT INTO models (
 -- MLLM Models
 (
     '550e8400-e29b-41d4-a716-446655440007'::UUID,        -- id
-    'SenseVoiceSmall',                                   -- name
+    'Whisper Large V3',                                  -- name
     'MLLM',                                              -- type
     'CHAT',                                              -- usage
     'CN_EN',                                             -- language
@@ -143,16 +143,16 @@ INSERT INTO models (
     4,                                                   -- owner_type (PLATFORM)
     
     '["pytorch", "transformers"]'::JSONB,                -- frameworks
-    '多语言语音理解模型，适用于语音识别和语音理解任务',          -- description
-    E'# SenseVoiceSmall\n\nSenseVoiceSmall is a multilingual speech understanding model developed for speech recognition and speech understanding tasks.\n\n## Key Features\n\n- **Multilingual Support**: Supports multiple languages including Chinese and English\n- **Speech Recognition**: High-quality automatic speech recognition (ASR)\n- **Speech Understanding**: Advanced understanding of spoken language\n- **Lightweight**: Small model size for efficient deployment\n\n## Model Specifications\n\n- **Type**: Speech Recognition Model\n- **Languages**: Multilingual (Chinese, English, and more)\n- **Architecture**: Transformer-based\n\n## Use Cases\n\n- Automatic speech recognition (ASR)\n- Speech-to-text conversion\n- Voice command understanding\n- Multilingual speech processing\n\nFor more details, visit: https://www.modelscope.cn/models/iic/SenseVoiceSmall',  -- readme
+    'OpenAI Whisper Large V3多语言语音识别模型，支持高精度语音转文字任务',  -- description
+    E'# Whisper Large V3\n\nWhisper Large V3 is OpenAI\'s state-of-the-art automatic speech recognition (ASR) model. It is a large-scale multilingual model trained on diverse audio data, capable of transcribing speech in multiple languages with high accuracy.\n\n## Key Features\n\n- **Multilingual Support**: Supports transcription in 99+ languages\n- **High Accuracy**: State-of-the-art speech recognition performance\n- **Robust**: Handles various accents, background noise, and technical language\n- **Large Model**: 1550M parameters for superior performance\n- **Open Source**: Available through ModelScope mirror\n\n## Model Specifications\n\n- **Type**: Automatic Speech Recognition (ASR)\n- **Parameters**: 1550M (Large variant)\n- **Languages**: 99+ languages including Chinese, English, and more\n- **Architecture**: Transformer-based encoder-decoder\n- **Audio Format**: Supports various audio formats (WAV, MP3, etc.)\n\n## Use Cases\n\n- Automatic speech recognition (ASR)\n- Speech-to-text conversion\n- Multilingual transcription\n- Real-time voice transcription\n- Audio content indexing and search\n- Accessibility applications\n\n## Performance\n\nWhisper Large V3 demonstrates excellent performance across multiple languages and domains, with particularly strong results on:\n- English transcription\n- Multilingual content\n- Technical and specialized vocabulary\n- Various accents and dialects\n\nFor more details, visit: https://modelscope.cn/models/openai-mirror/whisper-large-v3',  -- readme
     'CREATED',                                           -- state
     
     'MODELSCOPE',                                        -- source_website
-    'iic/SenseVoiceSmall',                               -- source_model_id
+    'openai-mirror/whisper-large-v3',                    -- source_model_id
     
-    '{"model_family": "SenseVoice", "support_thinking": false, "max_context_length": 2000}'::JSONB,  -- specs
+    '{"model_family": "Whisper", "support_thinking": false, "max_context_length": 2000}'::JSONB,  -- specs
     '{
-        "estimate_total_size": "940.02MB",
+        "estimate_total_size": "24.70GB",
         "input_example": [
             {
                 "role": "user",
