@@ -76,6 +76,11 @@ func convertPreprocessJobToProto(jobWithNames *business.PreprocessJobWithNames) 
 	// 设置priority字段到listItem
 	listItem.Priority = priority
 
+	var jobDescription string
+	if job.JobDescription != nil {
+		jobDescription = *job.JobDescription
+	}
+
 	result := &pb.PreprocessJob{
 		PreprocessJobListItem: listItem,
 		QueueId:               job.QueueID.String(), // 使用新的 QueueID 字段
@@ -85,7 +90,7 @@ func convertPreprocessJobToProto(jobWithNames *business.PreprocessJobWithNames) 
 		Format:                job.Format.ToProtobuf(),   // 使用枚举类型转换
 		ComputingQuota:        computingQuota,
 		QueueName:             jobWithNames.QueueName,
-		JobDescription:        *job.JobDescription,
+		JobDescription:        jobDescription,
 	}
 
 	return result, nil
