@@ -154,6 +154,13 @@ class TestImageService:
         assert len(image_ids) > 0
         print(f"✓ Created image found in list: {created_image_id}")
 
+        # Add check for "copying" status filter
+        print("\n=== Image listing with status 'copying' test ===")
+        list_url_copying = "/api/v2/images?status=copying"
+        list_status_copying, _, _ = client.get(list_url_copying, headers=headers)
+        assert list_status_copying == 200
+        print("✓ List images with status 'copying' returned 200 OK")
+
     def _update_image(self, client, headers, created_image_id, get_url):
         print("\n=== Image update test ===")
         patch_url = f"/api/v2/images/{created_image_id}"
