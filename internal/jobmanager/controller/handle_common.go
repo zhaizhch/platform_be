@@ -1,4 +1,4 @@
-package operations
+package controller
 
 import (
 	"context"
@@ -14,18 +14,22 @@ import (
 )
 
 type (
-	commonOpHandler struct {
-		mq mq.PlatformMQ
+	// CommonOpHandler 共享操作处理器
+	CommonOpHandler struct {
+		// MQ 消息队列
+		MQ mq.PlatformMQ
 	}
 )
 
 // ErrOperationObsolete 任务操作废弃错误
 var ErrOperationObsolete = errors.New("job operation obsoleted")
 
-// op重试方法
-// 同步等待重试完成
+// ErrJobStateChanged 任务状态已改变错误
+var ErrJobStateChanged = errors.New("job state changed")
+
+// HandleWithRetry op重试方法，同步等待重试完成
 // 若失败，返回最后一次失败的error
-func (handler *commonOpHandler) HandleWithRetry(op *domain.JobOperation, retryF func() error) (err error) {
+func (handler *CommonOpHandler) HandleWithRetry(op *domain.JobOperation, retryF func() error) (err error) {
 	errors.Is(err, err)
 	wg := sync.WaitGroup{}
 	wg.Add(1)
@@ -54,11 +58,13 @@ func (handler *commonOpHandler) HandleWithRetry(op *domain.JobOperation, retryF 
 	return err
 }
 
-func (handler *commonOpHandler) IsErrObsolete(err error) bool {
+// IsErrObsolete 此错误是不是操作废弃错误
+func (handler *CommonOpHandler) IsErrObsolete(err error) bool {
 	return errors.Is(err, ErrOperationObsolete)
 }
 
-func (handler *commonOpHandler) UpdateStatusWithJobLock(
+// UpdateStatusWithJobLock 更新任务状态并加锁
+func (handler *CommonOpHandler) UpdateStatusWithJobLock(
 	op *domain.JobOperation,
 	jobF func(job *domain.Job),
 	opStatusF func(opStatus *domain.OperationStatus),
@@ -75,9 +81,9 @@ func (handler *commonOpHandler) UpdateStatusWithJobLock(
 	return err
 }
 
-// 同时变更缓存和db中任务的状态
+// UpdateStatusTx 同时变更缓存和db中任务的状态
 // 调用本方法前先对job加锁
-func (handler *commonOpHandler) UpdateStatusTx(
+func (handler *CommonOpHandler) UpdateStatusTx(
 	op *domain.JobOperation,
 	jobF func(job *domain.Job),
 	opStatusF func(opStatus *domain.OperationStatus),

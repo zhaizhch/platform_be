@@ -83,24 +83,24 @@ func (rc *opController) Initialize(opt *framework.ControllerOption) error {
 }
 
 func (rc *opController) initHandlers() {
-	commonOpHandler := commonOpHandler{mq: rc.components.GetMQ()}
+	commonOpHandler := controller.CommonOpHandler{MQ: rc.components.GetMQ()}
 	rc.typedOpHandlers = map[domain.OperationType]OpHandlerInterface{
 		domain.OperationTypeStart: &startOpHandler{commonOpHandler},
 		domain.OperationTypeScale: &scaleOpHandler{commonOpHandler},
 		domain.OperationTypeStop: &stopOpHandler{
-			commonOpHandler: commonOpHandler,
+			CommonOpHandler: commonOpHandler,
 		},
 		domain.OperationTypeStopAndDelete: &stopOpHandler{
 			andDelete:       true,
-			commonOpHandler: commonOpHandler,
+			CommonOpHandler: commonOpHandler,
 		},
 		domain.OperationTypeFail: &completeOpHandler{
 			CompleteOpType:  CompleteOpTypeFail,
-			commonOpHandler: commonOpHandler,
+			CommonOpHandler: commonOpHandler,
 		},
 		domain.OperationTypeSucceed: &completeOpHandler{
 			CompleteOpType:  CompleteOpTypeSucceed,
-			commonOpHandler: commonOpHandler,
+			CommonOpHandler: commonOpHandler,
 		},
 	}
 }
