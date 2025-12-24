@@ -1516,14 +1516,10 @@ func (s *ModelRepoService) AcceptRevision(
 		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "AcceptRevision requires service token")
 	}
 
-	revisionUUID, err := types.ParseUUID(req.RevisionId)
-	if err != nil {
-		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid revision_id: %v", err)
-	}
+	// proto 校验已经保证了 UUID 的合法性，使用 MustParse
+	revisionUUID := types.MustParseUUID(req.RevisionId)
 
-	apiResp, bizErr := s.revisionBusiness.AcceptRevision(ctx, &api.AcceptRevisionRequest{
-		RevisionID: revisionUUID.String(),
-	})
+	apiResp, bizErr := s.revisionBusiness.AcceptRevision(ctx, revisionUUID)
 	if bizErr != nil {
 		if errors.IsRPCError(bizErr) {
 			return nil, bizErr
