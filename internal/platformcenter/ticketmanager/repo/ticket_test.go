@@ -341,7 +341,10 @@ func (suite *TicketRepoSuite) TestUpdateTicketStatus() {
 
 	// Test status update without admin operator
 	newStatus := "PROCESSING"
-	err = suite.repo.UpdateTicketStatus(ctx, suite.DB(), ticket.ID, newStatus, nil)
+	fields := map[string]interface{}{
+		"status": newStatus,
+	}
+	err = suite.repo.UpdateTicketFields(ctx, suite.DB(), ticket.ID, fields)
 	suite.NoError(err)
 
 	// Verify the update
@@ -353,7 +356,11 @@ func (suite *TicketRepoSuite) TestUpdateTicketStatus() {
 	// Test status update with admin operator
 	adminOperatorID := int64(123)
 	newStatus = "TO_BE_ACCEPTED"
-	err = suite.repo.UpdateTicketStatus(ctx, suite.DB(), ticket.ID, newStatus, &adminOperatorID)
+	fields = map[string]interface{}{
+		"status":            newStatus,
+		"admin_operator_id": adminOperatorID,
+	}
+	err = suite.repo.UpdateTicketFields(ctx, suite.DB(), ticket.ID, fields)
 	suite.NoError(err)
 
 	// Verify the update
@@ -362,9 +369,9 @@ func (suite *TicketRepoSuite) TestUpdateTicketStatus() {
 	suite.Equal(newStatus, updatedTicket.Status)
 	suite.Equal(adminOperatorID, updatedTicket.AdminOperatorID)
 
-	// Test update with non-existent ticket ID
+	// Test update with non-existent ticket ID (should not error)
 	nonExistentID := types.NewUUID()
-	err = suite.repo.UpdateTicketStatus(ctx, suite.DB(), nonExistentID, "CLOSE", nil)
+	err = suite.repo.UpdateTicketFields(ctx, suite.DB(), nonExistentID, map[string]interface{}{"status": "CLOSE"})
 	suite.NoError(err)
 
 	// Verify original ticket wasn't affected

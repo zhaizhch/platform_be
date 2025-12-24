@@ -503,4 +503,44 @@ class TestPreprocessManager:
         )
         print(f"创建预处理任务详情结果（无效数据集）: {res_body}")
         assert status == 400
-        
+
+        #创建一个数据集预处理任务时，job_description字段传递测试
+        create_request_desc = {
+            "dataset_id": dataset_id,
+            "version_id": version_id,
+            "computing_quota": {
+                "computing_resource_spec": {
+                    "machine_model": "A100-2",
+                    "accelerator_count": 1,
+                    "cpu_cores": 1, 
+                    "host_mem_mib": 4096,
+                },
+                "replica": 1,
+                "priority": "high",
+            },
+            "queue_id": queue_id,
+            "size_bytes": 8192,
+            "version_name": "newversiondesc11",
+            "job_name": "preprocess_desc",
+            "description": "This is a version description",
+            "job_description": "This is a preprocess job description",
+        }
+        status, _, res_body = client.post(
+            "/api/v2/datasets/preprocessing",
+            headers=headers,
+            body=json.dumps(create_request_desc),
+        )
+        print(f"创建预处理任务详情结果（带描述字段）: {res_body}")
+        assert status == 200
+        job_id_desc = res_body.id
+        # 获取特定预处理任务详情
+        status, _, res_body = client.get(
+            "/api/v2/datasets/preprocessing/{}".format(job_id_desc), headers=headers
+        )
+        print("获取预处理任务详情结果(带描述字段): {}".format(res_body))
+        assert status == 200
+        assert res_body.preprocess_job_list_item.preprocess_id == job_id_desc
+        assert res_body.preprocess_job_list_item.name == "preprocess_desc"
+        assert res_body.preprocess_job_list_item.creator_id == "9"
+        assert res_body.preprocess_job_list_item.estimated_size_bytes == "8192"
+        assert res_body.job_description == "This is a preprocess job description"

@@ -200,6 +200,7 @@ func (pm *preprocessJobManager) prepareK8sJobParams(
 		SizeBytes:         req.SizeBytes,
 		NewVersionID:      newVersionID,
 		JobName:           req.JobName,
+		JobDescription:    req.JobDescription,
 	}
 
 	// Build the creation context
@@ -429,6 +430,7 @@ func (pm *preprocessJobManager) createPreprocessJobInTransaction(
 		QueueID:            queueID,
 		InputSizeBytes:     ptx.InputSizeBytes, // Use the correct inputSizeBytes value
 		Description:        &ptx.Req.Description,
+		JobDescription:     &ptx.Req.JobDescription,
 	}
 
 	createdResult, err := pm.CreatePreprocessJob(ptx.Ctx, preprocessJob)

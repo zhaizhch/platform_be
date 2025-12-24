@@ -181,6 +181,7 @@ func (s *DatasetManagerService) buildPreprocessJobRequest(
 		JobName:        request.JobName,
 		Description:    request.Description,
 		SizeBytes:      request.SizeBytes,
+		JobDescription: request.JobDescription,
 	}
 }
 

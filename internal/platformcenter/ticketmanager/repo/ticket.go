@@ -181,6 +181,23 @@ func (ticketRepo *ticketRepo) GetTicketByID(
 	return &ticket, err
 }
 
+// GetTicketByIDForUpdate retrieves a ticket by id using SELECT ... FOR UPDATE locking.
+// tx must be a transaction DB handle.
+func (ticketRepo *ticketRepo) GetTicketByIDForUpdate(
+	ctx context.Context,
+	tx *gorm.DB,
+	ticketID types.UUID,
+) (*api.Ticket, error) {
+	var ticket api.Ticket
+	// Use locking clause to obtain a row-level lock
+	err := tx.WithContext(ctx).
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("id = ?", ticketID).
+		First(&ticket).
+		Error
+	return &ticket, err
+}
+
 // GetTicketLogs get ticket logs by ticket id ordered by created_at desc
 func (ticketRepo *ticketRepo) GetTicketLogs(
 	ctx context.Context,
@@ -195,29 +212,25 @@ func (ticketRepo *ticketRepo) GetTicketLogs(
 	return logs, nil
 }
 
-// UpdateTicketStatus update ticket status and admin operator
-func (ticketRepo *ticketRepo) UpdateTicketStatus(
+// UpdateTicketFields updates arbitrary fields of a ticket by id.
+// The caller must provide the fields to update in `fields` map.
+func (ticketRepo *ticketRepo) UpdateTicketFields(
 	ctx context.Context,
 	db *gorm.DB,
 	ticketID types.UUID,
-	status string,
-	adminOperatorID *int64,
+	fields map[string]interface{},
 ) error {
-	updateFields := map[string]interface{}{
-		"status":     status,
-		"updated_at": time.Now(),
-	}
-
-	// Update admin operator if provided
-	if adminOperatorID != nil {
-		updateFields["admin_operator_id"] = *adminOperatorID
+	if fields == nil {
+		return nil
 	}
 
 	return db.WithContext(ctx).
 		Model(&api.Ticket{}).
 		Where("id = ?", ticketID).
-		Updates(updateFields).Error
+		Updates(fields).Error
 }
+
+// (already defined above)
 
 // CountTicketsByType counts tickets grouped by type with filters
 func (ticketRepo *ticketRepo) CountTicketsByType(

@@ -240,6 +240,7 @@ type PreprocessJobCreationRequest struct {
 	JobName        string
 	Description    string
 	SizeBytes      int64
+	JobDescription string
 }
 
 // PreprocessK8sJobCreationContext encapsulates all parameters needed for building a preprocess K8s job
