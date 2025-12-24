@@ -906,14 +906,13 @@ func (dm *datasetManager) UpdateDataset(
 		dataset.Description = updateInfo.Description
 	}
 
-	if updateInfo.Tags != nil {
-		// Convert map[string]string to JSON
-		tagsJSON, err := json.Marshal(updateInfo.Tags)
-		if err != nil {
-			return NewErrInternal(fmt.Errorf("failed to marshal tags: %w", err))
-		}
-		dataset.Tags = tagsJSON
+	// update the tags
+	// Convert map[string]string to JSON
+	tagsJSON, err := json.Marshal(updateInfo.Tags)
+	if err != nil {
+		return NewErrInternal(fmt.Errorf("failed to marshal tags: %w", err))
 	}
+	dataset.Tags = tagsJSON
 
 	// Save updated dataset
 	if err := dm.datasetRepo.Update(ctx, dm.db, dataset); err != nil {
