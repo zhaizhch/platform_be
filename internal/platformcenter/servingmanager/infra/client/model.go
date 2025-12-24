@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/common/util"
@@ -125,15 +126,15 @@ func mergeModelSpecsToAttributes(attributes map[string]string, revision *pbcente
 //
 // 参数：
 // - ctx context.Context：上下文，用于传递请求信息和超时控制
-// - units []*pbcenter.ModelUnit：模型单元列表，1-100个
+// - units []*commonapi.ModelUnit：模型单元列表，1-100个
 //
 // 返回值：
-// - map[string]*pbcenter.ModelUnitInfo: 成功查询到的模型单元信息映射，key为ID字符串
+// - map[string]*commonapi.ModelUnitInfo: 成功查询到的模型单元信息映射，key为ID字符串
 // - error: 查询成功返回nil；如果无权限或获取失败则返回相应错误
 func (c *realExternalClient) BatchGetModelUnitWithIDs(
 	ctx context.Context,
-	units []*pbcenter.ModelUnit,
-) (map[string]*pbcenter.ModelUnitInfo, error) {
+	units []*commonapi.ModelUnit,
+) (map[string]*commonapi.ModelUnitInfo, error) {
 	if c.platformConn == nil {
 		return nil, api.NewErrInternalWithMessage("platform connection is not available")
 	}
@@ -143,9 +144,19 @@ func (c *realExternalClient) BatchGetModelUnitWithIDs(
 	}
 
 	logger := trace.GetLogger(ctx)
+
+	// 将 api.ModelUnit 转换为 pbcenter.ModelUnit
+	pbUnits := make([]*pbcenter.ModelUnit, len(units))
+	for i, unit := range units {
+		pbUnits[i] = &pbcenter.ModelUnit{
+			Type: unit.Type,
+			Id:   unit.ID.String(),
+		}
+	}
+
 	req := &pbcenter.BatchGetModelUnitWithIDsRequest{
 		Header:     util.CreateServiceHeader(),
-		ModelUnits: units,
+		ModelUnits: pbUnits,
 	}
 
 	response, err := pbcenter.NewModelServiceClient(c.platformConn).BatchGetModelUnitWithIDs(ctx, req)
@@ -159,5 +170,20 @@ func (c *realExternalClient) BatchGetModelUnitWithIDs(
 		return nil, fmt.Errorf("failed to BatchGetModelUnitWithIDs: bad_ids: %v", response.BadIds)
 	}
 
-	return response.ModelUnits, nil
+	// 将 pbcenter.ModelUnitInfo 转换为 commonapi.ModelUnitInfo
+	result := make(map[string]*commonapi.ModelUnitInfo, len(response.ModelUnits))
+	for id, pbInfo := range response.ModelUnits {
+		unitID, err := types.ParseUUID(pbInfo.Id)
+		if err != nil {
+			logger.Warnw("[ModelRepo] failed to parse unit ID", "id", pbInfo.Id, "error", err)
+			continue
+		}
+		result[id] = &commonapi.ModelUnitInfo{
+			Type: pbInfo.Type,
+			ID:   unitID,
+			Name: pbInfo.Name,
+		}
+	}
+
+	return result, nil
 }

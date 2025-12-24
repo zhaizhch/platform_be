@@ -4,11 +4,11 @@ package client
 import (
 	"context"
 
+	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
-	pbcenter "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/modelrepo"
 )
 
 // ExternalClient 统一的外部服务客户端接口
@@ -257,13 +257,13 @@ type ModelRepoClient interface {
 	//
 	// 参数：
 	// - ctx context.Context：上下文，用于传递请求信息和超时控制
-	// - units []*pbcenter.ModelUnit：模型单元列表，1-100个
+	// - units []*commonapi.ModelUnit：模型单元列表，1-100个
 	//
 	// 返回值：
-	// - map[string]*pbcenter.ModelUnitInfo: 成功查询到的模型单元信息映射，key为ID字符串
+	// - map[string]*commonapi.ModelUnitInfo: 成功查询到的模型单元信息映射，key为ID字符串
 	// - error: 查询成功返回nil；如果无权限或获取失败则返回相应错误
 	BatchGetModelUnitWithIDs(
 		ctx context.Context,
-		units []*pbcenter.ModelUnit,
-	) (map[string]*pbcenter.ModelUnitInfo, error)
+		units []*commonapi.ModelUnit,
+	) (map[string]*commonapi.ModelUnitInfo, error)
 }
