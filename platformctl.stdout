@@ -1,0 +1,7 @@
+
+2025/12/23 15:01:18 /home/lijie/platform-be/internal/authmanager/dbmodel/user.go:150
+[8.253ms] [rows:1] UPDATE "users" SET "password_hash"='$2a$12$9mpXP.JVeTfwpZO7iG0gS.UXVwCLJw4Fab0/ugGfh38mn0LChi.xK',"updated_at"='2025-12-23 15:01:18.64' WHERE id = 1 AND "users"."deleted_at" IS NULL
+
+2025/12/23 15:01:18 /home/lijie/platform-be/internal/platformcenter/authmanager/dbmodel/api_key.go:23
+[7.368ms] [rows:1] INSERT INTO "tb_apikey" ("id","created_at","updated_at","deleted_at","user_name","user_id","description","key","iv","expire_time","valid_period") VALUES ('<binary>','2025-12-23 15:01:18.65','2025-12-23 15:01:18.65',NULL,'service-user',2,'APIKey for internal services','+SRuBu2l64DEAmsdYY3m9qrsfb1Ed8gs87oPkCKdMUo=','Vl2uSeiG79JGLA+RAaN+mA==',1766559678,'86400')
+APIKey: 019b4a03-24b6-743d-b123-0276e67d22fa#+SRuBu2l64DEAmsdYY3m9qrsfb1Ed8gs87oPkCKdMUo=

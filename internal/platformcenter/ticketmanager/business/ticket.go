@@ -8,6 +8,7 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/common/util"
 	datasetservice "gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/service"
 	modelinternalapi "gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/internalapi"
 	projectAPI "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
@@ -189,19 +190,42 @@ func (b *ticketBusiness) handleModelImportRestart(
 		return nil, NewErrInternal(err)
 	}
 
-	// Update restart count for refTicket
+	newTicketID := types.MustParseUUID(resp.TicketId)
+
 	err = b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return b.handleRestartOperation(ctx, tx, ticket, refTicketID, logger)
+		// Update restart count for refTicket
+		if err := b.handleRestartOperation(ctx, tx, ticket, refTicketID, logger); err != nil {
+			return err
+		}
+
+		// Append restart description to new ticket
+		appendText := util.DerefString(ticket.Description)
+		if appendText != "" {
+			existingTicket, getErr := b.ticketRepo.GetTicketByIDForUpdate(ctx, tx, newTicketID)
+			if getErr != nil {
+				return getErr
+			}
+			baseDesc := util.DerefString(existingTicket.Description)
+			newDesc := baseDesc + appendText
+
+			updateFields := map[string]interface{}{
+				"description": newDesc,
+			}
+			if updateErr := b.ticketRepo.UpdateTicketFields(ctx, tx, newTicketID, updateFields); updateErr != nil {
+				return updateErr
+			}
+		}
+		return nil
 	})
 	if err != nil {
-		return nil, err
+		return nil, NewErrInternal(err)
 	}
 
-	newTicketID := types.MustParseUUID(resp.TicketId)
 	logger.Infof(
 		"Successfully restarted model import ticket via RemanualUpload, new ticket ID: %s",
 		newTicketID.String(),
 	)
+
 	return &newTicketID, nil
 }
 
@@ -1042,8 +1066,14 @@ func (b *ticketBusiness) executeTicketUpdateTransaction(
 
 	// Start transaction
 	err := b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// Update ticket status
-		if err := b.ticketRepo.UpdateTicketStatus(ctx, tx, req.TicketID, newStatus.String(), adminOperatorID); err != nil {
+		// Update ticket status using generic fields map
+		updateFields := map[string]interface{}{
+			"status": newStatus.String(),
+		}
+		if adminOperatorID != nil {
+			updateFields["admin_operator_id"] = *adminOperatorID
+		}
+		if err := b.ticketRepo.UpdateTicketFields(ctx, tx, req.TicketID, updateFields); err != nil {
 			trace.GetLogger(ctx).Errorf("Failed to update ticket status: %v", err)
 			return NewErrInternal(err)
 		}

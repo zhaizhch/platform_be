@@ -29,16 +29,18 @@ type TicketRepo interface {
 	// GetTicketByID get ticket by ID
 	GetTicketByID(ctx context.Context, db *gorm.DB, ticketID types.UUID) (*api.Ticket, error)
 
+	// GetTicketByIDForUpdate get ticket by ID with FOR UPDATE locking
+	GetTicketByIDForUpdate(ctx context.Context, tx *gorm.DB, ticketID types.UUID) (*api.Ticket, error)
+
 	// GetTicketLogs get ticket logs by ticket id ordered by created_at desc
 	GetTicketLogs(ctx context.Context, db *gorm.DB, ticketID types.UUID) ([]*api.TicketLog, error)
 
-	// UpdateTicketStatus update ticket status and admin operator
-	UpdateTicketStatus(
+	// UpdateTicketFields updates ticket fields
+	UpdateTicketFields(
 		ctx context.Context,
 		db *gorm.DB,
 		ticketID types.UUID,
-		status string,
-		adminOperatorID *int64,
+		fields map[string]interface{},
 	) error
 
 	// CountTicketsByType counts tickets grouped by type with filters

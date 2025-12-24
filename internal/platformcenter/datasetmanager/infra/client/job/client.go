@@ -30,6 +30,7 @@ type PreprocessJobContext struct {
 	PreprocessJobID   types.UUID
 	SizeBytes         int64
 	JobName           string
+	JobDescription    string
 }
 
 // CreatePreprocessJob JobManager 提交预处理任务

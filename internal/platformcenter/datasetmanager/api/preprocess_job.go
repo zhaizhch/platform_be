@@ -15,6 +15,7 @@ type PreprocessJob struct {
 	// Identifiers and ownership
 	Name           string     `json:"name"            gorm:"not null;size:100"`
 	Description    *string    `json:"description"     gorm:"type:text"`
+	JobDescription *string    `json:"job_description" gorm:"type:text"`
 	CreatorID      int64      `json:"creator_id"      gorm:"not null"`
 	OrganizationID types.UUID `json:"organization_id" gorm:"type:uuid"`
 	ProjectID      types.UUID `json:"project_id"      gorm:"type:uuid"`

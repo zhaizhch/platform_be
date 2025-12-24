@@ -85,6 +85,7 @@ func convertPreprocessJobToProto(jobWithNames *business.PreprocessJobWithNames) 
 		Format:                job.Format.ToProtobuf(),   // 使用枚举类型转换
 		ComputingQuota:        computingQuota,
 		QueueName:             jobWithNames.QueueName,
+		JobDescription:        *job.JobDescription,
 	}
 
 	return result, nil

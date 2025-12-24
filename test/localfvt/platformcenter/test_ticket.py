@@ -1312,6 +1312,13 @@ class TestTicketManagerStats:
         base_ticket_id = ticket_id_1
         print(f"创建基础模型工单成功 - ID: {ticket_id_1}")
 
+        # 查看基础模型工单的详情
+        status, _, ticket_detail = client.get(
+            f"/api/v2/tickets/{ticket_id_1}", headers=headers
+        )
+        assert status == 200
+        print(f"基础模型工单详情: {ticket_detail}")
+
         project_id = "1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
         org_id = "f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
 
@@ -1419,6 +1426,15 @@ class TestTicketManagerStats:
             "/api/v2/tickets", body=ref_ticket, headers=headers
         )
         assert status == 200
+        print(f"重启工单返回体: {res_body}")
+
+        # 查看工单详情，验证重启工单时description是否正确
+        status, _, ticket_detail = client.get(
+            f"/api/v2/tickets/{res_body.id}", headers=headers
+        )
+        print(f"工单详情: {ticket_detail}")
+        assert status == 200
+        
 
         # 测试fixed bug: 平台管理员，非admin 账号，触发工单完成操作，报错
         header_admin = platform_auth_headers["admin"]
