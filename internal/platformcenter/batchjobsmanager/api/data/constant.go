@@ -27,4 +27,5 @@ var InferOfflineTypeList = []string{
 	"text",
 	"audio",
 	"video",
+	"image",
 }

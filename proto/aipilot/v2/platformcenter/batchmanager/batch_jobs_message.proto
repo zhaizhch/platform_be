@@ -28,7 +28,7 @@ message CreateBatchJobRequest {
   string job_type = 13 [(validate.rules).string = {min_len: 1, max_len: 100}];
 
   // 作业输入类型 低代码使用
-  string input_data_type = 14 [(validate.rules).string = {min_len: 1, max_len: 100, ignore_empty: true}];
+  string input_data_type = 14 [(validate.rules).string = {min_len: 1, max_len: 100, ignore_empty: true, in: ["text", "audio", "video", "image"]}];
 
   // 训练作业所使用的训练和测试数据集配置
   repeated aipilot.v2.common.ResourceIdentifier datasets_config = 15;
