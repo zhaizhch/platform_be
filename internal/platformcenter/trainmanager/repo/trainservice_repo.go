@@ -367,7 +367,12 @@ func (r *TrainServiceRepo) Count(
 
 // applyFilters 应用查询过滤条件
 func (r *TrainServiceRepo) applyFilters(query *gorm.DB, param *api.TrainServiceQueryParams) *gorm.DB {
-	query = query.Where("project_id IN ?", param.BaseQueryParams.ProjectList)
+	// 始终应用软删除过滤条件
+	query = query.Where("deleted_at IS NULL")
+	// 对所有参数进行判空处理
+	if len(param.BaseQueryParams.ProjectList) > 0 {
+		query = query.Where("project_id IN ?", param.BaseQueryParams.ProjectList)
+	}
 	// 只有当非管理员模式时 需要进行user过滤
 	if !param.BaseQueryParams.IsAdmin {
 		query = query.Where("user_id = ?", param.BaseQueryParams.UserID)
@@ -382,9 +387,6 @@ func (r *TrainServiceRepo) applyFilters(query *gorm.DB, param *api.TrainServiceQ
 	if param.BaseQueryParams.JobType != "" {
 		query = query.Where("job_type = ?", param.BaseQueryParams.JobType)
 	}
-
-	// 始终应用软删除过滤条件
-	query = query.Where("deleted_at IS NULL")
 
 	if len(param.FineTuneType) > 0 {
 		query = query.Where("fine_tune_type IN ?", param.FineTuneType)
@@ -409,7 +411,7 @@ func (r *TrainServiceRepo) applyFilters(query *gorm.DB, param *api.TrainServiceQ
 	}
 
 	// States组合查询
-	if param.BaseQueryParams.States != nil && len(param.BaseQueryParams.States) > 0 {
+	if len(param.BaseQueryParams.States) > 0 {
 		query = query.Where("train_status IN ?", param.BaseQueryParams.States)
 	}
 

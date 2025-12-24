@@ -55,6 +55,7 @@ func (t *trainJobLister) NewQueryParams() interface{} {
 				int(types.Running),    // 5
 				int(types.Canceling),  // 6
 			},
+			IsAdmin: true,
 		},
 	}
 }
