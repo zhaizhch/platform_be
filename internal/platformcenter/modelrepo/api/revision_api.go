@@ -129,6 +129,20 @@ type CompleteUploadResponse struct {
 	StoragePath string `json:"storage_path"` // 存储路径（hostpath 格式）
 }
 
+// AcceptRevisionRequest 验收通过版本并扣减配额的请求
+type AcceptRevisionRequest struct {
+	RevisionID string `json:"revision_id" validate:"required,uuid"`
+}
+
+// AcceptRevisionResponse 验收通过版本并扣减配额的响应
+type AcceptRevisionResponse struct {
+	RevisionID string `json:"revision_id"`
+	ModelID    string `json:"model_id"`
+	OldState   string `json:"old_state"`
+	NewState   string `json:"new_state"`
+	QuotaSize  int64  `json:"quota_size"`
+}
+
 // 使用 domain 层的统一定义，避免重复定义
 // ModelRevisionQuotaUsage 现在在 domain 层定义
 

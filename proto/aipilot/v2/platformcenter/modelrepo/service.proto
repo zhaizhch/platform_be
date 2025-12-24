@@ -173,4 +173,8 @@ service ModelService {
       body: "*"
     };
   }
+
+  // 验收模型版本（imported -> available，基于实际大小扣减配额）
+  rpc AcceptRevision(AcceptRevisionRequest) returns (AcceptRevisionResponse) {
+  }
 }

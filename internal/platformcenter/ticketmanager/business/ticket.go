@@ -1317,15 +1317,50 @@ func (b *ticketBusiness) triggerSyncVersionComplete(
 		// Parse the version ID
 		versionUUID := types.MustParseUUID(versionID)
 
-		// Call internal API to update revision state
-		req := &modelinternalapi.UpdateRevisionStateRequest{
-			RevisionID: versionUUID,
-			State:      types.RevisionStateAvailable,
+		// 创建 service header（AcceptRevision 需要 service token）
+		serviceHeader := util.CreateServiceHeader()
+		// 检查 service token 是否存在
+		if serviceHeader.Token == "" {
+			logger.Errorf("SERVICE_TOKEN environment variable is not set, cannot call AcceptRevision")
+			return fmt.Errorf("SERVICE_TOKEN environment variable is required for AcceptRevision")
+		}
+		// 保留原始 header 的 trace 和 context 信息以便链路追踪和配额管理
+		if header != nil && header.Trace != nil {
+			serviceHeader.Trace = header.Trace
+		}
+		if header != nil && header.Context != nil {
+			if serviceHeader.Context == nil {
+				serviceHeader.Context = &pbcommon.Context{}
+			}
+			if header.Context.OrganizationId != "" {
+				serviceHeader.Context.OrganizationId = header.Context.OrganizationId
+			}
+			if header.Context.ProjectId != "" {
+				serviceHeader.Context.ProjectId = header.Context.ProjectId
+			}
 		}
 
-		_, err := modelinternalapi.UpdateRevisionState(ctx, b.db, req)
+		// 调用 modelrepo 的验收接口（imported -> available）
+		acceptResp, err := modelclient.AcceptRevision(ctx, serviceHeader, versionUUID, b.modelClient)
 		if err != nil {
-			return fmt.Errorf("failed to update revision state: %w", err)
+			logger.Errorf(
+				"Failed to accept model revision via gRPC - revision_id: %s, error: %v",
+				versionUUID.String(),
+				err,
+			)
+			return fmt.Errorf("failed to accept model revision: %w", err)
+		}
+		if acceptResp != nil {
+			logger.Infof(
+				"Accepted model revision via gRPC - revision_id: %s, model_id: %s, state: %s -> %s, quota_size: %d",
+				acceptResp.RevisionId,
+				acceptResp.ModelId,
+				acceptResp.OldState,
+				acceptResp.NewState,
+				acceptResp.QuotaSize,
+			)
+		} else {
+			logger.Infof("Accepted model revision %s via gRPC (no response details)", versionUUID.String())
 		}
 		return nil
 

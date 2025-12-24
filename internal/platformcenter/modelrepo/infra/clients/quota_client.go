@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strconv"
 
+	"gitlab.bjuci.io/platform-be/internal/common/grpcdial"
+	"gitlab.bjuci.io/platform-be/internal/common/interceptor/timeout"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
@@ -37,6 +39,38 @@ func NewQuotaManagerClient(conn *grpc.ClientConn) QuotaManagerClient {
 	return &realQuotaManagerClient{
 		quotaManager: pbqm.NewQuotaManagerServiceClient(conn),
 	}
+}
+
+// NewQuotaManagerClientFromEndpoint 从 endpoint 创建配额管理服务客户端实例
+// 这是一个便捷函数，用于直接从 endpoint 字符串创建客户端，无需手动创建 gRPC 连接
+//
+// 参数：
+//   - endpoint: 配额管理服务的 endpoint 地址（例如 "localhost:31111"）
+//
+// 返回值：
+//   - QuotaManagerClient：配额管理服务客户端接口的实现
+//   - error: 如果连接失败，返回错误
+func NewQuotaManagerClientFromEndpoint(endpoint string) (QuotaManagerClient, error) {
+	if endpoint == "" {
+		return nil, fmt.Errorf("quota manager endpoint cannot be empty")
+	}
+
+	// 创建 gRPC 连接
+	conn, err := grpc.NewClient(
+		endpoint,
+		grpcdial.Options(grpcdial.SetOptionParams(timeout.InfinityTimeout))...,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("failed to connect to quota manager at %s: %w", endpoint, err)
+	}
+
+	// 创建 quota client
+	quotaClient := NewQuotaManagerClient(conn)
+	if quotaClient == nil {
+		return nil, fmt.Errorf("failed to create quota manager client")
+	}
+
+	return quotaClient, nil
 }
 
 // DeductStorageQuota 扣除存储配额

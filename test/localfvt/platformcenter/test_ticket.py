@@ -1,5 +1,5 @@
 from operator import contains
-
+import time
 import pytest
 import uuid
 from test.localfvt.utils import header
@@ -1553,8 +1553,53 @@ class TestTicketManagerStats:
         3. 验收通过 -> 检查模型版本状态变为 AVAILABLE
         4. 验收不通过 -> 检查模型版本状态变为 IMPORTING
         """
+        # 获取 service token 并设置环境变量
+        import os
+        import time
+        platformctl = ctx.platformctl("PlatformctlTool")
+        current_dir = os.getcwd()
+        tmp_file = os.path.join(current_dir, "platformctl.stdout")
+        platformctl.set_stdout(tmp_file)
+        platformctl.start()
+        
+        # 等待 platformctl 输出 service token
+        start_time = time.time()
+        api_key = None
+        while time.time() - start_time < 30:
+            if os.path.exists(tmp_file):
+                file_size = os.path.getsize(tmp_file)
+                if file_size > 0:
+                    with open(tmp_file, 'r', encoding='utf-8') as f:
+                        content = f.read()
+                    if "APIKey:" in content:
+                        key_part = content.split("APIKey:")[1]
+                        api_key = key_part.split('\n', 1)[0].strip()
+                        if len(api_key) > 0:
+                            break
+            time.sleep(0.5)
+        else:
+            raise Exception("Failed to get service token from platformctl")
+        
+        os.remove(tmp_file)
+        
+        # 设置 SERVICE_TOKEN 环境变量给 PlatformCenter
         platformcenter = ctx.grpc_server("PlatformCenter")
+        new_env_vars = {
+            'SERVICE_TOKEN': api_key
+        }
+        platformcenter.update_env(new_env_vars)
         platformcenter.start()
+        time.sleep(2)  # 等待服务完全启动
+        
+        # 启动 QuotaManagerServer，AcceptRevision 需要连接配额服务扣减配额
+        quotamanager = ctx.grpc_server("QuotaManagerServer")
+        quotamanager_env_vars = {
+            'SERVICE_TOKEN': api_key
+        }
+        quotamanager.update_env(quotamanager_env_vars)
+        quotamanager.start(timeout=60)
+        time.sleep(2)  # 等待配额服务完全启动，确保 gRPC 连接可用
+        
         client = platformcenter.client(endpoint="restful")
         db = ctx.pgsql_database("PlatformPgsqlDB")
 
@@ -1580,10 +1625,11 @@ class TestTicketManagerStats:
         )
 
         # 插入版本 (IMPORTED state = 4)
+        # 注意：total_size 必须 > 0，AcceptRevision 需要此字段进行配额扣减
         db.execute(
             f"""
-            INSERT INTO model_revisions (id, model_id, name, state, import_method, created_at, updated_at, extra_info, files, readme)
-            VALUES ('{revision_id_1}', '{model_id_1}', 'v1.0', 'IMPORTED', 'MANUAL_UPLOAD', NOW(), NOW(), '{{}}', '{{}}', '# Test Revision')
+            INSERT INTO model_revisions (id, model_id, name, state, import_method, created_at, updated_at, extra_info, files, readme, total_size)
+            VALUES ('{revision_id_1}', '{model_id_1}', 'v1.0', 'IMPORTED', 'MANUAL_UPLOAD', NOW(), NOW(), '{{}}', '{{}}', '# Test Revision', 100)
         """,
             fetch=False,
         )
@@ -1615,12 +1661,23 @@ class TestTicketManagerStats:
         print("工单详情验证成功：包含模型和版本详情")
 
         # 执行验收通过
-        status, _, _ = client.put(
+        status, _, response_body = client.put(
             f"/api/v2/tickets/{ticket_id_1}",
             body={"action": "ACCEPTANCE_PASS", "comment": "Pass"},
             headers=headers,
         )
-        assert status == 200
+        if status != 200:
+            import sys
+            import json
+            error_msg = f"验收通过失败，状态码: {status}"
+            if response_body:
+                try:
+                    error_msg += f", 响应: {json.dumps(response_body, indent=2, ensure_ascii=False)}"
+                except:
+                    error_msg += f", 响应: {response_body}"
+            print(error_msg, file=sys.stderr)
+            print(error_msg)
+        assert status == 200, f"Expected status 200, got {status}. Response: {response_body}"
 
         # 检查版本状态变为 AVAILABLE (5)
         status, _, revision_detail = client.get(
@@ -1646,10 +1703,11 @@ class TestTicketManagerStats:
         )
 
         # 插入版本 (IMPORTED state = 4)
+        # 注意：total_size 必须 > 0，AcceptRevision 需要此字段进行配额扣减
         db.execute(
             f"""
-            INSERT INTO model_revisions (id, model_id, name, state, import_method, created_at, updated_at, extra_info, files, readme)
-            VALUES ('{revision_id_2}', '{model_id_2}', 'v1.0', 'IMPORTED', 'MANUAL_UPLOAD', NOW(), NOW(), '{{}}', '{{}}', '# Test Revision')
+            INSERT INTO model_revisions (id, model_id, name, state, import_method, created_at, updated_at, extra_info, files, readme, total_size)
+            VALUES ('{revision_id_2}', '{model_id_2}', 'v1.0', 'IMPORTED', 'MANUAL_UPLOAD', NOW(), NOW(), '{{}}', '{{}}', '# Test Revision', 100)
         """,
             fetch=False,
         )

@@ -8,6 +8,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/common/util"
+	authinternalapi "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/modelrepo"
@@ -1482,5 +1483,55 @@ func (s *ModelRepoService) RemanualUpload(
 	// 将业务层响应转换为 gRPC protobuf 响应
 	return &pb.RemanualUploadResponse{
 		TicketId: apiResp.TicketID,
+	}, nil
+}
+
+// AcceptRevision 验收模型版本（imported -> available），基于实际大小扣减配额
+func (s *ModelRepoService) AcceptRevision(
+	ctx context.Context,
+	req *pb.AcceptRevisionRequest,
+) (*pb.AcceptRevisionResponse, error) {
+	if req == nil {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "request cannot be empty")
+	}
+	if req.Header != nil {
+		ctx = types.WithHeader(ctx, req.Header)
+	} else {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "header is required")
+	}
+
+	header, ok := types.HeaderFromContext(ctx)
+	if !ok {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
+	}
+	userID, _, _, traceID := types.GetHeaderInfo(header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+
+	// 仅允许 service token 调用
+	userName := ""
+	if header.User != nil {
+		userName = header.User.GetUsername()
+	}
+	if !authinternalapi.IsServiceUser(userID, userName) {
+		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "AcceptRevision requires service token")
+	}
+
+	// proto 校验已经保证了 UUID 的合法性，使用 MustParse
+	revisionUUID := types.MustParseUUID(req.RevisionId)
+
+	apiResp, bizErr := s.revisionBusiness.AcceptRevision(ctx, revisionUUID)
+	if bizErr != nil {
+		if errors.IsRPCError(bizErr) {
+			return nil, bizErr
+		}
+		return nil, errors.NewRPCErrorf(codes.UnknownInternalError, "failed to accept revision: %v", bizErr)
+	}
+
+	return &pb.AcceptRevisionResponse{
+		RevisionId: apiResp.RevisionID,
+		ModelId:    apiResp.ModelID,
+		OldState:   apiResp.OldState,
+		NewState:   apiResp.NewState,
+		QuotaSize:  apiResp.QuotaSize,
 	}, nil
 }
