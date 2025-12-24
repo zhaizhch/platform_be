@@ -3600,3 +3600,51 @@ class TestDatasetManager:
         assert int(personal_count) == expected_personal, f"私有数据集统计不一致: {personal_count} vs {expected_personal}"
 
         print("组织级别过滤和统计测试通过")
+
+        """测试空组织（无项目）下的数据集列表和统计"""
+        empty_org_id = "e0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c7"
+
+        # 4. 构造 testuser-7 的请求头，使用新的 Organization-ID
+        user_headers = {
+            **platform_auth_headers["testuser-7"],
+            "Content-Type": "application/json",
+            "Organization-ID": empty_org_id,
+        }
+        
+        # 5. 获取个人数据集列表 (Tab Type 2)
+        status, _, res_body = client.get(
+            "/api/v2/datasets?list_type=WORK&tab_type=PERSONAL", 
+            headers=user_headers
+        )
+        assert status == 200
+        print(f"个人数据集列表: {res_body}")
+        if hasattr(res_body, "dataset_items"):
+            assert len(res_body.dataset_items) == 0
+        if hasattr(res_body.paging, "total"):
+            assert int(res_body.paging.total) == 0
+
+        # 6. 获取共享数据集列表 (Tab Type 1) - 检查组织和项目归属
+        status, _, res_body = client.get(
+            "/api/v2/datasets?list_type=WORK&tab_type=SHARE", 
+            headers=user_headers
+        )
+        assert status == 200
+        print(f"共享数据集列表: {res_body}")
+        
+        # 过滤出属于该组织或项目的数据集 (应该为0)
+        if hasattr(res_body, "dataset_items"):
+            org_datasets = [d for d in res_body.dataset_items if d.ownership == "organization"]
+            proj_datasets = [d for d in res_body.dataset_items if d.ownership == "project"]
+            
+            assert len(org_datasets) == 0
+            assert len(proj_datasets) == 0
+
+        # 7. 获取统计数据
+        status, _, res_body = client.get(
+            "/api/v2/datasets/statistic", 
+            headers=user_headers
+        )
+        assert status == 200
+        print(f"统计数据: {res_body}")
+        assert int(res_body.stats.personal) == 0
+        assert int(res_body.stats.shared) == 0
