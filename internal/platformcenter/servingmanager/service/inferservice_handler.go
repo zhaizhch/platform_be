@@ -5,6 +5,7 @@ import (
 	stderrors "errors"
 	"strconv"
 
+	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/db"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
@@ -779,12 +780,12 @@ func convertInferServices2InUseModels(
 	}
 
 	idmap := make(map[types.UUID]struct{}, len(_list))
-	units := make([]*pbcenter.ModelUnit, 0, len(_list))
+	units := make([]*commonapi.ModelUnit, 0, len(_list))
 	for _, st := range _list {
 		if st.ModelInfo != nil {
 			if _, ok := idmap[st.ModelInfo.ID]; !ok {
 				idmap[st.ModelInfo.ID] = struct{}{}
-				unit := &pbcenter.ModelUnit{Type: "model", Id: st.ModelInfo.ID.String()}
+				unit := &commonapi.ModelUnit{Type: "model", ID: st.ModelInfo.ID}
 				units = append(units, unit)
 			}
 		} else {

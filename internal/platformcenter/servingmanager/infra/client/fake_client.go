@@ -4,12 +4,12 @@ import (
 	"context"
 	"fmt"
 
+	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
-	pbcenter "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/modelrepo"
 )
 
 // FakeExternalClient 用于测试的 Fake 外部服务客户端
@@ -134,7 +134,7 @@ type GetModelCall struct {
 // BatchGetModelUnitCall 调用记录结构体定义
 type BatchGetModelUnitCall struct {
 	Header *common.Header
-	Units  []*pbcenter.ModelUnit
+	Units  []*commonapi.ModelUnit
 }
 
 // CheckPublishAuthCall 调用记录结构体定义
@@ -596,8 +596,8 @@ func (f *FakeExternalClient) GetModelAndRevision(
 // BatchGetModelUnitWithIDs 批量获取模型单元信息（Fake 实现）
 func (f *FakeExternalClient) BatchGetModelUnitWithIDs(
 	ctx context.Context,
-	units []*pbcenter.ModelUnit,
-) (map[string]*pbcenter.ModelUnitInfo, error) {
+	units []*commonapi.ModelUnit,
+) (map[string]*commonapi.ModelUnitInfo, error) {
 	_ = ctx
 	// 记录调用
 	f.BatchGetModelUnitCalls = append(f.BatchGetModelUnitCalls, BatchGetModelUnitCall{
@@ -605,12 +605,12 @@ func (f *FakeExternalClient) BatchGetModelUnitWithIDs(
 		Units:  units,
 	})
 
-	result := make(map[string]*pbcenter.ModelUnitInfo, len(units))
+	result := make(map[string]*commonapi.ModelUnitInfo, len(units))
 	for _, unit := range units {
-		result[unit.Id] = &pbcenter.ModelUnitInfo{
+		result[unit.ID.String()] = &commonapi.ModelUnitInfo{
 			Type: unit.Type,
-			Id:   unit.Id,
-			Name: fmt.Sprintf("%s-%s", unit.Type, unit.Id),
+			ID:   unit.ID,
+			Name: fmt.Sprintf("%s-%s", unit.Type, unit.ID.String()),
 		}
 	}
 

@@ -562,6 +562,11 @@ func (s *inferServiceMgr) GetInferService(
 		}
 	}
 
+	// 需要额外获取模型和版本的名称， 并放入mode_info的属性数组里
+	if svc.ModelInfo != nil && !svc.ModelInfo.IsZero() {
+		s.fillModelAndRevisionNames(ctx, svc)
+	}
+
 	// 3. 查询推理任务信息 （根据服务状态, 推理任务可能已经删除）
 	if svc.State == int32(api.InferServiceStateStale) {
 		// 如果服务状态为过期，跳过任务查询
@@ -628,6 +633,44 @@ func (s *inferServiceMgr) fillServiceDisplayNames(
 		if ownerName, exists := names[inferService.OwnerID]; exists && ownerName != "" {
 			inferService.Owner = ownerName
 		}
+	}
+}
+
+// fillModelAndRevisionNames 填充模型和版本名称到 ModelInfo 的 Attributes 中
+func (s *inferServiceMgr) fillModelAndRevisionNames(
+	ctx context.Context,
+	svc *api.InferServicePO,
+) {
+	logger := trace.GetLogger(ctx)
+
+	// 构造模型单元列表
+	units := []*commonapi.ModelUnit{
+		{Type: "model", ID: svc.ModelInfo.ID},
+		{Type: "revision", ID: svc.ModelInfo.Revision},
+	}
+
+	// 调用 client API 获取模型和版本名称
+	id2ModelUnitInfo, err := s.client.BatchGetModelUnitWithIDs(ctx, units)
+	if err != nil {
+		logger.Warnw("failed to get model and revision names", "error", err)
+		return
+	}
+
+	// 确保 Attributes 不为 nil
+	if svc.ModelInfo.Attributes == nil {
+		svc.ModelInfo.Attributes = make(map[string]string)
+	}
+
+	// 添加模型名称
+	modelIDStr := svc.ModelInfo.ID.String()
+	if modelInfo, ok := id2ModelUnitInfo[modelIDStr]; ok && modelInfo != nil {
+		svc.ModelInfo.Attributes["model_name"] = modelInfo.Name
+	}
+
+	// 添加版本名称
+	revisionIDStr := svc.ModelInfo.Revision.String()
+	if revisionInfo, ok := id2ModelUnitInfo[revisionIDStr]; ok && revisionInfo != nil {
+		svc.ModelInfo.Attributes["revision_name"] = revisionInfo.Name
 	}
 }
 
