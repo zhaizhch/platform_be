@@ -67,6 +67,7 @@ func (*_Queue) TableName() string { return (&model1.Queue{}).TableName() }
 
 type _Job struct {
 	ID                    uuid.UUID
+	Priority              string `json:"priority"`
 	JobQuotaRequestDetail _JobDetail
 }
 
@@ -83,9 +84,6 @@ func (job *_Job) priorityCodes() []string {
 }
 
 type _JobDetail struct {
-	JobID      string `json:"job_id"`
-	QueueID    string `json:"queue_id"`
-	Priority   string `json:"priority"`
 	QuotaItems []struct {
 		QuotaID          string `json:"quota_id"`
 		Replica          int32  `json:"replica"`

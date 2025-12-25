@@ -33,14 +33,10 @@ func (*ReportService) UsagesLatest(_ context.Context, req *pb.Latest_Request) (*
 	}
 	pbUsage := msg[pb.Latest_Usage](usage)
 	pbUsage.CreatedAt = timestamppb.New(now)
-	pbUsage.UsedCpuCoreRatio = divide(pbUsage.UsedCpuCoreNum, pbUsage.CpuCoreNum)
-	pbUsage.UsedMemRatio = divide(pbUsage.UsedMemSize, pbUsage.MemSize)
-	pbUsage.UsedGpuRatio = divide(pbUsage.UsedGpuNum, pbUsage.GpuNum)
-	pbUsage.UsedGpuMemRatio = divide(pbUsage.UsedGpuMemSize, pbUsage.GpuMemSize)
-	pbUsage.SubCpuCoreRatio = divide(pbUsage.SubCpuCoreNum, pbUsage.CpuCoreNum)
-	pbUsage.SubMemRatio = divide(pbUsage.SubMemSize, pbUsage.MemSize)
-	pbUsage.SubGpuRatio = divide(pbUsage.SubGpuNum, pbUsage.GpuNum)
-	pbUsage.SubGpuMemRatio = divide(pbUsage.SubGpuMemSize, pbUsage.GpuMemSize)
+	pbUsage.UsedCpuCoreRatio = divide(pbUsage.UsedCpuCoreNum, pbUsage.LeafCpuCoreNum)
+	pbUsage.UsedMemRatio = divide(pbUsage.UsedMemSize, pbUsage.LeafMemSize)
+	pbUsage.UsedGpuRatio = divide(pbUsage.UsedGpuNum, pbUsage.LeafGpuNum)
+	pbUsage.UsedGpuMemRatio = divide(pbUsage.UsedGpuMemSize, pbUsage.LeafGpuMemSize)
 	pbUsage.LeafCpuCoreRatio = divide(pbUsage.LeafCpuCoreNum, pbUsage.CpuCoreNum)
 	pbUsage.LeafMemRatio = divide(pbUsage.LeafMemSize, pbUsage.MemSize)
 	pbUsage.LeafGpuRatio = divide(pbUsage.LeafGpuNum, pbUsage.GpuNum)
@@ -99,12 +95,15 @@ func calculate(relation *db.Relation[model.Usage], interval int32, query string)
 	case "total":
 		col := name
 		return calc(col, col)
-	case "used", "sub", "leaf":
+	case "used", "leaf":
 		col := kind + "_" + name
 		return calc(col, col)
-	case "used_ratio", "sub_ratio", "leaf_ratio":
-		col, totalCol := strings.Split(kind, "_")[0]+"_"+name, name
-		return calc("CASE WHEN "+col+" > 0 THEN "+col+" / "+totalCol+" ELSE 0 END", col, totalCol)
+	case "used_ratio":
+		col, totalCol := "used_"+name, "leaf_"+name
+		return calc("CASE WHEN "+totalCol+" > 0 THEN "+col+" / "+totalCol+" ELSE 0 END", col, totalCol)
+	case "leaf_ratio":
+		col, totalCol := "leaf_"+name, name
+		return calc("CASE WHEN "+totalCol+" > 0 THEN "+col+" / "+totalCol+" ELSE 0 END", col, totalCol)
 	default:
 		return nil, errors.NewRPCError(codes.InvalidArguments, "the query expression is unknown")
 	}
@@ -113,7 +112,6 @@ func calculate(relation *db.Relation[model.Usage], interval int32, query string)
 var factCols = []string{
 	"cpu_core_num", "mem_size", "gpu_num", "gpu_mem_size",
 	"used_cpu_core_num", "used_mem_size", "used_gpu_num", "used_gpu_mem_size",
-	"sub_cpu_core_num", "sub_mem_size", "sub_gpu_num", "sub_gpu_mem_size",
 	"leaf_cpu_core_num", "leaf_mem_size", "leaf_gpu_num", "leaf_gpu_mem_size",
 }
 
@@ -127,9 +125,7 @@ var queryNames = []string{
 var queryKinds = []string{
 	"total",
 	"used",
-	"sub",
 	"leaf",
 	"used_ratio",
-	"sub_ratio",
 	"leaf_ratio",
 }

@@ -31,26 +31,18 @@ message Latest {
     double used_mem_size = 22;
     double used_gpu_num = 23;
     double used_gpu_mem_size = 24;
-    int32 sub_cpu_core_num = 31;
-    int64 sub_mem_size = 32;
-    int32 sub_gpu_num = 33;
-    int64 sub_gpu_mem_size = 34;
-    int32 leaf_cpu_core_num = 41;
-    int64 leaf_mem_size = 42;
-    int32 leaf_gpu_num = 43;
-    int64 leaf_gpu_mem_size = 44;
-    double used_cpu_core_ratio = 51;
-    double used_mem_ratio = 52;
-    double used_gpu_ratio = 53;
-    double used_gpu_mem_ratio = 54;
-    double sub_cpu_core_ratio = 61;
-    double sub_mem_ratio = 62;
-    double sub_gpu_ratio = 63;
-    double sub_gpu_mem_ratio = 64;
-    double leaf_cpu_core_ratio = 71;
-    double leaf_mem_ratio = 72;
-    double leaf_gpu_ratio = 73;
-    double leaf_gpu_mem_ratio = 74;
+    int32 leaf_cpu_core_num = 31;
+    int64 leaf_mem_size = 32;
+    int32 leaf_gpu_num = 33;
+    int64 leaf_gpu_mem_size = 34;
+    double used_cpu_core_ratio = 41;
+    double used_mem_ratio = 42;
+    double used_gpu_ratio = 43;
+    double used_gpu_mem_ratio = 44;
+    double leaf_cpu_core_ratio = 51;
+    double leaf_mem_ratio = 52;
+    double leaf_gpu_ratio = 53;
+    double leaf_gpu_mem_ratio = 54;
   }
 }
 

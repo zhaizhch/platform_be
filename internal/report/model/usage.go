@@ -16,10 +16,6 @@ type Usage struct {
 	UsedMemSize    float64 `json:"used_mem_size,omitempty"`
 	UsedGpuNum     float64 `json:"used_gpu_num,omitempty"`
 	UsedGpuMemSize float64 `json:"used_gpu_mem_size,omitempty"`
-	SubCPUCoreNum  int32   `json:"sub_cpu_core_num,omitempty"`
-	SubMemSize     int64   `json:"sub_mem_size,omitempty"`
-	SubGpuNum      int32   `json:"sub_gpu_num,omitempty"`
-	SubGpuMemSize  int64   `json:"sub_gpu_mem_size,omitempty"`
 	LeafCPUCoreNum int32   `json:"leaf_cpu_core_num,omitempty"`
 	LeafMemSize    int64   `json:"leaf_mem_size,omitempty"`
 	LeafGpuNum     int32   `json:"leaf_gpu_num,omitempty"`
