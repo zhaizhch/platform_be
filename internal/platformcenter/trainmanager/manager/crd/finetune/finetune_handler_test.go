@@ -53,7 +53,7 @@ func TestExtractHyperParamsFromRequest(t *testing.T) {
 		},
 		ExtraParams: map[string]interface{}{
 			"custom_param1": "value1",
-			"custom_param2": 123,
+			"custom_param2": "123",
 			"bf16":          "false",
 			"test":          "true",
 		},
@@ -96,7 +96,7 @@ func TestExtractHyperParamsFromRequest(t *testing.T) {
 	// 创建测试用的ExtraParams数据
 	extraParamsMap := map[string]interface{}{
 		"custom_param1": "value1",
-		"custom_param2": 123,
+		"custom_param2": "123",
 		"bf16":          "false",
 		"fp16":          "true",
 	}

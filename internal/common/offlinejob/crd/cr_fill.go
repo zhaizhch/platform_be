@@ -18,6 +18,7 @@ import (
 	pbquota "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
 
 	v1 "github.com/kubeflow/training-operator/pkg/apis/kubeflow.org/v1"
+	"github.com/spf13/cast"
 	"go.uber.org/zap"
 	"google.golang.org/protobuf/types/known/structpb"
 	corev1 "k8s.io/api/core/v1"
@@ -704,33 +705,39 @@ func MergeExtraParams(extraParams *structpb.Struct, hyperParams map[string]inter
 	if extraParams == nil {
 		return
 	}
-	// 将struct pb.Struct转换为map[string]interface{}
-	extraParamsMap := make(map[string]interface{})
-	for k, v := range extraParams.Fields {
-		// 特别处理布尔类型，确保它们保持布尔类型而不是转换为字符串
-		// 检查是否为布尔类型（包括true和false）
-		if _, ok := v.GetKind().(*structpb.Value_BoolValue); ok {
-			extraParamsMap[k] = v.GetBoolValue()
-			continue
-		}
+	// 使用AsMap()方法直接转换为map
+	extraParamsMap := extraParams.AsMap()
 
-		// 其他类型使用默认的AsInterface()方法
-		value := v.AsInterface()
-		// 特殊处理字符串形式的布尔值
-		str, ok := value.(string)
-		if !ok {
-			extraParamsMap[k] = value
-			continue
-		}
+	// 遍历转换后的map，处理特殊类型的值
+	for k, v := range extraParamsMap {
+		// 检查是否为数值类型，需要区分整数和浮点数
+		switch val := v.(type) {
+		case float64:
+			// 如果是整数值（如 5.0），转换为int64
+			if val == float64(int64(val)) && val-float64(int64(val)) == 0 {
+				extraParamsMap[k] = int64(val)
+			}
+		case string:
+			// 尝试转换为布尔值
+			if boolVal, err := cast.ToBoolE(val); err == nil {
+				extraParamsMap[k] = boolVal
+				continue
+			}
 
-		if str == "true" {
-			extraParamsMap[k] = true
-		} else if str == "false" {
-			extraParamsMap[k] = false
-		} else {
-			extraParamsMap[k] = value
+			// 尝试转换为整数
+			if intVal, err := cast.ToInt64E(val); err == nil {
+				extraParamsMap[k] = intVal
+				continue
+			}
+
+			// 尝试转换为浮点数
+			if floatVal, err := cast.ToFloat64E(val); err == nil {
+				extraParamsMap[k] = floatVal
+				continue
+			}
 		}
 	}
+
 	maps.Copy(hyperParams, extraParamsMap)
 
 	// 删除 extra_params 结构本身，避免保留嵌套结构

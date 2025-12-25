@@ -19,6 +19,7 @@ import (
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/batchmanager"
 
 	"go.uber.org/zap"
+	"google.golang.org/protobuf/types/known/structpb"
 	"gorm.io/gorm"
 )
 
@@ -304,6 +305,18 @@ func handleRuntimeConfigField(entity *entity.BatchJobsEntity, detail *pb.Runtime
 	detail.Priority = entity.RuntimeConfig.Priority
 	detail.Envs = entity.RuntimeConfig.Envs
 	detail.IsExpertMode = entity.RuntimeConfig.ExpertMode
+	// 处理extraParams
+	handleHyperExtraParams(entity, detail)
+}
+
+// handleHyperExtraParams 处理超参数额外参数
+func handleHyperExtraParams(entity *entity.BatchJobsEntity, detail *pb.RuntimeConfig) {
+	if len(entity.RuntimeConfig.ExtraParams) > 0 {
+		extraParamsStruct, err := structpb.NewStruct(entity.RuntimeConfig.ExtraParams)
+		if err == nil {
+			detail.ExtraParams = extraParamsStruct
+		}
+	}
 }
 
 // handleResourceConfigField 处理资源配置字段
