@@ -5,8 +5,8 @@ prometheus_query_map:
     - IXGPU_GPU_UTILIZATION_RATES{_HOSTNAME_}
   # GPU memory util rate
   DCGM_FI_DEV_MEM_COPY_UTIL:
-    - DCGM_FI_DEV_MEM_COPY_UTIL{_HOSTNAME_}
-    - IXGPU_MEMORY_UTILIZATION_RATES{_HOSTNAME_}
+    - DCGM_FI_DEV_FB_USED{_HOSTNAME_} / (DCGM_FI_DEV_FB_USED{_HOSTNAME_} + DCGM_FI_DEV_FB_FREE{_HOSTNAME_})
+    - IXGPU_USED_MEMORY{_HOSTNAME_} / (IXGPU_FREE_MEMORY{_HOSTNAME_} + IXGPU_USED_MEMORY{_HOSTNAME_})
   # GPU power usage
   DCGM_FI_DEV_POWER_USAGE:
     - DCGM_FI_DEV_POWER_USAGE{_HOSTNAME_}
@@ -48,16 +48,14 @@ prometheus_query_map:
     - ipmi_temperature_celsius{_HOSTNAME_,job="node-exporter"}
   # Aggregated node load
   agg_node_load:
-    - avg(instance:node_load1_per_cpu:ratio{_HOSTNAME_,job="node-exporter"})
+    - avg(node_load1{_HOSTNAME_,job="node-exporter"})
   # Aggregated gpu memory util rate
   agg_gpu_mem_util_rate:
     - >
       (
-        avg(DCGM_FI_DEV_FB_USED{_HOSTNAME_}) / (avg(DCGM_FI_DEV_FB_USED{_HOSTNAME_}) + avg(DCGM_FI_DEV_FB_FREE{_HOSTNAME_})) * count(DCGM_FI_DEV_FB_USED{_HOSTNAME_})
-        +
-        avg(IXGPU_MEMORY_UTILIZATION_RATES{_HOSTNAME_}) / 100 * count(IXGPU_MEMORY_UTILIZATION_RATES{_HOSTNAME_})
+        sum(DCGM_FI_DEV_FB_USED{_HOSTNAME_}) + sum(IXGPU_USED_MEMORY{_HOSTNAME_})
       ) / (
-        count(DCGM_FI_DEV_FB_USED{_HOSTNAME_}) + count(IXGPU_MEMORY_UTILIZATION_RATES{_HOSTNAME_})
+        sum(DCGM_FI_DEV_FB_USED{_HOSTNAME_} + DCGM_FI_DEV_FB_FREE{_HOSTNAME_}) + sum(IXGPU_FREE_MEMORY{_HOSTNAME_} + IXGPU_USED_MEMORY{_HOSTNAME_})
       )
   # Aggregated GPU util rate
   agg_gpu_util_rate:
