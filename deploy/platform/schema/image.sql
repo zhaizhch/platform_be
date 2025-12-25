@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS images (
     organization_id UUID,  -- 所属组织ID（关联组织表）
     cluster_id UUID,  -- 集群ID
     source_from VARCHAR(512),  -- 来源路径（导入源/工作区UUID/base镜像等）
-    fqin VARCHAR(512) UNIQUE,  -- 镜像内部FQIN（全限定镜像名）
+    fqin VARCHAR(512),  -- 镜像内部FQIN（全限定镜像名）
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,  -- 创建时间
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,  -- 更新时间
     deleted_at TIMESTAMPTZ  -- 删除时间（软删除标记）
@@ -57,7 +57,7 @@ CREATE INDEX IF NOT EXISTS idx_image_project ON images (project_id) WHERE delete
 CREATE INDEX IF NOT EXISTS idx_image_org ON images (organization_id) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_image_source_type ON images (source_type) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_image_name_tag ON images (name, tag) WHERE deleted_at IS NULL;
-CREATE INDEX IF NOT EXISTS idx_image_fqin ON images (fqin) WHERE deleted_at IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_image_fqin ON images (fqin) WHERE deleted_at IS NULL;
 
 -- 创建image_labels表索引
 CREATE INDEX IF NOT EXISTS idx_image_labels_key ON image_labels (key);
