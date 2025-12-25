@@ -53,19 +53,19 @@ prometheus_query_map:
   agg_gpu_mem_util_rate:
     - >
       (
-        sum(DCGM_FI_DEV_FB_USED{_HOSTNAME_}) + sum(IXGPU_USED_MEMORY{_HOSTNAME_})
+        sum(DCGM_FI_DEV_FB_USED{_HOSTNAME_}) or vector(0) + sum(IXGPU_USED_MEMORY{_HOSTNAME_}) or vector(0)
       ) / (
-        sum(DCGM_FI_DEV_FB_USED{_HOSTNAME_} + DCGM_FI_DEV_FB_FREE{_HOSTNAME_}) + sum(IXGPU_FREE_MEMORY{_HOSTNAME_} + IXGPU_USED_MEMORY{_HOSTNAME_})
+        sum(DCGM_FI_DEV_FB_USED{_HOSTNAME_} + DCGM_FI_DEV_FB_FREE{_HOSTNAME_}) or vector(0) + sum(IXGPU_FREE_MEMORY{_HOSTNAME_} + IXGPU_USED_MEMORY{_HOSTNAME_}) or vector(0)
       )
   # Aggregated GPU util rate
   agg_gpu_util_rate:
     - >
       (
-        avg(DCGM_FI_DEV_GPU_UTIL{_HOSTNAME_}) / 100 * count(DCGM_FI_DEV_GPU_UTIL{_HOSTNAME_})
+        avg(DCGM_FI_DEV_GPU_UTIL{_HOSTNAME_}) or vector(0) / 100 * count(DCGM_FI_DEV_GPU_UTIL{_HOSTNAME_}) or vector(0)
         +
-        avg(IXGPU_GPU_UTILIZATION_RATES{_HOSTNAME_}) / 100 * count(IXGPU_GPU_UTILIZATION_RATES{_HOSTNAME_})
+        avg(IXGPU_GPU_UTILIZATION_RATES{_HOSTNAME_}) or vector(0) / 100 * count(IXGPU_GPU_UTILIZATION_RATES{_HOSTNAME_}) or vector(0)
       ) / (
-        count(DCGM_FI_DEV_GPU_UTIL{_HOSTNAME_}) + count(IXGPU_GPU_UTILIZATION_RATES{_HOSTNAME_})
+        count(DCGM_FI_DEV_GPU_UTIL{_HOSTNAME_}) or vector(0) + count(IXGPU_GPU_UTILIZATION_RATES{_HOSTNAME_}) or vector(0)
       )
   # Aggregated memory util rate
   agg_mem_util_rate:
