@@ -100,10 +100,10 @@ func calculate(relation *db.Relation[model.Usage], interval int32, query string)
 		return calc(col, col)
 	case "used_ratio":
 		col, totalCol := "used_"+name, "leaf_"+name
-		return calc("CASE WHEN "+totalCol+" > 0 THEN "+col+" / "+totalCol+" ELSE 0 END", col, totalCol)
+		return calc("CASE WHEN "+totalCol+" > 0 THEN "+col+" / "+totalCol+"::numeric ELSE 0 END", col, totalCol)
 	case "leaf_ratio":
 		col, totalCol := "leaf_"+name, name
-		return calc("CASE WHEN "+totalCol+" > 0 THEN "+col+" / "+totalCol+" ELSE 0 END", col, totalCol)
+		return calc("CASE WHEN "+totalCol+" > 0 THEN "+col+" / "+totalCol+"::numeric ELSE 0 END", col, totalCol)
 	default:
 		return nil, errors.NewRPCError(codes.InvalidArguments, "the query expression is unknown")
 	}
