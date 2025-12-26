@@ -789,6 +789,28 @@ class TestProjectManager:
         assert status == 200
         assert not hasattr(res_body.page, 'total')
 
+        # 删除项目并保留存储->以组织管理员查看项目保留存储
+        print(f"✅ 验证以组织管理员查询底层已删除项目的保留存储")
+        # 删除项目
+        projectID="a1b2c3d4-e5f6-4789-b0c1-d2e3f4a5b6c7"
+        headers.update(header.get_basic_auth_header("testuser-7", "testuser-7"))
+        status, _, res_body = client.delete(f"/api/v2/org-units/projects/{projectID}?keepStorage=True",
+        headers=headers)
+        assert status == 200
+        validate_orgunit_deleted(ctx,header_admin,"project",projectID)
+        # 以上层组织管理员查询
+        status, _, res_body = client.get(f"/api/v2/storage-kept?type=project", headers=headers)
+        assert status == 200
+        assert res_body.page.total == '1'
+
+        print(f"✅ 验证以项目管理员查询项目的保留存储")
+        # 以本项目管理员查询
+        headers.update(header.get_basic_auth_header("testuser-9", "testuser-9"))
+        status, _, res_body = client.get(f"/api/v2/storage-kept?type=project", headers=headers)
+        assert status == 200
+        print(f"res_body {res_body}")
+        assert not hasattr(res_body.page, 'total')
+
     @pytest.mark.smoke
     def test_pm_normal_user_angle(self, ctx, platform_auth_headers):
         """ Project Manager normal user angle related RESTful test """
@@ -1417,15 +1439,7 @@ def delete_empty_organization(ctx,header,organizationID):
         status, _, res_body = rest_client.delete(f"/api/v2/org-units/organizations/{organizationID}", headers=header)
         assert status == 200
 
-        start_time = time.time()
-        while time.time() - start_time < 60:
-            status, _, res_body = rest_client.get(f"/api/v2/org-units/organizations?org_unit_id={organizationID}", headers=header)
-            assert status in [200, 404]
-            if status == 200:
-                time.sleep(1)
-            else:
-                print(f"组织已成功删除 {res_body}")
-                break
+        validate_orgunit_deleted(ctx, header, "organization",organizationID)
 
 def add_member_in_orgunit(ctx, header, org_type, org_id, user_id, role_id_list, dev_quota, asset_quota):
     client = ctx.grpc_server("PlatformCenter").client(endpoint="restful")
@@ -1533,3 +1547,23 @@ def validate_user_deleted(ctx, header, user_id, with_retry):
                 assert status in [200, 404]
         else:
             assert status == 404
+
+def validate_orgunit_deleted(ctx, header, org_type, org_id):
+        client = ctx.grpc_server("PlatformCenter").client(endpoint="restful")
+
+        if org_type == "organization":
+            endpoint = f"/api/v2/org-units/organizations?org_unit_id={org_id}"
+        elif org_type == "project":
+            endpoint = f"/api/v2/org-units/projects?org_unit_id={org_id}"
+
+        start_time = time.time()
+        while time.time() - start_time < 60:
+            status, _, res_body = client.get(endpoint, headers=header)
+            assert status in [200, 404]
+            if status == 200:
+                #  删除后进入deleting状态
+                assert res_body.org_unit_list[0].status =="deleting"
+                time.sleep(1)
+            else:
+                print(f"{org_type} {org_id} 已成功删除")
+                break

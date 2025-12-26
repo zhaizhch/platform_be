@@ -328,6 +328,18 @@ func (s *AuthzTestSuite) TestGetTargetsUserHasPermissionPositive() {
 				},
 			},
 		},
+		{
+			name:             "get org-units that testuser-3 has DeleteProject permission",
+			userID:           5,
+			permissionID:     api.PermissionIDMap[api.PermissionDeleteProject],
+			inManagementMode: true,
+			expectedTargets: []*internalapi.OrgUnit{
+				{
+					Type: types.OrganizationLevel,
+					ID:   s.organizationIDs[0],
+				},
+			},
+		},
 	}
 
 	for _, tt := range tests {

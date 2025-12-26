@@ -477,7 +477,7 @@ func (s *PlatformPMService) GetStorageKeptItemList(
 	if !inManagementMode {
 		return nil, errorsrpc.NewRPCError(codes.PermissionDenied, "no permission in non-management mode")
 	}
-
+	pagingParams := types.NewPagingFromRequest(request.Page)
 	var orgUnitIDsAllowed []types.UUID
 	var err error
 	if !isGlobalAdmin(s.pmDBModel.GetDB(), userID) {
@@ -486,13 +486,18 @@ func (s *PlatformPMService) GetStorageKeptItemList(
 			return nil, err
 		}
 		if len(orgUnitIDsAllowed) == 0 {
-			return nil, nil
+			return &pb.StorageKeptItemList{
+				Page: &common.PagingInfo{
+					PageSize: pagingParams.PageSize,
+					Page:     pagingParams.Page,
+					Total:    0,
+				},
+			}, nil
 		}
 	}
 
 	var storageItems []*pb.StorageKeptItem
 	var total int64
-	pagingParams := types.NewPagingFromRequest(request.Page)
 	switch request.Type {
 	case types.MemberStr:
 		storageItems, total, err = s.queryMemberStorageKept(
@@ -857,11 +862,12 @@ func (s *PlatformPMService) getManageableOrgUnits(userID int64, logger *zap.Suga
 	var filteredIDs []types.UUID
 	filteredIDs, err = getOrgUnitIDsWithPermission(
 		s.pmDBModel.GetDB(),
-		userID,
-		apicommon.PermissionIDMap[apicommon.PermissionModifyOrganizationMeta],
-		types.OrganizationLevel,
-		true,
-	)
+		&permissionQuery{
+			userID:           userID,
+			permissionID:     apicommon.PermissionIDMap[apicommon.PermissionModifyOrganizationMeta],
+			returnType:       types.OrganizationLevel,
+			inManagementMode: true,
+		})
 	if err != nil {
 		logger.Errorf("failed to get user manageable organizations, err: %v", err)
 		return nil, nil, err
@@ -880,11 +886,12 @@ func (s *PlatformPMService) getManageableOrgUnits(userID int64, logger *zap.Suga
 
 	filteredIDs, err = getOrgUnitIDsWithPermission(
 		s.pmDBModel.GetDB(),
-		userID,
-		apicommon.PermissionIDMap[apicommon.PermissionModifyProjectMeta],
-		types.ProjectLevel,
-		true,
-	)
+		&permissionQuery{
+			userID:           userID,
+			permissionID:     apicommon.PermissionIDMap[apicommon.PermissionModifyProjectMeta],
+			returnType:       types.ProjectLevel,
+			inManagementMode: true,
+		})
 	if err != nil {
 		logger.Errorf("failed to get user manageable projects, err: %v", err)
 		return nil, nil, err

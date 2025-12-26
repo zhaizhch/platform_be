@@ -409,16 +409,22 @@ func isGlobalAdmin(db *gorm.DB, userID int64) bool {
 	return true
 }
 
+type permissionQuery struct {
+	userID           int64
+	permissionID     int64
+	returnType       string
+	inManagementMode bool
+	includeDeleted   bool
+}
+
 // getOrgUnitIDsWithPermission return the org-units ids that the user has specified permission
 // when returnType is specified, the returned ids are the org-units with this type
 func getOrgUnitIDsWithPermission(
 	db *gorm.DB,
-	userID int64,
-	permissionID int64,
-	returnType string,
-	inManagementMode bool,
+	queryParam *permissionQuery,
 ) ([]types.UUID, error) {
-	orgUnits, err := iaminternal.GetOrgUnitsUserHasPermission(db, userID, permissionID, inManagementMode)
+	orgUnits, err := iaminternal.GetOrgUnitsUserHasPermission(db, queryParam.userID, queryParam.permissionID,
+		queryParam.inManagementMode)
 	if err != nil {
 		return nil, err
 	}
@@ -429,18 +435,22 @@ func getOrgUnitIDsWithPermission(
 
 	for _, orgUnitHasPermission := range orgUnits {
 		// 型匹配或没有类型限制，直接添加
-		if returnType == "" || orgUnitHasPermission.Type == returnType {
+		if queryParam.returnType == "" || orgUnitHasPermission.Type == queryParam.returnType {
 			resultIDs = append(resultIDs, orgUnitHasPermission.ID)
 			continue
 		}
 
 		// 处理需要获取下级的情况
 		switch {
-		case orgUnitHasPermission.Type == types.OrganizationLevel && returnType == types.ProjectLevel:
-			ids, err = dbModel.GetProjectsInOrg(context.Background(), orgUnitHasPermission.ID, false)
-		case orgUnitHasPermission.Type == types.OrganizationLevel && returnType == types.QueueLevel:
+		case orgUnitHasPermission.Type == types.OrganizationLevel && queryParam.returnType == types.ProjectLevel:
+			ids, err = dbModel.GetProjectsInOrg(
+				context.Background(),
+				orgUnitHasPermission.ID,
+				queryParam.includeDeleted,
+			)
+		case orgUnitHasPermission.Type == types.OrganizationLevel && queryParam.returnType == types.QueueLevel:
 			ids, err = dbModel.GetQueuesInOrg(orgUnitHasPermission.ID, types.UUID{})
-		case orgUnitHasPermission.Type == types.ProjectLevel && returnType == types.QueueLevel:
+		case orgUnitHasPermission.Type == types.ProjectLevel && queryParam.returnType == types.QueueLevel:
 			ids, err = dbModel.GetQueuesInOrg(types.UUID{}, orgUnitHasPermission.ID)
 		default:
 			continue
@@ -497,10 +507,12 @@ func getOrgUnitListUserHasPermission(
 	}
 	orgUnitIDs, err := getOrgUnitIDsWithPermission(
 		db,
-		checkReq.userID,
-		apicommon.PermissionIDMap[checkReq.permissionID],
-		checkReq.orgUnit.Type,
-		checkReq.inManagementMode)
+		&permissionQuery{
+			userID:           checkReq.userID,
+			permissionID:     apicommon.PermissionIDMap[checkReq.permissionID],
+			returnType:       checkReq.orgUnit.Type,
+			inManagementMode: checkReq.inManagementMode,
+		})
 	if err != nil {
 		logMsg := fmt.Sprintf(
 			"unable to get %s list with userID %d and permission %v: %s",
@@ -601,16 +613,19 @@ func getStorageKeptPermissionCheck(
 		checkPermissionOnType = []string{types.OrganizationLevel, types.ProjectLevel}
 	case types.ProjectLevel:
 		permissionID = apicommon.PermissionDeleteProject
-		checkPermissionOnType = []string{types.OrganizationLevel}
+		checkPermissionOnType = []string{types.ProjectLevel}
 	}
 
 	for _, orgUnitType := range checkPermissionOnType {
 		orgUnitIDWithPermission, err := getOrgUnitIDsWithPermission(
 			db,
-			userID,
-			apicommon.PermissionIDMap[permissionID],
-			orgUnitType,
-			true)
+			&permissionQuery{
+				userID:           userID,
+				permissionID:     apicommon.PermissionIDMap[permissionID],
+				returnType:       orgUnitType,
+				inManagementMode: true,
+				includeDeleted:   true,
+			})
 		if err != nil {
 			logMsg := fmt.Sprintf(
 				"unable to get %s list with userID %d and permission %v: %s",
