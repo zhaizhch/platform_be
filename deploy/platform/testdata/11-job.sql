@@ -62,6 +62,19 @@ VALUES (
     'POD_STARTING', 
     ''
 ) ON CONFLICT (id) DO NOTHING;
+INSERT INTO job_resource_relations (id, job_id, resource_id, version_id, resource_type, model_type, owner_type, created_at, updated_at, deleted_at)
+VALUES (
+    '019b39ab-f915-771e-b5fc-6a2e70b6c832',
+    '019a5d88-2a83-786c-bca8-e5ad25296bb9',
+    'd4e5f6a7-b8c9-4012-d3e4-f5a6b7c8d9e1',
+    'c6d7e8f9-a0b1-2345-6789-012345678914',
+    'DATASET',
+    NULL,
+    NULL,
+    '2025-11-07 08:57:01.714977+00', 
+    '2025-11-07 09:00:53.841868+00',
+    NULL
+) ON CONFLICT (id) DO NOTHING;
 
 -- 任务2(STOPPED)
 INSERT INTO jobs (id, name, owner_id, queue_id, queue_name, project_id, organization_id, cluster_id, workload_type, 
@@ -199,4 +212,90 @@ VALUES (
     NULL, 
     'POD_PENDING', 
     ''
+) ON CONFLICT (id) DO NOTHING;
+
+-- 任务4(SUCCEEDED, TRAINING)
+INSERT INTO jobs (id, name, owner_id, queue_id, queue_name, project_id, organization_id, cluster_id, workload_type, 
+workload_id, priority, created_at, updated_at, deleted_at, state, state_reason, state_message, 
+ready_replicas, replica_status, started_at, finished_at, latest_op_id, k8s_objects, job_quota_request_detail)
+VALUES (
+    '019b3a3d-4355-7ad4-9f8e-dd29c848d75f', 
+    'job4',
+    5, 
+    '4d5e6f7a-8b9c-4012-d3e4-f5a6b7c8d9e0', 
+    'queue112',
+    'b2c3d4e5-f6a7-4891-bcde-f23456789012', 
+    'a1b2c3d4-e5f6-4890-abcd-ef1234567890', 
+    '00000000-0000-0000-0000-000000000000', 
+    'TRAINING', 
+    '019b3a3d-4355-7ad4-9f8e-dd29c848d75f', 
+    'high', 
+    '2025-11-07 09:37:36.901958+00', 
+    '2025-11-07 09:43:09.181476+00', 
+    NULL, 
+    'SUCCEEDED', 
+    '', 
+    '', 
+    0,
+    '{}', 
+    '2025-11-07 09:37:37.504545+00', 
+    '2025-11-07 09:43:09.180999+00', 
+    '019b39ac-d69a-7d9e-8fb4-a25a30e713fb', 
+    '[{"Type": "PYTORCH_JOB", "IsCrucial": true, "K8sObjectBytes": "eyJraW5kIjoiUHlUb3JjaEpvYiIsImFwaVZlcnNpb24iOiJrdWJlZmxvdy5vcmcvdjEiLCJtZXRhZGF0YSI6eyJuYW1lIjoidHJhaW4tMDE5YTVkYWQtOTZiMi03NjczLTk2OTItMDc5ZjI5YmI5Y2EyIiwibmFtZXNwYWNlIjoiZGV2IiwibGFiZWxzIjp7ImFpcGlsb3Qtcm9sZSI6InRyYWluLXdvcmtsb2FkIiwiYWlwaWxvdC5ianVjaS5pby9pZCI6IjAxOWE1ZGFkLTk2YjItNzY3My05NjkyLTA3OWYyOWJiOWNhMiIsImFpcGlsb3QuYmp1Y2kuaW8vcHJvamVjdCI6ImIyYzNkNGU1LWY2YTctNDg5MS1iY2RlLWYyMzQ1Njc4OTAxMiIsImFpcGlsb3QuYmp1Y2kuaW8vcnVudGltZS1uYW1lIjoiIiwiYWlwaWxvdC5ianVjaS5pby9ydW50aW1lLXR5cGUiOiJUUkFJTklORyIsImFpcGlsb3QuYmp1Y2kuaW8vdHJhaW4tZnJhbWV3b3JrIjoiUHlUb3JjaEpvYiIsImFpcGlsb3QuYmp1Y2kuaW8vdXNlciI6IjUifX0sInNwZWMiOnsicnVuUG9saWN5Ijp7InNjaGVkdWxpbmdQb2xpY3kiOnsicXVldWUiOiJjM2Q0ZTVmNi1hN2I4LTQ5MDEtY2RlZi0zNDU2Nzg5MDEyMzQifX0sInB5dG9yY2hSZXBsaWNhU3BlY3MiOnsiTWFzdGVyIjpudWxsLCJXb3JrZXIiOnsicmVwbGljYXMiOjEsInRlbXBsYXRlIjp7Im1ldGFkYXRhIjp7ImxhYmVscyI6eyJhaXBpbG90LXJvbGUiOiJ0cmFpbi13b3JrbG9hZCIsImFpcGlsb3QuYmp1Y2kuaW8vaWQiOiIwMTlhNWRhZC05NmIyLTc2NzMtOTY5Mi0wNzlmMjliYjljYTIiLCJhaXBpbG90LmJqdWNpLmlvL3Byb2plY3QiOiJiMmMzZDRlNS1mNmE3LTQ4OTEtYmNkZS1mMjM0NTY3ODkwMTIiLCJhaXBpbG90LmJqdWNpLmlvL3J1bnRpbWUtbmFtZSI6IiIsImFpcGlsb3QuYmp1Y2kuaW8vcnVudGltZS10eXBlIjoiVFJBSU5JTkciLCJhaXBpbG90LmJqdWNpLmlvL3RyYWluLWZyYW1ld29yayI6IlB5VG9yY2hKb2IiLCJhaXBpbG90LmJqdWNpLmlvL3VzZXIiOiI1In19LCJzcGVjIjp7InZvbHVtZXMiOlt7Im5hbWUiOiJhaXBpbG90LXRvb2xzIiwiZW1wdHlEaXIiOnt9fSx7Im5hbWUiOiJ0bXAtdm9sdW1lIiwiZW1wdHlEaXIiOnt9fSx7Im5hbWUiOiJkc2htIiwiZW1wdHlEaXIiOnsibWVkaXVtIjoiTWVtb3J5In19XSwiaW5pdENvbnRhaW5lcnMiOlt7Im5hbWUiOiJpbnN0YWxsIiwiaW1hZ2UiOiJodWIuYmp1Y2kuaW8vYWktcGxhdGZvcm0vYWlwaWxvdC13b3JrZXI6Mi4wLjAtYW1kNjQiLCJjb21tYW5kIjpbInNoIiwiLWMiLCJjZCAke0RMX1RPUF9ESVI6LS9vcHQvdWNpL2FpLXBsYXRmb3JtfTsgY3AgLXJmIGxhdW5jaGVyIHNpdGUtcGFja2FnZXMgL2FpcGlsb3QtdG9vbHMvIl0sInJlc291cmNlcyI6e30sInZvbHVtZU1vdW50cyI6W3sibmFtZSI6ImFpcGlsb3QtdG9vbHMiLCJtb3VudFBhdGgiOiIvYWlwaWxvdC10b29scy8ifV0sImltYWdlUHVsbFBvbGljeSI6IkFsd2F5cyJ9XSwiY29udGFpbmVycyI6W3sibmFtZSI6InB5dG9yY2giLCJpbWFnZSI6Imh1Yi5ianVjaS5pby9haS1wbGF0Zm9ybS9haXBpbG90LXJ1bnRpbWUtdmxsbS1jcHUtcnQyNS4xLXB5My4xMjoxLjYuMC1hbWQ2NCIsImNvbW1hbmQiOlsic2xlZXAgMjQwIl0sImVudiI6W3sibmFtZSI6IkRMX1VTRVJfQ01EIiwidmFsdWUiOiJzbGVlcCAyNDAifSx7Im5hbWUiOiJETF9UUkFJTl9DT0RFIiwidmFsdWUiOiJCVUlMVElOLVRSQUlOSU5HIn0seyJuYW1lIjoiRExfSk9CX1BBUkFNUyIsInZhbHVlIjoiZXlKa1lYUmhjMlYwY3lJNmUzMHNJbkJ5WlhSeVlXbHVYMjF2WkdWc0lqcDdmWDA9In0seyJuYW1lIjoiRExfSk9CX1JPTEUiLCJ2YWx1ZSI6IldvcmtlciJ9LHsibmFtZSI6IkRMX01FVFJJQ1NfU1ZDX1VSTCIsInZhbHVlIjoiL2FwaS92Mi9tZXRyaWNzIn0seyJuYW1lIjoiRExfU0lfTU5UUEFUSCIsInZhbHVlIjoiL2V0Yy9haXBpbG90L3RyYWluLXNlY3VyaXR5In0seyJuYW1lIjoiRExfV09SS19ESVIiLCJ2YWx1ZSI6Ii93b3Jrc3BhY2UvdGVzdHVzZXItMy8wMTlhNWRhZC05NmIyLTc2NzMtOTY5Mi0wNzlmMjliYjljYTIvIn1dLCJyZXNvdXJjZXMiOnsibGltaXRzIjp7ImNwdSI6IjE0MDBtIiwibWVtb3J5IjoiMUdpIn0sInJlcXVlc3RzIjp7ImNwdSI6IjE0MDBtIiwibWVtb3J5IjoiMUdpIn19LCJ2b2x1bWVNb3VudHMiOlt7Im5hbWUiOiJkc2htIiwibW91bnRQYXRoIjoiL2Rldi9zaG0ifSx7Im5hbWUiOiJhaXBpbG90LXRvb2xzIiwibW91bnRQYXRoIjoiL29wdC91Y2kvYWktcGxhdGZvcm0ifSx7Im5hbWUiOiJ0bXAtdm9sdW1lIiwibW91bnRQYXRoIjoiL3RtcCJ9XX1dLCJzZXJ2aWNlQWNjb3VudE5hbWUiOiJkZWZhdWx0IiwiYXV0b21vdW50U2VydmljZUFjY291bnRUb2tlbiI6ZmFsc2UsInNjaGVkdWxlck5hbWUiOiJ2b2xjYW5vIn19LCJyZXN0YXJ0UG9saWN5IjoiT25GYWlsdXJlIn19fSwic3RhdHVzIjp7fX0="}]'::jsonb,
+    '{"job_id": "019a5dad-96b2-7673-9692-079f29bb9ca2", "priority": "high", "queue_id": "4d5e6f7a-8b9c-4012-d3e4-f5a6b7c8d9e0", "quota_items": [{"replica": 1, "priority": "high", "cpu_cores": 1, "host_mem_mib": 1024, "machine_model": "V100-1", "accelerator_count": 1}, {"replica": 0, "priority": "high", "cpu_cores": 30, "host_mem_mib": 8192, "machine_model": "V100-1", "accelerator_count": 1}], "storage_quota_usages": null}'::jsonb
+) ON CONFLICT (id) DO NOTHING;
+INSERT INTO job_operations (id, job_id, created_at, updated_at, deleted_at, phase, phase_reason,
+ phase_message, executed, scheduled, scheduled_at, executed_at, description, type, k8s_objects, 
+ job_quota_request_detail) 
+ VALUES (
+    '019b39ab-f8f3-7d98-932d-3d34dffb5725', 
+    '019b3a3d-4355-7ad4-9f8e-dd29c848d75f', 
+    '2025-11-07 09:37:36.897931+00', 
+    '2025-11-07 09:38:24.273088+00', 
+    NULL, 
+    'OP_SUCCEEDED', 
+    '', 
+    '', 
+    true,
+    true, 
+    '2025-11-07 09:37:37.504545+00', 
+    '2025-11-07 09:37:37.536754+00', 
+    '', 
+    'START', 
+    '[{"Type": "PYTORCH_JOB", "IsCrucial": true, "K8sObjectBytes": "eyJraW5kIjoiUHlUb3JjaEpvYiIsImFwaVZlcnNpb24iOiJrdWJlZmxvdy5vcmcvdjEiLCJtZXRhZGF0YSI6eyJuYW1lIjoidHJhaW4tMDE5YTVkYWQtOTZiMi03NjczLTk2OTItMDc5ZjI5YmI5Y2EyIiwibmFtZXNwYWNlIjoiZGV2IiwibGFiZWxzIjp7ImFpcGlsb3Qtcm9sZSI6InRyYWluLXdvcmtsb2FkIiwiYWlwaWxvdC5ianVjaS5pby9pZCI6IjAxOWE1ZGFkLTk2YjItNzY3My05NjkyLTA3OWYyOWJiOWNhMiIsImFpcGlsb3QuYmp1Y2kuaW8vcHJvamVjdCI6ImIyYzNkNGU1LWY2YTctNDg5MS1iY2RlLWYyMzQ1Njc4OTAxMiIsImFpcGlsb3QuYmp1Y2kuaW8vcnVudGltZS1uYW1lIjoiIiwiYWlwaWxvdC5ianVjaS5pby9ydW50aW1lLXR5cGUiOiJUUkFJTklORyIsImFpcGlsb3QuYmp1Y2kuaW8vdHJhaW4tZnJhbWV3b3JrIjoiUHlUb3JjaEpvYiIsImFpcGlsb3QuYmp1Y2kuaW8vdXNlciI6IjUifX0sInNwZWMiOnsicnVuUG9saWN5Ijp7InNjaGVkdWxpbmdQb2xpY3kiOnsicXVldWUiOiJjM2Q0ZTVmNi1hN2I4LTQ5MDEtY2RlZi0zNDU2Nzg5MDEyMzQifX0sInB5dG9yY2hSZXBsaWNhU3BlY3MiOnsiTWFzdGVyIjpudWxsLCJXb3JrZXIiOnsicmVwbGljYXMiOjEsInRlbXBsYXRlIjp7Im1ldGFkYXRhIjp7ImxhYmVscyI6eyJhaXBpbG90LXJvbGUiOiJ0cmFpbi13b3JrbG9hZCIsImFpcGlsb3QuYmp1Y2kuaW8vaWQiOiIwMTlhNWRhZC05NmIyLTc2NzMtOTY5Mi0wNzlmMjliYjljYTIiLCJhaXBpbG90LmJqdWNpLmlvL3Byb2plY3QiOiJiMmMzZDRlNS1mNmE3LTQ4OTEtYmNkZS1mMjM0NTY3ODkwMTIiLCJhaXBpbG90LmJqdWNpLmlvL3J1bnRpbWUtbmFtZSI6IiIsImFpcGlsb3QuYmp1Y2kuaW8vcnVudGltZS10eXBlIjoiVFJBSU5JTkciLCJhaXBpbG90LmJqdWNpLmlvL3RyYWluLWZyYW1ld29yayI6IlB5VG9yY2hKb2IiLCJhaXBpbG90LmJqdWNpLmlvL3VzZXIiOiI1In19LCJzcGVjIjp7InZvbHVtZXMiOlt7Im5hbWUiOiJhaXBpbG90LXRvb2xzIiwiZW1wdHlEaXIiOnt9fSx7Im5hbWUiOiJ0bXAtdm9sdW1lIiwiZW1wdHlEaXIiOnt9fSx7Im5hbWUiOiJkc2htIiwiZW1wdHlEaXIiOnsibWVkaXVtIjoiTWVtb3J5In19XSwiaW5pdENvbnRhaW5lcnMiOlt7Im5hbWUiOiJpbnN0YWxsIiwiaW1hZ2UiOiJodWIuYmp1Y2kuaW8vYWktcGxhdGZvcm0vYWlwaWxvdC13b3JrZXI6Mi4wLjAtYW1kNjQiLCJjb21tYW5kIjpbInNoIiwiLWMiLCJjZCAke0RMX1RPUF9ESVI6LS9vcHQvdWNpL2FpLXBsYXRmb3JtfTsgY3AgLXJmIGxhdW5jaGVyIHNpdGUtcGFja2FnZXMgL2FpcGlsb3QtdG9vbHMvIl0sInJlc291cmNlcyI6e30sInZvbHVtZU1vdW50cyI6W3sibmFtZSI6ImFpcGlsb3QtdG9vbHMiLCJtb3VudFBhdGgiOiIvYWlwaWxvdC10b29scy8ifV0sImltYWdlUHVsbFBvbGljeSI6IkFsd2F5cyJ9XSwiY29udGFpbmVycyI6W3sibmFtZSI6InB5dG9yY2giLCJpbWFnZSI6Imh1Yi5ianVjaS5pby9haS1wbGF0Zm9ybS9haXBpbG90LXJ1bnRpbWUtdmxsbS1jcHUtcnQyNS4xLXB5My4xMjoxLjYuMC1hbWQ2NCIsImNvbW1hbmQiOlsic2xlZXAgMjQwIl0sImVudiI6W3sibmFtZSI6IkRMX1VTRVJfQ01EIiwidmFsdWUiOiJzbGVlcCAyNDAifSx7Im5hbWUiOiJETF9UUkFJTl9DT0RFIiwidmFsdWUiOiJCVUlMVElOLVRSQUlOSU5HIn0seyJuYW1lIjoiRExfSk9CX1BBUkFNUyIsInZhbHVlIjoiZXlKa1lYUmhjMlYwY3lJNmUzMHNJbkJ5WlhSeVlXbHVYMjF2WkdWc0lqcDdmWDA9In0seyJuYW1lIjoiRExfSk9CX1JPTEUiLCJ2YWx1ZSI6IldvcmtlciJ9LHsibmFtZSI6IkRMX01FVFJJQ1NfU1ZDX1VSTCIsInZhbHVlIjoiL2FwaS92Mi9tZXRyaWNzIn0seyJuYW1lIjoiRExfU0lfTU5UUEFUSCIsInZhbHVlIjoiL2V0Yy9haXBpbG90L3RyYWluLXNlY3VyaXR5In0seyJuYW1lIjoiRExfV09SS19ESVIiLCJ2YWx1ZSI6Ii93b3Jrc3BhY2UvdGVzdHVzZXItMy8wMTlhNWRhZC05NmIyLTc2NzMtOTY5Mi0wNzlmMjliYjljYTIvIn1dLCJyZXNvdXJjZXMiOnsibGltaXRzIjp7ImNwdSI6IjE0MDBtIiwibWVtb3J5IjoiMUdpIn0sInJlcXVlc3RzIjp7ImNwdSI6IjE0MDBtIiwibWVtb3J5IjoiMUdpIn19LCJ2b2x1bWVNb3VudHMiOlt7Im5hbWUiOiJkc2htIiwibW91bnRQYXRoIjoiL2Rldi9zaG0ifSx7Im5hbWUiOiJhaXBpbG90LXRvb2xzIiwibW91bnRQYXRoIjoiL29wdC91Y2kvYWktcGxhdGZvcm0ifSx7Im5hbWUiOiJ0bXAtdm9sdW1lIiwibW91bnRQYXRoIjoiL3RtcCJ9XX1dLCJzZXJ2aWNlQWNjb3VudE5hbWUiOiJkZWZhdWx0IiwiYXV0b21vdW50U2VydmljZUFjY291bnRUb2tlbiI6ZmFsc2UsInNjaGVkdWxlck5hbWUiOiJ2b2xjYW5vIn19LCJyZXN0YXJ0UG9saWN5IjoiT25GYWlsdXJlIn19fSwic3RhdHVzIjp7fX0="}]'::jsonb, 
+    '{"job_id": "019a5dad-96b2-7673-9692-079f29bb9ca2", "priority": "high", "queue_id": "4d5e6f7a-8b9c-4012-d3e4-f5a6b7c8d9e0", "quota_items": [{"replica": 1, "priority": "high", "cpu_cores": 1, "host_mem_mib": 1024, "machine_model": "V100-1", "accelerator_count": 1}, {"replica": 0, "priority": "high", "cpu_cores": 30, "host_mem_mib": 8192, "machine_model": "V100-1", "accelerator_count": 1}], "storage_quota_usages": null}'::jsonb
+ ) ON CONFLICT (id) DO NOTHING;
+INSERT INTO job_operations (id, job_id, created_at, updated_at, deleted_at, phase, phase_reason,
+ phase_message, executed, scheduled, scheduled_at, executed_at, description, type, k8s_objects, 
+ job_quota_request_detail) 
+VALUES (
+    '019b39ac-d69a-7d9e-8fb4-a25a30e713fb', 
+    '019b3a3d-4355-7ad4-9f8e-dd29c848d75f', 
+    '2025-11-07 09:43:09.153074+00', 
+    '2025-11-07 09:43:09.183936+00', 
+    NULL, 
+    'OP_SUCCEEDED', 
+    '', 
+    '', 
+    true, 
+    true, 
+    '2025-11-07 09:43:09.180999+00', 
+    '2025-11-07 09:43:09.170379+00', 
+    '', 
+    'SUCCEED', 
+    NULL, 
+    '{"job_id": "", "priority": "", "queue_id": "", "quota_items": null, "storage_quota_usages": null}'::jsonb
+) ON CONFLICT (id) DO NOTHING;
+INSERT INTO job_resource_relations (id, job_id, resource_id, version_id, resource_type, model_type, owner_type, created_at, updated_at, deleted_at)
+VALUES (
+    '019b39ab-f915-7722-b8eb-7ddbe554e02c',
+    '019b3a3d-4355-7ad4-9f8e-dd29c848d75f',
+    'd4e5f6a7-b8c9-4012-d3e4-f5a6b7c8d9e1',
+    'c6d7e8f9-a0b1-2345-6789-012345678914',
+    'DATASET',
+    NULL,
+    NULL,
+    '2025-11-07 08:57:01.714977+00', 
+    '2025-11-07 09:00:53.841868+00',
+    NULL
 ) ON CONFLICT (id) DO NOTHING;
