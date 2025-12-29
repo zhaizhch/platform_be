@@ -3,7 +3,9 @@ package repo
 import (
 	"context"
 	"fmt"
+	"time"
 
+	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
 
@@ -293,18 +295,52 @@ func (r *DatasetVersionRepository) GetVersionsWithDatasetInfoByStatuses(
 	statuses []types.DatasetVersionState,
 ) ([]*api.VersionWithDatasetInfo, error) {
 	var versions []*api.VersionWithDatasetInfo
-	// TODO：wy 区分quota扣减的是用户输入的size还是真实的size
 	query := tx.WithContext(ctx).
 		Table("dataset_version").
 		Select(`dataset_version.id, 
 		dataset_version.dataset_id,
 		dataset_version.total_size_bytes, 
 		dataset.organization_id, 
-	    dataset.project_id,
+		dataset.project_id,
 		dataset.owner_id,
 		dataset.owner_type`).
 		Joins("LEFT JOIN dataset ON dataset_version.dataset_id = dataset.id").
 		Where("dataset_version.deleted_at IS NULL")
+
+	// Add status filter if provided
+	if len(statuses) > 0 {
+		query = query.Where("dataset_version.status IN ?", statuses)
+	}
+
+	// Execute query
+	if err := query.Find(&versions).Error; err != nil {
+		return nil, err
+	}
+
+	return versions, nil
+}
+
+// GetVersionsWithDatasetInfoByStatusesAndTime 根据状态和更新时间获取版本列表（带数据集信息）
+// 只返回 updated_at 在 beforeTime 之前的版本，用于 failover 扫描过滤
+func (r *DatasetVersionRepository) GetVersionsWithDatasetInfoByStatusesAndTime(
+	ctx context.Context,
+	tx *gorm.DB,
+	statuses []types.DatasetVersionState,
+	beforeTime time.Time,
+) ([]*api.VersionWithDatasetInfo, error) {
+	var versions []*api.VersionWithDatasetInfo
+	query := tx.WithContext(ctx).
+		Table("dataset_version").
+		Select(`dataset_version.id, 
+		dataset_version.dataset_id,
+		dataset_version.total_size_bytes, 
+		dataset.organization_id, 
+		dataset.project_id,
+		dataset.owner_id,
+		dataset.owner_type`).
+		Joins("LEFT JOIN dataset ON dataset_version.dataset_id = dataset.id").
+		Where("dataset_version.deleted_at IS NULL").
+		Where("dataset_version.updated_at < ?", beforeTime)
 
 	// Add status filter if provided
 	if len(statuses) > 0 {
@@ -344,6 +380,92 @@ func (r *DatasetVersionRepository) GetVersionsByStatusesAndImportMethods(
 	}
 
 	return versions, nil
+}
+
+// GetVersionsByStateAndNonPersonalOwnership 获取指定状态且非个人所有权的版本列表
+func (r *DatasetVersionRepository) GetVersionsByStateAndNonPersonalOwnership(
+	ctx context.Context,
+	db *gorm.DB,
+	state types.DatasetVersionState,
+) ([]*api.DatasetVersion, error) {
+	var versions []*api.DatasetVersion
+
+	err := db.WithContext(ctx).
+		Joins("JOIN dataset ON dataset_version.dataset_id = dataset.id").
+		Where("dataset_version.status = ? AND dataset.ownership != ?",
+			state,
+			types.OwnerTypeUser,
+		).
+		Find(&versions).Error
+	if err != nil {
+		return nil, err
+	}
+
+	return versions, nil
+}
+
+// GetVersionWithDatasetInfoByID 根据ID获取版本及所属数据集信息
+func (r *DatasetVersionRepository) GetVersionWithDatasetInfoByID(
+	ctx context.Context,
+	tx *gorm.DB,
+	versionID types.UUID,
+) (*api.VersionWithDatasetInfo, error) {
+	var versionInfo api.VersionWithDatasetInfo
+
+	err := tx.WithContext(ctx).
+		Table("dataset_version").
+		Select(`dataset_version.id, 
+		dataset_version.dataset_id,
+		dataset_version.total_size_bytes, 
+		dataset.organization_id, 
+		dataset.project_id,
+		dataset.owner_id,
+		dataset.owner_type`).
+		Joins("LEFT JOIN dataset ON dataset_version.dataset_id = dataset.id").
+		Where("dataset_version.id = ?", versionID).
+		Where("dataset_version.deleted_at IS NULL").
+		First(&versionInfo).Error
+	if err != nil {
+		return nil, err
+	}
+
+	return &versionInfo, nil
+}
+
+// UpdateVersionStatusWithLock updates the version status with locking and state checking
+func (r *DatasetVersionRepository) UpdateVersionStatusWithLock(
+	ctx context.Context,
+	tx *gorm.DB,
+	versionID types.UUID,
+	expectedPrevStatus types.DatasetVersionState,
+	newStatus types.DatasetVersionState,
+) error {
+	// 1. Lock and check current status
+	var currentStatus types.DatasetVersionState
+	if err := tx.WithContext(ctx).Model(&api.DatasetVersion{}).
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("id = ?", versionID).
+		Select("status").
+		Scan(&currentStatus).Error; err != nil {
+		return err
+	}
+
+	// 2. Check if already in new status
+	if currentStatus == newStatus {
+		trace.GetLogger(ctx).Infof("Version %s is already in state %s, skipping update", versionID.String(), newStatus)
+		return nil
+	}
+
+	// 3. Check if previous status matches
+	if currentStatus != expectedPrevStatus {
+		return fmt.Errorf("version %s status mismatch: expected %s, got %s",
+			versionID.String(), expectedPrevStatus, currentStatus)
+	}
+
+	// 4. Update status
+	return tx.WithContext(ctx).Model(&api.DatasetVersion{}).
+		Where("id = ?", versionID).
+		Update("status", newStatus).Error
 }
 
 // CountAvailableVersionsForUpdate 统计可用版本数量并加锁

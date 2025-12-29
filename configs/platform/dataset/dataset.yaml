@@ -1,0 +1,18 @@
+dataset:
+  failover:
+    enabled: true
+    # 等待下游客户端就绪的最大重试次数，默认12次（总时长约1分钟）
+    downward_clients_max_retries: 12
+    # 等待下游客户端就绪的重试间隔(秒)，默认5秒
+    downward_clients_retry_interval: 5
+    # failover daemon 扫描间隔
+    # 默认值：10m（见 internal/platformcenter/datasetmanager/constants/failover.go）
+    # 若不配置或 <=0，则回退到默认值
+    scan_interval: 10m
+    # 中间状态卡顿超时，用于 failover 过滤
+    # 超过该时间仍处于中间状态的版本，会被认为可能异常并进入 failover 流程
+    # 默认值：10m
+    stuck_timeout: 10m
+    # 分布式锁过期时间
+    # 默认值：10m
+    lock_expiration: 10m

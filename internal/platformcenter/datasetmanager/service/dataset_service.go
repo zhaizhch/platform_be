@@ -1,16 +1,21 @@
 package service
 
 import (
+	"context"
 	"fmt"
 	"strconv"
+	"sync"
 	"time"
 
+	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/components"
 	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/grpcdial"
 	"gitlab.bjuci.io/platform-be/internal/common/interceptor/timeout"
 	mqutil "gitlab.bjuci.io/platform-be/internal/common/mq"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
+	"gitlab.bjuci.io/platform-be/internal/common/trace"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/business"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/constants"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/workerclient"
@@ -23,6 +28,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/health/grpc_health_v1"
 	"gorm.io/gorm"
 )
 
@@ -40,13 +46,30 @@ type DatasetManagerService struct {
 	jobClient    pbjm.JobManagerServiceClient
 	quotaClient  pbqm.QuotaManagerServiceClient
 	ticketClient pbtm.TicketManagerServiceClient
-	config       config.CommonConfig
+
+	// Failover manager for handling non-terminal states after service restart
+	failoverMgr *business.FailoverManager
+	// quotaConn stores the quota manager connection for health check
+	quotaConn *grpc.ClientConn
+
+	// 守护协程控制
+	stopCh chan struct{}
+	wg     sync.WaitGroup
 
 	pb.UnimplementedDatasetManagerServiceServer
 }
 
-// Stop 停止服务，包括停止MQ消费者
+// Stop 停止服务，包括停止MQ消费者和守护协程
 func (s *DatasetManagerService) Stop() error {
+	// 发送停止信号
+	if s.stopCh != nil {
+		close(s.stopCh)
+	}
+
+	// 等待所有守护协程退出
+	s.wg.Wait()
+
+	// 停止MQ消费者
 	if s.mqConsumer != nil {
 		return s.mqConsumer.Stop()
 	}
@@ -83,6 +106,7 @@ func NewDatasetManagerService(
 	if err != nil {
 		return nil, fmt.Errorf("failed to create quota manager gRPC client connection: %w", err)
 	}
+
 	quotaClient := pbqm.NewQuotaManagerServiceClient(quotaConn)
 
 	// Create ticket manager client
@@ -107,8 +131,18 @@ func NewDatasetManagerService(
 		jobClient:            jobClient,
 		quotaClient:          quotaClient,
 		ticketClient:         ticketClient,
-		config:               comp.GetConfig().Common,
+		quotaConn:            quotaConn,
+		stopCh:               make(chan struct{}),
+
+		failoverMgr: business.NewFailoverManager(
+			comp,
+			business.NewDatasetManager(comp.GetDB(), versionManager, quotaClient, jobClient),
+			versionManager,
+		),
 	}
+
+	// Register quotamanager client connection for health check
+	svc.AddDownwardClientConn("quotamanager", quotaConn)
 
 	// 启动MQ消费者（如果MQ组件可用）
 	if comp.GetMQ() != nil {
@@ -147,7 +181,95 @@ func NewDatasetManagerService(
 		}()
 	}
 
+	// 启动后台守护进程
+	svc.startDaemons()
+
 	return svc, nil
+}
+
+// startFailoverDaemon 周期性触发故障恢复逻辑
+// 使用分布式锁确保多个实例中只有一个执行 failover
+// 在独立的 goroutine 中运行，使用 wg 跟踪生命周期
+func (s *DatasetManagerService) startFailoverDaemon() {
+	// Check if failover is enabled
+	if !config.GetConfig().Dataset.Failover.Enabled {
+		zap.S().Info("Dataset failover is disabled, skipping daemon")
+		return
+	}
+
+	s.wg.Add(1)
+	go func() {
+		defer s.wg.Done()
+		defer func() {
+			if r := recover(); r != nil {
+				zap.S().Errorf("panic recovered in failover daemon: %v", r)
+			}
+		}()
+
+		interval := constants.FailoverScanInterval()
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+
+		zap.S().Infow("Dataset failover daemon started", "interval", interval)
+
+		// 启动时先执行一次
+		ctx, cancel := context.WithTimeout(context.Background(), constants.FailoverScanInterval()*3)
+		s.runFailoverOnce(ctx)
+		cancel()
+
+		for {
+			select {
+			case <-s.stopCh:
+				zap.S().Info("Dataset failover daemon stopping due to stop signal")
+				return
+			case <-ticker.C:
+				zap.S().Info("Dataset failover daemon tick triggered")
+				// 设置超时，避免 failover 执行时间过长（设置为扫描间隔的3倍）
+				ctx, cancel := context.WithTimeout(context.Background(), constants.FailoverScanInterval()*3)
+				s.runFailoverOnce(ctx)
+				cancel()
+			}
+		}
+	}()
+}
+
+// runFailoverOnce 执行一次 failover 扫描和恢复
+func (s *DatasetManagerService) runFailoverOnce(ctx context.Context) {
+	// Create trace context for this failover run
+	traceID := types.NewUUID()
+	serviceUserID := api.BuildInUserIDMap[api.ServiceTokenUserName]
+	ctx = trace.SetTraceInfo(ctx, traceID.String(), serviceUserID)
+
+	// 等待quotamanager连接就绪
+	if !s.waitForQuotaManagerReady(ctx) {
+		zap.S().Error("Quotamanager not ready, skipping this failover run")
+		return
+	}
+
+	// 执行 failover
+	if err := s.failoverMgr.ProcessFailover(ctx); err != nil {
+		zap.S().Errorf("Failed to process dataset service failover: %v", err)
+	}
+}
+
+// StartFailoverProcess 启动故障转移过程（已弃用，保留用于兼容性）
+// Deprecated: 使用 startFailoverDaemon 代替
+func (s *DatasetManagerService) StartFailoverProcess() {
+	if !config.GetConfig().Dataset.Failover.Enabled {
+		zap.S().Info("Dataset failover is disabled, skipping")
+		return
+	}
+
+	// 直接调用一次 failover
+	ctx, cancel := context.WithTimeout(context.Background(), constants.FailoverScanInterval()*3)
+	defer cancel()
+	s.runFailoverOnce(ctx)
+}
+
+// startDaemons 启动服务内的所有后台守护协程
+func (s *DatasetManagerService) startDaemons() {
+	// 启动故障转移守护进程
+	s.startFailoverDaemon()
 }
 
 // CollectMetrics collect metrics related func
@@ -168,4 +290,60 @@ func (s *DatasetManagerService) ServiceName() string {
 // GetServiceHandlerRegisterFn returns the function of bind the service as a grpc-gateway.
 func (s *DatasetManagerService) GetServiceHandlerRegisterFn() server.ServiceHandlerRegisterFn {
 	return pb.RegisterDatasetManagerServiceHandler
+}
+
+// waitForQuotaManagerReady 等待quotamanager服务就绪
+func (s *DatasetManagerService) waitForQuotaManagerReady(ctx context.Context) bool {
+	maxRetries := 30
+	retryInterval := 2 * time.Second
+
+	for i := 0; i < maxRetries; i++ {
+		// 使用 gRPC health check 来真正验证服务是否可用
+		if s.checkQuotaManagerHealth(ctx) {
+			zap.S().Info("Quotamanager service is ready and healthy")
+			return true
+		}
+
+		if i < maxRetries-1 {
+			zap.S().Infof("Waiting for quotamanager to be ready... (attempt %d/%d)", i+1, maxRetries)
+			select {
+			case <-ctx.Done():
+				zap.S().Warn("Context cancelled while waiting for quotamanager")
+				return false
+			case <-time.After(retryInterval):
+				// Continue to next retry
+			}
+		}
+	}
+
+	zap.S().Warn("Quotamanager service not ready after maximum retries")
+	return false
+}
+
+// checkQuotaManagerHealth 使用 gRPC health check 检查 quotamanager 服务健康状态
+func (s *DatasetManagerService) checkQuotaManagerHealth(ctx context.Context) bool {
+	if s.quotaConn == nil {
+		return false
+	}
+
+	// 创建带超时的 context
+	healthCheckCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+
+	// 使用 gRPC health check 协议检查服务状态
+	healthClient := grpc_health_v1.NewHealthClient(s.quotaConn)
+	resp, err := healthClient.Check(healthCheckCtx, &grpc_health_v1.HealthCheckRequest{
+		Service: "", // 空字符串表示检查整个服务器的健康状态
+	})
+	if err != nil {
+		zap.S().Debugf("Quotamanager health check failed: %v", err)
+		return false
+	}
+
+	if resp.Status != grpc_health_v1.HealthCheckResponse_SERVING {
+		zap.S().Debugf("Quotamanager is not serving, status: %v", resp.Status)
+		return false
+	}
+
+	return true
 }

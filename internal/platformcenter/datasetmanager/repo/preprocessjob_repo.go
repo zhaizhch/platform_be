@@ -65,6 +65,28 @@ func (r *PreprocessJobRepository) BatchGetByID(
 	return preprocessJobs, nil
 }
 
+// BatchGetLite 根据ID列表批量获取预处理任务（仅包含必要字段）
+func (r *PreprocessJobRepository) BatchGetLite(
+	ctx context.Context,
+	tx *gorm.DB,
+	ids []types.UUID,
+) ([]*api.PreprocessJob, error) {
+	if len(ids) == 0 {
+		return []*api.PreprocessJob{}, nil
+	}
+
+	var preprocessJobs []*api.PreprocessJob
+	// Select specific fields
+	err := tx.WithContext(ctx).
+		Select("id, creator_id, dataset_id, version_id, target_version_id, organization_id, project_id, status, job_status").
+		Where("id IN ?", ids).
+		Find(&preprocessJobs).Error
+	if err != nil {
+		return nil, err
+	}
+	return preprocessJobs, nil
+}
+
 // List 获取预处理任务列表
 func (r *PreprocessJobRepository) List(
 	ctx context.Context,

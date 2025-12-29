@@ -109,6 +109,7 @@ type Configuration struct {
 	InferCenter InferCenterConfig    `mapstructure:"infercenter"`
 	Minio       MinioConfig          `mapstructure:"minio"`
 	ModelRepo   ModelRepoFailoverCfg `mapstructure:"modelrepo"`
+	Dataset     DatasetConfig        `mapstructure:"dataset"`
 }
 
 // Config is the global Configuration of the app.
@@ -207,6 +208,21 @@ type MinioConfig struct {
 	ConsolePort       int    `mapstructure:"consolePort"`
 	UserName          string `mapstructure:"username"`
 	Password          string `mapstructure:"password"`
+}
+
+// DatasetConfig 数据集服务配置
+type DatasetConfig struct {
+	Failover FailoverConfig `mapstructure:"failover"`
+}
+
+// FailoverConfig 故障转移配置
+type FailoverConfig struct {
+	Enabled                      bool          `mapstructure:"enabled"`
+	DownwardClientsMaxRetries    int           `mapstructure:"downward_clients_max_retries"`    // 等待下游客户端就绪的最大重试次数，默认12次
+	DownwardClientsRetryInterval int           `mapstructure:"downward_clients_retry_interval"` // 等待下游客户端就绪的重试间隔(秒)，默认5秒
+	ScanInterval                 time.Duration `mapstructure:"scan_interval"`                   // failover daemon 扫描间隔，默认10分钟
+	StuckTimeout                 time.Duration `mapstructure:"stuck_timeout"`                   // 中间状态卡顿超时，默认10分钟
+	LockExpiration               time.Duration `mapstructure:"lock_expiration"`                 // 分布式锁过期时间，默认10分钟
 }
 
 // CommonConfig Platform通用配置

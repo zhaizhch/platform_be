@@ -27,6 +27,7 @@ import (
 	pbqm "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // versionManager 数据集版本管理业务实现
@@ -750,6 +751,18 @@ func (vm *versionManager) getAndValidateVersions(
 			})
 			continue
 		}
+
+		// Check if version is in quota pending state
+		if version.Status == types.DatasetVersionStateInputQuotaPending ||
+			version.Status == types.DatasetVersionStateQuotaPending {
+			failures = append(failures, &api.DeleteFailureItem{
+				ID:      versionID.String(),
+				Message: fmt.Sprintf("version %s is in quota pending state, cannot delete", version.ID.String()),
+			})
+			logger.Warnf("version %s is in quota pending state, cannot delete", version.ID.String())
+			continue
+		}
+
 		// For SAVE_AS import method, check if they are in final state
 		if version.ImportMethod == types.DatasetImportMethodSaveAs {
 			// SAVE_AS tasks should be in final state
@@ -1753,14 +1766,14 @@ func (vm *versionManager) ShareVersion(
 	}
 
 	// Handle quota deduction
-	if err := vm.handleShareVersionQuotaDeduction(
+	if err := vm.HandleShareVersionQuotaDeduction(
 		ctx, newDataset, newVersion, originalVersion, header, createDirResp, false, false,
 	); err != nil {
 		return nil, err
 	}
 
 	// Update to available state
-	if err := vm.updateToAvailableState(ctx, newDataset, newVersion); err != nil {
+	if err := vm.UpdateToAvailableState(ctx, newDataset, newVersion); err != nil {
 		log.Errorf("Transaction failed when updating dataset and version to AVAILABLE: %v", err)
 		return nil, err
 	}
@@ -1846,8 +1859,8 @@ func (vm *versionManager) createDatasetAndVersionInDB(
 	return err
 }
 
-// handleShareVersionQuotaDeduction handles quota deduction for the shared version
-func (vm *versionManager) handleShareVersionQuotaDeduction(
+// HandleShareVersionQuotaDeduction handles quota deduction for the shared version
+func (vm *versionManager) HandleShareVersionQuotaDeduction(
 	ctx context.Context,
 	newDataset *api.Dataset,
 	newVersion *api.DatasetVersion,
@@ -1876,8 +1889,8 @@ func (vm *versionManager) handleShareVersionQuotaDeduction(
 	return nil
 }
 
-// updateToAvailableState updates the dataset and version to available state
-func (vm *versionManager) updateToAvailableState(
+// UpdateToAvailableState updates the dataset and version to available state
+func (vm *versionManager) UpdateToAvailableState(
 	ctx context.Context,
 	newDataset *api.Dataset,
 	newVersion *api.DatasetVersion,
@@ -1886,7 +1899,13 @@ func (vm *versionManager) updateToAvailableState(
 	// TODO: wy add retry
 	// Update dataset and version to available state after successful quota deduction in a transaction
 	err := vm.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// Update dataset and version to available state
+		// Update version status with lock checking for QuotaPending
+		if err := vm.versionRepo.UpdateVersionStatusWithLock(ctx, tx, newVersion.ID, types.DatasetVersionStateQuotaPending, types.DatasetVersionStateAvailable); err != nil {
+			log.Errorf("Failed to update version status to AVAILABLE with lock: %v", err)
+			return NewErrInternal(fmt.Errorf("failed to update version status with lock: %w", err))
+		}
+
+		// Update dataset  to available state
 		availableAt := time.Now()
 		newDataset.AvailableAt = &availableAt
 		newDataset.Status = types.DatasetStateAvailable
@@ -1897,12 +1916,6 @@ func (vm *versionManager) updateToAvailableState(
 		if err := vm.datasetRepo.Update(ctx, tx, newDataset); err != nil {
 			log.Errorf("Failed to update dataset status to AVAILABLE: %v", err)
 			return NewErrInternal(fmt.Errorf("failed to update dataset status: %w", err))
-		}
-
-		// Update version in database
-		if err := vm.versionRepo.Update(ctx, tx, newVersion); err != nil {
-			log.Errorf("Failed to update version status to AVAILABLE: %v", err)
-			return NewErrInternal(fmt.Errorf("failed to update version status: %w", err))
 		}
 
 		return nil
@@ -2048,6 +2061,7 @@ func (vm *versionManager) setDatasetOwnership(newDataset, originalDataset *api.D
 	case types.OwnerTypePlatform:
 		// 如果scope_type是platform，需要复制平台ID
 		// 对于平台范围，组织ID和项目ID都设置为空
+
 		newDataset.OwnerType = types.OwnerTypePlatform
 		newDataset.OrganizationID = types.UUID{}
 		newDataset.ProjectID = types.UUID{}
@@ -2179,7 +2193,7 @@ func (vm *versionManager) handleFileSizeCallbackSuccess(
 
 	// Try to execute quota deduction and status update synchronously first
 	logger.Infof("Attempting quota deduction and status update for version %s", version.ID.String())
-	syncErr := vm.handleQuotaDeductionForCallback(ctx, dataset, version, request.TotalSize, request.Type, true, false)
+	syncErr := vm.HandleQuotaDeductionForCallback(ctx, dataset, version, request.TotalSize, request.Type, true, false)
 
 	if syncErr == nil {
 		logger.Infof(
@@ -2200,7 +2214,7 @@ func (vm *versionManager) handleFileSizeCallbackSuccess(
 	asyncCtx := trace.SetTraceInfo(context.Background(), traceInfo.ID, traceInfo.User)
 
 	// Register retry handler for quota deduction
-	vm.registerQuotaDeductionRetry(asyncCtx, dataset, version, request.TotalSize, request.Type, true, false)
+	vm.RegisterQuotaDeductionRetry(asyncCtx, dataset, version, request.TotalSize, request.Type, true, false)
 
 	logger.Infof("File size callback processed (quota deduction scheduled) for dataset %s, version %s",
 		request.DatasetID.String(), request.VersionID.String())
@@ -2208,8 +2222,8 @@ func (vm *versionManager) handleFileSizeCallbackSuccess(
 	return nil
 }
 
-// handleQuotaDeductionForCallback handles quota deduction and status update for callback
-func (vm *versionManager) handleQuotaDeductionForCallback(
+// HandleQuotaDeductionForCallback handles quota deduction and status update for callback
+func (vm *versionManager) HandleQuotaDeductionForCallback(
 	ctx context.Context,
 	dataset *api.Dataset,
 	version *api.DatasetVersion,
@@ -2224,14 +2238,38 @@ func (vm *versionManager) handleQuotaDeductionForCallback(
 	}
 
 	finalStatus := determineFinalStatus(importMethod, totalSize)
-	version.Status = finalStatus
-	if err := vm.versionRepo.Update(ctx, vm.db, version); err != nil {
+
+	// Use transaction to ensure data consistency and handle concurrency
+	err := vm.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Lock the row to check current status
+		var currentStatus types.DatasetVersionState
+		if err := tx.Model(&api.DatasetVersion{}).
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("id = ?", version.ID).
+			Select("status").
+			Scan(&currentStatus).Error; err != nil {
+			return err
+		}
+
+		// Check if status allows update
+		if currentStatus == types.DatasetVersionStateDeleting ||
+			currentStatus == types.DatasetVersionStateAvailable {
+			trace.GetLogger(ctx).Warnf("Version %s is in state %s, skipping update to %s",
+				version.ID.String(), currentStatus, finalStatus)
+			return nil
+		}
+
+		// Update status
+		version.Status = finalStatus
+		return vm.versionRepo.Update(ctx, tx, version)
+	})
+	if err != nil {
 		return fmt.Errorf("failed to update version status to %s: %w", finalStatus, err)
 	}
 	return nil
 }
 
-func (vm *versionManager) registerQuotaDeductionRetry(
+func (vm *versionManager) RegisterQuotaDeductionRetry(
 	ctx context.Context,
 	dataset *api.Dataset,
 	version *api.DatasetVersion,
@@ -2286,6 +2324,11 @@ func determineFinalStatus(importMethod types.DatasetImportMethod, totalSize int6
 		return types.DatasetVersionStateCompleteFailed
 	case types.DatasetImportMethodPreprocess:
 		//  For preprocess type: always update status to CompleteFailed, since only failed job version go this way
+		return types.DatasetVersionStateCompleteFailed
+	case types.DatasetImportMethodUpload:
+		if totalSize > 0 {
+			return types.DatasetVersionStateAvailable
+		}
 		return types.DatasetVersionStateCompleteFailed
 	default:
 		return types.DatasetVersionStateCompleteFailed
@@ -2421,7 +2464,7 @@ func (vm *versionManager) handleSaveAsImport(
 
 	// Handle quota deduction
 	if err := vm.HandleSaveAsQuota(ctx, header, version, dirSizeResp); err != nil {
-		vm.cleanupVersionAndDirectories(ctx, header, version, createDirResp.StoragePath, createDirResp.SoftLinkPath)
+		vm.CleanupVersionAndDirectories(ctx, header, version, createDirResp.StoragePath, createDirResp.SoftLinkPath)
 		return nil, err
 	}
 
@@ -2662,11 +2705,13 @@ func (vm *versionManager) HandleSaveAsQuota(
 
 	// Update status to EMPTY after successful quota deduction
 	log.Infof("Step 5: Updating status to EMPTY after successful quota deduction")
-	version.Status = types.DatasetVersionStateEmpty
-	if err := vm.versionRepo.Update(ctx, vm.db, version); err != nil {
+	if err := vm.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		return vm.versionRepo.UpdateVersionStatusWithLock(ctx, tx, version.ID, types.DatasetVersionStateQuotaPending, types.DatasetVersionStateEmpty)
+	}); err != nil {
 		log.Errorf("Failed to update version status to empty: %v", err)
 		return NewErrInternal(fmt.Errorf("failed to update version status to empty: %w", err))
 	}
+	version.Status = types.DatasetVersionStateEmpty
 
 	log.Infof("Version %s quota deduction successful, status updated to EMPTY", version.ID.String())
 	return nil
@@ -2707,10 +2752,12 @@ func (vm *versionManager) CompleteSaveAsProcess(
 	if err != nil {
 		log.Errorf("Worker saveas operation failed: %v", err)
 		// Update status to COMPLETE_FAILED
-		version.Status = types.DatasetVersionStateCompleteFailed
-		if updateErr := vm.versionRepo.Update(ctx, vm.db, version); updateErr != nil {
+		if updateErr := vm.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			return vm.versionRepo.UpdateVersionStatusWithLock(ctx, tx, version.ID, types.DatasetVersionStateEmpty, types.DatasetVersionStateCompleteFailed)
+		}); updateErr != nil {
 			log.Errorf("Failed to update version status to complete failed: %v", updateErr)
 		}
+		version.Status = types.DatasetVersionStateCompleteFailed
 		return NewErrInternal(fmt.Errorf("worker saveas operation failed: %w", err))
 	}
 
@@ -2720,10 +2767,12 @@ func (vm *versionManager) CompleteSaveAsProcess(
 	if saveAsResp.Status != workerclient.StatusSuccess {
 		log.Errorf("Worker returned error status for saveas: %s", saveAsResp.Status)
 		// Update status to COMPLETE_FAILED
-		version.Status = types.DatasetVersionStateCompleteFailed
-		if updateErr := vm.versionRepo.Update(ctx, vm.db, version); updateErr != nil {
+		if updateErr := vm.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			return vm.versionRepo.UpdateVersionStatusWithLock(ctx, tx, version.ID, types.DatasetVersionStateEmpty, types.DatasetVersionStateCompleteFailed)
+		}); updateErr != nil {
 			log.Errorf("Failed to update version status to complete failed: %v", updateErr)
 		}
+		version.Status = types.DatasetVersionStateCompleteFailed
 		return NewErrInternal(fmt.Errorf("worker saveas operation failed with status: %s", saveAsResp.Status))
 	}
 
@@ -2732,17 +2781,17 @@ func (vm *versionManager) CompleteSaveAsProcess(
 	// Then select dataset and check if available_at is null, if so, set it to current time
 	err = vm.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// Update version status based on result size
+		var newStatus types.DatasetVersionState
 		if saveAsResp.TotalSize > 0 {
-			version.Status = types.DatasetVersionStateAvailable
-			if err := vm.updateDatasetAvailabilityInTx(ctx, tx, version.DatasetID); err != nil {
-				return err
-			}
+			newStatus = types.DatasetVersionStateAvailable
 		} else {
-			version.Status = types.DatasetVersionStateCompleteFailed
+			newStatus = types.DatasetVersionStateCompleteFailed
 		}
-		if err := vm.versionRepo.Update(ctx, tx, version); err != nil {
+
+		if err := vm.versionRepo.UpdateVersionStatusWithLock(ctx, tx, version.ID, types.DatasetVersionStateEmpty, newStatus); err != nil {
 			return NewErrInternal(err)
 		}
+		version.Status = newStatus
 
 		// Select dataset and check if available_at is null, if so, set it to current time
 		dataset, err := vm.datasetRepo.GetByID(ctx, tx, version.DatasetID)
@@ -2766,29 +2815,6 @@ func (vm *versionManager) CompleteSaveAsProcess(
 		return NewErrInternal(fmt.Errorf("transaction failed: %w", err))
 	}
 	log.Infof("Transaction completed successfully")
-	return nil
-}
-
-// updateDatasetAvailabilityInTx updates the dataset availability time if it's not set
-func (vm *versionManager) updateDatasetAvailabilityInTx(
-	ctx context.Context,
-	tx *gorm.DB,
-	datasetID types.UUID,
-) error {
-	// Select dataset and check if available_at is null, if so, set it to current time
-	dataset, err := vm.datasetRepo.GetByID(ctx, tx, datasetID)
-	if err != nil {
-		return NewErrInternal(fmt.Errorf("failed to get dataset: %w", err))
-	}
-
-	if dataset.AvailableAt == nil {
-		now := time.Now()
-		dataset.AvailableAt = &now
-		dataset.Status = types.DatasetStateAvailable
-		if err := vm.datasetRepo.Update(ctx, tx, dataset); err != nil {
-			return NewErrInternal(fmt.Errorf("failed to update dataset to available: %w", err))
-		}
-	}
 	return nil
 }
 
@@ -2832,7 +2858,7 @@ func (vm *versionManager) handleManualCopyImport(
 
 	// Handle quota deduction
 	if err := vm.HandleManualCopyQuota(ctx, header, version); err != nil {
-		vm.cleanupVersionAndDirectories(ctx, header, version, createDirResp.StoragePath, createDirResp.SoftLinkPath)
+		vm.CleanupVersionAndDirectories(ctx, header, version, createDirResp.StoragePath, createDirResp.SoftLinkPath)
 		return nil, nil, err
 	}
 
@@ -2979,11 +3005,13 @@ func (vm *versionManager) HandleManualCopyQuota(
 	}
 
 	log.Infof("Updating status to PreCalculated after successful quota deduction")
-	version.Status = types.DatasetVersionStatePreCalculated
-	if err := vm.versionRepo.Update(ctx, vm.db, version); err != nil {
+	if err := vm.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		return vm.versionRepo.UpdateVersionStatusWithLock(ctx, tx, version.ID, types.DatasetVersionStateInputQuotaPending, types.DatasetVersionStatePreCalculated)
+	}); err != nil {
 		log.Errorf("Failed to update version status to ticket pending: %v", err)
 		return NewErrInternal(fmt.Errorf("failed to update version status to quota pending: %w", err))
 	}
+	version.Status = types.DatasetVersionStatePreCalculated
 
 	log.Infof("Version %s quota deduction successful, status updated to QUOTA_PENDING", version.ID.String())
 	return nil
@@ -3037,20 +3065,24 @@ func (vm *versionManager) HandleManualCopyTicket(
 	if err != nil {
 		log.Errorf("Ticket processing failed for version %s: %v", version.ID.String(), err)
 		// Update status to COMPLETE_FAILED
-		version.Status = types.DatasetVersionStateCompleteFailed
-		if updateErr := vm.versionRepo.Update(ctx, vm.db, version); updateErr != nil {
+		if updateErr := vm.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			return vm.versionRepo.UpdateVersionStatusWithLock(ctx, tx, version.ID, types.DatasetVersionStatePreCalculated, types.DatasetVersionStateCompleteFailed)
+		}); updateErr != nil {
 			log.Errorf("Failed to update version status to complete failed: %v", updateErr)
 		}
+		version.Status = types.DatasetVersionStateCompleteFailed
 		return nil, NewErrInternal(fmt.Errorf("ticket processing failed for version %s: %w", version.ID.String(), err))
 	}
 
 	// Update status to EMPTY after successful ticket processing
 	log.Infof("Step 6: Updating status to EMPTY after successful ticket processing")
-	version.Status = types.DatasetVersionStateEmpty
-	if err := vm.versionRepo.Update(ctx, vm.db, version); err != nil {
+	if err := vm.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		return vm.versionRepo.UpdateVersionStatusWithLock(ctx, tx, version.ID, types.DatasetVersionStatePreCalculated, types.DatasetVersionStateEmpty)
+	}); err != nil {
 		log.Errorf("Failed to update version status to empty: %v", err)
 		return nil, NewErrInternal(fmt.Errorf("failed to update version status to empty: %w", err))
 	}
+	version.Status = types.DatasetVersionStateEmpty
 
 	// Convert string ticket ID to UUID
 	ticketUUID, err := types.ParseUUID(ticketID)
@@ -3062,8 +3094,8 @@ func (vm *versionManager) HandleManualCopyTicket(
 	return &ticketUUID, nil
 }
 
-// cleanupVersionAndDirectories cleans up version record and directories when quota deduction fails
-func (vm *versionManager) cleanupVersionAndDirectories(
+// CleanupVersionAndDirectories cleans up version record and directories when quota deduction fails
+func (vm *versionManager) CleanupVersionAndDirectories(
 	ctx context.Context,
 	header *pbcommon.Header,
 	version *api.DatasetVersion,
@@ -3261,6 +3293,11 @@ func (vm *versionManager) handlePreprocessQuota(
 	response, err := qmclient.PutStorageQuotaUsage(ctx, header, storageQuotaUsageList, vm.quotaClient)
 	if err != nil {
 		log.Errorf("Storage quota usage update failed: %v", err)
+		// Update status to COMPLETE_FAILED
+		version.Status = types.DatasetVersionStateCompleteFailed
+		if updateErr := vm.versionRepo.Update(ctx, vm.db, version); updateErr != nil {
+			log.Errorf("Failed to update version status to preprocess failed: %v", updateErr)
+		}
 		return NewErrInternal(fmt.Errorf("storage quota usage update failed: %w", err))
 	}
 
@@ -3278,6 +3315,11 @@ func (vm *versionManager) handlePreprocessQuota(
 
 	if !quotaSuccess {
 		log.Errorf("Quota deduction failed for version %s", version.ID.String())
+		// Update status to COMPLETE_FAILED
+		version.Status = types.DatasetVersionStateCompleteFailed
+		if updateErr := vm.versionRepo.Update(ctx, vm.db, version); updateErr != nil {
+			log.Errorf("Failed to update version status to preprocess failed: %v", updateErr)
+		}
 		return NewErrQuotaNotEnough("insufficient storage quota")
 	}
 

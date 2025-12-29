@@ -93,7 +93,8 @@ class RedisServer(instance.Instance, instance.Startable, instance.Resetable):
             name=self._container_name,
             command=["redis-server",
                      "--requirepass", str(self._password),
-                     "--protected-mode", "no"],
+                     "--protected-mode", "no",
+                     "--stop-writes-on-bgsave-error", "no"], # 禁用在bgsave错误时停止写入
             image=self._image,
             ports={'6379/tcp': self._port},
             labels=labels,

@@ -1,20 +1,11 @@
 import pytest
 import json
 import uuid
+import time
 from test.localfvt.utils import header
+from test.localfvt.utils.service_utils import wait_for_services
 from test.localfvt.utils import (
-    SHARE_SCOPE_PLATFORM,
-    SHARE_SCOPE_ORGANIZATION,
-    SHARE_SCOPE_PROJECT,
-    SHARE_SCOPE_USER,
-    SHARE_SCOPE_UNKNOWN,
-    OWNER_TYPE_USER,
     OWNER_TYPE_PROJECT,
-    OWNER_TYPE_ORGANIZATION,
-    OWNER_TYPE_PLATFORM,
-    ORG_UNIT_TYPE_PLATFORM,
-    ORG_UNIT_TYPE_ORGANIZATION,
-    ORG_UNIT_TYPE_PROJECT,
 )
 from test.localfvt.platformcenter.test_project import add_member_in_orgunit
 
@@ -34,7 +25,10 @@ class TestDatasetManager:
         platformcenter.start()
 
         quotamanager = ctx.grpc_server("QuotaManagerServer")
-        quotamanager.start()
+        quotamanager.start(timeout=60)
+        
+        # Wait for services to be ready
+        wait_for_services(platformcenter, quotamanager)
 
         client = platformcenter.client(endpoint="restful")
 
@@ -714,8 +708,12 @@ class TestDatasetManager:
 
         quotamanager = ctx.grpc_server("QuotaManagerServer")
         quotamanager.start()
+
         jobmanager = ctx.grpc_server("JobManagerServer")
         jobmanager.start()
+        
+        # Wait for services to be ready
+        wait_for_services(platformcenter, quotamanager, jobmanager)
 
         client = platformcenter.client(endpoint="restful")
 
@@ -901,6 +899,9 @@ class TestDatasetManager:
 
         quotamanager = ctx.grpc_server("QuotaManagerServer")
         quotamanager.start()
+        
+        # Wait for services to be ready
+        wait_for_services(platformcenter, quotamanager)
 
         client = platformcenter.client(endpoint="restful")
 
@@ -1154,7 +1155,10 @@ class TestDatasetManager:
         platformcenter.start()
 
         quotamanager = ctx.grpc_server("QuotaManagerServer")
-        quotamanager.start()
+        quotamanager.start(timeout=60)
+        
+        # Wait for services to be ready
+        wait_for_services(platformcenter, quotamanager)
 
         client = platformcenter.client(endpoint="restful")
 
@@ -1485,6 +1489,9 @@ class TestDatasetManager:
         quotamanager = ctx.grpc_server("QuotaManagerServer")
         quotamanager.start()
 
+        # Wait for services to be ready
+        wait_for_services(platformcenter, quotamanager)
+
         client = platformcenter.client(endpoint="restful")
 
         # 准备请求头
@@ -1590,6 +1597,9 @@ class TestDatasetManager:
 
         quotamanager = ctx.grpc_server("QuotaManagerServer")
         quotamanager.start()
+        
+        # Wait for services to be ready
+        wait_for_services(platformcenter, quotamanager)
 
         client = platformcenter.client(endpoint="restful")
 
@@ -1961,6 +1971,9 @@ class TestDatasetManager:
 
         quotamanager = ctx.grpc_server("QuotaManagerServer")
         quotamanager.start()
+        
+        # Wait for services to be ready
+        wait_for_services(platformcenter, quotamanager)
 
         client = platformcenter.client(endpoint="grpc", service="DatasetManagerService")
         rest_client = platformcenter.client(endpoint="restful")
@@ -2080,7 +2093,11 @@ class TestDatasetManager:
         platformcenter.start()
 
         quotamanager = ctx.grpc_server("QuotaManagerServer")
-        quotamanager.start()
+        quotamanager.start(timeout=60)
+        
+        # Wait for services to be ready
+        wait_for_services(platformcenter, quotamanager)
+
 
         client = platformcenter.client(endpoint="restful")
 
@@ -2567,9 +2584,7 @@ class TestDatasetManager:
             # 获取PlatformCenter服务器的HTTP客户端并启动服务
             platform_server = ctx.grpc_server("PlatformCenter")
             platform_server.start(timeout=60)
-            import time
 
-            time.sleep(1)
             client = platform_server.client(endpoint="restful")
 
             # 使用测试用的组织/项目ID
@@ -2949,6 +2964,8 @@ class TestDatasetManager:
 
         quotamanager = ctx.grpc_server("QuotaManagerServer")
         quotamanager.start()
+
+        wait_for_services(platformcenter, quotamanager)
 
         client = platformcenter.client(endpoint="restful")
 
@@ -3681,3 +3698,554 @@ class TestDatasetManager:
         print(f"统计数据: {res_body}")
         assert int(res_body.stats.personal) == 0
         assert int(res_body.stats.shared) == 0
+
+    @pytest.mark.regression
+    def test_dataset_failover(self, ctx, platform_auth_headers):
+        """测试数据集故障恢复功能"""
+        print("\n🚀 Starting dataset failover test...\n")
+
+        # 获取数据库连接
+        db = ctx.pgsql_database("PlatformPgsqlDB")
+        print("✓ Database connection ready")
+
+        # 生成唯一ID
+        saveas_pending_dataset_id = str(uuid.uuid4())
+        saveas_pending_version_id = str(uuid.uuid4())
+        saveas_pending_source_id = str(uuid.uuid4())
+        
+        saveas_empty_dataset_id = str(uuid.uuid4())
+        saveas_empty_version_id = str(uuid.uuid4())
+        saveas_empty_source_id = str(uuid.uuid4())
+        
+        manual_input_dataset_id = str(uuid.uuid4())
+        manual_input_version_id = str(uuid.uuid4())
+        manual_input_source_id = str(uuid.uuid4())
+        
+        manual_precalc_dataset_id = str(uuid.uuid4())
+        manual_precalc_version_id = str(uuid.uuid4())
+        manual_precalc_source_id = str(uuid.uuid4())
+
+        shared_dataset_id = str(uuid.uuid4())
+        shared_version_id = str(uuid.uuid4())
+        shared_source_id = str(uuid.uuid4())
+        
+        deleting_dataset_id = str(uuid.uuid4())
+        deleting_version_id = str(uuid.uuid4())
+        deleting_source_id = str(uuid.uuid4())
+
+        upload_pending_dataset_id = str(uuid.uuid4())
+        upload_pending_version_id = str(uuid.uuid4())
+        upload_pending_source_id = str(uuid.uuid4())
+
+        manual_pending_dataset_id = str(uuid.uuid4())
+        manual_pending_version_id = str(uuid.uuid4())
+        manual_pending_source_id = str(uuid.uuid4())
+
+        print(f"✓ Generated unique IDs for test datasets and versions")
+
+        # 清理历史测试数据
+        print("\nCleaning up stale test data...")
+        db.execute(
+            f"""
+            DELETE FROM dataset_version 
+            WHERE id IN (
+                '{saveas_pending_version_id}', '{saveas_empty_version_id}',
+                '{manual_input_version_id}', '{manual_precalc_version_id}',
+                '{deleting_version_id}',
+                '{upload_pending_version_id}', '{manual_pending_version_id}'
+            )
+            """,
+            False,
+        )
+        db.execute(
+            f"""
+            DELETE FROM dataset 
+            WHERE id IN (
+                '{saveas_pending_dataset_id}', '{saveas_empty_dataset_id}',
+                '{manual_input_dataset_id}', '{manual_precalc_dataset_id}',
+                '{deleting_dataset_id}',
+                '{upload_pending_dataset_id}', '{manual_pending_dataset_id}'
+            )
+            """,
+            False,
+        )
+        db.execute(
+            f"""
+            DELETE FROM dataset_version_source 
+            WHERE id IN (
+                '{saveas_pending_source_id}', '{saveas_empty_source_id}',
+                '{manual_input_source_id}', '{manual_precalc_source_id}',
+                '{deleting_source_id}',
+                '{upload_pending_source_id}', '{manual_pending_source_id}'
+            )
+            """,
+            False,
+        )
+        print("✓ Cleared historical test data")
+
+        # 插入测试数据 - SAVE_AS QuotaPending
+        print("\nInserting test data for SAVE_AS QuotaPending state...")
+        db.execute(
+            f"""
+            INSERT INTO dataset (
+                id, name, source_name, category, format, purpose,
+                creator_id, owner_id, owner_type, organization_id, project_id,
+                created_at, updated_at, deleted_at
+            ) VALUES (
+                '{saveas_pending_dataset_id}', 'failover-saveas-pending', 'test-source', 'LLM_FT', 'ALPACA_FT', 'TRAINING',
+                9, 9, 1, '{ORG_ID}', '{PROJECT_ID}',
+                NOW(), NOW() - INTERVAL '15 minutes', NULL
+            )
+            """,
+            False,
+        )
+        db.execute(
+            f"""
+            INSERT INTO dataset_version_source (
+                id, file_storage_path, created_at, updated_at, deleted_at
+            ) VALUES (
+                '{saveas_pending_source_id}', 'test/path/saveas-pending', NOW(), NOW() - INTERVAL '15 minutes', NULL
+            )
+            """,
+            False,
+        )
+        db.execute(
+            f"""
+            INSERT INTO dataset_version (
+                id, dataset_id, source_id, name, status, import_method,
+                input_size_bytes, total_size_bytes, storage_path, saveas_storage_path,
+                created_at, updated_at, deleted_at
+            ) VALUES (
+                '{saveas_pending_version_id}', '{saveas_pending_dataset_id}', '{saveas_pending_source_id}',
+                'v1.0', 'QUOTA_PENDING', 'SAVE_AS',
+                1024000, 1024000, 'datasets/test-storage-path', 'pvc://batch:/test/saveas/source',
+                NOW(), NOW() - INTERVAL '15 minutes', NULL
+            )
+            """,
+            False,
+        )
+        print("✓ Inserted SAVE_AS QuotaPending version")
+
+        # 插入测试数据 - SAVE_AS Empty
+        print("Inserting test data for SAVE_AS Empty state...")
+        db.execute(
+            f"""
+            INSERT INTO dataset (
+                id, name, source_name, category, format, purpose,
+                creator_id, owner_id, owner_type, organization_id, project_id,
+                created_at, updated_at, deleted_at
+            ) VALUES (
+                '{saveas_empty_dataset_id}', 'failover-saveas-empty', 'test-source', 'LLM_FT', 'ALPACA_FT', 'TRAINING',
+                9, 9, 1, '{ORG_ID}', '{PROJECT_ID}',
+                NOW(), NOW() - INTERVAL '15 minutes', NULL
+            )
+            """,
+            False,
+        )
+        db.execute(
+            f"""
+            INSERT INTO dataset_version_source (
+                id, file_storage_path, created_at, updated_at, deleted_at
+            ) VALUES (
+                '{saveas_empty_source_id}', 'test/path/saveas-empty', NOW(), NOW() - INTERVAL '15 minutes', NULL
+            )
+            """,
+            False,
+        )
+        db.execute(
+            f"""
+            INSERT INTO dataset_version (
+                id, dataset_id, source_id, name, status, import_method,
+                input_size_bytes, total_size_bytes, storage_path, saveas_storage_path,
+                created_at, updated_at, deleted_at
+            ) VALUES (
+                '{saveas_empty_version_id}', '{saveas_empty_dataset_id}', '{saveas_empty_source_id}',
+                'v1.0', 'EMPTY', 'SAVE_AS',
+                1024000, 1024000, 'datasets/test-storage-path', 'pvc://batch:/test/saveas/source',
+                NOW(), NOW() - INTERVAL '15 minutes', NULL
+            )
+            """,
+            False,
+        )
+        print("✓ Inserted SAVE_AS Empty version")
+
+        # 插入测试数据 - MANUAL_UPLOAD InputQuotaPending
+        print("Inserting test data for MANUAL_UPLOAD InputQuotaPending state...")
+        db.execute(
+            f"""
+            INSERT INTO dataset (
+                id, name, source_name, category, format, purpose,
+                creator_id, owner_id, owner_type, organization_id, project_id,
+                created_at, updated_at, deleted_at
+            ) VALUES (
+                '{manual_input_dataset_id}', 'failover-manual-input', 'test-source', 'LLM_FT', 'ALPACA_FT', 'TRAINING',
+                9, 9, 1, '{ORG_ID}', '{PROJECT_ID}',
+                NOW(), NOW() - INTERVAL '15 minutes', NULL
+            )
+            """,
+            False,
+        )
+        db.execute(
+            f"""
+            INSERT INTO dataset_version_source (
+                id, file_storage_path, created_at, updated_at, deleted_at
+            ) VALUES (
+                '{manual_input_source_id}', 'test/path/manual-input', NOW(), NOW() - INTERVAL '15 minutes', NULL
+            )
+            """,
+            False,
+        )
+        db.execute(
+            f"""
+            INSERT INTO dataset_version (
+                id, dataset_id, source_id, name, status, import_method,
+                input_size_bytes, storage_path,
+                created_at, updated_at, deleted_at
+            ) VALUES (
+                '{manual_input_version_id}', '{manual_input_dataset_id}', '{manual_input_source_id}',
+                'v1.0', 'INPUT_QUOTA_PENDING', 'MANUAL_UPLOAD',
+                2048000, 'datasets/test-storage-path',
+                NOW(), NOW() - INTERVAL '15 minutes', NULL
+            )
+            """,
+            False,
+        )
+        print("✓ Inserted MANUAL_UPLOAD InputQuotaPending version")
+
+        # 插入测试数据 - MANUAL_UPLOAD PreCalculated
+        print("Inserting test data for MANUAL_UPLOAD PreCalculated state...")
+        db.execute(
+            f"""
+            INSERT INTO dataset (
+                id, name, source_name, category, format, purpose,
+                creator_id, owner_id, owner_type, organization_id, project_id,
+                created_at, updated_at, deleted_at
+            ) VALUES (
+                '{manual_precalc_dataset_id}', 'failover-manual-precalc', 'test-source', 'LLM_FT', 'ALPACA_FT', 'TRAINING',
+                9, 9, 1, '{ORG_ID}', '{PROJECT_ID}',
+                NOW(), NOW() - INTERVAL '15 minutes', NULL
+            )
+            """,
+            False,
+        )
+        db.execute(
+            f"""
+            INSERT INTO dataset_version_source (
+                id, file_storage_path, created_at, updated_at, deleted_at
+            ) VALUES (
+                '{manual_precalc_source_id}', 'test/path/manual-precalc', NOW(), NOW() - INTERVAL '15 minutes', NULL
+            )
+            """,
+            False,
+        )
+        db.execute(
+            f"""
+            INSERT INTO dataset_version (
+                id, dataset_id, source_id, name, status, import_method,
+                input_size_bytes, total_size_bytes, storage_path,
+                created_at, updated_at, deleted_at
+            ) VALUES (
+                '{manual_precalc_version_id}', '{manual_precalc_dataset_id}', '{manual_precalc_source_id}',
+                'v1.0', 'PRE_CALCULATED', 'MANUAL_UPLOAD',
+                3072000, 3072000, 'datasets/test-storage-path',
+                NOW(), NOW() - INTERVAL '15 minutes', NULL
+            )
+            """,
+            False,
+        )
+        print("✓ Inserted MANUAL_UPLOAD PreCalculated version")
+
+        # 插入测试数据 - Shared Version (非个人所有权且QuotaPending状态)
+        print("Inserting test data for Shared Version QuotaPending state...")
+        db.execute(
+            f"""
+            INSERT INTO dataset (
+                id, name, source_name, category, format, purpose,
+                creator_id, owner_id, owner_type, organization_id, project_id,
+                created_at, updated_at, deleted_at
+            ) VALUES (
+                '{shared_dataset_id}', 'failover-shared', 'test-source', 'LLM_FT', 'ALPACA_FT', 'TRAINING',
+                9, 9, 2, '{ORG_ID}', '{PROJECT_ID}', 
+                NOW(), NOW() - INTERVAL '15 minutes', NULL
+            )
+            """,
+            False,
+        )
+        db.execute(
+            f"""
+            INSERT INTO dataset_version_source (
+                id, file_storage_path, created_at, updated_at, deleted_at
+            ) VALUES (
+                '{shared_source_id}', 'test/path/shared', NOW(), NOW() - INTERVAL '15 minutes', NULL
+            )
+            """,
+            False,
+        )
+        db.execute(
+            f"""
+            INSERT INTO dataset_version (
+                id, dataset_id, source_id, name, status, import_method,
+                input_size_bytes, total_size_bytes, storage_path,
+                created_at, updated_at, deleted_at
+            ) VALUES (
+                '{shared_version_id}', '{shared_dataset_id}', '{shared_source_id}',
+                'v1.0', 'QUOTA_PENDING', 'UPLOAD',  
+                1240, 1240, 'datasets/test-storage-path',
+                NOW(), NOW() - INTERVAL '15 minutes', NULL
+            )
+            """,
+            False,
+        )
+        print("✓ Inserted Shared Version QuotaPending version")
+
+        # 插入测试数据 - UPLOAD QuotaPending
+        print("Inserting test data for UPLOAD QuotaPending state...")
+        db.execute(
+            f"""
+            INSERT INTO dataset (
+                id, name, source_name, category, format, purpose,
+                creator_id, owner_id, owner_type, organization_id, project_id,
+                created_at, updated_at, deleted_at
+            ) VALUES (
+                '{upload_pending_dataset_id}', 'failover-upload-pending', 'test-source', 'LLM_FT', 'ALPACA_FT', 'TRAINING',
+                9, 9, 1, '{ORG_ID}', '{PROJECT_ID}',
+                NOW(), NOW() - INTERVAL '15 minutes', NULL
+            )
+            """,
+            False,
+        )
+        db.execute(
+            f"""
+            INSERT INTO dataset_version_source (
+                id, file_storage_path, created_at, updated_at, deleted_at
+            ) VALUES (
+                '{upload_pending_source_id}', 'test/path/upload-pending', NOW(), NOW() - INTERVAL '15 minutes', NULL
+            )
+            """,
+            False,
+        )
+        db.execute(
+            f"""
+            INSERT INTO dataset_version (
+                id, dataset_id, source_id, name, status, import_method,
+                input_size_bytes, total_size_bytes, storage_path,
+                created_at, updated_at, deleted_at
+            ) VALUES (
+                '{upload_pending_version_id}', '{upload_pending_dataset_id}', '{upload_pending_source_id}',
+                'v1.0', 'QUOTA_PENDING', 'UPLOAD',
+                1024000, 1024000, 'datasets/test-storage-path',
+                NOW(), NOW() - INTERVAL '15 minutes', NULL
+            )
+            """,
+            False,
+        )
+        print("✓ Inserted UPLOAD QuotaPending version")
+
+        # 插入测试数据 - MANUAL_UPLOAD QuotaPending
+        print("Inserting test data for MANUAL_UPLOAD QuotaPending state...")
+        db.execute(
+            f"""
+            INSERT INTO dataset (
+                id, name, source_name, category, format, purpose,
+                creator_id, owner_id, owner_type, organization_id, project_id,
+                created_at, updated_at, deleted_at
+            ) VALUES (
+                '{manual_pending_dataset_id}', 'failover-manual-pending', 'test-source', 'LLM_FT', 'ALPACA_FT', 'TRAINING',
+                9, 9, 1, '{ORG_ID}', '{PROJECT_ID}',
+                NOW(), NOW() - INTERVAL '15 minutes', NULL
+            )
+            """,
+            False,
+        )
+        db.execute(
+            f"""
+            INSERT INTO dataset_version_source (
+                id, file_storage_path, created_at, updated_at, deleted_at
+            ) VALUES (
+                '{manual_pending_source_id}', 'test/path/manual-pending', NOW(), NOW() - INTERVAL '15 minutes', NULL
+            )
+            """,
+            False,
+        )
+        db.execute(
+            f"""
+            INSERT INTO dataset_version (
+                id, dataset_id, source_id, name, status, import_method,
+                input_size_bytes, total_size_bytes, storage_path,
+                created_at, updated_at, deleted_at
+            ) VALUES (
+                '{manual_pending_version_id}', '{manual_pending_dataset_id}', '{manual_pending_source_id}',
+                'v1.0', 'QUOTA_PENDING', 'MANUAL_UPLOAD',
+                1024000, 1024000, 'datasets/test-storage-path',
+                NOW(), NOW() - INTERVAL '15 minutes', NULL
+            )
+            """,
+            False,
+        )
+        print("✓ Inserted MANUAL_UPLOAD QuotaPending version")
+
+        # 插入测试数据 - Deleting
+        print("Inserting test data for Deleting state...")
+        db.execute(
+            f"""
+            INSERT INTO dataset (
+                id, name, source_name, category, format, purpose,
+                creator_id, owner_id, owner_type, organization_id, project_id,
+                created_at, updated_at, deleted_at
+            ) VALUES (
+                '{deleting_dataset_id}', 'failover-deleting', 'test-source', 'LLM_FT', 'ALPACA_FT', 'TRAINING',
+                9, 9, 1, '{ORG_ID}', '{PROJECT_ID}',
+                NOW(), NOW() - INTERVAL '15 minutes', NULL
+            )
+            """,
+            False,
+        )
+        db.execute(
+            f"""
+            INSERT INTO dataset_version_source (
+                id, file_storage_path, created_at, updated_at, deleted_at
+            ) VALUES (
+                '{deleting_source_id}', 'test/path/deleting', NOW(), NOW() - INTERVAL '15 minutes', NULL
+            )
+            """,
+            False,
+        )
+        db.execute(
+            f"""
+            INSERT INTO dataset_version (
+                id, dataset_id, source_id, name, status, import_method,
+                total_size_bytes, storage_path,
+                created_at, updated_at, deleted_at
+            ) VALUES (
+                '{deleting_version_id}', '{deleting_dataset_id}', '{deleting_source_id}',
+                'v1.0', 'DELETING', 'UPLOAD',
+                4096000, 'datasets/test-storage-path',
+                NOW(), NOW() - INTERVAL '15 minutes', NULL
+            )
+            """,
+            False,
+        )
+        print("✓ Inserted Deleting version")
+
+        # 验证数据插入成功
+        print("\nVerifying inserted data...")
+        result = db.execute(
+            f"""
+            SELECT id, name, status, import_method 
+            FROM dataset_version 
+            WHERE id IN (
+                '{saveas_pending_version_id}', '{saveas_empty_version_id}',
+                '{manual_input_version_id}', '{manual_precalc_version_id}',
+                '{deleting_version_id}', '{shared_version_id}',
+                '{upload_pending_version_id}', '{manual_pending_version_id}'
+            )
+            ORDER BY created_at
+            """,
+            True,
+        )
+        assert len(result) == 8, f"Expected 8 versions, found {len(result)}"
+        print(f"✓ Verified {len(result)} versions in non-terminal states")
+        for row in result:
+            print(f"  - ID: {row[0]}, Version: {row[1]}, Status: {row[2]}, ImportMethod: {row[3]}")
+
+        # 启动 PlatformCenter 服务触发 failover
+        print("\n🚀 Starting PlatformCenter service to trigger failover...")
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        quotamanager = ctx.grpc_server("QuotaManagerServer")
+        quotamanager.start(timeout=60)
+
+        print("✓ PlatformCenter service started and failover triggered")
+
+        # 等待 failover 处理完成
+        print("\n⏳ Waiting for failover processing to complete...")
+        time.sleep(15)  # 等待5秒让 failover 处理完成
+
+        # 验证 failover 结果
+        print("\nVerifying failover results...")
+        result_after = db.execute(
+            f"""
+            SELECT id, name, status, import_method 
+            FROM dataset_version 
+            WHERE id IN (
+                '{saveas_pending_version_id}', '{saveas_empty_version_id}',
+                '{manual_input_version_id}', '{manual_precalc_version_id}',
+                '{deleting_version_id}', '{shared_version_id}',
+                '{upload_pending_version_id}', '{manual_pending_version_id}'
+            )
+            ORDER BY created_at
+            """,
+            True,
+        )
+        
+        print(f"\nVersions after failover:")
+        for row in result_after:
+            version_id, version_name, status, import_method = row[0], row[1], row[2], row[3]
+            print(f"  - ID: {version_id}, Version: {version_name}, Status: {status}, ImportMethod: {import_method}")
+            
+            # Check status based on import method and current status
+            if status == "DELETING":
+                # DELETING versions should remain in DELETING status after failover
+                # This is expected behavior, so we just log it and continue
+                print(f"    ✓ DELETING version {version_id} ({version_name}) correctly remains in DELETING status")
+            elif import_method == "SAVE_AS":
+                # SAVE_AS versions should be in AVAILABLE status after failover
+                if status != "AVAILABLE":
+                    raise AssertionError(f"SAVE_AS version {version_id} ({version_name}) is not in AVAILABLE status. Current status: {status}")
+            elif import_method == "MANUAL_UPLOAD":
+                if version_id == manual_pending_version_id:
+                    # MANUAL_UPLOAD versions in QuotaPending should be in CALCULATED status after failover
+                    if status != "CALCULATED":
+                        raise AssertionError(f"MANUAL_UPLOAD version {version_id} ({version_name}) is not in CALCULATED status. Current status: {status}")
+                else:
+                    # Other MANUAL_UPLOAD versions should be in EMPTY status after failover
+                    if status != "EMPTY":
+                        raise AssertionError(f"MANUAL_UPLOAD version {version_id} ({version_name}) is not in EMPTY status. Current status: {status}")
+            else:
+                # For any other import methods, expect AVAILABLE status
+                if status != "AVAILABLE":
+                    raise AssertionError(f"Version {version_id} ({version_name}) is not in AVAILABLE status. Current status: {status}")
+
+        # 清理测试数据
+        print("\nCleaning up test data...")
+        db.execute(
+            f"""
+            DELETE FROM dataset_version 
+            WHERE id IN (
+                '{saveas_pending_version_id}', '{saveas_empty_version_id}',
+                '{manual_input_version_id}', '{manual_precalc_version_id}',
+                '{deleting_version_id}',
+                '{upload_pending_version_id}', '{manual_pending_version_id}'
+            )
+            """,
+            False,
+        )
+        db.execute(
+            f"""
+            DELETE FROM dataset 
+            WHERE id IN (
+                '{saveas_pending_dataset_id}', '{saveas_empty_dataset_id}',
+                '{manual_input_dataset_id}', '{manual_precalc_dataset_id}',
+                '{deleting_dataset_id}',
+                '{upload_pending_dataset_id}', '{manual_pending_dataset_id}'
+            )
+            """,
+            False,
+        )
+        db.execute(
+            f"""
+            DELETE FROM dataset_version_source 
+            WHERE id IN (
+                '{saveas_pending_source_id}', '{saveas_empty_source_id}',
+                '{manual_input_source_id}', '{manual_precalc_source_id}',
+                '{deleting_source_id}',
+                '{upload_pending_source_id}', '{manual_pending_source_id}'
+            )
+            """,
+            False,
+        )
+        print("✓ Cleaned up test data")
+
+        print("\n✅ Dataset failover test completed successfully!\n")
+
