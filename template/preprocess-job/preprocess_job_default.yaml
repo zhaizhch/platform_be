@@ -26,7 +26,7 @@ spec:
       restartPolicy: Never
       containers:
       - name: preprocessor
-        image: hub.bjuci.io/ai-platform/aipilot-data-worker:2.0.0-amd64
+        image: hub.bjuci.io/ai-platform/aipilot-data-worker:2.1.0-amd64
         imagePullPolicy: Always
         command: ["/bin/sh", "-c", "cd /app/worker && python processors/factory.py"]
         env:

@@ -112,7 +112,7 @@ spec:
                     - sh
                     - -c
                     - cd ${DL_TOP_DIR:-/opt/uci/ai-platform}; cp -rf launcher site-packages /aipilot-tools/
-                  image: {{.init_image | default "hub.bjuci.io/ai-platform/aipilot-worker:2.0.0-amd64"}}
+                  image: {{.init_image | default "hub.bjuci.io/ai-platform/aipilot-worker:2.1.0-amd64"}}
                   imagePullPolicy: Always
                   name: install
                   volumeMounts:
@@ -212,7 +212,7 @@ spec:
                     - sh
                     - -c
                     - cd ${DL_TOP_DIR:-/opt/uci/ai-platform}; cp -rf launcher site-packages /aipilot-tools/
-                  image: {{.init_image | default "hub.bjuci.io/ai-platform/aipilot-worker:2.0.0-amd64"}}
+                  image: {{.init_image | default "hub.bjuci.io/ai-platform/aipilot-worker:2.1.0-amd64"}}
                   imagePullPolicy: Always
                   name: install
                   volumeMounts:

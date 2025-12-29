@@ -1,6 +1,6 @@
 # Image URL to use all building/pushing image targets
 IMG_NAME ?= aipilot-platform
-VERSION ?= 2.0.0
+VERSION ?= 2.1.0
 
 # Use GitLab CI variables if available, otherwise fallback to git commands
 BRANCH := $(if $(CI_COMMIT_REF_NAME),$(CI_COMMIT_REF_NAME),$(shell git rev-parse --abbrev-ref HEAD))
