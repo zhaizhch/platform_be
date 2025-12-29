@@ -67,3 +67,18 @@ push-job:       # 上传镜像至harbor 仅在merge至main后执行
   rules:
     - if: $CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE == "push" && $CI_PROJECT_NAMESPACE == "ai-platform"
       when: on_success
+
+release-job:
+  stage: push
+  tags:
+    - build
+  script:
+    - cd "$CI_PROJECT_DIR"
+    - export VERSION=$(echo $CI_COMMIT_REF_NAME | cut -d'/' -f2)
+    - echo "Building version $VERSION"
+    - make docker-build VERSION=$VERSION
+    - echo "Pushing to hub.bjuci.io/ai-platform-$VERSION"
+    - make docker-push REGISTRY_URL=hub.bjuci.io/ai-platform-$VERSION REGISTRY_USER=$DOCKER_USERNAME REGISTRY_TOKEN=$DOCKER_PASSWORD VERSION=$VERSION USE_PROD_REGISTRY=true
+  rules:
+    - if: $CI_COMMIT_BRANCH =~ /^release\/.*$/
+      when: on_success
