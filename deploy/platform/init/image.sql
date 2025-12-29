@@ -3,7 +3,7 @@ DECLARE
     platform_owner_id UUID := '00000000-0000-0000-0000-000000000001';
 BEGIN
 
-    -- aipilot-runtime-dl-rt25.2-py3.12:2.0.0-amd64
+    -- aipilot-runtime-dl-rt25.2-py3.12:2.1.0-amd64
     INSERT INTO images (
         id, name, tag, description, type, size,
         used_for, source_type, status, creator_id,
@@ -13,7 +13,7 @@ BEGIN
     (
         '8e23ff34-0700-4768-8e47-42ac44bb1571',  -- id
         'aipilot-runtime-dl-rt25.2-py3.12',  -- name
-        '2.0.0-amd64',  -- tag
+        '2.1.0-amd64',  -- tag
         'AI运行时25.2, 提供Python 3.12环境上的各种常用的机器/深度学习库和框架', -- description
         1, -- type, stock
         11381663334, -- size, 10.60GiB
@@ -23,7 +23,7 @@ BEGIN
         1, -- creator_id, admin
         platform_owner_id, -- owner_id, 平台所有者
         4, -- owner_type, platform
-        'aipilot-runtime-dl-rt25.2-py3.12:2.0.0-amd64', -- fqin
+        'aipilot-runtime-dl-rt25.2-py3.12:2.1.0-amd64', -- fqin
         CURRENT_TIMESTAMP, -- created_at
         CURRENT_TIMESTAMP  -- updated_at
     ) ON CONFLICT (id) DO NOTHING;
@@ -105,7 +105,7 @@ BEGIN
         'NV-H100'
     ) ON CONFLICT (image_id, key) DO NOTHING;
 
-    -- aipilot-runtime-vllm-cpu-rt25.2-py3.12:2.0.0-amd64
+    -- aipilot-runtime-vllm-cpu-rt25.2-py3.12:2.1.0-amd64
     INSERT INTO images (
         id, name, tag, description, type, size,
         used_for, source_type, status, creator_id,
@@ -115,7 +115,7 @@ BEGIN
     (
         '4c4e1aa3-28cf-4a72-9282-0286016e4930',  -- id
         'aipilot-runtime-vllm-cpu-rt25.2-py3.12',  -- name
-        '2.0.0-amd64', -- tag
+        '2.1.0-amd64', -- tag
         'AI推理运行时25.2, 提供Python 3.12环境上的推理框架',  -- description
         1,  -- type, stock
         1256277934,  --size, 1.17GiB
@@ -125,7 +125,7 @@ BEGIN
         1,  -- creator_id, admin
         platform_owner_id,  -- owner_id, 平台所有者
         4,  -- owner_type, platform
-        'aipilot-runtime-vllm-cpu-rt25.2-py3.12:2.0.0-amd64',
+        'aipilot-runtime-vllm-cpu-rt25.2-py3.12:2.1.0-amd64',
         CURRENT_TIMESTAMP, -- created_at
         CURRENT_TIMESTAMP  -- updated_at
     ) ON CONFLICT (id) DO NOTHING;
@@ -145,7 +145,7 @@ BEGIN
     ) ON CONFLICT (image_id, key) DO NOTHING;
 
 
-    -- aipilot-runtime-vllm-rt25.2-py3.12:2.0.0-amd64
+    -- aipilot-runtime-vllm-rt25.2-py3.12:2.1.0-amd64
     INSERT INTO images (
         id, name, tag, description, type, size,
         used_for, source_type, status, creator_id,
@@ -155,7 +155,7 @@ BEGIN
     (
         'd99ab207-0723-4c4c-98d2-ea3fbe86155e', -- id
         'aipilot-runtime-vllm-rt25.2-py3.12', -- name
-        '2.0.0-amd64', -- tag
+        '2.1.0-amd64', -- tag
         'AI推理运行时25.2, 提供Python 3.12和CUDA12.4环境上的推理框架', -- description
         1, -- type, stock
         14667313316, -- size, 13.66GiB
@@ -165,7 +165,7 @@ BEGIN
         1, -- creator_id, admin
         platform_owner_id,
         4, -- owner_type, platform
-        'aipilot-runtime-vllm-rt25.2-py3.12:2.0.0-amd64',
+        'aipilot-runtime-vllm-rt25.2-py3.12:2.1.0-amd64',
         CURRENT_TIMESTAMP, -- created_at
         CURRENT_TIMESTAMP  -- updated_at
     ) ON CONFLICT (id) DO NOTHING;
