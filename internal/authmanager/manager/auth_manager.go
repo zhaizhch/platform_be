@@ -123,10 +123,11 @@ func (s *AuthManager) UpdateUser(req *pb.UpdateUserRequest) error {
 		colNames = append(colNames, dbmodel.Password)
 		colValues = append(colValues, hashed)
 	}
-	if req.Phone != "" {
-		colNames = append(colNames, dbmodel.Phone)
-		colValues = append(colValues, req.Phone)
-	}
+
+	// the phone is allowed to be empty; when not specified or specified to empty string, it means to clean up it
+	colNames = append(colNames, dbmodel.Phone)
+	colValues = append(colValues, req.Phone)
+
 	if req.Email != "" {
 		colNames = append(colNames, dbmodel.Email)
 		colValues = append(colValues, req.Email)
