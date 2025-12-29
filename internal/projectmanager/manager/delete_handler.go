@@ -64,6 +64,8 @@ var deleteAssetsAPIs = []deleteOperation{
 	},
 }
 
+// scopedDelWithRetry struct for under deleting item, including under deleting org-unit items and
+// under deleting member items
 type scopedDelWithRetry struct {
 	orgUnitType string
 	orgUnitID   types.UUID
@@ -72,8 +74,10 @@ type scopedDelWithRetry struct {
 
 	config       *retryhandler.Config
 	deletedFlags int
-	requestSent  bool
-	retryStoped  bool
+	// requestSent mark if the request has been successfully sent to other modules
+	requestSent bool
+	// retryStoped mark if the request has been deleted from the retry handler to stop retry
+	retryStoped bool
 }
 
 // SafeDeletingHandler handler for org-units deleting and members remove
@@ -101,7 +105,7 @@ func (s *SafeDeletingHandler) setFakeClients() {
 	s.fakeClients = true
 }
 
-// AddOrgUnitDelItem add one item to do async deleting
+// AddOrgUnitDelItem add one org-unit item to do async deleting
 func (s *SafeDeletingHandler) AddOrgUnitDelItem(
 	orgUnitType string,
 	orgUnitID types.UUID,
@@ -118,7 +122,7 @@ func (s *SafeDeletingHandler) AddOrgUnitDelItem(
 	s.orgUnitsInDeleting[orgUnitID] = orgUnitItem
 }
 
-// addDelItemWithoutLock only used during recovery stage, add one item to do async deleting once the handler is up
+// addDelItemWithoutLock only used during the recovery stage, add one item to do async deleting once the handler is up
 func (s *SafeDeletingHandler) addDelItemWithoutLock(
 	orgUnitType string,
 	orgUnitID types.UUID,
@@ -139,7 +143,7 @@ func (s *SafeDeletingHandler) addDelItemWithoutLock(
 	}
 }
 
-// RemoveOrgUnitDelItem remove the item from deleting list
+// RemoveOrgUnitDelItem remove the item from the under deleting org-units list
 func (s *SafeDeletingHandler) RemoveOrgUnitDelItem(orgUnitIDs []types.UUID) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -148,7 +152,7 @@ func (s *SafeDeletingHandler) RemoveOrgUnitDelItem(orgUnitIDs []types.UUID) {
 	}
 }
 
-// AddOrgMemberDelItem add one item to do async deleting
+// AddOrgMemberDelItem add one member item to do async deleting
 func (s *SafeDeletingHandler) AddOrgMemberDelItem(
 	orgUnitType string,
 	orgUnitID types.UUID,
@@ -167,7 +171,7 @@ func (s *SafeDeletingHandler) AddOrgMemberDelItem(
 	s.membersInDeleting[orgUnitID.String()+"_"+strconv.FormatInt(userID, 10)] = memberDeletingItem
 }
 
-// RemoveMemberDelItem remove the item from the member deleting list
+// RemoveMemberDelItem remove the item from the under deleting members list
 func (s *SafeDeletingHandler) RemoveMemberDelItem(keys []string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -178,7 +182,8 @@ func (s *SafeDeletingHandler) RemoveMemberDelItem(keys []string) {
 	}
 }
 
-// deleteSingleOrgUnit delete a single org-unit which includes call the different modules to delete the assets and jobs
+// deleteSingleOrgUnit delete a single org-unit which will call the different modules to delete the assets,
+// jobs and quota, via the retry handler
 func (s *SafeDeletingHandler) deleteSingleOrgUnit(orgUnitID types.UUID) {
 	orgUnitDeleting := s.orgUnitsInDeleting[orgUnitID]
 
@@ -250,7 +255,7 @@ func (s *SafeDeletingHandler) deleteSingleOrgUnit(orgUnitID types.UUID) {
 			}
 		}
 		if !allSucceed {
-			return fmt.Errorf("failed to delete some or all jobs and assets of %s %v",
+			return fmt.Errorf("failed to delete some or all jobs, quotas and assets of %s %v",
 				orgUnit.Type, orgUnit.ID)
 		}
 		return nil
@@ -423,6 +428,9 @@ func (s *SafeDeletingHandler) processDeleting() {
 	}
 }
 
+// processDeletingOrgUnits loops the under deleting org-units and return two types of items:
+// - the item IDs which haven't been sent to other modules
+// - the item IDs which have been deleted from DB successfully
 func (s *SafeDeletingHandler) processDeletingOrgUnits() ([]types.UUID, []types.UUID) {
 	orgUnitIDsToDelete := make([]types.UUID, 0, len(s.orgUnitsInDeleting))
 	orgUnitIDsDeleteFinish := make([]types.UUID, 0, len(s.orgUnitsInDeleting))
@@ -458,6 +466,9 @@ func (s *SafeDeletingHandler) processDeletingOrgUnits() ([]types.UUID, []types.U
 	return orgUnitIDsToDelete, orgUnitIDsDeleteFinish
 }
 
+// processDeletingMembers loops the under deleting members and return two types of items:
+// - the member item IDs which haven't been sent to other modules
+// - the member item IDs which have been deleted from DB successfully
 func (s *SafeDeletingHandler) processDeletingMembers() ([]string, []string) {
 	memberItemIDsToDelete := make([]string, 0, len(s.membersInDeleting))
 	memberItemIDsDeleteFinish := make([]string, 0, len(s.membersInDeleting))

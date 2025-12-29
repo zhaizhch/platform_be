@@ -141,7 +141,7 @@ func hasPermissionOnOrgUnit(
 	hasPermission, _, err := internalapi.VerifyPermissions(db, userID,
 		[]internalapi.VerifyPermissionItem{{
 			OrgUnit:       orgUnit,
-			PermissionIDs: []int64{int64(permission)},
+			PermissionIDs: []int64{apicommon.PermissionIDMap[permission]},
 		}}, true, false)
 	if err != nil {
 		zap.S().Errorf("failed to verify permissions: %v", err)
