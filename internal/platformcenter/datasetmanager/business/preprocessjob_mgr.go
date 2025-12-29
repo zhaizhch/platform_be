@@ -1163,3 +1163,17 @@ func (pm *preprocessJobManager) handleFailedCreation(
 		return nil
 	})
 }
+
+// BatchGetPreprocessJobLite 批量获取预处理任务详情（无权限检查，仅必要字段）
+func (pm *preprocessJobManager) BatchGetPreprocessJobLite(
+	ctx context.Context,
+	ids []types.UUID,
+) ([]*api.PreprocessJob, error) {
+	// 从数据库中批量获取预处理任务信息
+	preprocessJobs, err := pm.preprocessRepo.BatchGetLite(ctx, pm.db, ids)
+	if err != nil {
+		return nil, err
+	}
+
+	return preprocessJobs, nil
+}

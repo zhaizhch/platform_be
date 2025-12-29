@@ -1051,6 +1051,13 @@ func (dm *datasetManager) checkDatasetVersionStatuses(
 	_ = ctx
 	// Check each version's status
 	for _, version := range versions {
+		// Check if version is in quota pending state
+		if version.Status == types.DatasetVersionStateInputQuotaPending ||
+			version.Status == types.DatasetVersionStateQuotaPending {
+			return NewErrValidation("version_status",
+				fmt.Sprintf("version %s is in quota pending state, cannot delete", version.ID.String()))
+		}
+
 		// For SAVE_AS import method, check if they are in final state
 		if version.ImportMethod == types.DatasetImportMethodSaveAs {
 			// SAVE_AS tasks should be in final state
@@ -1890,7 +1897,7 @@ func (dm *datasetManager) GetScopedDatasets(
 }
 
 // DeleteDatasetCallback 删除数据集回调处理
-// 接收到回调请求后，说明worker已经完成异步文件删除
+// 接收到回调请求后，说明worker已经完成异步文件删除，
 // 然后调用qmmanager，释放存储配额，并软删除version。当所有version都软删除成功后，软删除dataset
 func (dm *datasetManager) DeleteDatasetCallback(ctx context.Context, datasetID types.UUID, versionID types.UUID) error {
 	logger := trace.GetLogger(ctx)

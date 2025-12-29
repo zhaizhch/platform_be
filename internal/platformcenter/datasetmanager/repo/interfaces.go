@@ -154,6 +154,15 @@ type DatasetVersionRepoInterface interface {
 		statuses []types.DatasetVersionState,
 	) ([]*api.VersionWithDatasetInfo, error)
 
+	// GetVersionsWithDatasetInfoByStatusesAndTime 根据状态和更新时间获取版本列表（带数据集信息）
+	// beforeTime: 只返回 updated_at 在此时间之前的版本
+	GetVersionsWithDatasetInfoByStatusesAndTime(
+		ctx context.Context,
+		tx *gorm.DB,
+		statuses []types.DatasetVersionState,
+		beforeTime time.Time,
+	) ([]*api.VersionWithDatasetInfo, error)
+
 	// GetAvailableVersionsByDatasetID 根据数据集ID获取可用版本列表
 	GetAvailableVersionsByDatasetID(
 		ctx context.Context,
@@ -168,6 +177,28 @@ type DatasetVersionRepoInterface interface {
 		tx *gorm.DB,
 		statuses []types.DatasetVersionState,
 	) ([]*api.VersionWithFormat, error)
+
+	GetVersionsByStateAndNonPersonalOwnership(
+		ctx context.Context,
+		db *gorm.DB,
+		state types.DatasetVersionState,
+	) ([]*api.DatasetVersion, error)
+
+	// GetVersionWithDatasetInfoByID 根据ID获取版本及所属数据集信息
+	GetVersionWithDatasetInfoByID(
+		ctx context.Context,
+		tx *gorm.DB,
+		versionID types.UUID,
+	) (*api.VersionWithDatasetInfo, error)
+
+	// UpdateVersionStatusWithLock updates the version status with locking and state checking
+	UpdateVersionStatusWithLock(
+		ctx context.Context,
+		tx *gorm.DB,
+		versionID types.UUID,
+		expectedPrevStatus types.DatasetVersionState,
+		newStatus types.DatasetVersionState,
+	) error
 }
 
 // DatasetVersionSourceRepoInterface 数据集版本源仓库接口
@@ -195,6 +226,9 @@ type PreprocessJobRepoInterface interface {
 
 	// BatchGetByID 根据ID列表批量获取预处理任务
 	BatchGetByID(ctx context.Context, tx *gorm.DB, ids []types.UUID) ([]*api.PreprocessJob, error)
+
+	// BatchGetLite 根据ID列表批量获取预处理任务（仅包含必要字段）
+	BatchGetLite(ctx context.Context, tx *gorm.DB, ids []types.UUID) ([]*api.PreprocessJob, error)
 
 	// BatchUpdateStatus 批量更新预处理任务状态
 	BatchUpdateStatus(

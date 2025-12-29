@@ -229,6 +229,28 @@ type DatasetVersionManager interface {
 	// FileSizeCallback 文件大小统计回调处理
 	FileSizeCallback(ctx context.Context, request *FileSizeCallbackRequest) error
 
+	// HandleQuotaDeductionForCallback handles quota deduction and status update for callback
+	HandleQuotaDeductionForCallback(
+		ctx context.Context,
+		dataset *api.Dataset,
+		version *api.DatasetVersion,
+		totalSize int64,
+		importMethod types.DatasetImportMethod,
+		enforce bool,
+		precheck bool,
+	) error
+
+	// RegisterQuotaDeductionRetry registers retry handler for quota deduction
+	RegisterQuotaDeductionRetry(
+		ctx context.Context,
+		dataset *api.Dataset,
+		version *api.DatasetVersion,
+		totalSize int64,
+		importMethod types.DatasetImportMethod,
+		enforce bool,
+		precheck bool,
+	)
+
 	// HandlePreprocessJobStatusUpdate 处理预处理任务状态更新
 	HandlePreprocessJobStatusUpdate(
 		ctx context.Context,
@@ -292,6 +314,33 @@ type DatasetVersionManager interface {
 		versionsToDeleteFiles []*api.DatasetVersion,
 		versionsToDeleteLinks []*api.DatasetVersion,
 	) error
+
+	CleanupVersionAndDirectories(
+		ctx context.Context,
+		header *pbcommon.Header,
+		version *api.DatasetVersion,
+		dataPath string,
+		softLinkPath string,
+	)
+
+	// HandleShareVersionQuotaDeduction handles quota deduction for the shared version
+	HandleShareVersionQuotaDeduction(
+		ctx context.Context,
+		newDataset *api.Dataset,
+		newVersion *api.DatasetVersion,
+		originalVersion *api.DatasetVersion,
+		header *pbcommon.Header,
+		createDirResp *workerclient.CreateDirectoryResult,
+		enforce bool,
+		precheck bool,
+	) error
+
+	// UpdateToAvailableState updates the dataset and version to available state
+	UpdateToAvailableState(
+		ctx context.Context,
+		newDataset *api.Dataset,
+		newVersion *api.DatasetVersion,
+	) error
 }
 
 // PreprocessJobManager 定义预处理任务管理的业务接口
@@ -318,6 +367,12 @@ type PreprocessJobManager interface {
 		ctx context.Context,
 		preprocessID types.UUID,
 	) (*api.PreprocessJob, error)
+
+	// BatchGetPreprocessJobLite 批量获取预处理任务详情（无权限检查，仅必要字段）
+	BatchGetPreprocessJobLite(
+		ctx context.Context,
+		ids []types.UUID,
+	) ([]*api.PreprocessJob, error)
 
 	// UpdatePreprocessJob 更新预处理任务
 	UpdatePreprocessJob(

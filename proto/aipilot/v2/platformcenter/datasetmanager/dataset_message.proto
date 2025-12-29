@@ -131,7 +131,7 @@ message DatasetListItem{
   string organization_name = 6; // 组织名称
   string project_id = 7; // 项目id
   string project_name = 8; // 项目名称
-  aipilot.v2.common.Ownership ownership = 9; // 所有权 
+  aipilot.v2.common.Ownership ownership = 9; // 所有权
   DatasetCategory category = 10; // 分类
   DatasetFormat format = 11; // 格式
   aipilot.v2.common.WorkloadType purpose = 12; // 数据集用途

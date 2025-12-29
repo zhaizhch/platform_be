@@ -2,7 +2,9 @@ from operator import contains
 import time
 import pytest
 import uuid
+import time
 from test.localfvt.utils import header
+from test.localfvt.utils.service_utils import wait_for_services
 
 
 class TestTicketManagerCreate:
@@ -893,6 +895,8 @@ class TestTicketManagerUpdate:
 
         quotamanager = ctx.grpc_server("QuotaManagerServer")
         quotamanager.start()
+        # Wait for services to be ready
+        wait_for_services(platformcenter, quotamanager)
 
         client = platformcenter.client(endpoint="restful")
         project_id = "1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
@@ -1259,6 +1263,7 @@ class TestTicketManagerStats:
 
         quotamanager = ctx.grpc_server("QuotaManagerServer")
         quotamanager.start()
+        time.sleep(2)
 
         client = platformcenter.client(endpoint="restful")
 
