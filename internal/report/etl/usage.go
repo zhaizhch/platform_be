@@ -161,8 +161,8 @@ func sumUp(now time.Time) {
 
 func etlFromPrometheus() _Data {
 	targetQueries := map[string][]string{
-		"gpu_num":      {"DCGM_FI_DEV_GPU_UTIL / 100", "IXGPU_GPU_UTILIZATION_RATES / 100"},
-		"gpu_mem_size": {"DCGM_FI_DEV_FB_USED * 1024 * 1024", "IXGPU_USED_MEMORY * 1024 * 1024"},
+		"gpu_num":      {"DCGM_FI_DEV_GPU_UTIL / 100", "ix_gpu_utilization / 100"},
+		"gpu_mem_size": {"DCGM_FI_DEV_FB_USED * 1024 * 1024", "ix_mem_used * 1024 * 1024"},
 		"cpu_core_num": {"rate(container_cpu_usage_seconds_total[1m])"},
 		"mem_size":     {"container_memory_working_set_bytes"},
 	}
@@ -176,7 +176,10 @@ func etlFromPrometheus() _Data {
 			results := prometheus.SimpleQuery(query, nil)
 			for _, result := range results {
 				resultMetric, _ := result["metric"].(util.M)
-				podName, _ := resultMetric["pod"].(string)
+				podName, _ := resultMetric["exported_pod"].(string) // ix-exporter
+				if podName == "" {
+					podName, _ = resultMetric["pod"].(string) // dcgm-exporter
+				}
 				if podName == "" {
 					continue
 				}

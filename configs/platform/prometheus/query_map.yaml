@@ -2,23 +2,23 @@ prometheus_query_map:
   # GPU util rate
   DCGM_FI_DEV_GPU_UTIL:
     - DCGM_FI_DEV_GPU_UTIL{_HOSTNAME_}
-    - IXGPU_GPU_UTILIZATION_RATES{_HOSTNAME_}
+    - ix_gpu_utilization{_HOSTNAME_}
   # GPU memory util rate
   DCGM_FI_DEV_MEM_COPY_UTIL:
     - DCGM_FI_DEV_FB_USED{_HOSTNAME_} / (DCGM_FI_DEV_FB_USED{_HOSTNAME_} + DCGM_FI_DEV_FB_FREE{_HOSTNAME_})
-    - IXGPU_USED_MEMORY{_HOSTNAME_} / (IXGPU_FREE_MEMORY{_HOSTNAME_} + IXGPU_USED_MEMORY{_HOSTNAME_})
+    - ix_mem_used{_HOSTNAME_} / (ix_mem_used{_HOSTNAME_} + ix_mem_free{_HOSTNAME_})
   # GPU power usage
   DCGM_FI_DEV_POWER_USAGE:
     - DCGM_FI_DEV_POWER_USAGE{_HOSTNAME_}
-    - IXGPU_POWER_USAGE{_HOSTNAME_}
+    - ix_power_usage{_HOSTNAME_}
   # GPU temperature
   DCGM_FI_DEV_GPU_TEMP:
     - DCGM_FI_DEV_GPU_TEMP{_HOSTNAME_}
-    - IXGPU_TEMP{_HOSTNAME_}
+    - ix_temperature{_HOSTNAME_}
   # GPU SM clock
   DCGM_FI_DEV_SM_CLOCK:
     - DCGM_FI_DEV_SM_CLOCK{_HOSTNAME_}
-    - IXGPU_GPU_CLOCK{_HOSTNAME_}
+    - ix_sm_clock{_HOSTNAME_}
   # GPU NVLink received bytes
   DCGM_FI_PROF_NVLINK_RX_BYTES:
     - DCGM_FI_PROF_NVLINK_RX_BYTES{_HOSTNAME_}
@@ -53,19 +53,25 @@ prometheus_query_map:
   agg_gpu_mem_util_rate:
     - >
       (
-        sum(DCGM_FI_DEV_FB_USED{_HOSTNAME_}) or vector(0) + sum(IXGPU_USED_MEMORY{_HOSTNAME_}) or vector(0)
+        sum(DCGM_FI_DEV_FB_USED{_HOSTNAME_}) or vector(0)
+        +
+        sum(ix_mem_used{_HOSTNAME_}) or vector(0)
       ) / (
-        sum(DCGM_FI_DEV_FB_USED{_HOSTNAME_} + DCGM_FI_DEV_FB_FREE{_HOSTNAME_}) or vector(0) + sum(IXGPU_FREE_MEMORY{_HOSTNAME_} + IXGPU_USED_MEMORY{_HOSTNAME_}) or vector(0)
+        sum(DCGM_FI_DEV_FB_USED{_HOSTNAME_} + DCGM_FI_DEV_FB_FREE{_HOSTNAME_}) or vector(0)
+        +
+        sum(ix_mem_used{_HOSTNAME_} + ix_mem_free{_HOSTNAME_}) or vector(0)
       )
   # Aggregated GPU util rate
   agg_gpu_util_rate:
     - >
       (
-        avg(DCGM_FI_DEV_GPU_UTIL{_HOSTNAME_}) or vector(0) / 100 * count(DCGM_FI_DEV_GPU_UTIL{_HOSTNAME_}) or vector(0)
+        avg(DCGM_FI_DEV_GPU_UTIL{_HOSTNAME_}) / 100 * count(DCGM_FI_DEV_GPU_UTIL{_HOSTNAME_}) or vector(0)
         +
-        avg(IXGPU_GPU_UTILIZATION_RATES{_HOSTNAME_}) or vector(0) / 100 * count(IXGPU_GPU_UTILIZATION_RATES{_HOSTNAME_}) or vector(0)
+        avg(ix_gpu_utilization{_HOSTNAME_}) / 100 * count(ix_gpu_utilization{_HOSTNAME_}) or vector(0)
       ) / (
-        count(DCGM_FI_DEV_GPU_UTIL{_HOSTNAME_}) or vector(0) + count(IXGPU_GPU_UTILIZATION_RATES{_HOSTNAME_}) or vector(0)
+        count(DCGM_FI_DEV_GPU_UTIL{_HOSTNAME_}) or vector(0)
+        +
+        count(ix_gpu_utilization{_HOSTNAME_}) or vector(0)
       )
   # Aggregated memory util rate
   agg_mem_util_rate:
