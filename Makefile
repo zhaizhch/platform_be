@@ -46,85 +46,46 @@ endif
 
 BUF = $(if $(BUFTOKEN),BUF_TOKEN=$(BUFTOKEN) )buf
 # Get OS architecture
-OSARCH=$(shell uname -m)
-UNAME_S=$(shell uname -s)
-KERNEL_NAME=$(shell uname -s | tr  'A-Z' 'a-z')
+OS_ARCH=$(shell uname -m)
+OS_PLATFORM=$(shell uname -s | tr  'A-Z' 'a-z')
 
-# First determine the OS, then the architecture
-ifeq ($(KERNEL_NAME),darwin)
-# macOS platform
-ifeq ($(OSARCH),x86_64)
-REL_OSARCH=darwin/amd64
-else ifeq ($(OSARCH),arm64)
-REL_OSARCH=darwin/arm64
+# Map architecture to standard format (64-bit only)
+ifeq ($(filter $(OS_ARCH),x86_64 x64),$(OS_ARCH))
+TARGET_ARCH=amd64
+else ifeq ($(filter $(OS_ARCH),aarch64 aarch64_be arm64),$(OS_ARCH))
+TARGET_ARCH=arm64
 else
-REL_OSARCH=darwin/$(OSARCH)
+TARGET_ARCH=$(OS_ARCH)
 endif
-else
-# Linux platform
-ifeq ($(OSARCH),x86_64)
-REL_OSARCH=linux/amd64
-else ifeq ($(OSARCH),x64)
-REL_OSARCH=linux/amd64
-else ifeq ($(OSARCH),aarch64)
-REL_OSARCH=linux/arm64
-else ifeq ($(OSARCH),aarch64_be)
-REL_OSARCH=linux/arm64
-else ifeq ($(OSARCH),armv8b)
-REL_OSARCH=linux/arm64
-else ifeq ($(OSARCH),armv8l)
-REL_OSARCH=linux/arm64
-else ifeq ($(OSARCH),i386)
-REL_OSARCH=linux/x86
-else ifeq ($(OSARCH),i686)
-REL_OSARCH=linux/x86
-else ifeq ($(OSARCH),arm)
-REL_OSARCH=linux/arm
-else
-REL_OSARCH=linux/$(OSARCH)
-endif
-endif
-
-# Multi-architecture support
-SUPPORTED_ARCHS := amd64 arm64
 
 # Architecture selection logic
 # 1. Use arch parameter if provided: make docker-build arch=arm64
 # 2. Otherwise use current system architecture
 ifdef arch
     TARGET_ARCH := $(arch)
-else
-    # set image arch for tag, using amd64 if x86_64
-    TARGET_ARCH := $(OSARCH)
-    ifeq ($(TARGET_ARCH), x86_64)
-        TARGET_ARCH := amd64
-    endif
 endif
 
+# Multi-architecture support
+SUPPORTED_ARCHS := amd64 arm64
 # Validate target architecture
 ifeq ($(filter $(TARGET_ARCH),$(SUPPORTED_ARCHS)),)
     $(error Unsupported architecture: $(TARGET_ARCH). Supported: $(SUPPORTED_ARCHS))
 endif
 
-TAG := $(VERSION)-$(BUILD_NO)
+# Set REL_OSARCH - always use linux platform for images
+ifeq ($(OS_PLATFORM),darwin)
+$(warning Building on macOS: REL_OSARCH will be set to linux/$(TARGET_ARCH) for image compatibility)
+endif
+REL_OSARCH=linux/$(TARGET_ARCH)
 
 # Dynamic image tags based on target architecture
+TAG := $(VERSION)-$(BUILD_NO)
 IMG := $(IMG_NAME):$(TAG)-$(TARGET_ARCH)
 LATEST_IMG := $(IMG_NAME):$(VERSION)-$(TARGET_ARCH)
 
-# Architecture specific image tags
-IMG_AMD64 := $(IMG_NAME):$(TAG)-amd64
-IMG_ARM64 := $(IMG_NAME):$(TAG)-arm64
-LATEST_IMG_AMD64 := $(IMG_NAME):$(VERSION)-amd64
-LATEST_IMG_ARM64 := $(IMG_NAME):$(VERSION)-arm64
-
-# override those varialbes to push into hub.bjuci.io/ai-platform in CI/CD
-USE_PROD_REGISTRY ?= false
-# Force USE_PROD_REGISTRY to false if BUILD_NO is 0
-ifeq ($(BUILD_NO),0)
-    USE_PROD_REGISTRY := false
-endif
-REGISTRY_URL ?= $(if $(filter true,$(USE_PROD_REGISTRY)),hub.bjuci.io/ai-platform,hub.bjuci.io/dev)
+# Registry configuration
+# Default to dev registry, can be overridden in CI/CD
+REGISTRY_URL ?= hub.bjuci.io/dev
 # REGISTRY account is required if Pushing image
 REGISTRY_USER ?= demo
 REGISTRY_TOKEN ?= demo
@@ -238,34 +199,33 @@ PYTEST_CMD = $(PYTHON_BIN) -m pytest -v -s
 PYTEST_LINUX = ${PYTEST_CMD} test/localfvt
 PYTEST_MAC = ${PYTEST_CMD} -c pytest.arm64.ini test/localfvt
 
-# Helper function for running pytest based on platform
+# Helper function for running pytest based on actual platform (only supports linux and darwin)
 define run_pytest
-	@if [ ${REL_OSARCH} = linux/amd64 ]; then \
+	@if [ ${OS_PLATFORM} = linux ]; then \
 		$(1); \
-	elif [ ${REL_OSARCH} = darwin/amd64 ]; then \
-		$(2); \
-	elif [ ${REL_OSARCH} = darwin/arm64 ]; then \
+	elif [ ${OS_PLATFORM} = darwin ]; then \
 		$(2); \
 	else \
-		$(3); \
+		echo "Error: Unsupported platform '${OS_PLATFORM}'. Only linux and darwin are supported."; \
+		exit 1; \
 	fi
 endef
 
 localfvt-smoke: pack_bins fvt-deps ## smoke test
-	@echo -e "\e[1;33m[localfvt/smoke]:\e[1;36m running localfvt smoke cases on $(UNAME_S) (${REL_OSARCH})...\e[1;0m"
-	$(call run_pytest,${PYTEST_LINUX} -m smoke,${PYTEST_MAC} -m smoke,${PYTEST_CMD} -m smoke)
+	@echo -e "\e[1;33m[localfvt/smoke]:\e[1;36m running localfvt smoke cases on $(OS_PLATFORM) (${REL_OSARCH})...\e[1;0m"
+	$(call run_pytest,${PYTEST_LINUX} -m smoke,${PYTEST_MAC} -m smoke)
 
 localfvt-all: pack_bins fvt-deps ## all fvt test
-	@echo -e "\e[1;33m[localfvt/all]:\e[1;36m running all localfvt tests on $(UNAME_S) (${REL_OSARCH})...\e[1;0m"
-	$(call run_pytest,${PYTEST_LINUX} -m "not manual",${PYTEST_MAC} -m "not manual",${PYTEST_CMD} -m "not manual")
+	@echo -e "\e[1;33m[localfvt/all]:\e[1;36m running all localfvt tests on $(OS_PLATFORM) (${REL_OSARCH})...\e[1;0m"
+	$(call run_pytest,${PYTEST_LINUX} -m "not manual",${PYTEST_MAC} -m "not manual")
 
 localfvt: ## smoke test without building
-	@echo -e "\e[1;33m[localfvt/all]:\e[1;36m running all localfvt tests on $(UNAME_S) (${REL_OSARCH})...\e[1;0m"
-	$(call run_pytest,${PYTEST_LINUX} -m smoke,${PYTEST_MAC} -m smoke,${PYTEST_CMD} -m smoke)
+	@echo -e "\e[1;33m[localfvt/all]:\e[1;36m running all localfvt tests on $(OS_PLATFORM) (${REL_OSARCH})...\e[1;0m"
+	$(call run_pytest,${PYTEST_LINUX} -m smoke,${PYTEST_MAC} -m smoke)
 
 manual: pack_bins fvt-deps ## run manual test cases only
-	@echo -e "\e[1;33m[localfvt/manual]:\e[1;36m running manual test cases on $(UNAME_S) (${REL_OSARCH})...\e[1;0m"
-	$(call run_pytest,${PYTEST_LINUX} -m manual,${PYTEST_MAC} -m manual,${PYTEST_CMD} -m manual)
+	@echo -e "\e[1;33m[localfvt/manual]:\e[1;36m running manual test cases on $(OS_PLATFORM) (${REL_OSARCH})...\e[1;0m"
+	$(call run_pytest,${PYTEST_LINUX} -m manual,${PYTEST_MAC} -m manual)
 
 pre-pr: ut lint localfvt-all ## Run required checks before submitting pull request
 	@echo -e "${INFO}running pre-pr checks...${EINFO}"
@@ -276,67 +236,23 @@ pre-pr: ut lint localfvt-all ## Run required checks before submitting pull reque
 ## make docker-build                    # Build for current platform
 ## make docker-build arch=amd64         # Build for amd64
 ## make docker-build arch=arm64         # Build for arm64
-## make docker-build-all                # Build for both amd64 and arm64
-## make docker-push arch=arm64          # Push arm64 image
-## make docker-push-all                 # Push both architectures
 
-docker-build: ## Build docker image for specified architecture (use arch=xxx to specify, defaults to current platform).
-	@echo -e "${INFO}running docker-build for $(TARGET_ARCH)...${EINFO}"
-	docker buildx build --platform linux/$(TARGET_ARCH) --rm -t ${IMG} -f build/Dockerfile . \
+docker-build: ## Build docker image for specified architecture (use arch=amd64/arm64 to specify, defaults to current platform).
+	@echo -e "${INFO}running docker-build for $(REL_OSARCH)...${EINFO}"
+	docker buildx build --platform $(REL_OSARCH) --rm -t ${IMG} -f build/Dockerfile . \
 		--build-arg BUILD_TIME=${BUILD_TIME} \
 		--build-arg VERSION=${VERSION} \
 		--build-arg BUILD_NO=${BUILD_NO} \
-		--build-arg COMMIT=${COMMIT}
-
-docker-build-amd64: ## Build docker image for amd64 architecture.
-	@echo -e "${INFO}running docker-build for amd64...${EINFO}"
-	docker buildx build --platform linux/amd64 --rm -t ${IMG_AMD64} -f build/Dockerfile . \
-		--build-arg BUILD_TIME=${BUILD_TIME} \
-		--build-arg VERSION=${VERSION} \
-		--build-arg BUILD_NO=${BUILD_NO} \
-		--build-arg COMMIT=${COMMIT}
-
-docker-build-arm64: ## Build docker image for arm64 architecture.
-	@echo -e "${INFO}running docker-build for arm64...${EINFO}"
-	docker buildx build --platform linux/arm64 --rm -t ${IMG_ARM64} -f build/Dockerfile . \
-		--build-arg BUILD_TIME=${BUILD_TIME} \
-		--build-arg VERSION=${VERSION} \
-		--build-arg BUILD_NO=${BUILD_NO} \
-		--build-arg COMMIT=${COMMIT}
-
-docker-build-all: docker-build-amd64 docker-build-arm64 ## Build docker images for both amd64 and arm64 architectures simultaneously.
+		--build-arg COMMIT=${COMMIT} \
+		--build-arg TARGETPLATFORM=$(REL_OSARCH)
 
 docker-push: ## Push docker image for specified architecture to internal registry (use arch=xxx to specify, defaults to current platform).
 	@echo -e "${INFO}running docker-push for $(TARGET_ARCH)...${EINFO}"
 	-docker login ${REGISTRY_URL} -u ${REGISTRY_USER} -p ${REGISTRY_TOKEN}
 	docker tag ${IMG} ${REGISTRY_URL}/${IMG}
 	docker push ${REGISTRY_URL}/${IMG} && docker rmi ${REGISTRY_URL}/${IMG}
-ifeq ($(USE_PROD_REGISTRY),true)
 	docker tag ${IMG} ${REGISTRY_URL}/${LATEST_IMG}
 	docker push ${REGISTRY_URL}/${LATEST_IMG} && docker rmi ${REGISTRY_URL}/${LATEST_IMG}
-endif
-
-docker-push-amd64: ## Push amd64 docker image to internal registry.
-	@echo -e "${INFO}running docker-push for amd64...${EINFO}"
-	-docker login ${REGISTRY_URL} -u ${REGISTRY_USER} -p ${REGISTRY_TOKEN}
-	docker tag ${IMG_AMD64} ${REGISTRY_URL}/${IMG_AMD64}
-	docker push ${REGISTRY_URL}/${IMG_AMD64} && docker rmi ${REGISTRY_URL}/${IMG_AMD64}
-ifeq ($(USE_PROD_REGISTRY),true)
-	docker tag ${IMG_AMD64} ${REGISTRY_URL}/${LATEST_IMG_AMD64}
-	docker push ${REGISTRY_URL}/${LATEST_IMG_AMD64} && docker rmi ${REGISTRY_URL}/${LATEST_IMG_AMD64}
-endif
-
-docker-push-arm64: ## Push arm64 docker image to internal registry.
-	@echo -e "${INFO}running docker-push for arm64...${EINFO}"
-	-docker login ${REGISTRY_URL} -u ${REGISTRY_USER} -p ${REGISTRY_TOKEN}
-	docker tag ${IMG_ARM64} ${REGISTRY_URL}/${IMG_ARM64}
-	docker push ${REGISTRY_URL}/${IMG_ARM64} && docker rmi ${REGISTRY_URL}/${IMG_ARM64}
-ifeq ($(USE_PROD_REGISTRY),true)
-	docker tag ${IMG_ARM64} ${REGISTRY_URL}/${LATEST_IMG_ARM64}
-	docker push ${REGISTRY_URL}/${LATEST_IMG_ARM64} && docker rmi ${REGISTRY_URL}/${LATEST_IMG_ARM64}
-endif
-
-docker-push-all: docker-push-amd64 docker-push-arm64 ## Push docker images for both amd64 and arm64 architectures.
 
 ##@ Clean
 
@@ -360,12 +276,8 @@ clean-localfvt: ## Remove only localfvt generated files
 	@echo -e "${INFO}removing files in ${OUTDIR}/localfvt-*...${EINFO}"
 	@rm -rf ${OUTDIR}/localfvt-*
 
-##@ Help
-
-help: ## Display this help message
-	@awk 'BEGIN {FS = ":.*##"; printf "\nUsage:\n  make \033[36m<target>\033[0m\n"} /^[a-zA-Z_-]+:.*?##/ { printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2 } /^##@/ { printf "\n\033[1m%s\033[0m\n", substr($$0, 5) } ' $(MAKEFILE_LIST)
-
 ##@ i18n
+
 i18n-extract: ## Extract active en msg into translation zh msg file
 	@echo -e "${INFO}i18n extract en msg${EINFO}"
 	@goi18n extract -outdir=${I18NDIR} -format=json
@@ -376,4 +288,9 @@ i18n-merge: ## Merge zh msg file into active zh file
 	@echo -e "${INFO}i18n merge zh translated msg into active zh file${EINFO}"
 	@goi18n merge -outdir=${I18NDIR} -format=json ${I18NDIR}/active.*.json ${I18NDIR}/translate.*.json
 
-.PHONY: help local quick build citest deps pbgen cmd ut ut-nodeps lint pack_bins localfvt localfvt-smoke localfvt-all manual clean clean-build clean-dist clean-localfvt docker-build docker-build-amd64 docker-build-arm64 docker-build-all docker-push docker-push-amd64 docker-push-arm64 docker-push-all docker-build-push-amd64 docker-build-push-arm64 docker-build-push-all
+##@ Help
+
+help: ## Display this help message
+	@awk 'BEGIN {FS = ":.*##"; printf "\nUsage:\n  make \033[36m<target>\033[0m\n"} /^##@/ { printf "\n\033[1m%s\033[0m\n", substr($$0, 5) } /^[a-zA-Z0-9_-]+:.*?##/ { printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2 } ' $(MAKEFILE_LIST)
+
+.PHONY: help local quick build citest deps pbgen cmd ut ut-nodeps lint lint-code lint-protobuf pack_bins localfvt localfvt-smoke localfvt-all manual pre-pr clean clean-build clean-dist clean-localfvt docker-build docker-push serve fvt-deps i18n-extract i18n-merge

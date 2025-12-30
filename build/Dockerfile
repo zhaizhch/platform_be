@@ -1,18 +1,24 @@
 # 第一阶段：通用构建环境
-FROM hub.bjuci.io/common/golang-builder:v1.25.1 AS builder
+# 使用 ARG 设置 builder 平台，默认使用 amd64（因为只有 amd64 的 builder）
+ARG BUILDERPLATFORM=linux/amd64
+FROM --platform=$BUILDERPLATFORM hub.bjuci.io/common/golang-builder:v1.25.1 AS builder
 ARG BUILD_TIME
 ARG BUILD_NO
 ARG VERSION
 ARG BRANCH
 ARG COMMIT
+ARG TARGETPLATFORM=linux/amd64
 
 WORKDIR /app
 COPY . .
-RUN BUILD_TIME=${BUILD_TIME} BUILD_NO=${BUILD_NO} VERSION=${VERSION} BRANCH=${BRANCH} COMMIT=${COMMIT} make build
+RUN GOOS=$(echo ${TARGETPLATFORM} | cut -d'/' -f1) && \
+    GOARCH=$(echo ${TARGETPLATFORM} | cut -d'/' -f2) && \
+    BUILD_TIME=${BUILD_TIME} BUILD_NO=${BUILD_NO} VERSION=${VERSION} BRANCH=${BRANCH} COMMIT=${COMMIT} \
+    GOOS=$GOOS GOARCH=$GOARCH make build
 
 
 # 最终阶段：运行时镜像
-FROM hub.bjuci.io/library/alpine:3.22
+FROM hub.bjuci.io/common/aipilot-base:3.22
 ARG BUILD_TIME
 ARG COMMIT
 

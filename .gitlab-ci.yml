@@ -7,6 +7,8 @@ variables:
   PIP_CACHE_DIR: "${CI_PROJECT_DIR}/.cache/pip"
   GOLANGCI_LINT_CACHE: "${CI_PROJECT_DIR}/.cache/golangci-lint"
   GOPATH: ${CI_PROJECT_DIR}/.go
+  HARBOR_URL: "hub.bjuci.io"
+  PROJECT_NAME: "ai-platform"
   
 fvt-job:
   stage: fvt
@@ -52,33 +54,40 @@ fvt-job:
   rules:
     - if: $CI_PIPELINE_SOURCE == 'merge_request_event'
 
-push-job:       # 上传镜像至harbor 仅在merge至main后执行
+.push-job-base: &push-job-base
   stage: push
   tags:
     - build
   script:
     - cd "$CI_PROJECT_DIR"
     - echo "$(pwd)"
-    # 后续有了arm的base image， 再enable `-all`
-    - make docker-build
+    - |
+      if [[ "$CI_COMMIT_BRANCH" =~ ^release/ ]]; then
+        RELVER=$(echo $CI_COMMIT_BRANCH | cut -d'/' -f2)
+        export REGISTRY_URL="${HARBOR_URL}/${PROJECT_NAME}-$RELVER"
+        echo "Building ${ARCH} image for release version $RELVER..."
+        echo "Pushing to $REGISTRY_URL"
+      else
+        export REGISTRY_URL="${HARBOR_URL}/${PROJECT_NAME}"
+        echo "Building ${ARCH} image..."
+        echo "Pushing to $REGISTRY_URL"
+      fi
+    - make docker-build arch=${ARCH} REGISTRY_URL="$REGISTRY_URL"
     - echo "build complete."
-    - make docker-push REGISTRY_USER=$DOCKER_USERNAME REGISTRY_TOKEN=$DOCKER_PASSWORD USE_PROD_REGISTRY=true
+    - make docker-push arch=${ARCH} REGISTRY_URL="$REGISTRY_URL" REGISTRY_USER=$DOCKER_USERNAME REGISTRY_TOKEN=$DOCKER_PASSWORD
     - echo "push complete."
   rules:
     - if: $CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE == "push" && $CI_PROJECT_NAMESPACE == "ai-platform"
       when: on_success
-
-release-job:
-  stage: push
-  tags:
-    - build
-  script:
-    - cd "$CI_PROJECT_DIR"
-    - export VERSION=$(echo $CI_COMMIT_REF_NAME | cut -d'/' -f2)
-    - echo "Building version $VERSION"
-    - make docker-build VERSION=$VERSION
-    - echo "Pushing to hub.bjuci.io/ai-platform-$VERSION"
-    - make docker-push REGISTRY_URL=hub.bjuci.io/ai-platform-$VERSION REGISTRY_USER=$DOCKER_USERNAME REGISTRY_TOKEN=$DOCKER_PASSWORD VERSION=$VERSION USE_PROD_REGISTRY=true
-  rules:
-    - if: $CI_COMMIT_BRANCH =~ /^release\/.*$/
+    - if: $CI_COMMIT_BRANCH =~ /^release\/.*$/ && $CI_PIPELINE_SOURCE == "push" && $CI_PROJECT_NAMESPACE == "ai-platform"
       when: on_success
+
+push-job-amd64:  # 构建并上传 amd64 镜像至harbor
+  extends: .push-job-base
+  variables:
+    ARCH: amd64
+
+push-job-arm64:  # 构建并上传 arm64 镜像至harbor
+  extends: .push-job-base
+  variables:
+    ARCH: arm64
