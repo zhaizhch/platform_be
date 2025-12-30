@@ -137,13 +137,14 @@ func VerifyPermissions(
 	return false, lackedItems, nil
 }
 
-// GetOrgUnitsUserHasPermission query the organizations and projects that the user has the specified permission
+// GetOrgUnitsUserHasPermission query the platform,
+// organizations and projects that the user has the specified permission
 // input param:
 //   - permissionID: the permission ID to check. To get the permission's id, caller can get from the
 //     PermissionIDMap (iam_vars.go) with the PlatformPermission enum
 //
 // return values:
-// - []OrgUnit: the list of organization ids and project ids that the user has the permission
+// - []OrgUnit: the list of platform, organization ids and project ids that the user has the permission
 func GetOrgUnitsUserHasPermission(
 	db *gorm.DB,
 	userID int64,
@@ -177,6 +178,23 @@ func GetOrgUnitsUserHasPermission(
 	orgUnits, err := apipm.GetUserOrgUnitsAsRole(db, userID, roleIDs)
 	if err != nil {
 		return nil, err
+	}
+
+	// handle the platform level roles
+	var globalRoleIDs []int64
+	orgUnitPlatform := apipm.OrgUnit{
+		Type: types.PlatformLevel,
+		ID:   apicommon.GetPlatformID(),
+	}
+	globalRoleIDs, err = GetUserRolesInOrgUnit(db, userID, orgUnitPlatform)
+	if err != nil {
+		return nil, err
+	}
+	for _, roleID := range roleIDs {
+		if slices.Contains(globalRoleIDs, roleID) {
+			orgUnits = append(orgUnits, &orgUnitPlatform)
+			break
+		}
 	}
 
 	return orgUnits, nil

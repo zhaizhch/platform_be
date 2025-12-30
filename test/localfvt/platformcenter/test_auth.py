@@ -11,6 +11,8 @@ class TestAuthManager:
         """ auth Manager external RESTful verify test """
         platformcenter = ctx.grpc_server("PlatformCenter")
         platformcenter.start()
+        quotamanager = ctx.grpc_server("QuotaManagerServer")
+        quotamanager.start()
         client = platformcenter.client(endpoint="restful")
 
         basic_auth_header = header.get_basic_auth_header("admin","admin")
@@ -48,6 +50,21 @@ class TestAuthManager:
         assert status == 200
         assert len(res_body.permission_info_list) == 53
 
+        # get organization type roles as global normal user
+        header_guest = header.get_basic_auth_header("guest","Letmein123")
+        status, _, res_body = client.get("/api/v2/iam/roles?role_type=organization", headers=header_guest)
+        assert status == 403
+        # get organization type roles as global admin
+        update_roles_body = {"role_id_list": [1]}
+        status, _, res_body = client.put(
+            f"/api/v2/iam/users/100/roles",
+            body=update_roles_body,
+            headers=basic_auth_header,
+        )
+        assert status == 200
+        status, _, res_body = client.get("/api/v2/iam/roles?role_type=organization", headers=header_guest)
+        assert status == 200
+        assert len(res_body.role_info_list) == 3
 
     @pytest.mark.smoke
     def test_api_key(self, ctx):
