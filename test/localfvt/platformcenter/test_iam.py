@@ -132,6 +132,20 @@ class TestIam:
         assert res_body.phone == "12345678901"
         print(f"更新用户成功!")
 
+        print(f"✅ 清空用户 testuser-11的phone：")
+        update_user_body["phone"]=""
+        status, _, res_body = client.put(
+            f"/api/v2/iam/users/{user_id_11}",
+            body=update_user_body,
+            headers=header_admin,
+        )
+        assert status == 200
+        status, _, res_body = client.get(
+            f"/api/v2/iam/users/{user_id_11}", headers=header_admin
+        )
+        assert not hasattr(res_body, 'phone')
+        print(f"清空用户phone成功!")
+
         print(f"✅ 更新用户 testuser-12的password和phone：")
         update_user_body = {
             "user_name": "testuser-12",

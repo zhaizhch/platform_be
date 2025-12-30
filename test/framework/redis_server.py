@@ -94,7 +94,8 @@ class RedisServer(instance.Instance, instance.Startable, instance.Resetable):
             command=["redis-server",
                      "--requirepass", str(self._password),
                      "--protected-mode", "no",
-                     "--stop-writes-on-bgsave-error", "no"], # 禁用在bgsave错误时停止写入
+                     "--stop-writes-on-bgsave-error", "no", # 禁用在bgsave错误时停止写入
+                     "--save", ""],
             image=self._image,
             ports={'6379/tcp': self._port},
             labels=labels,
@@ -115,6 +116,12 @@ class RedisServer(instance.Instance, instance.Startable, instance.Resetable):
                 ready = False
                 time.sleep(0.2)
 
+        try:
+            client.config_set("stop-writes-on-bgsave-error", "no")
+            client.config_set("save", "")
+        except Exception as e:
+            print(f"Warning: Failed to set redis config: {e}")
+            
     def stop(self):
         """ stop the redis server. """
         if self._container is None:
