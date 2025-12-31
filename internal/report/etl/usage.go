@@ -163,8 +163,8 @@ func etlFromPrometheus() _Data {
 	targetQueries := map[string][]string{
 		"gpu_num":      {"DCGM_FI_DEV_GPU_UTIL / 100", "ix_gpu_utilization / 100"},
 		"gpu_mem_size": {"DCGM_FI_DEV_FB_USED * 1024 * 1024", "ix_mem_used * 1024 * 1024"},
-		"cpu_core_num": {"rate(container_cpu_usage_seconds_total[1m])"},
-		"mem_size":     {"container_memory_working_set_bytes"},
+		"cpu_core_num": {"irate(container_cpu_usage_seconds_total{image=''}[1m])"},
+		"mem_size":     {"container_memory_working_set_bytes{image=''}"},
 	}
 	targets := util.Keys(targetQueries)
 	data := _Data{}
