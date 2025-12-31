@@ -928,6 +928,7 @@ func (s *DatasetManagerService) GetVersionsByStatus(
 			VersionId:   v.VersionID.String(),
 			StoragePath: v.StoragePath,
 			Format:      pbFormat,
+			Status:      convertDatasetVersionStatusToProto(v.Status),
 		}
 
 		switch v.ImportMethod {
@@ -1001,11 +1002,14 @@ func (s *DatasetManagerService) BatchGetDatasetVersionInfo(
 	protoItems := make([]*pb.DatasetVersionInfo, len(items))
 	for i, item := range items {
 		protoItems[i] = &pb.DatasetVersionInfo{
-			DatasetId:   item.DatasetID.String(),
-			DatasetName: item.DatasetName,
-			VersionId:   item.VersionID.String(),
-			VersionName: item.VersionName,
-			Status:      convertDatasetVersionStatusToProto(item.Status),
+			DatasetId:      item.DatasetID.String(),
+			DatasetName:    item.DatasetName,
+			VersionId:      item.VersionID.String(),
+			VersionName:    item.VersionName,
+			Status:         convertDatasetVersionStatusToProto(item.Status),
+			CreatorId:      item.CreatorID,
+			OrganizationId: item.OrganizationID.String(),
+			ProjectId:      item.ProjectID.String(),
 		}
 	}
 

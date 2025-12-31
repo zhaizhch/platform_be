@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"time"
 
 	platformapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
@@ -12,6 +13,7 @@ import (
 	commonerrors "gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/grpcdial"
 	"gitlab.bjuci.io/platform-be/internal/common/interceptor/timeout"
+	"gitlab.bjuci.io/platform-be/internal/common/redis"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -21,12 +23,14 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/business"
 	dmclient "gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/infra/dmclient"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/infra/iam"
+	ticketrepo "gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/repo"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbdataset "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
 	pbmodel "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/modelrepo"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/ticketmanager"
 
 	"github.com/prometheus/client_golang/prometheus"
+	"go.uber.org/zap"
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/encoding/protojson"
 	"gorm.io/gorm"
@@ -59,6 +63,24 @@ func NewTicketManagerService(comp components.PlatformComponents, port int) (serv
 	}
 	datasetClient := pbdataset.NewDatasetManagerServiceClient(commonConn)
 	modelClient := pbmodel.NewModelServiceClient(commonConn)
+
+	// Initialize and start failover manager
+	ticketRepo := ticketrepo.NewTicketRepo()
+	failoverManager := business.NewFailoverManager(db, ticketRepo, datasetClient, modelClient)
+	go func() {
+		// Wait for server to start and acquire lock
+		ctx := context.Background()
+		runFlag, err := redis.RequireFailover(ctx,
+			comp.GetRedis(), redis.TicketFailoverLockKey, 10*time.Minute)
+		if err != nil {
+			zap.S().Errorf("Failed to require failover: %v", err)
+			return
+		}
+
+		if runFlag {
+			failoverManager.ProcessFailover(ctx)
+		}
+	}()
 
 	return &TicketManagerService{
 		ticketBusiness: business.NewTicketBusiness(comp.GetDB(), datasetClient, modelClient),
@@ -759,15 +781,15 @@ func (s *TicketManagerService) fetchDatasetVersionNames(
 	}
 
 	// Return the names
-	if len(versionInfos) > 0 {
+	if len(versionInfos.Items) > 0 {
 		logger.Infof(
 			"Fetched dataset name: %s, version name: %s",
-			versionInfos[0].DatasetName,
-			versionInfos[0].VersionName,
+			versionInfos.Items[0].DatasetName,
+			versionInfos.Items[0].VersionName,
 		)
 		return &datasetVersionNames{
-			datasetName: versionInfos[0].DatasetName,
-			versionName: versionInfos[0].VersionName,
+			datasetName: versionInfos.Items[0].DatasetName,
+			versionName: versionInfos.Items[0].VersionName,
 		}, nil
 	}
 

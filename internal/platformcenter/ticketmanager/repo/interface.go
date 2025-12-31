@@ -48,6 +48,24 @@ type TicketRepo interface {
 
 	// CountTicketsByStatus counts tickets grouped by status with filters
 	CountTicketsByStatus(ctx context.Context, db *gorm.DB, req *api.CountTicketsParams) (map[string]int64, error)
+
+	// GetTicketByDatasetAndVersionForUpdate get ticket by dataset_id and version_id with row lock (SELECT FOR UPDATE)
+	// Used in failover to prevent concurrent updates
+	GetTicketByDatasetAndVersionForUpdate(
+		ctx context.Context,
+		tx *gorm.DB,
+		datasetID string,
+		versionID string,
+	) (*api.Ticket, error)
+
+	// GetTicketByModelAndRevisionForUpdate get ticket by model_id and revision_id with row lock (SELECT FOR UPDATE)
+	// Used in failover to prevent concurrent updates
+	GetTicketByModelAndRevisionForUpdate(
+		ctx context.Context,
+		tx *gorm.DB,
+		modelID string,
+		revisionID string,
+	) (*api.Ticket, error)
 }
 
 type ticketRepo struct{}

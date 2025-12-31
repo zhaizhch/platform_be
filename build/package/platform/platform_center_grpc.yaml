@@ -8,6 +8,7 @@ meta:
     AIPILOT_AEAD_KEY: "WPv2z86jiMGSnC3+rA//r6zJYnqswKNqcfByoTI82bo="
     FAKE_REGISTRY: "true"
     CONFIG_DATASET_FAILOVER_ENABLED: "true"
+    SERVICE_TOKEN:  "Bearer 019b448a-2e02-7c11-8895-50d1885b5267#NTw1k+ZoY1RP8vMiJ/6yJBCLzYarkTNr9K2Dwnpj4nw="
 
 exposes:
   grpc:

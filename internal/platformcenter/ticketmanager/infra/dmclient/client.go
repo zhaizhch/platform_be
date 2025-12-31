@@ -107,21 +107,53 @@ func GetVersion(
 	return response, nil
 }
 
+// GetVersionsByStatus calls the GetVersionsByStatus RPC method on the dataset manager service
+// Parameters:
+//   - ctx: context for the operation
+//   - h: header containing user and request context information
+//   - statuses: list of dataset version statuses to filter by
+//   - datasetClient: the dataset manager service client
+//
+// Returns:
+//   - *pb.GetVersionsByStatusResponse: the response containing lists of versions
+//   - error: any error that occurred during the call
+func GetVersionsByStatus(
+	ctx context.Context,
+	h *pbcommon.Header,
+	statuses []pb.DatasetVersionStatus,
+	datasetClient pb.DatasetManagerServiceClient,
+) (*pb.GetVersionsByStatusResponse, error) {
+	// Prepare the request
+	request := &pb.GetVersionsByStatusRequest{
+		Header:   h,
+		Statuses: statuses,
+	}
+
+	// Call the GetVersionsByStatus RPC method
+	response, err := datasetClient.GetVersionsByStatus(ctx, request)
+	if err != nil {
+		return nil, err
+	}
+
+	return response, nil
+}
+
 // BatchGetDatasetVersionInfo calls the BatchGetDatasetVersionInfo RPC method on the dataset manager service
 // Parameters:
 //   - ctx: context for the operation
 //   - h: header containing user and request context information
-//   - items: slice of dataset and version ID pairs
+//   - items: list of dataset and version ID pairs
+//   - datasetClient: the dataset manager service client
 //
 // Returns:
-//   - []*pb.DatasetVersionInfo: the dataset version information items
+//   - *pb.BatchGetDatasetVersionInfoResponse: the response containing version information
 //   - error: any error that occurred during the call
 func BatchGetDatasetVersionInfo(
 	ctx context.Context,
 	h *pbcommon.Header,
 	items []*pb.DatasetVersionPair,
 	datasetClient pb.DatasetManagerServiceClient,
-) ([]*pb.DatasetVersionInfo, error) {
+) (*pb.BatchGetDatasetVersionInfoResponse, error) {
 	// Prepare the request
 	request := &pb.BatchGetDatasetVersionInfoRequest{
 		Header: h,
@@ -134,5 +166,5 @@ func BatchGetDatasetVersionInfo(
 		return nil, err
 	}
 
-	return response.Items, nil
+	return response, nil
 }

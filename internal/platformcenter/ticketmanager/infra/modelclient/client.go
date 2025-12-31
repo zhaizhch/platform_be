@@ -146,3 +146,38 @@ func AcceptRevision(
 
 	return response, nil
 }
+
+// ListModels calls the ListModels method on the model repo service
+// This function retrieves a list of models based on the provided filters
+// Parameters:
+//   - ctx: context for the operation
+//   - h: header containing user and request context information
+//   - states: list of model states to filter by
+//   - includeRevisions: whether to include revisions in the response
+//   - modelClient: the model service client
+//
+// Returns:
+//   - *pb.ListModelsResponse: the response from the service
+//   - error: any error that occurred during the call
+func ListModels(
+	ctx context.Context,
+	h *pbcommon.Header,
+	states []string,
+	includeRevisions bool,
+	modelClient pb.ModelServiceClient,
+) (*pb.ListModelsResponse, error) {
+	// Prepare the request
+	request := &pb.ListModelsRequest{
+		Header:           h,
+		States:           states,
+		IncludeRevisions: includeRevisions,
+	}
+
+	// Call the ListModels RPC method
+	response, err := modelClient.ListModels(ctx, request)
+	if err != nil {
+		return nil, err
+	}
+
+	return response, nil
+}

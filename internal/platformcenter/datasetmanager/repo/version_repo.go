@@ -365,7 +365,7 @@ func (r *DatasetVersionRepository) GetVersionsByStatusesAndImportMethods(
 
 	query := tx.WithContext(ctx).
 		Table("dataset_version").
-		Select("dataset_version.id", "dataset_version.dataset_id", "dataset_version.storage_path", "dataset_version.import_method", "dataset.format").
+		Select("dataset_version.id", "dataset_version.dataset_id", "dataset_version.storage_path", "dataset_version.import_method", "dataset.format", "dataset_version.status").
 		Joins("LEFT JOIN dataset ON dataset_version.dataset_id = dataset.id").
 		Where("dataset_version.deleted_at IS NULL")
 
