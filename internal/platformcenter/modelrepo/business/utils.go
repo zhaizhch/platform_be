@@ -906,7 +906,8 @@ func (b *modelRevisionBusiness) DeleteRevisionWithRetry(
 
 	for i := 0; i < maxRetries; i++ {
 		// 调用worker client的DeleteRevision方法
-		deleteErr := b.workerClient.DeleteRevision(ctx, header, modelID, revisionID)
+		serviceHeader := createServiceHeaderForWorker(header)
+		deleteErr := b.workerClient.DeleteRevision(ctx, serviceHeader, modelID, revisionID)
 		if deleteErr == nil {
 			return nil // 成功
 		}
