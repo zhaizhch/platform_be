@@ -10,4 +10,7 @@ const (
 
 	// ModelRepoFailoverLockKey 模型仓库服务故障转移分布式锁键
 	ModelRepoFailoverLockKey = "modelrepo_service_failover_lock"
+
+	// TicketFailoverLockKey 工单服务故障转移分布式锁键
+	TicketFailoverLockKey = "ticket_service_failover_lock"
 )

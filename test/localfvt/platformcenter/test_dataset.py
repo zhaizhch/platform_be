@@ -3771,17 +3771,30 @@ class TestDatasetManager:
         )
         db.execute(
             f"""
-            DELETE FROM dataset_version_source 
+            DELETE FROM dataset_version_source
             WHERE id IN (
                 '{saveas_pending_source_id}', '{saveas_empty_source_id}',
                 '{manual_input_source_id}', '{manual_precalc_source_id}',
                 '{deleting_source_id}',
                 '{upload_pending_source_id}', '{manual_pending_source_id}'
             )
+            """, 
+            False,
+        )  
+        # Clean up any existing tickets for test versions
+        db.execute(
+            f"""
+            DELETE FROM ticket
+            WHERE extra_info->>'version_id' IN (
+                '{saveas_pending_version_id}', '{saveas_empty_version_id}',
+                '{manual_input_version_id}', '{manual_precalc_version_id}',
+                '{deleting_version_id}',
+                '{upload_pending_version_id}', '{manual_pending_version_id}'
+            )
             """,
             False,
         )
-        print("✓ Cleared historical test data")
+        print("✓ Cleared historical test data (including tickets)")
 
         # 插入测试数据 - SAVE_AS QuotaPending
         print("\nInserting test data for SAVE_AS QuotaPending state...")
@@ -3910,7 +3923,30 @@ class TestDatasetManager:
             """,
             False,
         )
-        print("✓ Inserted MANUAL_UPLOAD InputQuotaPending version")
+        # Insert closed ticket for manual_upload version
+        manual_input_ticket_id = str(uuid.uuid4())
+        db.execute(
+            f"""
+            INSERT INTO ticket (
+                id, title, type, status, creator_id, organization_id, project_id,
+                extra_info, created_at, updated_at, deleted_at
+            ) VALUES (
+                '{manual_input_ticket_id}',
+                '数据��入-failover-manual-input-v1.0-20250129',
+                'DATA_IMPORT',
+                'CLOSE',
+                9,
+                '{ORG_ID}',
+                '{PROJECT_ID}',
+                '{{"dataset_id": "{manual_input_dataset_id}", "version_id": "{manual_input_version_id}", "category": "LLM_FT", "format": "ALPACA_FT", "path": "test/path/manual-input", "size": 2048000}}'::jsonb,
+                NOW() - INTERVAL '15 minutes',
+                NOW() - INTERVAL '15 minutes',
+                NULL
+            )
+            """,
+            False,
+        )
+        print("✓ Inserted MANUAL_UPLOAD InputQuotaPending version with closed ticket")
 
         # 插入测试数据 - MANUAL_UPLOAD PreCalculated
         print("Inserting test data for MANUAL_UPLOAD PreCalculated state...")
@@ -3953,7 +3989,30 @@ class TestDatasetManager:
             """,
             False,
         )
-        print("✓ Inserted MANUAL_UPLOAD PreCalculated version")
+        # Insert closed ticket for manual_upload version
+        manual_precalc_ticket_id = str(uuid.uuid4())
+        db.execute(
+            f"""
+            INSERT INTO ticket (
+                id, title, type, status, creator_id, organization_id, project_id,
+                extra_info, created_at, updated_at, deleted_at
+            ) VALUES (
+                '{manual_precalc_ticket_id}',
+                '数据导入-failover-manual-precalc-v1.0-20250129',
+                'DATA_IMPORT',
+                'CLOSE',
+                9,
+                '{ORG_ID}',
+                '{PROJECT_ID}',
+                '{{"dataset_id": "{manual_precalc_dataset_id}", "version_id": "{manual_precalc_version_id}", "category": "LLM_FT", "format": "ALPACA_FT", "path": "test/path/manual-precalc", "size": 3072000}}'::jsonb,
+                NOW() - INTERVAL '15 minutes',
+                NOW() - INTERVAL '15 minutes',
+                NULL
+            )
+            """,
+            False,
+        )
+        print("✓ Inserted MANUAL_UPLOAD PreCalculated version with closed ticket")
 
         # 插入测试数据 - Shared Version (非个人所有权且QuotaPending状态)
         print("Inserting test data for Shared Version QuotaPending state...")
@@ -4082,7 +4141,30 @@ class TestDatasetManager:
             """,
             False,
         )
-        print("✓ Inserted MANUAL_UPLOAD QuotaPending version")
+        # Insert closed ticket for manual_upload version
+        manual_pending_ticket_id = str(uuid.uuid4())
+        db.execute(
+            f"""
+            INSERT INTO ticket (
+                id, title, type, status, creator_id, organization_id, project_id,
+                extra_info, created_at, updated_at, deleted_at
+            ) VALUES (
+                '{manual_pending_ticket_id}',
+                '数据导入-failover-manual-pending-v1.0-20250129',
+                'DATA_IMPORT',
+                'CLOSE',
+                9,
+                '{ORG_ID}',
+                '{PROJECT_ID}',
+                '{{"dataset_id": "{manual_pending_dataset_id}", "version_id": "{manual_pending_version_id}", "category": "LLM_FT", "format": "ALPACA_FT", "path": "test/path/manual-pending", "size": 1024000}}'::jsonb,
+                NOW() - INTERVAL '15 minutes',
+                NOW() - INTERVAL '15 minutes',
+                NULL
+            )
+            """,
+            False,
+        )
+        print("✓ Inserted MANUAL_UPLOAD QuotaPending version with closed ticket")
 
         # 插入测试数据 - Deleting
         print("Inserting test data for Deleting state...")
@@ -4211,7 +4293,7 @@ class TestDatasetManager:
         print("\nCleaning up test data...")
         db.execute(
             f"""
-            DELETE FROM dataset_version 
+            DELETE FROM dataset_version
             WHERE id IN (
                 '{saveas_pending_version_id}', '{saveas_empty_version_id}',
                 '{manual_input_version_id}', '{manual_precalc_version_id}',
@@ -4223,7 +4305,7 @@ class TestDatasetManager:
         )
         db.execute(
             f"""
-            DELETE FROM dataset 
+            DELETE FROM dataset
             WHERE id IN (
                 '{saveas_pending_dataset_id}', '{saveas_empty_dataset_id}',
                 '{manual_input_dataset_id}', '{manual_precalc_dataset_id}',
@@ -4235,7 +4317,7 @@ class TestDatasetManager:
         )
         db.execute(
             f"""
-            DELETE FROM dataset_version_source 
+            DELETE FROM dataset_version_source
             WHERE id IN (
                 '{saveas_pending_source_id}', '{saveas_empty_source_id}',
                 '{manual_input_source_id}', '{manual_precalc_source_id}',
@@ -4245,7 +4327,18 @@ class TestDatasetManager:
             """,
             False,
         )
-        print("✓ Cleaned up test data")
+        # Clean up tickets
+        db.execute(
+            f"""
+            DELETE FROM ticket
+            WHERE extra_info->>'version_id' IN (
+                '{manual_input_version_id}', '{manual_precalc_version_id}',
+                '{manual_pending_version_id}'
+            )
+            """,
+            False,
+        )
+        print("✓ Cleaned up test data (including tickets)")
 
         print("\n✅ Dataset failover test completed successfully!\n")
 

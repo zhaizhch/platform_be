@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/retryhandler"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -1324,7 +1325,7 @@ func (vm *versionManager) VersionComplete(
 // VersionUpdateStatus updates the version status to calculating
 func (vm *versionManager) VersionUpdateStatus(
 	ctx context.Context,
-	header *pbcommon.Header,
+	_ *pbcommon.Header,
 	datasetID types.UUID,
 	versionID types.UUID,
 ) error {
@@ -1335,20 +1336,50 @@ func (vm *versionManager) VersionUpdateStatus(
 		versionID.String(),
 	)
 
-	// Get dataset and version
-	_, version, err := vm.getDatasetAndVersion(ctx, header, datasetID, versionID)
-	if err != nil {
-		return err
-	}
+	return vm.db.Transaction(func(tx *gorm.DB) error {
+		// Get dataset to check ownership and permissions
+		_, err := vm.datasetRepo.GetByID(ctx, tx, datasetID)
+		if err != nil {
+			return NewErrNotFound("dataset", datasetID.String())
+		}
 
-	// Update version status to calculating
-	version.Status = types.DatasetVersionStateCalculating
-	if err := vm.versionRepo.Update(ctx, vm.db, version); err != nil {
-		return NewErrInternal(fmt.Errorf("failed to update version status to calculating: %w", err))
-	}
+		// Get version with lock
+		txWithLock := tx.Clauses(clause.Locking{Strength: "UPDATE"})
+		version, err := vm.versionRepo.GetByID(ctx, txWithLock, versionID)
+		if err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return NewErrNotFound("version", versionID.String())
+			}
+			return NewErrInternal(fmt.Errorf("failed to get version: %w", err))
+		}
 
-	logger.Infof("Successfully updated version %s status to calculating", versionID.String())
-	return nil
+		// Verify that the version belongs to the dataset
+		if version.DatasetID != datasetID {
+			return NewErrValidation("version", "version does not belong to the specified dataset")
+		}
+
+		// Check status - if AVAILABLE or DELETING, return immediately
+		if version.Status == types.DatasetVersionStateAvailable || version.Status == types.DatasetVersionStateDeleting {
+			logger.Infof("Version status is %s, skipping update", version.Status)
+			return nil
+		}
+
+		// Update version status
+		// If status is PRE_CALCULATED, update to EMPTY (for failover/retry)
+		// Otherwise update to CALCULATING (normal flow)
+		if version.Status == types.DatasetVersionStatePreCalculated {
+			version.Status = types.DatasetVersionStateEmpty
+		} else {
+			version.Status = types.DatasetVersionStateCalculating
+		}
+
+		if err := vm.versionRepo.Update(ctx, tx, version); err != nil {
+			return NewErrInternal(fmt.Errorf("failed to update version status: %w", err))
+		}
+
+		logger.Infof("Successfully updated version %s status to %s", versionID.String(), version.Status)
+		return nil
+	})
 }
 
 // GetVersionsByStatus 根据状态获取版本列表（内部接口，worker调用）
@@ -1402,7 +1433,9 @@ func (vm *versionManager) BatchGetDatasetVersionInfo(
 		}
 
 		// Check ownership in normal mode
-		if !mgmtMode {
+		serviceUserID := commonapi.BuildInUserIDMap[commonapi.ServiceTokenUserName]
+
+		if !mgmtMode && userID != serviceUserID {
 			if dataset.OwnerType == types.OwnerTypeUser && dataset.OwnerID != userID {
 				return nil, NewErrPermissionDenied("user is not the owner of dataset", datasetID.String())
 			}
@@ -1429,11 +1462,14 @@ func (vm *versionManager) BatchGetDatasetVersionInfo(
 
 		// Add to results
 		results = append(results, &DatasetVersionInfoItem{
-			DatasetID:   datasetID,
-			DatasetName: dataset.Name,
-			VersionID:   versionID,
-			VersionName: version.Name,
-			Status:      version.Status,
+			DatasetID:      datasetID,
+			DatasetName:    dataset.Name,
+			VersionID:      versionID,
+			VersionName:    version.Name,
+			Status:         version.Status,
+			CreatorID:      dataset.CreatorID,
+			OrganizationID: dataset.OrganizationID,
+			ProjectID:      dataset.ProjectID,
 		})
 	}
 
@@ -1444,11 +1480,10 @@ func (vm *versionManager) BatchGetDatasetVersionInfo(
 // getDatasetAndVersion retrieves dataset and version with ownership validation
 func (vm *versionManager) getDatasetAndVersion(
 	ctx context.Context,
-	header *pbcommon.Header,
+	_ *pbcommon.Header,
 	datasetID types.UUID,
 	versionID types.UUID,
 ) (*api.Dataset, *api.DatasetVersion, error) {
-	_ = header
 	// Get dataset to check ownership and permissions
 	dataset, err := vm.datasetRepo.GetByID(ctx, vm.db, datasetID)
 	if err != nil {

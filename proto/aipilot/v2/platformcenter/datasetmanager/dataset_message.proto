@@ -496,6 +496,7 @@ message VersionItem {
   string version_id = 2; // 版本ID
   string storage_path = 3; // 存储路径
   DatasetFormat format = 4; // 数据集格式
+  DatasetVersionStatus status = 5; // 版本状态
 }
 
 // 获取指定状态的版本列表请求（内部接口，worker调用）
@@ -529,6 +530,9 @@ message DatasetVersionInfo {
   string version_id = 3; // 版本ID
   string version_name = 4; // 版本名称
   DatasetVersionStatus status = 5; // 版本状态
+  int64 creator_id = 6; // 创建者ID
+  string organization_id = 7; // 组织ID
+  string project_id = 8; // 项目ID
 }
 
 // 批量获取数据集版本信息响应（内部接口）

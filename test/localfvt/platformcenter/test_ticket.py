@@ -2,7 +2,6 @@ from operator import contains
 import time
 import pytest
 import uuid
-import time
 from test.localfvt.utils import header
 from test.localfvt.utils.service_utils import wait_for_services
 
@@ -1742,3 +1741,434 @@ class TestTicketManagerStats:
         assert status == 200
         assert revision_detail.revision.state == "REVISION_IMPORTING"
         print("验收不通过验证成功：版本状态变为 REVISION_IMPORTING")
+
+    @pytest.mark.regression
+    def test_ticket_failover(self, ctx, platform_auth_headers):
+        """测试工单故障恢复功能
+        
+        测试场景：
+        1. VERSION_AVAILABLE状态的版本 + 非终态工单 -> 工单应该被关闭(CLOSE)
+        2. VERSION_CALCULATING状态的版本 + 非TO_BE_ACCEPTED状态的工单 -> 工单应该变为TO_BE_ACCEPTED
+        3. VERSION_QUOTA_PENDING状态的版本 + 非TO_BE_ACCEPTED状态的工单 -> 工单应该变为TO_BE_ACCEPTED
+        4. VERSION_CALCULATED状态的版本 + 非TO_BE_ACCEPTED状态的工单 -> 工单应该变为TO_BE_ACCEPTED
+        5. VERSION_CALCULATE_FAILED状态的版本 + 非TO_BE_ACCEPTED状态的工单 -> 工单应该变为TO_BE_ACCEPTED
+        """
+        print("\n🚀 Starting ticket failover test...\n")
+
+        db = ctx.pgsql_database("PlatformPgsqlDB")
+
+        print("✓ Platform-be service started")
+        print("✓ Database connection ready")
+
+        # 准备基础数据
+        ORG_ID = "f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
+        PROJECT_ID = "1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
+        CREATOR_ID = 9  # testuser-7
+
+        # 生成测试用的UUID
+        # Scenario 1: AVAILABLE + non-final ticket -> should CLOSE
+        dataset_id_1 = str(uuid.uuid4())
+        version_id_1 = str(uuid.uuid4())
+        source_id_1 = str(uuid.uuid4())
+        ticket_id_1 = str(uuid.uuid4())
+
+        # Scenario 2: CALCULATING + non-TO_BE_ACCEPTED ticket -> should become TO_BE_ACCEPTED
+        dataset_id_2 = str(uuid.uuid4())
+        version_id_2 = str(uuid.uuid4())
+        source_id_2 = str(uuid.uuid4())
+        ticket_id_2 = str(uuid.uuid4())
+
+        # Scenario 3: QUOTA_PENDING + non-TO_BE_ACCEPTED ticket -> should become TO_BE_ACCEPTED
+        dataset_id_3 = str(uuid.uuid4())
+        version_id_3 = str(uuid.uuid4())
+        source_id_3 = str(uuid.uuid4())
+        ticket_id_3 = str(uuid.uuid4())
+
+        # Scenario 4: CALCULATED + non-TO_BE_ACCEPTED ticket -> should become TO_BE_ACCEPTED
+        dataset_id_4 = str(uuid.uuid4())
+        version_id_4 = str(uuid.uuid4())
+        source_id_4 = str(uuid.uuid4())
+        ticket_id_4 = str(uuid.uuid4())
+
+        # Scenario 5: CALCULATE_FAILED + non-TO_BE_ACCEPTED ticket -> should become TO_BE_ACCEPTED
+        dataset_id_5 = str(uuid.uuid4())
+        version_id_5 = str(uuid.uuid4())
+        source_id_5 = str(uuid.uuid4())
+        ticket_id_5 = str(uuid.uuid4())
+
+        # ============================================================
+        # Scenario 1: VERSION_AVAILABLE (1) + PROCESSING (2) -> CLOSE
+        # ============================================================
+        print("\n插入测试数据 - Scenario 1: AVAILABLE version with PROCESSING ticket...")
+        
+        # Insert dataset
+        db.execute(
+            f"""
+            INSERT INTO dataset (
+                id, name, source_name, category, format, purpose,
+                creator_id, owner_id, owner_type, organization_id, project_id,
+                created_at, updated_at, deleted_at
+            ) VALUES (
+                '{dataset_id_1}', 'failover-ticket-available', 'test-source', 'LLM_FT', 'ALPACA_FT', 'TRAINING',
+                {CREATOR_ID}, {CREATOR_ID}, 1, '{ORG_ID}', '{PROJECT_ID}',
+                NOW(), NOW() - INTERVAL '15 minutes', NULL
+            )
+            """,
+            False,
+        )
+        
+        # Insert version source
+        db.execute(
+            f"""
+            INSERT INTO dataset_version_source (
+                id, file_storage_path, created_at, updated_at, deleted_at
+            ) VALUES (
+                '{source_id_1}', 'test/path/available', NOW(), NOW() - INTERVAL '15 minutes', NULL
+            )
+            """,
+            False,
+        )
+        
+        # Insert version with AVAILABLE status (1)
+        db.execute(
+            f"""
+            INSERT INTO dataset_version (
+                id, dataset_id, source_id, name, status, import_method,
+                input_size_bytes, total_size_bytes, storage_path,
+                created_at, updated_at, deleted_at
+            ) VALUES (
+                '{version_id_1}', '{dataset_id_1}', '{source_id_1}',
+                'v1.0', 'AVAILABLE', 'MANUAL_UPLOAD',
+                1024000, 1024000, 'datasets/test-storage-path',
+                NOW(), NOW() - INTERVAL '15 minutes', NULL
+            )
+            """,
+            False,
+        )
+        
+        # Insert ticket with PROCESSING status (should be closed by failover)
+        extra_info_1 = f'{{"dataset_id": "{dataset_id_1}", "version_id": "{version_id_1}", "category": "LLM_FT", "format": "ALPACA_FT", "path": "/test", "size": 1024000}}'
+        db.execute(
+            f"""
+            INSERT INTO ticket (
+                id, title, type, status, creator_id, organization_id, project_id,
+                extra_info, created_at, updated_at
+            ) VALUES (
+                '{ticket_id_1}', 'Failover Test Ticket 1', 'DATA_IMPORT', 'PROCESSING',
+                {CREATOR_ID}, '{ORG_ID}', '{PROJECT_ID}',
+                '{extra_info_1}', NOW(), NOW() - INTERVAL '15 minutes'
+            )
+            """,
+            False,
+        )
+        print("✓ Inserted Scenario 1 data")
+
+        # ============================================================
+        # Scenario 2: VERSION_CALCULATING (2) + PROCESSING -> TO_BE_ACCEPTED
+        # ============================================================
+        print("\nInserting test data - Scenario 2: CALCULATING version with PROCESSING ticket...")
+        
+        db.execute(
+            f"""
+            INSERT INTO dataset (
+                id, name, source_name, category, format, purpose,
+                creator_id, owner_id, owner_type, organization_id, project_id,
+                created_at, updated_at, deleted_at
+            ) VALUES (
+                '{dataset_id_2}', 'failover-ticket-calculating', 'test-source', 'LLM_FT', 'ALPACA_FT', 'TRAINING',
+                {CREATOR_ID}, {CREATOR_ID}, 1, '{ORG_ID}', '{PROJECT_ID}',
+                NOW(), NOW() - INTERVAL '15 minutes', NULL
+            )
+            """,
+            False,
+        )
+        
+        db.execute(
+            f"""
+            INSERT INTO dataset_version_source (
+                id, file_storage_path, created_at, updated_at, deleted_at
+            ) VALUES (
+                '{source_id_2}', 'test/path/calculating', NOW(), NOW() - INTERVAL '15 minutes', NULL
+            )
+            """,
+            False,
+        )
+        
+        db.execute(
+            f"""
+            INSERT INTO dataset_version (
+                id, dataset_id, source_id, name, status, import_method,
+                input_size_bytes, total_size_bytes, storage_path,
+                created_at, updated_at, deleted_at
+            ) VALUES (
+                '{version_id_2}', '{dataset_id_2}', '{source_id_2}',
+                'v1.0', 'CALCULATING', 'MANUAL_UPLOAD',
+                2048000, 2048000, 'datasets/test-storage-path',
+                NOW(), NOW() - INTERVAL '15 minutes', NULL
+            )
+            """,
+            False,
+        )
+        
+        extra_info_2 = f'{{"dataset_id": "{dataset_id_2}", "version_id": "{version_id_2}", "category": "LLM_FT", "format": "ALPACA_FT", "path": "/test", "size": 2048000}}'
+        db.execute(
+            f"""
+            INSERT INTO ticket (
+                id, title, type, status, creator_id, organization_id, project_id,
+                extra_info, created_at, updated_at
+            ) VALUES (
+                '{ticket_id_2}', 'Failover Test Ticket 2', 'DATA_IMPORT', 'PROCESSING',
+                {CREATOR_ID}, '{ORG_ID}', '{PROJECT_ID}',
+                '{extra_info_2}', NOW(), NOW() - INTERVAL '15 minutes'
+            )
+            """,
+            False,
+        )
+        print("✓ Inserted Scenario 2 data")
+
+        # ============================================================
+        # Scenario 3: VERSION_QUOTA_PENDING (3) + PROCESSING -> TO_BE_ACCEPTED
+        # ============================================================
+        print("\nInserting test data - Scenario 3: QUOTA_PENDING version with PROCESSING ticket...")
+        
+        db.execute(
+            f"""
+            INSERT INTO dataset (
+                id, name, source_name, category, format, purpose,
+                creator_id, owner_id, owner_type, organization_id, project_id,
+                created_at, updated_at, deleted_at
+            ) VALUES (
+                '{dataset_id_3}', 'failover-ticket-quota-pending', 'test-source', 'LLM_FT', 'ALPACA_FT', 'TRAINING',
+                {CREATOR_ID}, {CREATOR_ID}, 1, '{ORG_ID}', '{PROJECT_ID}',
+                NOW(), NOW() - INTERVAL '15 minutes', NULL
+            )
+            """,
+            False,
+        )
+        
+        db.execute(
+            f"""
+            INSERT INTO dataset_version_source (
+                id, file_storage_path, created_at, updated_at, deleted_at
+            ) VALUES (
+                '{source_id_3}', 'test/path/quota-pending', NOW(), NOW() - INTERVAL '15 minutes', NULL
+            )
+            """,
+            False,
+        )
+        
+        db.execute(
+            f"""
+            INSERT INTO dataset_version (
+                id, dataset_id, source_id, name, status, import_method,
+                input_size_bytes, total_size_bytes, storage_path,
+                created_at, updated_at, deleted_at
+            ) VALUES (
+                '{version_id_3}', '{dataset_id_3}', '{source_id_3}',
+                'v1.0', 'QUOTA_PENDING', 'MANUAL_UPLOAD',
+                3072000, 3072000, 'datasets/test-storage-path',
+                NOW(), NOW() - INTERVAL '15 minutes', NULL
+            )
+            """,
+            False,
+        )
+        
+        extra_info_3 = f'{{"dataset_id": "{dataset_id_3}", "version_id": "{version_id_3}", "category": "LLM_FT", "format": "ALPACA_FT", "path": "/test", "size": 3072000}}'
+        db.execute(
+            f"""
+            INSERT INTO ticket (
+                id, title, type, status, creator_id, organization_id, project_id,
+                extra_info, created_at, updated_at
+            ) VALUES (
+                '{ticket_id_3}', 'Failover Test Ticket 3', 'DATA_IMPORT', 'PROCESSING',
+                {CREATOR_ID}, '{ORG_ID}', '{PROJECT_ID}',
+                '{extra_info_3}', NOW(), NOW() - INTERVAL '15 minutes'
+            )
+            """,
+            False,
+        )
+        print("✓ Inserted Scenario 3 data")
+
+        # ============================================================
+        # Scenario 4: VERSION_CALCULATED (4) + PROCESSING -> TO_BE_ACCEPTED
+        # ============================================================
+        print("\nInserting test data - Scenario 4: CALCULATED version with PROCESSING ticket...")
+        
+        db.execute(
+            f"""
+            INSERT INTO dataset (
+                id, name, source_name, category, format, purpose,
+                creator_id, owner_id, owner_type, organization_id, project_id,
+                created_at, updated_at, deleted_at
+            ) VALUES (
+                '{dataset_id_4}', 'failover-ticket-calculated', 'test-source', 'LLM_FT', 'ALPACA_FT', 'TRAINING',
+                {CREATOR_ID}, {CREATOR_ID}, 1, '{ORG_ID}', '{PROJECT_ID}',
+                NOW(), NOW() - INTERVAL '15 minutes', NULL
+            )
+            """,
+            False,
+        )
+        
+        db.execute(
+            f"""
+            INSERT INTO dataset_version_source (
+                id, file_storage_path, created_at, updated_at, deleted_at
+            ) VALUES (
+                '{source_id_4}', 'test/path/calculated', NOW(), NOW() - INTERVAL '15 minutes', NULL
+            )
+            """,
+            False,
+        )
+        
+        db.execute(
+            f"""
+            INSERT INTO dataset_version (
+                id, dataset_id, source_id, name, status, import_method,
+                input_size_bytes, total_size_bytes, storage_path,
+                created_at, updated_at, deleted_at
+            ) VALUES (
+                '{version_id_4}', '{dataset_id_4}', '{source_id_4}',
+                'v1.0', 'CALCULATED', 'MANUAL_UPLOAD',
+                4096000, 4096000, 'datasets/test-storage-path',
+                NOW(), NOW() - INTERVAL '15 minutes', NULL
+            )
+            """,
+            False,
+        )
+        
+        extra_info_4 = f'{{"dataset_id": "{dataset_id_4}", "version_id": "{version_id_4}", "category": "LLM_FT", "format": "ALPACA_FT", "path": "/test", "size": 4096000}}'
+        db.execute(
+            f"""
+            INSERT INTO ticket (
+                id, title, type, status, creator_id, organization_id, project_id,
+                extra_info, created_at, updated_at
+            ) VALUES (
+                '{ticket_id_4}', 'Failover Test Ticket 4', 'DATA_IMPORT', 'PROCESSING',
+                {CREATOR_ID}, '{ORG_ID}', '{PROJECT_ID}',
+                '{extra_info_4}', NOW(), NOW() - INTERVAL '15 minutes'
+            )
+            """,
+            False,
+        )
+        print("✓ Inserted Scenario 4 data")
+
+        # ============================================================
+        # Scenario 5: VERSION_CALCULATE_FAILED (5) + PROCESSING -> TO_BE_ACCEPTED
+        # ============================================================
+        print("\nInserting test data - Scenario 5: CALCULATE_FAILED version with PROCESSING ticket...")
+        
+        db.execute(
+            f"""
+            INSERT INTO dataset (
+                id, name, source_name, category, format, purpose,
+                creator_id, owner_id, owner_type, organization_id, project_id,
+                created_at, updated_at, deleted_at
+            ) VALUES (
+                '{dataset_id_5}', 'failover-ticket-calc-failed', 'test-source', 'LLM_FT', 'ALPACA_FT', 'TRAINING',
+                {CREATOR_ID}, {CREATOR_ID}, 1, '{ORG_ID}', '{PROJECT_ID}',
+                NOW(), NOW() - INTERVAL '15 minutes', NULL
+            )
+            """,
+            False,
+        )
+        
+        db.execute(
+            f"""
+            INSERT INTO dataset_version_source (
+                id, file_storage_path, created_at, updated_at, deleted_at
+            ) VALUES (
+                '{source_id_5}', 'test/path/calc-failed', NOW(), NOW() - INTERVAL '15 minutes', NULL
+            )
+            """,
+            False,
+        )
+        
+        db.execute(
+            f"""
+            INSERT INTO dataset_version (
+                id, dataset_id, source_id, name, status, import_method,
+                input_size_bytes, total_size_bytes, storage_path,
+                created_at, updated_at, deleted_at
+            ) VALUES (
+                '{version_id_5}', '{dataset_id_5}', '{source_id_5}',
+                'v1.0', 'CALCULATE_FAILED', 'MANUAL_UPLOAD',
+                5120000, 5120000, 'datasets/test-storage-path',
+                NOW(), NOW() - INTERVAL '15 minutes', NULL
+            )
+            """,
+            False,
+        )
+        
+        extra_info_5 = f'{{"dataset_id": "{dataset_id_5}", "version_id": "{version_id_5}", "category": "LLM_FT", "format": "ALPACA_FT", "path": "/test", "size": 5120000}}'
+        db.execute(
+            f"""
+            INSERT INTO ticket (
+                id, title, type, status, creator_id, organization_id, project_id,
+                extra_info, created_at, updated_at
+            ) VALUES (
+                '{ticket_id_5}', 'Failover Test Ticket 5', 'DATA_IMPORT', 'PROCESSING',
+                {CREATOR_ID}, '{ORG_ID}', '{PROJECT_ID}',
+                '{extra_info_5}', NOW(), NOW() - INTERVAL '15 minutes'
+            )
+            """,
+            False,
+        )
+        print("✓ Inserted Scenario 5 data")
+        print("\n✅ All test data inserted successfully")
+        print("\n⏳ Waiting for failover daemon to process (may take up to 10 minutes based on scan interval)...")
+        print("Note: In production, the failover daemon runs every 10 minutes.")
+        print("For testing, you may need to trigger failover manually or adjust the scan interval.\n")
+
+        # Start platform-be service (which includes PlatformCenter and all other services)
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        client = platformcenter.client(endpoint="restful")
+
+        # Prepare headers for API calls
+        headers = {
+            **platform_auth_headers["testuser-7"],
+            "Content-Type": "application/json",
+            "Organization-ID": ORG_ID,
+            "Project-ID": PROJECT_ID,
+        }
+
+        time.sleep(20)
+        
+        # Verify Scenario 1 ticket exists
+        status, _, ticket_1 = client.get(f"/api/v2/tickets/{ticket_id_1}", headers=headers)
+        assert status == 200
+        assert ticket_1.status == "CLOSE"
+        print(f"✓ Scenario 1 ticket initial state verified: {ticket_1.status}")
+
+        # Verify Scenario 2 ticket exists
+        status, _, ticket_2 = client.get(f"/api/v2/tickets/{ticket_id_2}", headers=headers)
+        assert status == 200
+        assert ticket_2.status == "TO_BE_ACCEPTED"
+        print(f"✓ Scenario 2 ticket initial state verified: {ticket_2.status}")
+
+        # Verify Scenario 3 ticket exists
+        status, _, ticket_3 = client.get(f"/api/v2/tickets/{ticket_id_3}", headers=headers)
+        assert status == 200
+        assert ticket_3.status == "TO_BE_ACCEPTED"
+        print(f"✓ Scenario 3 ticket initial state verified: {ticket_3.status}")
+
+        # Verify Scenario 4 ticket exists
+        status, _, ticket_4 = client.get(f"/api/v2/tickets/{ticket_id_4}", headers=headers)
+        assert status == 200
+        assert ticket_4.status == "TO_BE_ACCEPTED"
+        print(f"✓ Scenario 4 ticket initial state verified: {ticket_4.status}")
+
+        # Verify Scenario 5 ticket exists
+        status, _, ticket_5 = client.get(f"/api/v2/tickets/{ticket_id_5}", headers=headers)
+        assert status == 200
+        assert ticket_5.status == "TO_BE_ACCEPTED"
+        print(f"✓ Scenario 5 ticket initial state verified: {ticket_5.status}")
+
+        print("\n✅ Ticket failover test data setup completed!")
+        print("\nAfter failover runs, expected outcomes:")
+        print(f"  - Ticket 1 ({ticket_id_1}): PROCESSING -> CLOSE")
+        print(f"  - Ticket 2 ({ticket_id_2}): PROCESSING -> TO_BE_ACCEPTED")
+        print(f"  - Ticket 3 ({ticket_id_3}): PROCESSING -> TO_BE_ACCEPTED")
+        print(f"  - Ticket 4 ({ticket_id_4}): PROCESSING -> TO_BE_ACCEPTED")
+        print(f"  - Ticket 5 ({ticket_id_5}): PROCESSING -> TO_BE_ACCEPTED")

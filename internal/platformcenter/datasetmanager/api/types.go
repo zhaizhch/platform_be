@@ -173,6 +173,7 @@ type VersionWithFormat struct {
 	StoragePath  string                    `json:"storage_path"  gorm:"column:storage_path"`
 	ImportMethod types.DatasetImportMethod `json:"import_method" gorm:"column:import_method"`
 	Format       types.DatasetFormat       `json:"format"        gorm:"column:format"`
+	Status       types.DatasetVersionState `json:"status"        gorm:"column:status"`
 }
 
 // ParsedRequestData contains the parsed data from the create request

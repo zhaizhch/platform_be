@@ -326,3 +326,45 @@ func (ticketRepo *ticketRepo) applyCountFilters(query *gorm.DB, req *api.CountTi
 
 	return query
 }
+
+// GetTicketByDatasetAndVersionForUpdate get ticket by dataset_id and version_id with row lock (SELECT FOR UPDATE)
+// Used in failover to prevent concurrent updates
+func (ticketRepo *ticketRepo) GetTicketByDatasetAndVersionForUpdate(
+	ctx context.Context,
+	tx *gorm.DB,
+	datasetID string,
+	versionID string,
+) (*api.Ticket, error) {
+	var ticket api.Ticket
+	// Query extra_info jsonb field with SELECT FOR UPDATE
+	// Note: This assumes PostgreSQL dialect
+	err := tx.WithContext(ctx).
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("extra_info ->> 'dataset_id' = ? AND extra_info ->> 'version_id' = ?", datasetID, versionID).
+		First(&ticket).Error
+	if err != nil {
+		return nil, err
+	}
+	return &ticket, nil
+}
+
+// GetTicketByModelAndRevisionForUpdate get ticket by model_id and revision_id with row lock (SELECT FOR UPDATE)
+// Used in failover to prevent concurrent updates
+func (ticketRepo *ticketRepo) GetTicketByModelAndRevisionForUpdate(
+	ctx context.Context,
+	tx *gorm.DB,
+	modelID string,
+	revisionID string,
+) (*api.Ticket, error) {
+	var ticket api.Ticket
+	// Query extra_info jsonb field with SELECT FOR UPDATE
+	// Note: This assumes PostgreSQL dialect
+	err := tx.WithContext(ctx).
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("extra_info ->> 'model_id' = ? AND extra_info ->> 'revision_id' = ?", modelID, revisionID).
+		First(&ticket).Error
+	if err != nil {
+		return nil, err
+	}
+	return &ticket, nil
+}
