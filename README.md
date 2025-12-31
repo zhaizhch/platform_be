@@ -156,6 +156,9 @@ make localfvt  # 跳过编译、安装Python依赖，仅运行冒烟测试
 ## 容器化部署
 
 ### Docker 构建
+
+项目支持跨平台构建，可以在 macOS 或 Linux 上构建 amd64 和 arm64 架构的镜像。
+
 ```bash
 # 构建当前平台镜像
 make docker-build
@@ -163,32 +166,39 @@ make docker-build
 # 构建指定架构镜像
 make docker-build arch=amd64
 make docker-build arch=arm64
-
-# 构建多架构镜像
-make docker-build-all
 ```
+
+**注意**：
+- 构建时会自动为镜像打两个标签：
+  - 版本标签：`<image-name>:<version>-<build_no>-<arch>`
+  - 最新标签：`<image-name>:<version>-<arch>`
+- 在 macOS 上构建时，会使用 amd64 的 builder 进行编译，但可以生成任意目标架构的镜像
+- 需要 Docker Buildx 支持（Docker Desktop 和 OrbStack 默认已包含）
+- 在 macOS 上构建时，需要先拉取目标架构的base镜像 `docker pull --platform=linux/amd64 hub.bjuci.io/common/aipilot-base:3.22`
 
 ### Docker 推送
 ```bash
-# 推送到内部镜像仓库
-make docker-push
+# 推送到内部镜像仓库（需要先设置认证信息）
+make docker-push arch=amd64 REGISTRY_USER=your_username REGISTRY_TOKEN=your_token
 
-# 推送指定架构
-make docker-push arch=amd64
-make docker-push arch=arm64
-
-# 推送多架构镜像
-make docker-push-all
+# 推送到指定仓库
+make docker-push arch=amd64 REGISTRY_URL=hub.bjuci.io/my-project REGISTRY_USER=your_username REGISTRY_TOKEN=your_token
 ```
+
+**注意**：推送时会同时推送版本标签和最新标签。
 
 ### 环境变量配置
 ```bash
-# 镜像仓库配置
-export REGISTRY_URL=hub.bjuci.io/ai-platform
+# 镜像仓库配置（可选，默认为 hub.bjuci.io/dev）
+export REGISTRY_URL=hub.bjuci.io/ai-platform  # 生产环境
+# 或
+export REGISTRY_URL=hub.bjuci.io/ai-platform-2.0  # 指定release
+
+# 认证信息（推送时必需）
 export REGISTRY_USER=your_username
 export REGISTRY_TOKEN=your_token
 
-# 构建配置
+# 构建配置（可选）
 export VERSION=2.1.0
 export BUILD_NO=123
 ```
@@ -331,6 +341,30 @@ make fvt-deps
 
 # 运行单个测试
 venv/bin/python -m pytest test/localfvt/platformcenter/test_user.py -v
+```
+
+**4. Docker 构建失败（TLS 证书错误）**
+```bash
+# 如果遇到 "certificate is not trusted" 错误，需要配置 insecure registry
+# macOS (OrbStack/Docker Desktop):
+# 1. 打开 Docker 设置
+# 2. 进入 Settings → Docker → Insecure Registries
+# 3. 添加 hub.bjuci.io
+# 4. 重启 Docker
+
+# 或者编辑 ~/.docker/daemon.json
+{
+  "insecure-registries": ["hub.bjuci.io"]
+}
+```
+
+**5. Docker 跨平台构建问题**
+```bash
+# 确保 Docker Buildx 已启用
+docker buildx ls
+
+# 如果构建时提示平台不支持，检查目标架构
+make docker-build arch=amd64  # 明确指定架构
 ```
 
 ### localfvt的日志查看
