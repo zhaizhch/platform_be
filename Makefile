@@ -86,6 +86,7 @@ LATEST_IMG := $(IMG_NAME):$(VERSION)-$(TARGET_ARCH)
 # Registry configuration
 # Default to dev registry, can be overridden in CI/CD
 REGISTRY_URL ?= hub.bjuci.io/dev
+USE_PROD_REGISTRY ?= false
 # REGISTRY account is required if Pushing image
 REGISTRY_USER ?= demo
 REGISTRY_TOKEN ?= demo
@@ -251,8 +252,11 @@ docker-push: ## Push docker image for specified architecture to internal registr
 	-docker login ${REGISTRY_URL} -u ${REGISTRY_USER} -p ${REGISTRY_TOKEN}
 	docker tag ${IMG} ${REGISTRY_URL}/${IMG}
 	docker push ${REGISTRY_URL}/${IMG} && docker rmi ${REGISTRY_URL}/${IMG}
-	docker tag ${IMG} ${REGISTRY_URL}/${LATEST_IMG}
-	docker push ${REGISTRY_URL}/${LATEST_IMG} && docker rmi ${REGISTRY_URL}/${LATEST_IMG}
+	@if [ "$(USE_PROD_REGISTRY)" = "true" ]; then \
+		echo "Tagging and pushing latest image..."; \
+		docker tag $(IMG) $(REGISTRY_URL)/$(LATEST_IMG); \
+		docker push $(REGISTRY_URL)/$(LATEST_IMG) && docker rmi $(REGISTRY_URL)/$(LATEST_IMG); \
+	fi
 
 ##@ Clean
 

@@ -63,7 +63,7 @@ spec:
                 - /opt/uci/ai-platform/launcher/dlrun.sh
           initContainers:
             - name: install
-              image: hub.bjuci.io/ai-platform/aipilot-worker:2.1.0-amd64
+              image: hub.bjuci.io/ai-platform/aipilot-worker:2.1.0
               imagePullPolicy: Always
               command:
                 - "sh"
@@ -123,7 +123,7 @@ spec:
                 - /opt/uci/ai-platform/launcher/dlrun.sh
           initContainers:
             - name: install
-              image: hub.bjuci.io/ai-platform/aipilot-worker:2.1.0-amd64
+              image: hub.bjuci.io/ai-platform/aipilot-worker:2.1.0
               imagePullPolicy: Always
               command:
                 - "sh"
@@ -183,7 +183,7 @@ spec:
                 - /opt/uci/ai-platform/launcher/dlrun.sh
           initContainers:
             - name: install
-              image: hub.bjuci.io/ai-platform/aipilot-worker:2.1.0-amd64
+              image: hub.bjuci.io/ai-platform/aipilot-worker:2.1.0
               imagePullPolicy: Always
               command:
                 - "sh"
@@ -243,7 +243,7 @@ spec:
                 - /opt/uci/ai-platform/launcher/dlrun.sh
           initContainers:
             - name: install
-              image: hub.bjuci.io/ai-platform/aipilot-worker:2.1.0-amd64
+              image: hub.bjuci.io/ai-platform/aipilot-worker:2.1.0
               imagePullPolicy: Always
               command:
                 - "sh"
