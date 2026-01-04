@@ -21,7 +21,7 @@ import (
 func (*ReportService) PrometheusHostnames(_ context.Context, req *pb.Hostnames_Request) (
 	*pb.Hostnames_Response, error,
 ) {
-	if ok, err := prometheusAuthorized(req.Header); !ok {
+	if err := prometheusAuthorized(req.Header); err != nil {
 		return nil, err
 	}
 	return &pb.Hostnames_Response{Hostnames: prometheus.Hostnames()}, nil
@@ -29,7 +29,7 @@ func (*ReportService) PrometheusHostnames(_ context.Context, req *pb.Hostnames_R
 
 // PrometheusQuery action.
 func (*ReportService) PrometheusQuery(_ context.Context, req *pb.Query_Request) (*pb.Query_Response, error) {
-	if ok, err := prometheusAuthorized(req.Header); !ok {
+	if err := prometheusAuthorized(req.Header); err != nil {
 		return nil, err
 	}
 	at := req.Time.AsTime()
@@ -44,7 +44,7 @@ func (*ReportService) PrometheusQuery(_ context.Context, req *pb.Query_Request) 
 
 // PrometheusQrange action.
 func (*ReportService) PrometheusQrange(_ context.Context, req *pb.Qrange_Request) (*pb.Qrange_Response, error) {
-	if ok, err := prometheusAuthorized(req.Header); !ok {
+	if err := prometheusAuthorized(req.Header); err != nil {
 		return nil, err
 	}
 	start := req.Start.AsTime()
@@ -61,7 +61,7 @@ func (*ReportService) PrometheusQrange(_ context.Context, req *pb.Qrange_Request
 
 // PrometheusAlerts action.
 func (*ReportService) PrometheusAlerts(_ context.Context, req *pb.Alerts_Request) (*pb.Alerts_Response, error) {
-	if ok, err := prometheusAuthorized(req.Header); !ok {
+	if err := prometheusAuthorized(req.Header); err != nil {
 		return nil, err
 	}
 	result, err := prometheus.Alerts()

@@ -2,19 +2,30 @@ syntax = "proto3";
 
 package aipilot.v2.platformcenter.report.usages;
 
-option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/report/usages";
-
 import "aipilot/v2/common/header.proto";
-
 import "google/protobuf/timestamp.proto";
 import "validate/validate.proto";
 
+option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/report/usages";
+
 message Latest {
   message Request {
-    aipilot.v2.common.Header header= 1;
-    optional int32 scope_id = 11 [(validate.rules).int32 = { gt: 0 }];
-    optional int32 machine_id = 12 [(validate.rules).int32 = { gt: 0 }];
-    optional int32 priority_id = 13 [(validate.rules).int32 = { gt: 0 }];
+    aipilot.v2.common.Header header = 1;
+    repeated int32 scope_id = 11 [(validate.rules).repeated = {
+      items: {
+        int32: {gt: 0}
+      }
+    }];
+    repeated int32 machine_id = 12 [(validate.rules).repeated = {
+      items: {
+        int32: {gt: 0}
+      }
+    }];
+    repeated int32 priority_id = 13 [(validate.rules).repeated = {
+      items: {
+        int32: {gt: 0}
+      }
+    }];
   }
 
   message Response {
@@ -48,14 +59,26 @@ message Latest {
 
 message History {
   message Request {
-    aipilot.v2.common.Header header= 1;
-    optional int32 scope_id = 11 [(validate.rules).int32 = { gt: 0 }];
-    optional int32 machine_id = 12 [(validate.rules).int32 = { gt: 0 }];
-    optional int32 priority_id = 13 [(validate.rules).int32 = { gt: 0 }];
+    aipilot.v2.common.Header header = 1;
+    repeated int32 scope_id = 11 [(validate.rules).repeated = {
+      items: {
+        int32: {gt: 0}
+      }
+    }];
+    repeated int32 machine_id = 12 [(validate.rules).repeated = {
+      items: {
+        int32: {gt: 0}
+      }
+    }];
+    repeated int32 priority_id = 13 [(validate.rules).repeated = {
+      items: {
+        int32: {gt: 0}
+      }
+    }];
     optional google.protobuf.Timestamp from = 14;
     optional google.protobuf.Timestamp to = 15;
-    optional int32 interval = 16 [(validate.rules).int32 = { gt: 0 }];
-    optional string query = 17 [(validate.rules).string = { min_len: 1 }];
+    optional int32 interval = 16 [(validate.rules).int32 = {gt: 0}];
+    optional string query = 17 [(validate.rules).string = {min_len: 1}];
   }
 
   message Response {
