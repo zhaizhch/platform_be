@@ -428,7 +428,7 @@ func (c *WorkerClient) GetDirectorySize(
 
 	// Check for non-success status codes
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("request failed with status %d: %s", resp.StatusCode, string(body))
+		return nil, parseWorkerError(resp.StatusCode, body)
 	}
 
 	// Parse the response
@@ -619,4 +619,28 @@ func (c *WorkerClient) DeleteFiles(
 	}
 
 	return &response, nil
+}
+
+// parseWorkerError attempts to parse the worker service error response
+// and returns a more descriptive error. If parsing fails, it returns the original error.
+func parseWorkerError(statusCode int, body []byte) error {
+	// Try to parse as WorkerErrorResponse
+	var workerErr WorkerErrorResponse
+	if err := json.Unmarshal(body, &workerErr); err != nil {
+		// If parsing fails, return the original error format
+		return fmt.Errorf("request failed with status %d: %s", statusCode, string(body))
+	}
+
+	// If we successfully parsed the error response, construct a more descriptive error
+	if workerErr.Detail.Message != "" {
+		if workerErr.Detail.ErrorCode != "" {
+			return fmt.Errorf("request failed with status %d: %s (error_code: %s)",
+				statusCode, workerErr.Detail.Message, workerErr.Detail.ErrorCode)
+		}
+		return fmt.Errorf("request failed with status %d: %s",
+			statusCode, workerErr.Detail.Message)
+	}
+
+	// Fallback to original format
+	return fmt.Errorf("request failed with status %d: %s", statusCode, string(body))
 }

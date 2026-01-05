@@ -13,6 +13,7 @@ import (
 	"time"
 
 	platformapi "gitlab.bjuci.io/platform-be/internal/api"
+	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/common/util"
@@ -443,6 +444,17 @@ func (dm *datasetManager) getSaveAsDirectorySize(
 	)
 	if err != nil {
 		log.Errorf("Failed to get directory size: %v", err)
+
+		// Check if it's a 404 error (directory not found)
+		if isHTTP404Error(err) {
+			originalPath := utils.RestoreFullStoragePath(
+				requestVersion.SaveasStoragePath,
+				&config.GetConfig().Common,
+			)
+			return nil, NewErrNotFound("saved_dataset", originalPath)
+		}
+
+		// For other errors, return internal error with original error message
 		return nil, NewErrInternal(fmt.Errorf("failed to get directory size: %w", err))
 	}
 	return dirSizeResp, nil

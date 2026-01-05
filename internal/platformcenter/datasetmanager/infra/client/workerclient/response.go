@@ -123,3 +123,11 @@ type DeleteFilesResult struct {
 	CurrentStats DeleteCurrentStats `json:"current_stats"` // 当前统计信息
 	Failures     []DeleteFailedFile `json:"failures"`      // 删除失败的文件列表
 }
+
+// WorkerErrorResponse represents the error response structure from worker service
+type WorkerErrorResponse struct {
+	Detail struct {
+		Message   string `json:"message"`
+		ErrorCode string `json:"error_code"`
+	} `json:"detail"`
+}
