@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/controller/framework"
+	"gitlab.bjuci.io/platform-be/internal/common/env"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/controller"
@@ -166,6 +167,9 @@ func (sch *scheduler) schedOps(ops []*operation) (passedQueues set.Set[types.Que
 		detailList[i] = convert.JobQuotaRequest(&op.op.Spec.JobQuotaRequestDetail)
 	}
 	resp, err := sch.qmClient.PutJobQuota(context.Background(), &qmpb.JobQuotaRequest{
+		Header: &pbcommon.Header{
+			Token: env.GetServiceTokenWithPrefix(),
+		},
 		JobQuotaDetailList: detailList,
 	})
 	if err != nil {
@@ -349,6 +353,9 @@ func ScheduleJobOperation(op *domain.JobOperation) (ok bool) {
 func ReleaseJobQuota(op *domain.JobOperation) error {
 	releaseReq := op.Metadata.Job.Spec.JobQuotaRequestDetail.GenerateReleaseRequest()
 	resp, err := globalScheduler.qmClient.PutJobQuota(context.Background(), &qmpb.JobQuotaRequest{
+		Header: &pbcommon.Header{
+			Token: env.GetServiceTokenWithPrefix(),
+		},
 		JobQuotaDetailList: []*pbcommon.JobQuotaRequestDetail{convert.JobQuotaRequest(&releaseReq)},
 	})
 	if err != nil {

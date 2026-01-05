@@ -245,7 +245,9 @@ func PreCheckQuota(ctx context.Context,
 	resp, err := quotaClient.PreCheckJobQuota(
 		ctx,
 		&pbqm.PreCheckQuotaRequest{
-			Header:         header,
+			Header: &pbcommon.Header{
+				Token: env.GetServiceTokenWithPrefix(),
+			},
 			JobQuotaDetail: JobQuotaDetail,
 		},
 	)

@@ -141,7 +141,7 @@ class TestQuotaGrpcManager:
 
         request = quota_manager_pb2.PreCheckQuotaRequest(
             header=header_pb2.Header(
-                user=header_pb2.User(id=1001)
+                token=header.get_token("admin", "admin")
             ),
             job_quota_detail= quota_meta_pb2.JobQuotaRequestDetail(
                 queue_id="c3d4e5f6-a7b8-4901-cdef-345678901234", #queue111
@@ -520,6 +520,9 @@ class TestQuotaGrpcManager:
 
         # 验证是否修改成功
         list_request = quota_manager_pb2.ListStorageQuotaRequest(
+            header=header_pb2.Header(
+                token=header.get_token("admin", "admin")
+            ),
             user_storage_info_list=[
                 quota_meta_pb2.UserStorageInfo(
                     user_id=6,
@@ -593,6 +596,9 @@ class TestQuotaGrpcManager:
         assert type(response).__name__ == 'Empty', str(response)
 
         delete_request = quota_manager_pb2.DeleteQuotaRequest(
+            header=header_pb2.Header(
+                token=header.get_token("admin", "admin")
+            ),
             user_info=quota_manager_pb2.DeleteUserStorageInfo(
                 user_id=1,
                 project_id=project_id,
@@ -957,6 +963,9 @@ class TestQuotaGrpcManager:
         projet_id = "b2c3d4e5-f6a7-4891-bcde-f23456789012"
         # delete quota 只删除计算配额，保留存储配额
         delete_request = quota_manager_pb2.DeleteQuotaRequest(
+            header=header_pb2.Header(
+                token=header.get_token("admin", "admin")
+            ),
             entity_id=organization_id,
             entity_type = "organization",
             delete_computing_quota = True,

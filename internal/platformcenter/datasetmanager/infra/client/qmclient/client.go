@@ -7,6 +7,7 @@ import (
 
 	platformapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
+	"gitlab.bjuci.io/platform-be/internal/common/env"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -39,7 +40,9 @@ func PutStorageQuotaUsage(
 
 	// Prepare the request
 	request := &qmpb.StorageQuotaUsageRequest{
-		Header:                h,
+		Header: &commonpb.Header{
+			Token: env.GetServiceTokenWithPrefix(),
+		},
 		StorageQuotaUsageList: storageQuotaUsageList,
 	}
 
@@ -170,7 +173,7 @@ func QuotaCheck(
 		versionID.String(),
 		size,
 	)
-
+	h.Token = env.GetServiceTokenWithPrefix()
 	// Call quota manager to check quota
 	response, err := PutStorageQuotaUsage(ctx, h, storageQuotaUsageList, quotaManagerClient)
 	if err != nil {
