@@ -424,7 +424,7 @@ func getOrgUnitIDsWithPermission(
 	queryParam *permissionQuery,
 ) ([]types.UUID, error) {
 	orgUnits, err := iaminternal.GetOrgUnitsUserHasPermission(db, queryParam.userID, queryParam.permissionID,
-		queryParam.inManagementMode)
+		queryParam.inManagementMode, false)
 	if err != nil {
 		return nil, err
 	}

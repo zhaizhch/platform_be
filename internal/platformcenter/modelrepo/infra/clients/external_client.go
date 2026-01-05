@@ -167,7 +167,7 @@ func (c *realExternalClient) GetOrgUnitsUserHasPermission(
 	_ = ctx
 
 	// 直接调用 internalapi.GetOrgUnitsUserHasPermission
-	return apiauth.GetOrgUnitsUserHasPermission(c.db, userID, permissionID, inManagementMode)
+	return apiauth.GetOrgUnitsUserHasPermission(c.db, userID, permissionID, inManagementMode, false)
 }
 
 // IsProjectMember 检查用户是否是项目成员

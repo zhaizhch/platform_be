@@ -351,7 +351,7 @@ func buildPlatformScopeConditions(
 	permission := interapi.PermissionIDMap[interapi.PermissionViewSharedModel]
 
 	// 检查用户是否有平台权限
-	allowedOrgUnits, err := internalapi.GetOrgUnitsUserHasPermission(db, userID, permission, inManagementMode)
+	allowedOrgUnits, err := internalapi.GetOrgUnitsUserHasPermission(db, userID, permission, inManagementMode, false)
 	if err != nil {
 		return nil, fmt.Errorf("failed to check platform permission: %w", err)
 	}
@@ -664,7 +664,7 @@ func buildPlatformStatisticsScopeConditions(
 	permission := interapi.PermissionIDMap[interapi.PermissionViewSharedModel]
 
 	// 检查用户是否有平台权限
-	allowedOrgUnits, err := internalapi.GetOrgUnitsUserHasPermission(db, userID, permission, inManagementMode)
+	allowedOrgUnits, err := internalapi.GetOrgUnitsUserHasPermission(db, userID, permission, inManagementMode, false)
 	if err != nil {
 		return nil, fmt.Errorf("failed to check platform permission: %w", err)
 	}

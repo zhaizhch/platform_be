@@ -631,6 +631,7 @@ func GetUserVisibleProjects(
 		userID,
 		platformapi.PermissionIDMap[permission],
 		inManagementMode,
+		false,
 	)
 	if err != nil {
 		logger.Errorf("Failed to get org units with ViewProjectMeta permission for user %d: %v", userID, err)
@@ -665,6 +666,7 @@ func GetUserVisibleOrganizations(
 		userID,
 		platformapi.PermissionIDMap[platformapi.PermissionViewOrganizationMeta],
 		inManagementMode,
+		false,
 	)
 	if err != nil {
 		logger.Errorf("Failed to get org units with ViewOrganizationMeta permission for user %d: %v", userID, err)

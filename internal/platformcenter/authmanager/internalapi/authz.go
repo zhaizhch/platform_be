@@ -9,6 +9,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/dbmodel"
 	apipm "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 
+	"github.com/samber/lo"
 	"gorm.io/gorm"
 )
 
@@ -142,6 +143,9 @@ func VerifyPermissions(
 // input param:
 //   - permissionID: the permission ID to check. To get the permission's id, caller can get from the
 //     PermissionIDMap (iam_vars.go) with the PlatformPermission enum
+//   - includeDescendants: when the permission can be inherited from upper level to lower level, return
+//     the descendants org-units. For example, for user with "ViewAnalytics" permission on platform level,
+//     the API should return all organizations & projects & queues when "includeDescendants" is true.
 //
 // return values:
 // - []OrgUnit: the list of platform, organization ids and project ids that the user has the permission
@@ -150,6 +154,7 @@ func GetOrgUnitsUserHasPermission(
 	userID int64,
 	permissionID int64,
 	inManagementMode bool,
+	includeDescendants bool,
 ) ([]*apipm.OrgUnit, error) {
 	// get the roles which have the permission
 	roleIDs := getRolesHasPermission(permissionID)
@@ -182,6 +187,7 @@ func GetOrgUnitsUserHasPermission(
 
 	// handle the platform level roles
 	var globalRoleIDs []int64
+	containPlatformLevel := false
 	orgUnitPlatform := apipm.OrgUnit{
 		Type: types.PlatformLevel,
 		ID:   apicommon.GetPlatformID(),
@@ -193,7 +199,18 @@ func GetOrgUnitsUserHasPermission(
 	for _, roleID := range roleIDs {
 		if slices.Contains(globalRoleIDs, roleID) {
 			orgUnits = append(orgUnits, &orgUnitPlatform)
+			containPlatformLevel = true
 			break
+		}
+	}
+
+	if includeDescendants && slices.Contains(inheritablePermissions, apicommon.GetPermissionFromID(permissionID)) {
+		if containPlatformLevel {
+			orgUnits = []*apipm.OrgUnit{&orgUnitPlatform}
+		}
+		orgUnits, err = fillDescendants(db, orgUnits)
+		if err != nil {
+			return nil, err
 		}
 	}
 
@@ -377,4 +394,103 @@ func IsGlobalAdmin(db *gorm.DB, userID int64) bool {
 		return false
 	}
 	return true
+}
+
+// fillDescendants fill each org-unit's descendants to the result, including the org-unit itself
+func fillDescendants(db *gorm.DB, orgUnits []*apipm.OrgUnit) ([]*apipm.OrgUnit, error) {
+	if len(orgUnits) == 0 {
+		return []*apipm.OrgUnit{}, nil
+	}
+
+	// get the full org-unit tree
+	fullOrgUnitTree, err := apipm.GetFullOrgUnitTree(db)
+	if err != nil {
+		return nil, err
+	}
+
+	if orgUnits[0].Type == types.PlatformLevel {
+		return convertTreeToOrgUnits(fullOrgUnitTree), nil
+	}
+
+	// build the map from id to node in the tree
+	idToNodeMap := buildIDToNodeMap(fullOrgUnitTree)
+
+	allDescendants := make(map[types.UUID]*apipm.OrgUnit)
+	for _, orgUnit := range orgUnits {
+		allDescendants[orgUnit.ID] = orgUnit
+
+		node := idToNodeMap[orgUnit.ID]
+		// get all descendants
+		collectDescendants(node, allDescendants)
+	}
+
+	result := lo.Values(allDescendants)
+
+	return result, nil
+}
+
+// build the map of org-unit's id to the node in tree
+func buildIDToNodeMap(tree []*apipm.OrgUnitInTree) map[types.UUID]*apipm.OrgUnitInTree {
+	result := make(map[types.UUID]*apipm.OrgUnitInTree)
+
+	var traverse func(node *apipm.OrgUnitInTree)
+	traverse = func(node *apipm.OrgUnitInTree) {
+		if node == nil {
+			return
+		}
+		result[node.ID] = node
+		for _, child := range node.Children {
+			traverse(child)
+		}
+	}
+
+	for _, root := range tree {
+		traverse(root)
+	}
+
+	return result
+}
+
+// get all descendants of node
+func collectDescendants(node *apipm.OrgUnitInTree, result map[types.UUID]*apipm.OrgUnit) {
+	if node == nil {
+		return
+	}
+
+	// get all descendants recursively
+	for _, child := range node.Children {
+		result[child.ID] = &apipm.OrgUnit{
+			Type: child.Type,
+			ID:   child.ID,
+		}
+		collectDescendants(child, result)
+	}
+}
+
+// convertTreeToOrgUnits convert the tree to OrgUnit slice
+// The tree is from the organization level, not platform level
+func convertTreeToOrgUnits(tree []*apipm.OrgUnitInTree) []*apipm.OrgUnit {
+	var result []*apipm.OrgUnit
+
+	for _, root := range tree {
+		stack := []*apipm.OrgUnitInTree{root}
+
+		for len(stack) > 0 {
+			// handle the top of stack
+			node := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+
+			result = append(result, &apipm.OrgUnit{
+				Type: node.Type,
+				ID:   node.ID,
+			})
+
+			// add the node's all children to stack
+			for i := len(node.Children) - 1; i >= 0; i-- {
+				stack = append(stack, node.Children[i])
+			}
+		}
+	}
+
+	return result
 }
