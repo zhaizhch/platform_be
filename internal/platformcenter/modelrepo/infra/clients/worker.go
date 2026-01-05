@@ -20,7 +20,6 @@ import (
 type workerClient struct {
 	baseURL    string
 	httpClient *http.Client
-	apiKey     string // 服务间通信的 API Key，从环境变量 SERVICE_TOKEN 或 PLATFORM_SERVICE_TOKEN 读取
 }
 
 // NewWorkerClient 创建worker客户端实例
@@ -32,18 +31,17 @@ type workerClient struct {
 // 注意：fake worker 的控制在 service 层通过命令行参数 fake-model-worker-client 控制
 func NewWorkerClient() WorkerClient {
 	baseURL := env.GetEnvOrDefault("WORKER_SERVICE_URL", "http://localhost:8081")
-	apiKey := env.GetServiceToken()
+	serviceToken := env.GetServiceToken()
 
 	logger := trace.GetLogger(context.Background())
 	logger.Infof("NewWorkerClient: Using real worker client, baseURL=%s, serviceToken configured=%v",
-		baseURL, apiKey != "")
+		baseURL, serviceToken != "")
 
 	return &workerClient{
 		baseURL: baseURL,
 		httpClient: &http.Client{
 			Timeout: 30 * time.Second,
 		},
-		apiKey: apiKey,
 	}
 }
 
@@ -54,13 +52,15 @@ func NewWorkerClient() WorkerClient {
 //   - method: HTTP方法（GET, POST, DELETE等）
 //   - url: 请求URL
 //   - body: 请求体（nil表示无请求体）
-//   - header: 请求头（用于设置Authorization）
+//   - header: 请求头（保留参数以保持接口兼容性，不再用于认证）
 //   - contentType: Content-Type头（可选，为空则不设置）
 //   - successLogMsg: 成功时的日志消息
 //
 // 返回:
 //   - []byte: 响应体内容
 //   - error: 请求失败时的错误信息
+//
+// 注意：Authorization 头从环境变量 SERVICE_TOKEN 或 PLATFORM_SERVICE_TOKEN 获取
 func (c *workerClient) doRequest(
 	ctx context.Context,
 	method, url string,
@@ -70,6 +70,7 @@ func (c *workerClient) doRequest(
 	successLogMsg string,
 ) ([]byte, error) {
 	logger := trace.GetLogger(ctx)
+	_ = header
 
 	// 创建HTTP请求
 	req, err := http.NewRequestWithContext(ctx, method, url, body)
@@ -83,13 +84,10 @@ func (c *workerClient) doRequest(
 	}
 
 	// 设置 Authorization 头
-	// 优先级：header 参数中的 token > 服务间 SERVICE_TOKEN
-	if header != nil && header.GetToken() != "" {
-		// 如果 header 中有 token，使用 header 中的 token（用户级鉴权）
-		req.Header.Set("Authorization", fmt.Sprintf("APIKey %s", header.GetToken()))
-	} else if c.apiKey != "" {
-		// 如果 header 中没有 token，但配置了 SERVICE_TOKEN，使用服务间 token（服务级鉴权）
-		req.Header.Set("Authorization", fmt.Sprintf("APIKey %s", c.apiKey))
+	// 使用环境变量中的 SERVICE_TOKEN 或 PLATFORM_SERVICE_TOKEN（服务级鉴权）
+	// 注意：统一使用 "Bearer {token}" 格式发送给 worker
+	if authHeaderValue := env.GetServiceTokenWithPrefix(); authHeaderValue != "" {
+		req.Header.Set("Authorization", authHeaderValue)
 	}
 
 	// 执行HTTP请求
@@ -128,7 +126,7 @@ func (c *workerClient) doRequest(
 //   - ctx: 上下文
 //   - url: 请求URL
 //   - requestBody: 请求体（会被序列化为JSON）
-//   - header: 请求头（用于设置Authorization）
+//   - header: 请求头（保留参数以保持接口兼容性，不再用于认证）
 //   - successLogMsg: 成功时的日志消息
 //
 // 返回:
