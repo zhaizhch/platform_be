@@ -79,6 +79,30 @@ func ExtractBasePath(fullPath string, cfg *config.CommonConfig) string {
 	return fullPath
 }
 
+// RestoreFullStoragePath restores the full storage path from a base path
+// This is the reverse operation of ExtractBasePath
+// Example: if basePath is "datasets/123", sharefsMethod is "s3", sharefsRoot is "bucket",
+// then it returns "s3://bucket/datasets/123"
+func RestoreFullStoragePath(basePath string, cfg *config.CommonConfig) string {
+	if cfg == nil || cfg.SharefsMethod == "" || cfg.SharefsRoot == "" {
+		return basePath
+	}
+
+	// 如果路径已经是完整路径（包含前缀），直接返回
+	prefix := fmt.Sprintf("%s://%s/",
+		cfg.SharefsMethod,
+		cfg.SharefsRoot)
+	if len(basePath) > len(prefix) && basePath[:len(prefix)] == prefix {
+		return basePath
+	}
+
+	// 否则，添加前缀还原完整路径
+	return fmt.Sprintf("%s://%s/%s",
+		cfg.SharefsMethod,
+		cfg.SharefsRoot,
+		basePath)
+}
+
 // GenerateDataImportTicketTitle generates a standardized ticket title for data import operations
 // Format: 数据导入工单-{数据集名称}-{版本名称}-{日期}
 func GenerateDataImportTicketTitle(datasetName, versionName, dateStr string) string {

@@ -17,8 +17,9 @@ var (
 )
 
 // NewErrNotFound creates an error for a resource that was not found.
-func NewErrNotFound(resourceType string, id string) error {
-	return fmt.Errorf("%s with id '%s' %w", resourceType, id, api.ErrNotFound)
+// The identifier parameter can be an ID, path, or other identifying information.
+func NewErrNotFound(resourceType string, identifier string) error {
+	return fmt.Errorf("%s not found: %s: %w", resourceType, identifier, api.ErrNotFound)
 }
 
 // NewErrBadRequest creates a bad request error with a descriptive message.
