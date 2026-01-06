@@ -877,7 +877,7 @@ func (s *RestSvcTestSuite) TestGetMembers() {
 				OrgUnitId:   s.origOrgIDs[0].String(),
 			},
 			expectErrCode:   nil,
-			expectResultNum: 3,
+			expectResultNum: 4,
 		},
 		{
 			request: &pb.GetMembersRequest{
@@ -895,7 +895,7 @@ func (s *RestSvcTestSuite) TestGetMembers() {
 				OrgUnitId:   s.origOrgIDs[0].String(),
 			},
 			expectErrCode:   nil,
-			expectResultNum: 3,
+			expectResultNum: 4,
 		},
 
 		{
@@ -923,7 +923,7 @@ func (s *RestSvcTestSuite) TestGetMembers() {
 				OrgUnitId:   s.origOrgIDs[0].String(),
 			},
 			expectErrCode:   nil,
-			expectResultNum: 3,
+			expectResultNum: 4,
 		},
 		{
 			request: &pb.GetMembersRequest{

@@ -150,6 +150,7 @@ func GetUserProjectsByPermission(
 		userID,
 		platformapi.PermissionIDMap[permission],
 		inManagementMode,
+		false,
 	)
 	if err != nil {
 		logger.Errorf("Failed to get org units with permission %s for user %d: %v", permission.String(), userID, err)

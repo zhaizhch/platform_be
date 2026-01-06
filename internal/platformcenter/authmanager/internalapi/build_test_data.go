@@ -40,7 +40,7 @@ func (s *TestData) GetIDs() (orgIDs []types.UUID, projIDs []types.UUID, queueIDs
 /*
 创建以下组织、项目、队列结构树
 
-｜---- 组织1 (a1b2c3d4-e5f6-4890-abcd-ef1234567890)   owner: testuser-1  other-users: testuser-3(OrganizationAdmin) testuser-4(OrganizationNormalUser)
+｜---- 组织1 (a1b2c3d4-e5f6-4890-abcd-ef1234567890)   owner: testuser-1  other-users: testuser-3(OrganizationAdmin) testuser-4(OrganizationNormalUser) testuser-9(OrganizationAnalyst)
       ｜---- 项目A (b2c3d4e5-f6a7-4891-bcde-f23456789012)  owner: testuser-3  other-users: testuser-4(ProjectNormalUser)
             ｜---- queue111 (c3d4e5f6-a7b8-4901-cdef-345678901234) user:  testuser-4(QueuePrivilegedUser)
       ｜---- 项目B (f6a7b8c9-d0e1-4f23-abcd-ef1234567890)  owner: testuser-4
@@ -323,6 +323,14 @@ func (s *TestData) initTestPeerRelations() {
 			PeerID:   api2.GetPlatformID(),
 			Status:   "active",
 		},
+
+		// 组织1
+		{
+			UserID:   11,
+			PeerType: "organization",
+			PeerID:   s.organizationIDs[0],
+			Status:   "active",
+		},
 	}
 	s.db.CreateInBatches(&s.peerRelations, 10)
 }
@@ -390,6 +398,11 @@ func (s *TestData) initTestRelationRoles() {
 		{
 			UserPeerRelationID: s.peerRelations[13].ID,
 			RoleID:             1, // Admin
+		},
+		// 组织1
+		{
+			UserPeerRelationID: s.peerRelations[14].ID,
+			RoleID:             5, // OrganizationAnalyst
 		},
 	}
 	s.db.CreateInBatches(&testRelationRoles, 10)

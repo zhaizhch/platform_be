@@ -581,6 +581,7 @@ func (c *IAMClient) GetOrgUnitIDNameMap(
 		userID,
 		permissionID,
 		inManagementMode,
+		false,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch org units for user %d: %w", userID, err)

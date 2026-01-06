@@ -453,7 +453,7 @@ func TestIAMClient_GetOrgUnitIDNameMap(t *testing.T) {
 		restore := resetIAMStubs()
 		defer restore()
 
-		getOrgUnitsHasPermFn = func(*gorm.DB, int64, int64, bool) ([]*projectapi.OrgUnit, error) {
+		getOrgUnitsHasPermFn = func(*gorm.DB, int64, int64, bool, bool) ([]*projectapi.OrgUnit, error) {
 			return nil, errors.New("boom")
 		}
 
@@ -466,7 +466,7 @@ func TestIAMClient_GetOrgUnitIDNameMap(t *testing.T) {
 		restore := resetIAMStubs()
 		defer restore()
 
-		getOrgUnitsHasPermFn = func(*gorm.DB, int64, int64, bool) ([]*projectapi.OrgUnit, error) {
+		getOrgUnitsHasPermFn = func(*gorm.DB, int64, int64, bool, bool) ([]*projectapi.OrgUnit, error) {
 			return nil, nil
 		}
 
@@ -480,7 +480,7 @@ func TestIAMClient_GetOrgUnitIDNameMap(t *testing.T) {
 		defer restore()
 
 		unit := &projectapi.OrgUnit{Type: types.OrganizationLevel, ID: types.MustParseUUID("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb")}
-		getOrgUnitsHasPermFn = func(*gorm.DB, int64, int64, bool) ([]*projectapi.OrgUnit, error) {
+		getOrgUnitsHasPermFn = func(*gorm.DB, int64, int64, bool, bool) ([]*projectapi.OrgUnit, error) {
 			return []*projectapi.OrgUnit{unit}, nil
 		}
 		getOrgUnitsWithIDsFn = func(*gorm.DB, []*projectapi.OrgUnit, bool) (map[string]*projectapi.OrgUnitInTree, []types.UUID, error) {
@@ -497,7 +497,7 @@ func TestIAMClient_GetOrgUnitIDNameMap(t *testing.T) {
 		defer restore()
 
 		unit := &projectapi.OrgUnit{Type: types.OrganizationLevel, ID: types.MustParseUUID("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb")}
-		getOrgUnitsHasPermFn = func(*gorm.DB, int64, int64, bool) ([]*projectapi.OrgUnit, error) {
+		getOrgUnitsHasPermFn = func(*gorm.DB, int64, int64, bool, bool) ([]*projectapi.OrgUnit, error) {
 			return []*projectapi.OrgUnit{unit, nil}, nil
 		}
 		getOrgUnitsWithIDsFn = func(*gorm.DB, []*projectapi.OrgUnit, bool) (map[string]*projectapi.OrgUnitInTree, []types.UUID, error) {
@@ -513,7 +513,7 @@ func TestIAMClient_GetOrgUnitIDNameMap(t *testing.T) {
 		restore := resetIAMStubs()
 		defer restore()
 
-		getOrgUnitsHasPermFn = func(*gorm.DB, int64, int64, bool) ([]*projectapi.OrgUnit, error) {
+		getOrgUnitsHasPermFn = func(*gorm.DB, int64, int64, bool, bool) ([]*projectapi.OrgUnit, error) {
 			return []*projectapi.OrgUnit{
 				nil,
 				{Type: types.QueueLevel, ID: types.MustParseUUID("dddddddd-dddd-dddd-dddd-dddddddddddd")},
@@ -535,7 +535,7 @@ func TestIAMClient_GetOrgUnitIDNameMap(t *testing.T) {
 				{Type: types.OrganizationLevel, ID: types.UUID{}},
 			}
 		}
-		getOrgUnitsHasPermFn = func(*gorm.DB, int64, int64, bool) ([]*projectapi.OrgUnit, error) {
+		getOrgUnitsHasPermFn = func(*gorm.DB, int64, int64, bool, bool) ([]*projectapi.OrgUnit, error) {
 			return []*projectapi.OrgUnit{{Type: types.OrganizationLevel, ID: types.UUID{}}}, nil
 		}
 		getOrgUnitsWithIDsFn = func(*gorm.DB, []*projectapi.OrgUnit, bool) (map[string]*projectapi.OrgUnitInTree, []types.UUID, error) {
@@ -560,7 +560,7 @@ func TestIAMClient_GetOrgUnitIDNameMap(t *testing.T) {
 			{Type: "queue", ID: projectID},            // ignored type
 		}
 
-		getOrgUnitsHasPermFn = func(*gorm.DB, int64, int64, bool) ([]*projectapi.OrgUnit, error) {
+		getOrgUnitsHasPermFn = func(*gorm.DB, int64, int64, bool, bool) ([]*projectapi.OrgUnit, error) {
 			return units, nil
 		}
 

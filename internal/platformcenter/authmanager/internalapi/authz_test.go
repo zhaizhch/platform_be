@@ -22,7 +22,7 @@ type AuthzTestSuite struct {
 	testData        *TestData
 	organizationIDs []types.UUID
 	projectIDs      []types.UUID
-	queueDs         []types.UUID
+	queueIDs        []types.UUID
 }
 
 func TestAuthz(t *testing.T) {
@@ -53,7 +53,7 @@ func (s *AuthzTestSuite) BeforeTest(suiteName, testName string) {
 // InitTestData initialize the test data using the data created in 00-base.sql
 func (s *AuthzTestSuite) InitTestData() {
 	s.testData = InitAndGetTestData(s.DB())
-	s.organizationIDs, s.projectIDs, s.queueDs = s.testData.GetIDs()
+	s.organizationIDs, s.projectIDs, s.queueIDs = s.testData.GetIDs()
 }
 
 func (s *AuthzTestSuite) TestVerifyPermissionsPositive() {
@@ -198,7 +198,7 @@ func (s *AuthzTestSuite) TestVerifyPermissionsPositive() {
 			userID: 3,
 			permissionList: []VerifyPermissionItem{
 				{
-					OrgUnit: internalapi.OrgUnit{Type: "queue", ID: s.queueDs[0]},
+					OrgUnit: internalapi.OrgUnit{Type: "queue", ID: s.queueIDs[0]},
 					PermissionIDs: []int64{
 						api.PermissionIDMap[api.PermissionViewQueue],
 					},
@@ -263,11 +263,12 @@ func (s *AuthzTestSuite) TestVerifyPermissionsPositive() {
 
 func (s *AuthzTestSuite) TestGetTargetsUserHasPermissionPositive() {
 	tests := []struct {
-		name             string
-		userID           int64
-		permissionID     int64
-		inManagementMode bool
-		expectedTargets  []*internalapi.OrgUnit
+		name               string
+		userID             int64
+		permissionID       int64
+		inManagementMode   bool
+		includeDescendants bool
+		expectedTargets    []*internalapi.OrgUnit
 	}{
 		{
 			name:             "get org-units that testuser-3 has ViewSharedDataset permission",
@@ -340,11 +341,148 @@ func (s *AuthzTestSuite) TestGetTargetsUserHasPermissionPositive() {
 				},
 			},
 		},
+		{
+			name:               "get org-units that admin has ViewAnalytics permission",
+			userID:             1,
+			permissionID:       api.PermissionIDMap[api.PermissionViewAnalytics],
+			inManagementMode:   true,
+			includeDescendants: true,
+			expectedTargets: []*internalapi.OrgUnit{
+				{
+					Type: types.OrganizationLevel,
+					ID:   s.organizationIDs[0],
+				},
+				{
+					Type: types.OrganizationLevel,
+					ID:   s.organizationIDs[1],
+				},
+				{
+					Type: types.ProjectLevel,
+					ID:   s.projectIDs[0],
+				},
+				{
+					Type: types.ProjectLevel,
+					ID:   s.projectIDs[1],
+				},
+				{
+					Type: types.ProjectLevel,
+					ID:   s.projectIDs[2],
+				},
+				{
+					Type: types.ProjectLevel,
+					ID:   s.projectIDs[3],
+				},
+				{
+					Type: types.QueueLevel,
+					ID:   s.queueIDs[0],
+				},
+				{
+					Type: types.QueueLevel,
+					ID:   s.queueIDs[1],
+				},
+			},
+		},
+		{
+			name:               "get org-units that testuser-1 has ViewAnalytics permission",
+			userID:             3,
+			permissionID:       api.PermissionIDMap[api.PermissionViewAnalytics],
+			inManagementMode:   true,
+			includeDescendants: true,
+			expectedTargets: []*internalapi.OrgUnit{
+				{
+					Type: types.OrganizationLevel,
+					ID:   s.organizationIDs[0],
+				},
+				{
+					Type: types.ProjectLevel,
+					ID:   s.projectIDs[0],
+				},
+				{
+					Type: types.ProjectLevel,
+					ID:   s.projectIDs[1],
+				},
+				{
+					Type: types.QueueLevel,
+					ID:   s.queueIDs[0],
+				},
+				{
+					Type: types.QueueLevel,
+					ID:   s.queueIDs[1],
+				},
+			},
+		},
+		{
+			name:               "get org-units that testuser-4 has ViewAnalytics permission",
+			userID:             6,
+			permissionID:       api.PermissionIDMap[api.PermissionViewAnalytics],
+			inManagementMode:   true,
+			includeDescendants: true,
+			expectedTargets: []*internalapi.OrgUnit{
+				{
+					Type: types.ProjectLevel,
+					ID:   s.projectIDs[1],
+				},
+				{
+					Type: types.QueueLevel,
+					ID:   s.queueIDs[1],
+				},
+			},
+		},
+		{
+			name:               "get org-units that testuser-9 has ViewAnalytics permission",
+			userID:             11,
+			permissionID:       api.PermissionIDMap[api.PermissionViewAnalytics],
+			inManagementMode:   true,
+			includeDescendants: true,
+			expectedTargets: []*internalapi.OrgUnit{
+				{
+					Type: types.OrganizationLevel,
+					ID:   s.organizationIDs[0],
+				},
+				{
+					Type: types.ProjectLevel,
+					ID:   s.projectIDs[0],
+				},
+				{
+					Type: types.ProjectLevel,
+					ID:   s.projectIDs[1],
+				},
+				{
+					Type: types.QueueLevel,
+					ID:   s.queueIDs[0],
+				},
+				{
+					Type: types.QueueLevel,
+					ID:   s.queueIDs[1],
+				},
+				{
+					Type: types.ProjectLevel,
+					ID:   s.projectIDs[3],
+				},
+			},
+		},
+		{
+			name:               "get org-units that testuser-9 has ViewAnalytics permission without including descendants",
+			userID:             11,
+			permissionID:       api.PermissionIDMap[api.PermissionViewAnalytics],
+			inManagementMode:   true,
+			includeDescendants: false,
+			expectedTargets: []*internalapi.OrgUnit{
+				{
+					Type: types.OrganizationLevel,
+					ID:   s.organizationIDs[0],
+				},
+				{
+					Type: types.ProjectLevel,
+					ID:   s.projectIDs[3],
+				},
+			},
+		},
 	}
 
 	for _, tt := range tests {
 		gotTargets, gotErr := GetOrgUnitsUserHasPermission(
-			s.DB(), tt.userID, tt.permissionID, tt.inManagementMode)
+			s.DB(), tt.userID, tt.permissionID, tt.inManagementMode, tt.includeDescendants)
 		s.Assert().Equal(nil, gotErr)
 		s.Assert().Equal(len(tt.expectedTargets), len(gotTargets))
 		s.Assert().True(internalapi.EqualOrgUnitSlice(gotTargets, tt.expectedTargets))

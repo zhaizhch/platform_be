@@ -61,7 +61,7 @@ func (s *PlatformAuthService) auth(context *common.Context, roleType string, use
 		// When the request is from global role management, there is no organization/project id can be provided
 		orgUnitsHasPermission, err = internalapi.GetOrgUnitsUserHasPermission(s.db, userID,
 			apicommon.PermissionIDMap[apicommon.
-				PermissionViewRole], true)
+				PermissionViewRole], true, false)
 		if err == nil {
 			for _, orgUnitHasPermission := range orgUnitsHasPermission {
 				if isSameOrHighLevelType(orgUnitHasPermission.Type, roleType) {
