@@ -316,15 +316,6 @@ func (s *servingTaskMgr) selectRuntimeByAccelerator(
 	if cfg == nil || cfg.InferCenter.Runtime.Definitions == nil {
 		return "", fmt.Errorf("infer center config not available")
 	}
-
-	// CPU模式直接返回CPU运行时
-	if deployMode == int32(api.ServingDeployModeSingleCPU) {
-		if runtimeName, ok := cfg.InferCenter.Runtime.Definitions["cpu"]; ok {
-			return runtimeName, nil
-		}
-		return "", fmt.Errorf("cpu runtime not configured")
-	}
-
 	// 如果没有机型信息，返回错误
 	if len(machineModels) == 0 {
 		return "", fmt.Errorf("no machine model found")
@@ -336,25 +327,25 @@ func (s *servingTaskMgr) selectRuntimeByAccelerator(
 	if err != nil {
 		return "", fmt.Errorf("failed to get resource meta for machine model %s: %w", mmodel, err)
 	}
-
 	if meta == nil {
 		return "", fmt.Errorf("resource meta not found for machine model %s", mmodel)
 	}
 
-	// 根据vendor选择运行时
-	vendor := meta.AcceleratorVendor
-	var runtimeKey string
-	if strings.HasPrefix(vendor, types.AccelVendorNvidia) {
-		runtimeKey = "nvidia"
-	} else if strings.HasPrefix(vendor, types.AccelVendorIluvatar) {
-		runtimeKey = "iluvatar"
-	} else {
-		return "", fmt.Errorf("unsupported accelerator vendor: %s", vendor)
+	// CPU模式根据defaultArch选择对应的CPU运行时，它会根据operator的架构自动设置
+	if deployMode == int32(api.ServingDeployModeSingleCPU) {
+		arch := util.FirstNonEmpty(meta.HostArch, cfg.InferCenter.Runtime.DefaultArch, "amd64")
+		runtimeKey := "cpu-" + util.NormalizeArch(arch)
+		if runtimeName, ok := cfg.InferCenter.Runtime.Definitions[runtimeKey]; ok {
+			return runtimeName, nil
+		}
+		return "", fmt.Errorf("cpu runtime not configured for arch %s", arch)
 	}
 
-	runtimeName, ok := cfg.InferCenter.Runtime.Definitions[runtimeKey]
+	// GPU 模式根据加速卡vendor选择对应的运行时
+	vendor := meta.AcceleratorVendor
+	runtimeName, ok := cfg.InferCenter.Runtime.Definitions[vendor]
 	if !ok {
-		return "", fmt.Errorf("runtime not configured for vendor %s", runtimeKey)
+		return "", fmt.Errorf("runtime not configured for vendor %s", vendor)
 	}
 
 	return runtimeName, nil
@@ -365,6 +356,12 @@ func (s *servingTaskMgr) extractMachineModels(task *api.ServingTaskPO) []string 
 	var machineModels []string
 
 	switch api.ServingDeployMode(task.DeployMode) {
+	case api.ServingDeployModeSingleCPU:
+		if task.Resources != nil && task.Resources.Resource != nil {
+			if mmodel := task.Resources.Resource.MachineModel(); mmodel != "" {
+				machineModels = append(machineModels, mmodel)
+			}
+		}
 	case api.ServingDeployModeSingle, api.ServingDeployModeMulti:
 		if task.Resources != nil && task.Resources.Resource != nil {
 			if mmodel := task.Resources.Resource.AcceleratorMachineModel(); mmodel != "" {

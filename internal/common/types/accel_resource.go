@@ -19,6 +19,9 @@ type AcceleratorResourceMeta struct {
 
 	// DeviceMemUnitMiB is the unit of device memory in MiB. used for vGPU
 	DeviceMemUnitMiB int32 `json:"device_mem_unit_mib"`
+
+	// Arch is the architecture of the host machine. eg. x86_64, aarch64
+	HostArch string `json:"host_arch"`
 }
 
 // AcceleratorResourceMap is the map of the accelerator resource.
@@ -30,6 +33,9 @@ const (
 
 	// AccelVendorNvidia 英伟达
 	AccelVendorNvidia = "nvidia"
+
+	// AccelVendorAscend 华为升腾
+	AccelVendorAscend = "ascend"
 
 	// AccelResourceNameNvidia nvidia.com/gpu
 	AccelResourceNameNvidia = "nvidia.com/gpu"

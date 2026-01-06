@@ -256,3 +256,28 @@ func ConvertIntStringToSlice(intStr string) []int64 {
 	}
 	return intSlice
 }
+
+// FirstNonEmpty 返回第一个非空字符串，如果全部为空则返回空字符串
+func FirstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// NormalizeArch 将系统架构名称标准化为Go风格的架构名称
+// x86_64 -> amd64
+// aarch64 -> arm64
+// 其他保持不变
+func NormalizeArch(arch string) string {
+	switch strings.ToLower(arch) {
+	case "x86_64", "x86-64", "x64":
+		return "amd64"
+	case "aarch64":
+		return "arm64"
+	default:
+		return arch
+	}
+}

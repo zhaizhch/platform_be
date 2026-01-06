@@ -116,7 +116,7 @@ BEGIN
         '4c4e1aa3-28cf-4a72-9282-0286016e4930',  -- id
         'aipilot-runtime-vllm-cpu-rt25.2-py3.12',  -- name
         '2.1.0-amd64', -- tag
-        'AI推理运行时25.2, 提供Python 3.12环境上的推理框架',  -- description
+        'AI推理运行时25.2, 提供Python 3.12环境上的vLLM推理框架',  -- description
         1,  -- type, stock
         1256277934,  --size, 1.17GiB
         B'0000000000000010',  -- used_for, inference
@@ -156,7 +156,7 @@ BEGIN
         'd99ab207-0723-4c4c-98d2-ea3fbe86155e', -- id
         'aipilot-runtime-vllm-rt25.2-py3.12', -- name
         '2.1.0-amd64', -- tag
-        'AI推理运行时25.2, 提供Python 3.12和CUDA12.4环境上的推理框架', -- description
+        'AI推理运行时25.2, 提供Python 3.12和CUDA12.4环境上的vLLM推理框架', -- description
         1, -- type, stock
         14667313316, -- size, 13.66GiB
         B'0000000000000010', -- used_for, inference
@@ -266,7 +266,7 @@ BEGIN
         'dace89a3-ed40-43f9-96b7-ee07e96119cf',  -- id
         'mr-bi150-4.2.0-x86-ubuntu20.04-py3.10-poc-llm-finetune',  -- name
         'v1.3',  -- tag
-        'AI推理运行时25.1, 提供Python 3.10和天数智芯SDK4.2.0环境上的训练框架',  -- description
+        'AI推理运行时25.2, 提供Python 3.10和天数智芯SDK4.2.0环境上的训练框架',  -- description
         1,  -- type, stock
         11113227878,  -- size, 10.35GiB
         B'0000000000000100',  -- used_for, training
@@ -334,7 +334,7 @@ BEGIN
         'e94a6a91-8575-4098-8dd7-ef8e5acb0fb4',
         'mr-bi150-4.2.0-x86-ubuntu20.04-py3.10-customer-qwen3',
         'v1.0',
-        'AI推理运行时25.1, 提供Python 3.10和天数智芯SDK4.2.0环境上的推理框架',
+        'AI推理运行时25.2, 提供Python 3.10和天数智芯SDK4.2.0环境上的推理框架',
         1,
         13368085709,  -- size, 12.45GiB
         B'0000000000000010',

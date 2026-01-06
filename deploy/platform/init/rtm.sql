@@ -43,8 +43,8 @@ INSERT INTO runtime_definitions (
 ) VALUES
 (
     'rt25.2-py3.10-infer-tianshu',
-    'dl-vllm_rt25.1-py3.10-sdk4.2.0-bi150',
-    'AI推理运行时25.1, 提供Python 3.10和天数智芯SDK4.2.0环境上的推理框架',
+    'dl-vllm_rt25.2-py3.10-sdk4.2.0-bi150',
+    'AI推理运行时25.2, 提供Python 3.10和天数智芯SDK4.2.0环境上的推理框架',
     'dl-inference',
     'UCI',
     false,
@@ -71,14 +71,50 @@ INSERT INTO runtime_definitions (
     }'::jsonb
 ) ON CONFLICT (name) DO NOTHING;
 
--- 推理运行时（CPU）
+-- 推理运行时（华为Ascend）
+-- source: quay.io/ascend/vllm-ascend:v0.11.0
 INSERT INTO runtime_definitions (
     name, display_name, description, runtime_type, author, builtin, deprecated, project_id, tags, definition
 ) VALUES
 (
-    'rt25.2-py3.12-infer',
-    'dl-vllm_rt25.2-py3.12',
-    'AI推理运行时25.2, 提供Python 3.12和CUDA12.4环境上的推理框架',
+    'rt25.2-py3.12-infer-huawei',
+    'dl-vllm_rt25.2-py3.12-ascend',
+    'AI推理运行时25.2, 提供Python 3.12和华为升腾CANN8.1环境上的vLLM推理框架',
+    'dl-inference',
+    'UCI',
+    false,
+    false,
+    NULL,
+    '{
+      "frameworks": ["vllm", "pytorch", "transformer"],
+      "machine_type": ["aarch64"],
+      "gpu_types": ["ascend", "910b", "920b"]
+    }'::jsonb,
+    '{
+      "labels": {},
+      "annotations": {},
+      "image": "hub.bjuci.io/ai-platform/aipilot-runtime-vllm-ascend-rt25.2-py3.12:2.1.0",
+      "envs": {},
+      "launcher": "/opt/uci/ai-platform/launcher/dlserv.sh",
+      "conda_home": "",
+      "conda_envname": "",
+      "resources": {
+        "cpu":  1,
+        "gpu":  1,
+        "memory": 8192
+      }
+    }'::jsonb
+) ON CONFLICT (name) DO NOTHING;
+
+-- 推理运行时（CPU-amd64）
+-- source: public.ecr.aws/q9t5s3a7/vllm-cpu-release-repo:v0.12.0
+INSERT INTO runtime_definitions (
+    name, display_name, description, runtime_type, author, builtin, deprecated, project_id, tags, definition
+) VALUES
+(
+    'rt25.2-py3.12-infer-cpu',
+    'dl-vllm_rt25.2-py3.12-cpu',
+    'AI推理运行时25.2, 提供Python 3.12和amd64架构CPU环境上的vLLM推理框架',
     'dl-inference',
     'UCI',
     true,
@@ -102,6 +138,40 @@ INSERT INTO runtime_definitions (
       }
     }'::jsonb
 ) ON CONFLICT (name) DO NOTHING;
+
+-- 推理运行时（CPU-arm64）
+-- source: public.ecr.aws/q9t5s3a7/vllm-arm64-cpu-release-repo:v0.12.0
+INSERT INTO runtime_definitions (
+    name, display_name, description, runtime_type, author, builtin, deprecated, project_id, tags, definition
+) VALUES
+(
+    'rt25.2-py3.12-infer-cpu-arm64',
+    'dl-vllm_rt25.2-py3.12-cpu-arm64',
+    'AI推理运行时25.2, 提供Python 3.12和arm64架构CPU环境上的vLLM推理框架',
+    'dl-inference',
+    'UCI',
+    true,
+    false,
+    NULL,
+    '{
+      "frameworks": ["vllm", "pytorch", "transformer"],
+      "machine_type": ["aarch64"]
+    }'::jsonb,
+    '{
+      "labels": {},
+      "annotations": {},
+      "image": "hub.bjuci.io/ai-platform/aipilot-runtime-vllm-cpu-rt25.2-py3.12:2.1.0-arm64",
+      "envs": {},
+      "launcher": "/opt/uci/ai-platform/launcher/dlserv.sh",
+      "conda_home": "",
+      "conda_envname": "",
+      "resources": {
+        "cpu":  1,
+        "memory": 4096
+      }
+    }'::jsonb
+) ON CONFLICT (name) DO NOTHING;
+
 
 -- 训练运行时（CUDA）
 INSERT INTO runtime_definitions (
@@ -143,8 +213,8 @@ INSERT INTO runtime_definitions (
 ) VALUES
 (
     'rt25.2-py3.10-tianshu',
-    'dl-training_rt25.1-py3.10-sdk4.2.0-bi150',
-    'AI推理运行时25.1, 提供Python 3.10和天数智芯SDK4.2.0环境上的训练框架',
+    'dl-training_rt25.2-py3.10-sdk4.2.0-bi150',
+    'AI推理运行时25.2, 提供Python 3.10和天数智芯SDK4.2.0环境上的训练框架',
     'dl-training',
     'UCI',
     false,
