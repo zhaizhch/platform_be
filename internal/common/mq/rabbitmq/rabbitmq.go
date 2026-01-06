@@ -3,7 +3,6 @@ package rabbitmq
 
 import (
 	"fmt"
-	"sync"
 	"time"
 
 	internalConfig "gitlab.bjuci.io/platform-be/internal/common/config"
@@ -14,26 +13,12 @@ import (
 	"go.uber.org/zap"
 )
 
-// RabbitMQ 实现了PlatformMQ接口
-type RabbitMQ struct {
-	conn       *amqp.Connection
-	channel    *amqp.Channel
-	uri        string
-	isClosed   bool
-	mu         sync.Mutex // 添加互斥锁保证并发安全
-	maxRetries int
-	// 存储消费者标签和对应的消息通道，用于取消订阅
-	consumers map[string]chan struct{}
-	// Topic Exchange名称
-	exchangeName string
-}
-
 // InitRabbitMQ 中添加心跳和超时配置
 func InitRabbitMQ(config *internalConfig.RabbitMQ) (*RabbitMQ, error) {
 	conn, err := amqp.DialConfig(config.Uri, amqp.Config{
-		Heartbeat: 10 * time.Second, // 心跳间隔
+		Heartbeat: retryInterval * time.Second, // 心跳间隔
 		Locale:    "en_US",
-		Dial:      amqp.DefaultDial(30 * time.Second), // 连接超时
+		Dial:      amqp.DefaultDial(heartbeatInterval * time.Second), // 连接超时
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to connect to RabbitMQ: %w", err)
@@ -49,24 +34,25 @@ func InitRabbitMQ(config *internalConfig.RabbitMQ) (*RabbitMQ, error) {
 	}
 
 	rmq := &RabbitMQ{
-		conn:         conn,
-		channel:      channel,
-		uri:          config.Uri,
-		isClosed:     false,
-		maxRetries:   config.RetryTimes,
-		consumers:    make(map[string]chan struct{}),
-		exchangeName: mq.DefaultTopicExchangeName,
+		conn:          conn,
+		channel:       channel,
+		uri:           config.Uri,
+		isClosed:      false,
+		maxRetries:    config.RetryTimes,
+		consumers:     make(map[string]chan struct{}),
+		consumerInfos: make(map[string]*consumerInfo),
+		exchangeName:  mq.DefaultTopicExchangeName,
 	}
 
 	// 声明Topic Exchange
 	err = rmq.channel.ExchangeDeclare(
-		rmq.exchangeName, // name
-		"topic",          // type
-		true,             // durable
-		false,            // auto-deleted
-		false,            // internal
-		false,            // no-wait
-		nil,              // arguments
+		rmq.exchangeName,   // name
+		amqp.ExchangeTopic, // type
+		true,               // durable
+		false,              // auto-deleted
+		false,              // internal
+		false,              // no-wait
+		nil,                // arguments
 	)
 	if err != nil {
 		closeErr := conn.Close()
@@ -77,63 +63,108 @@ func InitRabbitMQ(config *internalConfig.RabbitMQ) (*RabbitMQ, error) {
 	}
 
 	// 监听连接关闭事件
-	go monitorConnection(conn, rmq)
+	go monitorConnection(rmq)
 	return rmq, nil
 }
 
 // monitorConnection 监听连接关闭事件并尝试重连
-func monitorConnection(conn *amqp.Connection, rmq *RabbitMQ) {
-	closeChan := make(chan *amqp.Error)
-	conn.NotifyClose(closeChan)
+func monitorConnection(rmq *RabbitMQ) {
+	healthCheckTicker := time.NewTicker(time.Minute)
+	defer healthCheckTicker.Stop()
 
 	for {
-		select {
-		case err := <-closeChan:
-			zap.S().Infof("RabbitMQ connection closed: %v", err)
-			// 简单重连机制
-			if err := rmq.Reconnect(); err != nil {
-				zap.S().Errorf("Failed to reconnect to RabbitMQ: %v", err)
+		// 直接检查连接状态，不依赖 NotifyClose
+		rmq.mu.Lock()
+		conn := rmq.conn
+		rmq.mu.Unlock()
+
+		if conn == nil || conn.IsClosed() {
+			zap.S().Warn("RabbitMQ connection is not available")
+			if err := rmq.reconnectWithConsumerRecovery(); err != nil {
+				zap.S().Errorf("Failed to reconnect: %v", err)
 			}
-			return
-		case <-time.After(time.Minute):
-			// 定期检查连接状态
+			time.Sleep(retryInterval * time.Second)
+			continue
+		}
+
+		select {
+		case <-healthCheckTicker.C:
 			if err := rmq.checkConnectionHealth(); err != nil {
-				zap.S().Warnf("RabbitMQ connection health check failed: %v", err)
-				if err := rmq.Reconnect(); err != nil {
-					zap.S().Errorf("Failed to reconnect to RabbitMQ: %v", err)
+				zap.S().Warnf("Health check failed: %v", err)
+				if err := rmq.reconnectWithConsumerRecovery(); err != nil {
+					zap.S().Errorf("Failed to reconnect: %v", err)
 				}
-				return
+			}
+		case <-time.After(retryInterval * time.Second):
+			// 简单的保活检查
+			if conn.IsClosed() {
+				zap.S().Warn("Connection closed detected by IsClosed()")
+				// 触发重连
 			}
 		}
 	}
 }
 
-// checkConnectionHealth 检查连接和channel的健康状态
-func (r *RabbitMQ) checkConnectionHealth() error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	if r.isClosed {
-		return fmt.Errorf("connection is marked as closed")
+// reconnectWithConsumerRecovery 重连并恢复消费者
+func (r *RabbitMQ) reconnectWithConsumerRecovery() error {
+	// 保存当前消费者信息
+	currentConsumerInfos := make(map[string]*consumerInfo)
+	for tag, info := range r.consumerInfos {
+		currentConsumerInfos[tag] = info
 	}
 
-	if r.conn == nil {
-		return fmt.Errorf("connection is nil")
+	// 重连MQ
+	err := r.Reconnect()
+	if err != nil {
+		zap.S().Errorf("Failed to reconnect to RabbitMQ: %v", err)
+		return fmt.Errorf("failed to reconnect to RabbitMQ: %w", err)
 	}
 
-	if r.channel == nil {
-		return fmt.Errorf("channel is nil")
+	// 恢复消费者
+	if err := r.recoverConsumers(currentConsumerInfos); err != nil {
+		zap.S().Errorf("Failed to recover consumers after reconnect: %v", err)
+		// 这里不应该返回错误，因为连接本身是成功的，只是消费者恢复失败
+	} else {
+		zap.S().Info("Successfully recovered consumers after reconnect")
 	}
 
-	// 检查连接是否已关闭
-	if r.conn.IsClosed() {
-		return fmt.Errorf("connection is closed")
+	// 重启监控
+	go monitorConnection(r)
+
+	return nil
+}
+
+// recoverConsumers 恢复消费者
+func (r *RabbitMQ) recoverConsumers(consumerInfos map[string]*consumerInfo) error {
+	var hasError bool
+	for queueName, info := range consumerInfos {
+		var err error
+		if info.routingKey != "" {
+			// 这是一个topic消费者
+			err = r.consumeTopicWithOptions(info.queueName, info.routingKey, info.handler, info.options)
+		} else {
+			// 这是一个普通队列消费者
+			err = r.consumeWithOptions(info.queueName, info.handler, info.options)
+		}
+
+		if err != nil {
+			zap.S().Errorf("Failed to recover consumer for queue %s: %v", queueName, err)
+			hasError = true
+			// 继续尝试恢复其他消费者
+		} else {
+			zap.S().Infof("Successfully recovered consumer for queue %s", queueName)
+		}
+	}
+
+	// 如果有任何恢复失败的情况，返回一个通用错误
+	if hasError {
+		return fmt.Errorf("some consumers failed to recover")
 	}
 
 	return nil
 }
 
-// Reconnect 简单重连机制
+// Reconnect 重连
 func (r *RabbitMQ) Reconnect() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -147,9 +178,9 @@ func (r *RabbitMQ) Reconnect() error {
 
 	// 重新连接
 	conn, err := amqp.DialConfig(r.uri, amqp.Config{
-		Heartbeat: 10 * time.Second,
+		Heartbeat: retryInterval * time.Second,
 		Locale:    "en_US",
-		Dial:      amqp.DefaultDial(30 * time.Second),
+		Dial:      amqp.DefaultDial(heartbeatInterval * time.Second),
 	})
 	if err != nil {
 		zap.S().Errorf("Failed to reconnect to RabbitMQ: %v", err)
@@ -168,13 +199,13 @@ func (r *RabbitMQ) Reconnect() error {
 
 	// 重新声明Topic Exchange
 	err = channel.ExchangeDeclare(
-		r.exchangeName, // name
-		"topic",        // type
-		true,           // durable
-		false,          // auto-deleted
-		false,          // internal
-		false,          // no-wait
-		nil,            // arguments
+		r.exchangeName,     // name
+		amqp.ExchangeTopic, // type
+		true,               // durable
+		false,              // auto-deleted
+		false,              // internal
+		false,              // no-wait
+		nil,                // arguments
 	)
 	if err != nil {
 		zap.S().Errorf("Failed to declare topic exchange after reconnect: %v", err)
@@ -190,7 +221,7 @@ func (r *RabbitMQ) Reconnect() error {
 	r.isClosed = false
 
 	// 重启监控
-	go monitorConnection(conn, r)
+	go monitorConnection(r)
 
 	zap.S().Infof("Successfully reconnected to RabbitMQ")
 	return nil
@@ -218,6 +249,8 @@ func (r *RabbitMQ) Close() error {
 	}
 	// 清空消费者列表
 	r.consumers = make(map[string]chan struct{})
+	// 清空消费者信息
+	r.consumerInfos = make(map[string]*consumerInfo)
 
 	// 关闭channel
 	if r.channel != nil {
@@ -381,7 +414,7 @@ func (r *RabbitMQ) consumeTopicWithOptions(
 	}
 
 	// 3. 开始消费消息
-	return r.consumeWithOptions(queueName, handler, options)
+	return r.consumeWithOptionsInternal(queueName, routingKey, handler, options)
 }
 
 // BindQueue 将队列绑定到exchange
@@ -477,6 +510,16 @@ func (r *RabbitMQ) consumeWithOptions(
 	handler mq.MessageHandler,
 	options *mq.ConsumptionOptions,
 ) error {
+	return r.consumeWithOptionsInternal(queueName, "", handler, options)
+}
+
+// consumeWithOptionsInternal 使用自定义选项从 RabbitMQ 消费消息（内部方法，支持routingKey）
+func (r *RabbitMQ) consumeWithOptionsInternal(
+	queueName string,
+	routingKey string, // 用于区分topic consumer和普通consumer
+	handler mq.MessageHandler,
+	options *mq.ConsumptionOptions,
+) error {
 	if r.IsClosed() {
 		return fmt.Errorf("consume failed: mq is closed")
 	}
@@ -563,6 +606,13 @@ skipQosSetup:
 	stopChan := make(chan struct{})
 	r.mu.Lock()
 	r.consumers[consumerTag] = stopChan
+	// 保存消费者信息，用于重连后恢复
+	r.consumerInfos[consumerTag] = &consumerInfo{
+		queueName:  queueName,
+		routingKey: routingKey,
+		handler:    handler,
+		options:    options,
+	}
 	r.mu.Unlock()
 
 	// 根据消费模式选择处理方式
@@ -769,6 +819,11 @@ func (r *RabbitMQ) Cancel(consumerTag string) error {
 	if exists {
 		delete(r.consumers, consumerTag)
 		close(stopChan)
+	}
+
+	// 同时删除消费者信息
+	if _, infoExists := r.consumerInfos[consumerTag]; infoExists {
+		delete(r.consumerInfos, consumerTag)
 	}
 	r.mu.Unlock()
 
