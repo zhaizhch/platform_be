@@ -5,15 +5,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	api2 "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/check"
+	"gitlab.bjuci.io/platform-be/internal/common/env"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/auth"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/job"
+	jobclient "gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/job"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/workerclient"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/repo"
 	projectAPI "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/internalapi"
@@ -100,7 +103,7 @@ func (pm *preprocessJobManager) CreatePreprocessJobWithVersion(
 	}
 
 	// 6. 调用JobManager创建预处理作业
-	resp, err := job.CreatePreprocessJob(ctx, header, &jobParams.JobCtxForClient, jobItem, pm.jobClient)
+	resp, err := jobclient.CreatePreprocessJob(ctx, header, &jobParams.JobCtxForClient, jobItem, pm.jobClient)
 	if err != nil {
 		logger.Errorf("Failed to create preprocess job via JobManager: %v", err)
 		// Update status to failed instead of deleting
@@ -127,10 +130,181 @@ func (pm *preprocessJobManager) CreatePreprocessJobWithVersion(
 	return result, nil
 }
 
+// ResumeInitJob 恢复处于Init状态的任务
+//
+//nolint:funlen // 函数包含复杂的创建预处理任务流程，但逻辑清晰
+func (pm *preprocessJobManager) ResumeInitJob(ctx context.Context, jobID types.UUID) error {
+	logger := trace.GetLogger(ctx)
+
+	// 1. 获取任务详情
+	jobEntity, err := pm.preprocessRepo.GetByID(ctx, pm.db, jobID)
+	if err != nil {
+		return err
+	}
+
+	// 如果不是Init状态，直接返回
+	if jobEntity.Status != types.Init {
+		return nil
+	}
+
+	logger.Infof("Resuming init job %s", jobID)
+
+	// 2. 获取相关数据集和版本信息
+	// 获取原始数据集
+	originalDataset, err := pm.datasetRepo.GetByID(ctx, pm.db, jobEntity.DatasetID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			logger.Errorf("Original dataset %s not found for preprocess job %s", jobEntity.DatasetID, jobEntity.ID)
+			if updateErr := pm.handleFailedCreation(ctx, jobEntity.ID, jobEntity.TargetVersionID); updateErr != nil {
+				logger.Errorf("Failed to update status for failed creation (resume): %v", updateErr)
+			}
+		}
+		return err
+	}
+	datasetDetail := &DatasetDetailResult{Dataset: originalDataset}
+
+	// 获取原始版本
+	originalVersion, err := pm.versionRepo.GetByID(ctx, pm.db, jobEntity.VersionID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			logger.Errorf("Original version %s not found for preprocess job %s", jobEntity.VersionID, jobEntity.ID)
+			if updateErr := pm.handleFailedCreation(ctx, jobEntity.ID, jobEntity.TargetVersionID); updateErr != nil {
+				logger.Errorf("Failed to update status for failed creation (resume): %v", updateErr)
+			}
+		}
+		return err
+	}
+
+	// 获取目标版本
+	targetVersion, err := pm.versionRepo.GetByID(ctx, pm.db, jobEntity.TargetVersionID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			logger.Errorf("Target version %s not found for preprocess job %s", jobEntity.TargetVersionID, jobEntity.ID)
+			if updateErr := pm.handleFailedCreation(ctx, jobEntity.ID, jobEntity.TargetVersionID); updateErr != nil {
+				logger.Errorf("Failed to update status for failed creation (resume): %v", updateErr)
+			}
+		}
+		return err
+	}
+
+	// 3. 构造Header (用于CreateDataDirectories)
+	header := &pbcommon.Header{
+		Token: env.GetServiceTokenWithPrefix(),
+		Context: &pbcommon.Context{
+			OrganizationId: jobEntity.OrganizationID.String(),
+			ProjectId:      jobEntity.ProjectID.String(),
+		},
+	}
+
+	// 4. 确保目录存在并获取路径
+	// 状态是init的版本目录已经创建成功了，直接从数据库把对应的路径取出来构建createDirResp，而不是重新创建一遍路径
+	createDirResp := &workerclient.CreateDirectoryResult{
+		StoragePath:  targetVersion.SaveasStoragePath, // 预处理任务的输出路径存储在SaveasStoragePath中
+		SoftLinkPath: targetVersion.StoragePath,       // 软链路径存储在StoragePath中
+	}
+	if createDirResp.StoragePath == "" {
+		// 如果为空，尝试从VersionSource获取
+		versionSource, err := pm.versionSourceRepo.GetByID(ctx, pm.db, targetVersion.SourceID)
+		if err != nil {
+			return err
+		}
+		createDirResp.StoragePath = versionSource.FileStoragePath
+	}
+
+	// 5. 解析计算配额
+	var computingQuota pbcommon.ComputingQuotaItem
+	if err := json.Unmarshal(jobEntity.ComputingQuotaItem, &computingQuota); err != nil {
+		return fmt.Errorf("failed to unmarshal computing quota: %w", err)
+	}
+
+	// 6. 构造K8s Job Context
+	k8sJobCtx := &PreprocessK8sJobCreationContext{
+		Ctx:               ctx,
+		OrgID:             jobEntity.OrganizationID,
+		ProjID:            jobEntity.ProjectID,
+		UserID:            jobEntity.CreatorID,
+		OriginalDatasetID: jobEntity.DatasetID,
+		OriginalVersionID: jobEntity.VersionID,
+		ComputingQuota:    &computingQuota,
+		QueueID:           jobEntity.QueueID,
+		OriginalDataset:   datasetDetail,
+		OriginalVersion:   originalVersion,
+		PreprocessJobID:   jobEntity.ID,
+		SourceID:          targetVersion.SourceID,
+		InputPath:         originalVersion.StoragePath,
+		OutputPath:        createDirResp.StoragePath,
+		SoftLinkPath:      createDirResp.SoftLinkPath,
+	}
+
+	// 8. 构造JobManager Client Context
+	jobCtxForClient := jobclient.PreprocessJobContext{
+		OrgID:             jobEntity.OrganizationID,
+		ProjID:            jobEntity.ProjectID,
+		UserID:            jobEntity.CreatorID,
+		OriginalDatasetID: jobEntity.DatasetID,
+		OriginalVersionID: jobEntity.VersionID,
+		ComputingQuota:    &computingQuota,
+		QueueID:           jobEntity.QueueID,
+		PreprocessJobID:   jobEntity.ID,
+		SizeBytes:         jobEntity.InputSizeBytes,
+		NewVersionID:      jobEntity.TargetVersionID,
+		JobName:           jobEntity.Name,
+	}
+
+	// 9. 提交任务
+	return pm.submitResumeJob(ctx, jobEntity, k8sJobCtx, &jobCtxForClient, header)
+}
+
+// submitResumeJob submits the resumed job to JobManager and updates status
+func (pm *preprocessJobManager) submitResumeJob(
+	ctx context.Context,
+	jobEntity *api.PreprocessJob,
+	k8sJobCtx *PreprocessK8sJobCreationContext,
+	jobCtxForClient *jobclient.PreprocessJobContext,
+	header *pbcommon.Header,
+) error {
+	logger := trace.GetLogger(ctx)
+
+	// 7. 构建K8s Job
+	jobItem, err := BuildPreprocessK8sJob(ctx, k8sJobCtx)
+	if err != nil {
+		logger.Errorf("Failed to build K8s job for resuming preprocess job %s: %v", jobEntity.ID, err)
+		return NewErrInternal(fmt.Errorf("failed to build K8s job: %w", err))
+	}
+
+	// 9. 调用JobManager创建任务
+	resp, err := jobclient.CreatePreprocessJob(ctx, header, jobCtxForClient, jobItem, pm.jobClient)
+	if err != nil {
+		// 如果是DuplicateJobID错误，说明Job已存在，直接忽略
+		if strings.Contains(err.Error(), "DuplicateJobID") {
+			logger.Infof(
+				"Preprocess job %s already exists in JobManager (duplicate job ID), treating as success",
+				jobEntity.ID,
+			)
+			return nil
+		}
+		logger.Errorf("Failed to create preprocess job via JobManager (resume): %v", err)
+		// 如果失败，尝试更新状态为Failed
+		if updateErr := pm.handleFailedCreation(ctx, jobEntity.ID, jobEntity.TargetVersionID); updateErr != nil {
+			logger.Errorf("Failed to update status for failed creation (resume): %v", updateErr)
+		}
+		return err
+	}
+
+	// 10. 更新状态为Pending
+	if err := pm.updateJobStatusToPending(ctx, jobEntity.ID); err != nil {
+		logger.Errorf("Failed to update preprocess job status to pending (resume): %v", err)
+		return err
+	}
+
+	logger.Infof("Successfully resumed preprocess job %s, JobManager job ID: %s", jobEntity.ID, resp.GetId())
+	return nil
+}
+
 // K8sJobParams contains all parameters needed for K8s job creation
 type K8sJobParams struct {
 	K8sJobCtx       *PreprocessK8sJobCreationContext
-	JobCtxForClient job.PreprocessJobContext
+	JobCtxForClient jobclient.PreprocessJobContext
 	CreationContext *PreprocessJobCreationContext
 	PreprocessJobID types.UUID
 	NewVersionID    types.UUID
@@ -188,7 +362,7 @@ func (pm *preprocessJobManager) prepareK8sJobParams(
 	}
 
 	// Build the job context for client
-	jobCtxForClient := job.PreprocessJobContext{
+	jobCtxForClient := jobclient.PreprocessJobContext{
 		OrgID:             req.OrgID,
 		ProjID:            req.ProjID,
 		UserID:            req.UserID,
@@ -452,6 +626,23 @@ func (pm *preprocessJobManager) updateJobStatusToPending(
 	logger := trace.GetLogger(ctx)
 
 	return pm.db.Transaction(func(tx *gorm.DB) error {
+		// 1. Lock the job record
+		jobEntity, err := pm.preprocessRepo.GetByIDForUpdate(ctx, tx, preprocessJobID)
+		if err != nil {
+			logger.Errorf("Failed to lock preprocess job %s: %v", preprocessJobID, err)
+			return NewErrInternal(err)
+		}
+
+		// 2. Check if status is valid for update (must be < Pending, typically Init)
+		if jobEntity.Status >= types.Pending {
+			logger.Infof(
+				"Preprocess job %s status is already %v, skipping update to Pending",
+				preprocessJobID,
+				jobEntity.Status,
+			)
+			return nil
+		}
+
 		// 更新预处理任务状态为Pending
 		_, updateErr := pm.preprocessRepo.BatchUpdateStatus(ctx, tx, []types.UUID{preprocessJobID}, types.Pending)
 		if updateErr != nil {
@@ -499,14 +690,202 @@ func (pm *preprocessJobManager) GetPreprocessJobLite(
 // UpdatePreprocessJob 更新预处理任务
 func (pm *preprocessJobManager) UpdatePreprocessJob(
 	ctx context.Context,
-	job *api.PreprocessJob,
+	jobEntity *api.PreprocessJob,
 ) error {
-	// 更新预处理任务
-	if err := pm.preprocessRepo.Update(ctx, pm.db, job); err != nil {
-		return NewErrInternal(err)
+	// 使用事务进行更新
+	return pm.db.Transaction(func(tx *gorm.DB) error {
+		// 1. 锁定记录
+		currentJob, err := pm.preprocessRepo.GetByIDForUpdate(ctx, tx, jobEntity.ID)
+		if err != nil {
+			return NewErrInternal(fmt.Errorf("failed to lock preprocess job: %w", err))
+		}
+
+		// 2. 检查状态是否允许更新 (只允许状态向后流转，即新状态值必须大于旧状态值)
+		// 注意：这里假设types.State枚举值的大小顺序代表了状态流转的顺序
+		// 如果状态相同，也允许更新其他字段
+		if currentJob.Status > jobEntity.Status {
+			// 状态回退，不允许更新
+			return NewErrValidation("status", fmt.Sprintf(
+				"cannot rollback status from %s to %s",
+				types.StatusToString(currentJob.Status),
+				types.StatusToString(jobEntity.Status),
+			))
+		}
+
+		// 3. 更新预处理任务
+		if err := pm.preprocessRepo.Update(ctx, tx, jobEntity); err != nil {
+			return NewErrInternal(err)
+		}
+
+		return nil
+	})
+}
+
+// UpdateJobStatus 更新预处理任务状态
+func (pm *preprocessJobManager) UpdateJobStatus(
+	ctx context.Context,
+	jobID types.UUID,
+	status types.State,
+) error {
+	err := pm.db.Transaction(func(tx *gorm.DB) error {
+		return pm.updateJobStatusInTx(ctx, tx, jobID, status)
+	})
+	if err != nil {
+		return err
+	}
+
+	// If job succeeded, continue with the heavy lifting (size, quota, completion)
+	// This is done outside the transaction to avoid holding the lock for too long
+	if status == types.Succeed {
+		pm.HandleJobSuccess(ctx, jobID)
 	}
 
 	return nil
+}
+
+func (pm *preprocessJobManager) updateJobStatusInTx(
+	ctx context.Context,
+	tx *gorm.DB,
+	jobID types.UUID,
+	status types.State,
+) error {
+	logger := trace.GetLogger(ctx)
+	// 1. 锁定记录
+	jobEntity, err := pm.preprocessRepo.GetByIDForUpdate(ctx, tx, jobID)
+	if err != nil {
+		return NewErrInternal(fmt.Errorf("failed to lock preprocess job: %w", err))
+	}
+
+	// 2. 检查状态是否允许更新
+	if check.IsFinalState(int32(jobEntity.Status)) {
+		logger.Infof(
+			"Preprocess job %s is already in final state %d, skipping update",
+			jobID.String(),
+			jobEntity.Status,
+		)
+		return nil
+	}
+
+	if status <= jobEntity.Status {
+		logger.Infof("Message status %d is not greater than current status %d for preprocess job %s, skipping update",
+			status, jobEntity.Status, jobID.String())
+		return nil
+	}
+
+	// 3. 更新预处理任务状态
+	jobEntity.Status = status
+	jobEntity.JobStatus = status
+
+	// Update timestamps
+	current := time.Now()
+	if jobEntity.Status == types.Running {
+		jobEntity.StartedAt = &current
+	} else if check.IsFinalState(int32(jobEntity.Status)) {
+		jobEntity.CompletedAt = &current
+	}
+
+	if err := pm.preprocessRepo.Update(ctx, tx, jobEntity); err != nil {
+		return NewErrInternal(err)
+	}
+
+	// 4. Handle preprocessing job status update for the associated version
+	if check.IsFinalState(int32(jobEntity.Status)) {
+		if err := pm.handleVersionStatusUpdate(ctx, tx, jobEntity); err != nil {
+			return err
+		}
+	}
+
+	logger.Infof("Successfully updated preprocess job %s status from %d to %d",
+		jobID.String(), jobEntity.Status, status)
+
+	return nil
+}
+
+func (pm *preprocessJobManager) handleVersionStatusUpdate(
+	ctx context.Context,
+	tx *gorm.DB,
+	jobEntity *api.PreprocessJob,
+) error {
+	logger := trace.GetLogger(ctx)
+
+	// Inject trace info into context for permission checks
+	ctx = trace.SetTraceInfo(ctx, jobEntity.ID.String(), jobEntity.CreatorID)
+
+	version, err := pm.versionRepo.GetByIDWithLock(ctx, tx, jobEntity.TargetVersionID)
+	if err != nil {
+		logger.Errorf("Failed to get version %s for preprocess job %s: %v",
+			jobEntity.TargetVersionID.String(), jobEntity.ID.String(), err)
+		return err
+	}
+
+	// Handle version status update based on job status
+	// Only process if version is in Empty state
+	if version.Status != types.DatasetVersionStateEmpty {
+		logger.Debugf("Version %s is not in Empty state, current status: %s, skipping preprocess status update",
+			version.ID.String(), version.Status)
+		return nil
+	}
+
+	// Handle failed or canceled job states
+	if jobEntity.Status == types.Failed || jobEntity.Status == types.Cancelled {
+		logger.Infof("Preprocess job %s failed or canceled, updating version %s status to PREPROCESS_FAILED",
+			version.ID.String(), version.ID.String())
+		version.Status = types.DatasetVersionStatePreprocessFailed
+		if err := pm.versionRepo.Update(ctx, tx, version); err != nil {
+			logger.Errorf("Failed to update version status to preprocess failed: %v", err)
+			return NewErrInternal(fmt.Errorf("failed to update version status to preprocess failed: %w", err))
+		}
+		return nil
+	}
+
+	// Handle successful job state
+	if jobEntity.Status == types.Succeed {
+		logger.Infof("Preprocess job %s succeeded, updating version %s status to PREPROCESS_COMPLETE",
+			version.ID.String(), version.ID.String())
+		version.Status = types.DatasetVersionStatePreprocessComplete
+		if err := pm.versionRepo.Update(ctx, tx, version); err != nil {
+			logger.Errorf("Failed to update version status to preprocess complete: %v", err)
+			return NewErrInternal(fmt.Errorf("failed to update version status to preprocess complete: %w", err))
+		}
+		return nil
+	}
+
+	return nil
+}
+
+func (pm *preprocessJobManager) HandleJobSuccess(ctx context.Context, jobID types.UUID) {
+	logger := trace.GetLogger(ctx)
+	// Get the job again to get the version ID
+	jobEntity, err := pm.preprocessRepo.GetByID(ctx, pm.db, jobID)
+	if err != nil {
+		logger.Errorf("Failed to get preprocess job %s for continuation: %v", jobID.String(), err)
+		return
+	}
+
+	header := &pbcommon.Header{
+		User: &pbcommon.User{
+			Id: jobEntity.CreatorID,
+		},
+		Context: &pbcommon.Context{
+			ProjectId: jobEntity.ProjectID.String(),
+		},
+	}
+
+	// Create a new context with trace info for the async task
+	traceInfo, _ := trace.GetTraceInfo(ctx)
+	asyncCtx := trace.SetTraceInfo(context.Background(), traceInfo.ID, traceInfo.User)
+
+	version, err := pm.versionRepo.GetByID(asyncCtx, pm.db, jobEntity.TargetVersionID)
+	if err != nil {
+		logger.Errorf("Failed to get version %s for continuation: %v", jobEntity.TargetVersionID.String(), err)
+		return
+	}
+
+	if err := pm.versionManager.ContinuePreprocessJobSuccess(asyncCtx, header, version); err != nil {
+		logger.Errorf("Failed to continue preprocess job success handling: %v", err)
+		// Even if this fails, we don't return error because the job status is already updated
+		// The retry mechanism or manual intervention might be needed
+	}
 }
 
 // GetPreprocessJob 获取预处理任务详情

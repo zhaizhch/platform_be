@@ -4,9 +4,23 @@ package business
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"gitlab.bjuci.io/platform-be/internal/api"
 )
+
+// IsConnectionError checks if the error is a connection error
+func IsConnectionError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "connection refused") ||
+		strings.Contains(msg, "connection reset") ||
+		strings.Contains(msg, "broken pipe") ||
+		strings.Contains(msg, "dial tcp") ||
+		strings.Contains(msg, "EOF")
+}
 
 var (
 	// ErrDatasetInUse 表示数据集正在被使用

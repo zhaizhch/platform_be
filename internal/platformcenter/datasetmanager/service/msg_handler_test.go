@@ -34,6 +34,11 @@ func (m *MockPreprocessJobManager) UpdatePreprocessJob(ctx context.Context, job 
 	return args.Error(0)
 }
 
+func (m *MockPreprocessJobManager) UpdateJobStatus(ctx context.Context, jobID types.UUID, status types.State) error {
+	args := m.Called(ctx, jobID, status)
+	return args.Error(0)
+}
+
 // MockDatasetVersionManager mocks business.DatasetVersionManager
 type MockDatasetVersionManager struct {
 	mock.Mock
@@ -48,11 +53,6 @@ func (m *MockDatasetVersionManager) GetVersion(ctx context.Context, header *pbco
 	return args.Get(0).(*api.DatasetVersion), args.Error(1)
 }
 
-func (m *MockDatasetVersionManager) HandlePreprocessJobStatusUpdate(ctx context.Context, header *pbcommon.Header, version *api.DatasetVersion, jobStatus types.State) error {
-	args := m.Called(ctx, header, version, jobStatus)
-	return args.Error(0)
-}
-
 func jobStatePtr(s types.State) *pbcommon.JobState {
 	v := pbcommon.JobState(s)
 	return &v
@@ -61,10 +61,6 @@ func jobStatePtr(s types.State) *pbcommon.JobState {
 func TestHandlePreprocessJobMessage(t *testing.T) {
 	ctx := context.Background()
 	jobID := types.NewUUID()
-	datasetID := types.NewUUID()
-	versionID := types.NewUUID()
-	projectID := types.NewUUID()
-	creatorID := int64(123)
 
 	tests := []struct {
 		name          string
@@ -101,7 +97,7 @@ func TestHandlePreprocessJobMessage(t *testing.T) {
 				return b
 			}(),
 			setupMocks: func(mp *MockPreprocessJobManager, _ *MockDatasetVersionManager) {
-				mp.On("GetPreprocessJobLite", mock.Anything, jobID).Return(nil, errors.New("db error"))
+				mp.On("UpdateJobStatus", mock.Anything, jobID, types.Running).Return(errors.New("db error"))
 			},
 			expectedError: true,
 		},
@@ -116,11 +112,7 @@ func TestHandlePreprocessJobMessage(t *testing.T) {
 				return b
 			}(),
 			setupMocks: func(mp *MockPreprocessJobManager, _ *MockDatasetVersionManager) {
-				job := &api.PreprocessJob{
-					BaseModel: types.BaseModel{ID: jobID},
-					Status:    types.Succeed,
-				}
-				mp.On("GetPreprocessJobLite", mock.Anything, jobID).Return(job, nil)
+				mp.On("UpdateJobStatus", mock.Anything, jobID, types.Running).Return(nil)
 			},
 			expectedError: false,
 		},
@@ -135,11 +127,7 @@ func TestHandlePreprocessJobMessage(t *testing.T) {
 				return b
 			}(),
 			setupMocks: func(mp *MockPreprocessJobManager, _ *MockDatasetVersionManager) {
-				job := &api.PreprocessJob{
-					BaseModel: types.BaseModel{ID: jobID},
-					Status:    types.Running,
-				}
-				mp.On("GetPreprocessJobLite", mock.Anything, jobID).Return(job, nil)
+				mp.On("UpdateJobStatus", mock.Anything, jobID, types.Pending).Return(nil)
 			},
 			expectedError: false,
 		},
@@ -154,14 +142,7 @@ func TestHandlePreprocessJobMessage(t *testing.T) {
 				return b
 			}(),
 			setupMocks: func(mp *MockPreprocessJobManager, _ *MockDatasetVersionManager) {
-				job := &api.PreprocessJob{
-					BaseModel: types.BaseModel{ID: jobID},
-					Status:    types.Pending,
-				}
-				mp.On("GetPreprocessJobLite", mock.Anything, jobID).Return(job, nil)
-				mp.On("UpdatePreprocessJob", mock.Anything, mock.MatchedBy(func(j *api.PreprocessJob) bool {
-					return j.Status == types.Running && j.StartedAt != nil
-				})).Return(nil)
+				mp.On("UpdateJobStatus", mock.Anything, jobID, types.Running).Return(nil)
 			},
 			expectedError: false,
 		},
@@ -175,25 +156,8 @@ func TestHandlePreprocessJobMessage(t *testing.T) {
 				b, _ := proto.Marshal(event)
 				return b
 			}(),
-			setupMocks: func(mp *MockPreprocessJobManager, mv *MockDatasetVersionManager) {
-				job := &api.PreprocessJob{
-					BaseModel:       types.BaseModel{ID: jobID},
-					Status:          types.Running,
-					DatasetID:       datasetID,
-					TargetVersionID: versionID,
-					ProjectID:       projectID,
-					CreatorID:       creatorID,
-				}
-				mp.On("GetPreprocessJobLite", mock.Anything, jobID).Return(job, nil)
-				mp.On("UpdatePreprocessJob", mock.Anything, mock.MatchedBy(func(j *api.PreprocessJob) bool {
-					return j.Status == types.Succeed && j.CompletedAt != nil
-				})).Return(nil)
-
-				version := &api.DatasetVersion{
-					BaseModel: types.BaseModel{ID: versionID},
-				}
-				mv.On("GetVersion", mock.Anything, mock.Anything, datasetID, versionID).Return(version, nil)
-				mv.On("HandlePreprocessJobStatusUpdate", mock.Anything, mock.Anything, version, types.Succeed).Return(nil)
+			setupMocks: func(mp *MockPreprocessJobManager, _ *MockDatasetVersionManager) {
+				mp.On("UpdateJobStatus", mock.Anything, jobID, types.Succeed).Return(nil)
 			},
 			expectedError: false,
 		},
@@ -207,21 +171,8 @@ func TestHandlePreprocessJobMessage(t *testing.T) {
 				b, _ := proto.Marshal(event)
 				return b
 			}(),
-			setupMocks: func(mp *MockPreprocessJobManager, mv *MockDatasetVersionManager) {
-				job := &api.PreprocessJob{
-					BaseModel:       types.BaseModel{ID: jobID},
-					Status:          types.Running,
-					DatasetID:       datasetID,
-					TargetVersionID: versionID,
-					ProjectID:       projectID,
-					CreatorID:       creatorID,
-				}
-				mp.On("GetPreprocessJobLite", mock.Anything, jobID).Return(job, nil)
-				mp.On("UpdatePreprocessJob", mock.Anything, mock.MatchedBy(func(j *api.PreprocessJob) bool {
-					return j.Status == types.Succeed
-				})).Return(nil)
-
-				mv.On("GetVersion", mock.Anything, mock.Anything, datasetID, versionID).Return(nil, errors.New("not found"))
+			setupMocks: func(mp *MockPreprocessJobManager, _ *MockDatasetVersionManager) {
+				mp.On("UpdateJobStatus", mock.Anything, jobID, types.Succeed).Return(nil)
 			},
 			expectedError: false,
 		},
@@ -235,27 +186,10 @@ func TestHandlePreprocessJobMessage(t *testing.T) {
 				b, _ := proto.Marshal(event)
 				return b
 			}(),
-			setupMocks: func(mp *MockPreprocessJobManager, mv *MockDatasetVersionManager) {
-				job := &api.PreprocessJob{
-					BaseModel:       types.BaseModel{ID: jobID},
-					Status:          types.Running,
-					DatasetID:       datasetID,
-					TargetVersionID: versionID,
-					ProjectID:       projectID,
-					CreatorID:       creatorID,
-				}
-				mp.On("GetPreprocessJobLite", mock.Anything, jobID).Return(job, nil)
-				mp.On("UpdatePreprocessJob", mock.Anything, mock.MatchedBy(func(j *api.PreprocessJob) bool {
-					return j.Status == types.Succeed
-				})).Return(nil)
-
-				version := &api.DatasetVersion{
-					BaseModel: types.BaseModel{ID: versionID},
-				}
-				mv.On("GetVersion", mock.Anything, mock.Anything, datasetID, versionID).Return(version, nil)
-				mv.On("HandlePreprocessJobStatusUpdate", mock.Anything, mock.Anything, version, types.Succeed).Return(errors.New("update failed"))
+			setupMocks: func(mp *MockPreprocessJobManager, _ *MockDatasetVersionManager) {
+				mp.On("UpdateJobStatus", mock.Anything, jobID, types.Succeed).Return(nil)
 			},
-			expectedError: true,
+			expectedError: false,
 		},
 	}
 

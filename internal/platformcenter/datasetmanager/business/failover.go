@@ -10,7 +10,6 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/components"
 	"gitlab.bjuci.io/platform-be/internal/common/env"
-	"gitlab.bjuci.io/platform-be/internal/common/redis"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
@@ -57,15 +56,6 @@ func NewFailoverManager(
 
 // ProcessFailover 处理故障转移逻辑
 func (fm *FailoverManager) ProcessFailover(ctx context.Context) error {
-	// 获取分布式锁
-	runFlag, err := redis.RequireFailover(ctx, fm.redisClient, DatasetFailoverLockKey, constants.LockExpiration())
-	if err != nil {
-		return fmt.Errorf("failed to require failover: %w", err)
-	}
-	if !runFlag {
-		return nil
-	}
-
 	zap.S().Info("Starting dataset service failover process")
 
 	// 定义所有需要处理的非终态状态

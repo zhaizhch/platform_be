@@ -13,6 +13,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/grpcdial"
 	"gitlab.bjuci.io/platform-be/internal/common/interceptor/timeout"
 	mqutil "gitlab.bjuci.io/platform-be/internal/common/mq"
+	"gitlab.bjuci.io/platform-be/internal/common/redis"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -36,6 +37,9 @@ import (
 type DatasetManagerService struct {
 	server.PlatformServiceBase
 
+	// Components
+	components components.PlatformComponents
+
 	// 业务层实例
 	datasetManager       business.DatasetManager
 	versionManager       business.DatasetVersionManager
@@ -48,7 +52,8 @@ type DatasetManagerService struct {
 	ticketClient pbtm.TicketManagerServiceClient
 
 	// Failover manager for handling non-terminal states after service restart
-	failoverMgr *business.FailoverManager
+	failoverMgr           *business.FailoverManager
+	preprocessFailoverMgr *business.PreprocessFailoverManager
 	// quotaConn stores the quota manager connection for health check
 	quotaConn *grpc.ClientConn
 
@@ -57,23 +62,6 @@ type DatasetManagerService struct {
 	wg     sync.WaitGroup
 
 	pb.UnimplementedDatasetManagerServiceServer
-}
-
-// Stop 停止服务，包括停止MQ消费者和守护协程
-func (s *DatasetManagerService) Stop() error {
-	// 发送停止信号
-	if s.stopCh != nil {
-		close(s.stopCh)
-	}
-
-	// 等待所有守护协程退出
-	s.wg.Wait()
-
-	// 停止MQ消费者
-	if s.mqConsumer != nil {
-		return s.mqConsumer.Stop()
-	}
-	return nil
 }
 
 // NewDatasetManagerService  create a new dataset-manager service
@@ -124,6 +112,7 @@ func NewDatasetManagerService(
 	preprocessJobManager := business.NewPreprocessJobManager(comp.GetDB(), jobClient, versionManager)
 
 	svc := &DatasetManagerService{
+		components:           comp,
 		datasetManager:       business.NewDatasetManager(comp.GetDB(), versionManager, quotaClient, jobClient),
 		versionManager:       versionManager,
 		preprocessJobManager: preprocessJobManager,
@@ -139,47 +128,19 @@ func NewDatasetManagerService(
 			business.NewDatasetManager(comp.GetDB(), versionManager, quotaClient, jobClient),
 			versionManager,
 		),
+		preprocessFailoverMgr: business.NewPreprocessFailoverManager(
+			preprocessJobManager,
+			versionManager,
+			jobClient,
+			comp,
+		),
 	}
 
 	// Register quotamanager client connection for health check
 	svc.AddDownwardClientConn("quotamanager", quotaConn)
 
 	// 启动MQ消费者（如果MQ组件可用）
-	if comp.GetMQ() != nil {
-		mqConf := config.GetConfig().RabbitMQ
-		// 启动一个goroutine来异步启动MQ消费者
-		go func() {
-			// 持续重试直到连接成功
-			var consumer *mq.Consumer
-			var err error
-			retryInterval := time.Duration(mqConf.RetryTimes) * time.Second
-
-			for {
-				// 使用预处理任务队列名
-				consumer, err = mq.RegisterPreprocessJobConsumer(
-					constants.PreprocessJobQueueName,
-					comp.GetMQ(),
-					svc,
-					mqutil.RoutingKeyJobManagerDatasetPreprocess,
-				)
-				if err == nil {
-					break
-				}
-				zap.S().Errorf(
-					"Failed to start MQ consumer for preprocess jobs: %v. Retrying in %v...",
-					err,
-					retryInterval,
-				)
-				time.Sleep(retryInterval)
-			}
-
-			svc.mqConsumer = consumer
-			zap.S().Infof(
-				"Successfully started MQ consumer for preprocess jobs on queue: %s",
-				constants.PreprocessJobQueueName,
-			)
-		}()
-	}
+	svc.startMQConsumerAsync(comp)
 
 	// 启动后台守护进程
 	svc.startDaemons()
@@ -187,11 +148,50 @@ func NewDatasetManagerService(
 	return svc, nil
 }
 
+// startMQConsumerAsync starts the MQ consumer asynchronously
+func (s *DatasetManagerService) startMQConsumerAsync(comp components.PlatformComponents) {
+	if comp.GetMQ() == nil {
+		return
+	}
+	mqConf := config.GetConfig().RabbitMQ
+	// 启动一个goroutine来异步启动MQ消费者
+	go func() {
+		// 持续重试直到连接成功
+		var consumer *mq.Consumer
+		var err error
+		retryInterval := time.Duration(mqConf.RetryTimes) * time.Second
+
+		for {
+			// 使用预处理任务队列名
+			consumer, err = mq.RegisterPreprocessJobConsumer(
+				constants.PreprocessJobQueueName,
+				comp.GetMQ(),
+				s,
+				mqutil.RoutingKeyJobManagerDatasetPreprocess,
+			)
+			if err == nil {
+				break
+			}
+			zap.S().Errorf(
+				"Failed to start MQ consumer for preprocess jobs: %v. Retrying in %v...",
+				err,
+				retryInterval,
+			)
+			time.Sleep(retryInterval)
+		}
+
+		s.mqConsumer = consumer
+		zap.S().Infof(
+			"Successfully started MQ consumer for preprocess jobs on queue: %s",
+			constants.PreprocessJobQueueName,
+		)
+	}()
+}
+
 // startFailoverDaemon 周期性触发故障恢复逻辑
-// 使用分布式锁确保多个实例中只有一个执行 failover
-// 在独立的 goroutine 中运行，使用 wg 跟踪生命周期
 func (s *DatasetManagerService) startFailoverDaemon() {
-	// Check if failover is enabled
+	// 使用分布式锁确保多个实例中只有一个执行 failover
+	// 在独立的 goroutine 中运行，使用 wg 跟踪生命周期
 	if !config.GetConfig().Dataset.Failover.Enabled {
 		zap.S().Info("Dataset failover is disabled, skipping daemon")
 		return
@@ -213,9 +213,10 @@ func (s *DatasetManagerService) startFailoverDaemon() {
 		zap.S().Infow("Dataset failover daemon started", "interval", interval)
 
 		// 启动时先执行一次
-		ctx, cancel := context.WithTimeout(context.Background(), constants.FailoverScanInterval()*3)
-		s.runFailoverOnce(ctx)
-		cancel()
+		ctx := context.Background()
+
+		// 尝试获取分布式锁，启动时先执行一次
+		s.runStartupFailover(ctx)
 
 		for {
 			select {
@@ -224,13 +225,57 @@ func (s *DatasetManagerService) startFailoverDaemon() {
 				return
 			case <-ticker.C:
 				zap.S().Info("Dataset failover daemon tick triggered")
-				// 设置超时，避免 failover 执行时间过长（设置为扫描间隔的3倍）
-				ctx, cancel := context.WithTimeout(context.Background(), constants.FailoverScanInterval()*3)
-				s.runFailoverOnce(ctx)
-				cancel()
+
+				// 再次获取分布式锁
+				runFlag, err := redis.RequireFailover(
+					ctx,
+					s.components.GetRedis(),
+					business.DatasetFailoverLockKey,
+					constants.LockExpiration(),
+				)
+				if err != nil {
+					zap.S().Errorf("Failed to require failover lock at tick: %v", err)
+					continue
+				}
+				if !runFlag {
+					continue
+				}
+
+				if s.waitForQuotaManagerReady(ctx) {
+					s.runFailoverOnce(ctx)
+				} else {
+					zap.S().Error("Quotamanager not ready at tick, skipping failover")
+				}
 			}
 		}
 	}()
+}
+
+// runStartupFailover executes the failover logic once at startup
+func (s *DatasetManagerService) runStartupFailover(ctx context.Context) {
+	runFlag, err := redis.RequireFailover(
+		ctx,
+		s.components.GetRedis(),
+		business.DatasetFailoverLockKey,
+		constants.LockExpiration(),
+	)
+	if err != nil {
+		zap.S().Errorf("Failed to require failover lock at startup: %v", err)
+		return
+	}
+	if !runFlag {
+		return
+	}
+
+	if s.waitForQuotaManagerReady(ctx) {
+		// 启动时同步所有非终态任务
+		if err := s.preprocessFailoverMgr.SyncStartupJobs(ctx); err != nil {
+			zap.S().Errorf("Failed to run startup sync for preprocess jobs: %v", err)
+		}
+		s.runFailoverOnce(ctx)
+	} else {
+		zap.S().Error("Quotamanager not ready at startup, skipping failover")
+	}
 }
 
 // runFailoverOnce 执行一次 failover 扫描和恢复
@@ -240,30 +285,15 @@ func (s *DatasetManagerService) runFailoverOnce(ctx context.Context) {
 	serviceUserID := api.BuildInUserIDMap[api.ServiceTokenUserName]
 	ctx = trace.SetTraceInfo(ctx, traceID.String(), serviceUserID)
 
-	// 等待quotamanager连接就绪
-	if !s.waitForQuotaManagerReady(ctx) {
-		zap.S().Error("Quotamanager not ready, skipping this failover run")
-		return
-	}
-
 	// 执行 failover
 	if err := s.failoverMgr.ProcessFailover(ctx); err != nil {
 		zap.S().Errorf("Failed to process dataset service failover: %v", err)
 	}
-}
 
-// StartFailoverProcess 启动故障转移过程（已弃用，保留用于兼容性）
-// Deprecated: 使用 startFailoverDaemon 代替
-func (s *DatasetManagerService) StartFailoverProcess() {
-	if !config.GetConfig().Dataset.Failover.Enabled {
-		zap.S().Info("Dataset failover is disabled, skipping")
-		return
+	//  执行预处理failover
+	if err := s.preprocessFailoverMgr.SyncNonTerminalJobs(ctx); err != nil {
+		zap.S().Errorf("Failed to process preprocess job failover: %v", err)
 	}
-
-	// 直接调用一次 failover
-	ctx, cancel := context.WithTimeout(context.Background(), constants.FailoverScanInterval()*3)
-	defer cancel()
-	s.runFailoverOnce(ctx)
 }
 
 // startDaemons 启动服务内的所有后台守护协程

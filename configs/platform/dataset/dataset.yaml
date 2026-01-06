@@ -13,6 +13,14 @@ dataset:
     # 超过该时间仍处于中间状态的版本，会被认为可能异常并进入 failover 流程
     # 默认值：10m
     stuck_timeout: 10m
+    # Init状态任务超时时间
+    # 超过该时间仍处于Init状态的任务，会被认为可能异常并尝试恢复
+    # 默认值：2m
+    init_job_timeout: 2m
+    # PreprocessComplete状态任务超时时间
+    # 超过该时间仍处于PreprocessComplete状态的任务，会被认为可能异常并尝试恢复
+    # 默认值：2m
+    complete_job_timeout: 2m
     # 分布式锁过期时间
     # 默认值：10m
     lock_expiration: 10m

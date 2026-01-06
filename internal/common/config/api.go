@@ -217,12 +217,28 @@ type DatasetConfig struct {
 
 // FailoverConfig 故障转移配置
 type FailoverConfig struct {
-	Enabled                      bool          `mapstructure:"enabled"`
-	DownwardClientsMaxRetries    int           `mapstructure:"downward_clients_max_retries"`    // 等待下游客户端就绪的最大重试次数，默认12次
-	DownwardClientsRetryInterval int           `mapstructure:"downward_clients_retry_interval"` // 等待下游客户端就绪的重试间隔(秒)，默认5秒
-	ScanInterval                 time.Duration `mapstructure:"scan_interval"`                   // failover daemon 扫描间隔，默认10分钟
-	StuckTimeout                 time.Duration `mapstructure:"stuck_timeout"`                   // 中间状态卡顿超时，默认10分钟
-	LockExpiration               time.Duration `mapstructure:"lock_expiration"`                 // 分布式锁过期时间，默认10分钟
+	Enabled bool `mapstructure:"enabled"`
+
+	// 等待下游客户端就绪的最大重试次数，默认12次
+	DownwardClientsMaxRetries int `mapstructure:"downward_clients_max_retries"`
+
+	// 等待下游客户端就绪的重试间隔(秒)，默认5秒
+	DownwardClientsRetryInterval int `mapstructure:"downward_clients_retry_interval"`
+
+	// failover daemon 扫描间隔，默认10分钟
+	ScanInterval time.Duration `mapstructure:"scan_interval"`
+
+	// 中间状态卡顿超时，默认10分钟
+	StuckTimeout time.Duration `mapstructure:"stuck_timeout"`
+
+	// Init状态任务超时时间，默认10分钟
+	InitJobTimeout time.Duration `mapstructure:"init_job_timeout"`
+
+	// PreprocessComplete状态任务超时时间，默认10分钟
+	CompleteJobTimeout time.Duration `mapstructure:"complete_job_timeout"`
+
+	// 分布式锁过期时间，默认10分钟
+	LockExpiration time.Duration `mapstructure:"lock_expiration"`
 }
 
 // CommonConfig Platform通用配置
