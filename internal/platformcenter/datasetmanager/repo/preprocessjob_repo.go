@@ -33,6 +33,23 @@ func (r *PreprocessJobRepository) GetByID(ctx context.Context, tx *gorm.DB, id t
 	return &preprocessJob, nil
 }
 
+// GetByIDForUpdate 根据ID获取预处理任务并锁定
+func (r *PreprocessJobRepository) GetByIDForUpdate(
+	ctx context.Context,
+	tx *gorm.DB,
+	id types.UUID,
+) (*api.PreprocessJob, error) {
+	var preprocessJob api.PreprocessJob
+	err := tx.WithContext(ctx).
+		Set("gorm:query_option", "FOR UPDATE").
+		Where("id = ?", id).
+		First(&preprocessJob).Error
+	if err != nil {
+		return nil, err
+	}
+	return &preprocessJob, nil
+}
+
 // GetByTargetVersionID 根据目标版本ID获取预处理任务
 func (r *PreprocessJobRepository) GetByTargetVersionID(
 	ctx context.Context,
@@ -127,7 +144,11 @@ func (r *PreprocessJobRepository) List(
 		query = query.Where("("+strings.Join(priorityConditions, " OR ")+")", args...)
 	}
 
-	query = query.Order(params.Paging.Sort + " " + params.Paging.Order)
+	if params.Paging.Sort != "" {
+		query = query.Order(params.Paging.Sort + " " + params.Paging.Order)
+	} else {
+		query = query.Order("created_at desc")
+	}
 
 	// Get total count before pagination
 	var total int64

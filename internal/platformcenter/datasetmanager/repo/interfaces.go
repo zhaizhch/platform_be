@@ -224,6 +224,9 @@ type PreprocessJobRepoInterface interface {
 	// GetByID 根据ID获取预处理任务
 	GetByID(ctx context.Context, tx *gorm.DB, id types.UUID) (*api.PreprocessJob, error)
 
+	// GetByIDForUpdate 根据ID获取预处理任务并锁定
+	GetByIDForUpdate(ctx context.Context, tx *gorm.DB, id types.UUID) (*api.PreprocessJob, error)
+
 	// BatchGetByID 根据ID列表批量获取预处理任务
 	BatchGetByID(ctx context.Context, tx *gorm.DB, ids []types.UUID) ([]*api.PreprocessJob, error)
 

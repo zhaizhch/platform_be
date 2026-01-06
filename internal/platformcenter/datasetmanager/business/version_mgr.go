@@ -3166,65 +3166,13 @@ func (vm *versionManager) CleanupDirectories(
 	}
 }
 
-// HandlePreprocessJobStatusUpdate handles preprocessing job status updates and version state transitions
-func (vm *versionManager) HandlePreprocessJobStatusUpdate(
-	ctx context.Context,
-	header *pbcommon.Header,
-	version *api.DatasetVersion,
-	jobStatus types.State,
-) error {
-	log := trace.GetLogger(ctx)
-
-	// Only process if version is in EMPTY state
-	if version.Status != types.DatasetVersionStateEmpty {
-		log.Debugf("Version %s is not in EMPTY state, current status: %s, skipping preprocess status update",
-			version.ID.String(), version.Status)
-		return nil
-	}
-
-	// Handle failed or canceled job states
-	if jobStatus == types.Failed || jobStatus == types.Cancelled {
-		return vm.handlePreprocessJobFailure(ctx, version)
-	}
-
-	// Handle successful job state
-	if jobStatus == types.Succeed {
-		return vm.handlePreprocessJobSuccess(ctx, header, version)
-	}
-
-	return nil
-}
-
-// handlePreprocessJobFailure handles failed or canceled preprocessing jobs
-func (vm *versionManager) handlePreprocessJobFailure(
-	ctx context.Context,
-	version *api.DatasetVersion,
-) error {
-	log := trace.GetLogger(ctx)
-	log.Infof("Preprocess job %s failed or canceled, updating version %s status to PREPROCESS_FAILED",
-		version.ID.String(), version.ID.String())
-	version.Status = types.DatasetVersionStatePreprocessFailed
-	if err := vm.versionRepo.Update(ctx, vm.db, version); err != nil {
-		log.Errorf("Failed to update version status to preprocess failed: %v", err)
-		return NewErrInternal(fmt.Errorf("failed to update version status to preprocess failed: %w", err))
-	}
-	return nil
-}
-
-// handlePreprocessJobSuccess handles successful preprocessing jobs
-func (vm *versionManager) handlePreprocessJobSuccess(
+// ContinuePreprocessJobSuccess continues the success handling for preprocess job (Size, Quota, Completion)
+func (vm *versionManager) ContinuePreprocessJobSuccess(
 	ctx context.Context,
 	header *pbcommon.Header,
 	version *api.DatasetVersion,
 ) error {
 	log := trace.GetLogger(ctx)
-	log.Infof("Preprocess job %s succeeded, updating version %s status to PREPROCESS_COMPLETE",
-		version.ID.String(), version.ID.String())
-	version.Status = types.DatasetVersionStatePreprocessComplete
-	if err := vm.versionRepo.Update(ctx, vm.db, version); err != nil {
-		log.Errorf("Failed to update version status to preprocess complete: %v", err)
-		return NewErrInternal(fmt.Errorf("failed to update version status to preprocess complete: %w", err))
-	}
 
 	// Fake call worker to get directory size
 	fullStoragePath := fmt.Sprintf("%s/%s", constants.PlatformAssetsRoot, version.StoragePath)
@@ -3234,48 +3182,15 @@ func (vm *versionManager) handlePreprocessJobSuccess(
 		return vm.handleDirectorySizeError(ctx, version, err)
 	}
 
-	// Try to execute quota deduction and status update synchronously first
-	// If either fails, we fall back to retry handler
-	err = func() error {
-		// Handle quota deduction
-		if err := vm.handlePreprocessQuota(ctx, header, version, dirSizeResp); err != nil {
-			return err
-		}
-		// Complete the preprocess process
-		return vm.completePreprocessJobAndVersion(ctx, header, version, dirSizeResp)
-	}()
-	if err != nil {
-		log.Warnf(
-			"Preprocess completion failed for version %s, falling back to retry handler: %v",
-			version.ID.String(),
-			err,
-		)
-
-		// Create a new context with trace info for the async task to avoid context cancellation issues
-		traceInfo, _ := trace.GetTraceInfo(ctx)
-		asyncCtx := trace.SetTraceInfo(context.Background(), traceInfo.ID, traceInfo.User)
-
-		retryhandler.AddReq(retryhandler.Apply(
-			func() error {
-				// Retry quota deduction
-				if err := vm.handlePreprocessQuota(asyncCtx, header, version, dirSizeResp); err != nil {
-					return err
-				}
-				// Complete the preprocess process
-				return vm.completePreprocessJobAndVersion(asyncCtx, header, version, dirSizeResp)
-			},
-			retryhandler.Key(fmt.Sprintf("preprocess-version-quota-%s", version.ID.String())),
-			retryhandler.Type(retryhandler.StorageRetryType),
-			retryhandler.Attempts(0),
-		))
-
-		return nil
+	// Handle quota deduction
+	if err := vm.handlePreprocessQuota(ctx, header, version, dirSizeResp); err != nil {
+		return err
 	}
-
-	return nil
+	// Complete the preprocess process
+	return vm.completePreprocessJobAndVersion(ctx, header, version, dirSizeResp)
 }
 
-// handleDirectorySizeError handles errors when getting directory size
+// handleDirectorySizeErrorWithTx handles errors when getting directory size
 func (vm *versionManager) handleDirectorySizeError(
 	ctx context.Context,
 	version *api.DatasetVersion,

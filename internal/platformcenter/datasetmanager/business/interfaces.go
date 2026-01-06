@@ -251,12 +251,11 @@ type DatasetVersionManager interface {
 		precheck bool,
 	)
 
-	// HandlePreprocessJobStatusUpdate 处理预处理任务状态更新
-	HandlePreprocessJobStatusUpdate(
+	// ContinuePreprocessJobSuccess 继续处理预处理任务成功后的逻辑（Size, Quota, Completion）
+	ContinuePreprocessJobSuccess(
 		ctx context.Context,
 		header *pbcommon.Header,
 		version *api.DatasetVersion,
-		jobStatus types.State,
 	) error
 
 	// CreateDataDirectories creates data directory and soft link directory
@@ -355,6 +354,9 @@ type PreprocessJobManager interface {
 		req *PreprocessJobCreationRequest,
 	) (*JobCreationResult, error)
 
+	// ResumeInitJob 恢复处于Init状态的任务
+	ResumeInitJob(ctx context.Context, jobID types.UUID) error
+
 	// GetPreprocessJob 获取预处理任务详情
 	GetPreprocessJob(
 		ctx context.Context,
@@ -374,10 +376,11 @@ type PreprocessJobManager interface {
 		ids []types.UUID,
 	) ([]*api.PreprocessJob, error)
 
-	// UpdatePreprocessJob 更新预处理任务
-	UpdatePreprocessJob(
+	// UpdateJobStatus 更新预处理任务状态
+	UpdateJobStatus(
 		ctx context.Context,
-		job *api.PreprocessJob,
+		jobID types.UUID,
+		status types.State,
 	) error
 
 	// ListPreprocessJobs 获取预处理任务列表
