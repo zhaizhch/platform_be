@@ -1,0 +1,172 @@
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"strings"
+
+	"gitlab.bjuci.io/platform-be/internal/inferproxy/common"
+
+	corev3 "github.com/envoyproxy/go-control-plane/envoy/config/core/v3"
+	ext_procv3 "github.com/envoyproxy/go-control-plane/envoy/extensions/filters/http/ext_proc/v3"
+	extProcPb "github.com/envoyproxy/go-control-plane/envoy/service/ext_proc/v3"
+	envoyTypePb "github.com/envoyproxy/go-control-plane/envoy/type/v3"
+	"go.uber.org/zap"
+)
+
+// HeaderHandler handle func of header
+type HeaderHandler func(h string, v *common.HeaderValue)
+
+var headerHandlers = map[string]HeaderHandler{
+	"authorization": func(h string, v *common.HeaderValue) {
+		v.AuthHeader = h
+	},
+	"x-model-id": func(h string, v *common.HeaderValue) {
+		v.ModelID = h
+	},
+	"x-project-id": func(h string, v *common.HeaderValue) {
+		v.ProjectID = h
+	},
+	"x-org-id": func(h string, v *common.HeaderValue) {
+		v.OrganizationID = h
+	},
+	":path": func(h string, v *common.HeaderValue) {
+		if u, err := url.ParseRequestURI(h); err == nil {
+			v.Path = u.Path
+		} else {
+			zap.S().Errorf("failed to parse request uri, invalid :path [%s] in header", h)
+		}
+	},
+	"routing-strategy": func(h string, v *common.HeaderValue) {
+		v.RoutingStrategy = h
+	},
+}
+
+// HandleRequestHeaders processes request headers
+func (s *Service) HandleRequestHeaders(
+	ctx context.Context,
+	extProCtx *ExtProcContext,
+	req *extProcPb.ProcessingRequest,
+) *extProcPb.ProcessingResponse {
+	headers := req.GetRequestHeaders().GetHeaders()
+	if headers == nil {
+		extProCtx.logger.Warn("No request headers")
+		return generateErrorResponse(
+			envoyTypePb.StatusCode_BadRequest, "No request headers", "")
+	}
+
+	// 1.解析header，获取授权/路由/模型名等信息
+	setHeaders := []*corev3.HeaderValueOption{}
+	res, headerOptions := s.authorizeInHandleRequestHeaders(ctx, extProCtx, headers)
+	if res != nil {
+		return res
+	}
+	setHeaders = append(setHeaders, headerOptions...)
+
+	response := &extProcPb.ProcessingResponse_RequestHeaders{}
+	response.RequestHeaders = &extProcPb.HeadersResponse{}
+	response.RequestHeaders.Response = &extProcPb.CommonResponse{}
+	response.RequestHeaders.Response.Status = extProcPb.CommonResponse_CONTINUE
+	response.RequestHeaders.Response.HeaderMutation = &extProcPb.HeaderMutation{}
+	response.RequestHeaders.Response.HeaderMutation.SetHeaders = setHeaders
+
+	// 对后面的数据没有依赖，显式的告诉网关忽略后续的数据
+	modeOverride := &ext_procv3.ProcessingMode{}
+	modeOverride.RequestBodyMode = ext_procv3.ProcessingMode_NONE
+	modeOverride.ResponseBodyMode = ext_procv3.ProcessingMode_NONE
+	modeOverride.ResponseHeaderMode = ext_procv3.ProcessingMode_SKIP
+
+	return &extProcPb.ProcessingResponse{Response: response, ModeOverride: modeOverride}
+}
+
+func (s *Service) authorizeInHandleRequestHeaders(
+	ctx context.Context,
+	extProCtx *ExtProcContext,
+	headers *corev3.HeaderMap,
+) (*extProcPb.ProcessingResponse, []*corev3.HeaderValueOption) {
+	// 1.解析header，获取授权/路由/模型名等信息
+	extProCtx.logger.Info("headers", headers.Headers)
+	extProCtx.hvalue = getHandleRequestHeadersHeaderValue(headers.Headers)
+	res, err := checkHandleRequestHeadersHeaderValue(extProCtx)
+	if res != nil {
+		if err != nil {
+			extProCtx.logger.Warn("failed to check header value", zap.Error(err), *extProCtx.hvalue)
+		}
+		return res, nil
+	}
+
+	// 2.鉴权（认证&&授权）
+	authResp, res, err := s.authProcessor.AuthorizeInferenceService(ctx, extProCtx.hvalue)
+	if res != nil {
+		if err != nil {
+			extProCtx.logger.Warn("failed to authorize inference", zap.Error(err))
+		}
+		return res, nil
+	}
+	extProCtx.authAlready = true
+
+	// 3.根据鉴权结果生成header
+	headerValueOptions := generateHeaderValueOptionsByAuthResponse(authResp, extProCtx.hvalue.RoutingStrategy)
+	headerMutationBuf, _ := json.Marshal(headerValueOptions)
+	authRespBuf, _ := json.Marshal(authResp)
+	extProCtx.logger.Infof(
+		"Request allowed for user %s, model %s, headerMutation: %s",
+		string(authRespBuf),
+		extProCtx.hvalue.ModelID,
+		string(headerMutationBuf),
+	)
+
+	return nil, headerValueOptions
+}
+
+// checkHeaderValue check the value in header.
+func checkHandleRequestHeadersHeaderValue(extProCtx *ExtProcContext) (*extProcPb.ProcessingResponse, error) {
+	if extProCtx.hvalue.Path == "/apps/serving/v1/models" {
+		response := &extProcPb.ProcessingResponse_RequestHeaders{}
+		response.RequestHeaders = &extProcPb.HeadersResponse{}
+		response.RequestHeaders.Response = &extProcPb.CommonResponse{Status: extProcPb.CommonResponse_CONTINUE}
+		return &extProcPb.ProcessingResponse{Response: response}, nil
+	}
+
+	if extProCtx.hvalue.AuthHeader == "" {
+		return generateErrorResponse(
+			envoyTypePb.StatusCode_Unauthorized,
+			"Missing authorization header",
+			common.ErrorCodeInvalidAPIKey,
+		), fmt.Errorf("Missing authorization header")
+	}
+
+	if extProCtx.hvalue.ModelID == "" {
+		// 无modelId无法完成鉴权, 在handleRequestBody中鉴权
+		// 从request.body中获取最大MaxInspectRequestBodyBytes字节数据解析model
+		extProCtx.bodyBuf.Grow(MaxInspectRequestBodyBytes)
+
+		response := &extProcPb.ProcessingResponse_RequestHeaders{}
+		response.RequestHeaders = &extProcPb.HeadersResponse{}
+		response.RequestHeaders.Response = &extProcPb.CommonResponse{}
+		response.RequestHeaders.Response.Status = extProcPb.CommonResponse_CONTINUE
+
+		return &extProcPb.ProcessingResponse{Response: response}, nil
+	}
+
+	return nil, nil
+}
+
+// getHandleRequestHeadersHeaderValues get HandleRequestHeaders  header value
+func getHandleRequestHeadersHeaderValue(headers []*corev3.HeaderValue) *common.HeaderValue {
+	v := &common.HeaderValue{}
+
+	for _, h := range headers {
+		if handler, ok := headerHandlers[strings.ToLower(h.Key)]; ok {
+			if h.Value != "" {
+				handler(h.Value, v)
+			} else if h.RawValue != nil {
+				handler(string(h.RawValue), v)
+			}
+		}
+	}
+
+	return v
+}

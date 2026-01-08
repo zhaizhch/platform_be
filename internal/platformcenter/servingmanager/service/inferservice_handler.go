@@ -183,7 +183,7 @@ func (s *Service) AuthorizeInferenceService(
 	}
 
 	if !success {
-		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "permission denied")
+		return &pb.AuthorizeInferenceServiceResponse{Success: false}, nil
 	}
 
 	// routing-strategy

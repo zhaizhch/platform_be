@@ -7,6 +7,7 @@ require (
 	github.com/bytedance/gopkg v0.1.3
 	github.com/containers/image/v5 v5.36.2
 	github.com/deckarep/golang-set/v2 v2.8.0
+	github.com/dgraph-io/ristretto v0.2.0
 	github.com/envoyproxy/go-control-plane/envoy v1.32.4
 	github.com/envoyproxy/protoc-gen-validate v1.2.1
 	github.com/fsnotify/fsnotify v1.9.0

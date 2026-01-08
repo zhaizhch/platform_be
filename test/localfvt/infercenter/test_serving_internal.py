@@ -740,25 +740,20 @@ class TestServingInternalManager:
 
         print(response)
         # 普通用户验证不存在的模型服务的访问权限
-        try:
-            request = serving_pb2.AuthorizeInferenceServiceRequest(
-                header=header_pb2.Header(
-                    token=platform_auth_headers["testuser-4"]['Authorization'],
-                    user=header_pb2.User(id=6),
-                    context=header_pb2.Context(
-                        project_id=headers['Project-ID'],
-                        organization_id=headers['Organization-ID'],
-                    ),
+        request = serving_pb2.AuthorizeInferenceServiceRequest(
+            header=header_pb2.Header(
+                token=platform_auth_headers["testuser-4"]['Authorization'],
+                user=header_pb2.User(id=6),
+                context=header_pb2.Context(
+                    project_id=headers['Project-ID'],
+                    organization_id=headers['Organization-ID'],
                 ),
-                model_id = "13105-183-4005"
-            )
-            response = rpc_client.AuthorizeInferenceService(request)
-            # 如果没有抛出异常，说明测试失败
-            assert False, f"Expected an exception but got response: {response}"
-        except Exception as e:
-            # 验证异常类型和错误信息
-            assert "RPCException" in str(type(e).__name__) or "PermissionDenied" in str(e), f"Expected RPCException with PERMISSION_DENIED, but got: {type(e).__name__}: {e}"
-            print(f"负向测试通过，正确捕获到异常: {type(e).__name__}: {e}")
+            ),
+            model_id = "13105-183-4005"
+        )
+        response = rpc_client.AuthorizeInferenceService(request)
+        assert type(response).__name__ == 'AuthorizeInferenceServiceResponse', str(response)
+        assert response.success == False, f"管理员查询推理服务列表失败: ({response})"
 
         # 管理员模式
         try:
@@ -781,8 +776,6 @@ class TestServingInternalManager:
             # 验证异常类型和错误信息
             assert "RPCException" in str(type(e).__name__) or "InvalidArguments" in str(e), f"Expected RPCException with InvalidArguments, but got: {type(e).__name__}: {e}"
             print(f"负向测试通过，正确捕获到异常: {type(e).__name__}: {e}")
-
-
 
 # 不添加装饰器: 本函数不作为单独用例执行，仅用于其他case调用
 def _help_creating_pd_task_with_instance(ctx, client, headers, queue_id, serving_test_task_template):

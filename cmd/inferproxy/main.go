@@ -43,7 +43,10 @@ func main() {
 	}
 
 	// Create extprocess service
-	extProcessService := service.NewService(inferClient, rateLimitConfig)
+	extProcessService, err := service.NewService(inferClient, rateLimitConfig)
+	if err != nil {
+		zap.S().Panicf("Failed to create ext_proc services: %v", err)
+	}
 
 	// Build PlatformServer options
 	opts := server.Options{
