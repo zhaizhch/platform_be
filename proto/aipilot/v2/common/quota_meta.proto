@@ -33,6 +33,8 @@ message ComputingResourceDetail { // 计算资源详情
   int64 device_mem_unit_mib = 7[(validate.rules).int64 = {ignore_empty : true, gte : 0}]; // 显存单元，单位：MiB
   // vendor
   string vendor = 8; // 供应商
+  // arch
+  string arch = 9; // 架构
 }
 
 message ComputingQuotaItem { // 计算配额项，表示一个计算资源的配额信息
