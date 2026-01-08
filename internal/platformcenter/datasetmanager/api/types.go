@@ -4,6 +4,8 @@ import (
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+
+	"gorm.io/datatypes"
 )
 
 // DatasetFilter 数据集过滤条件
@@ -156,8 +158,11 @@ type VersionWithDatasetInfo struct {
 	VersionID      string                    `json:"version_id"       gorm:"column:id"`
 	DatasetID      string                    `json:"dataset_id"       gorm:"column:dataset_id"`
 	Name           string                    `json:"name"             gorm:"column:name"`
-	TotalSizeBytes int64                     `json:"total_size_bytes" gorm:"column:total_size_bytes"`
+	TotalSizeBytes *int64                    `json:"total_size_bytes" gorm:"column:total_size_bytes"`
+	InputSizeBytes int64                     `json:"input_size_bytes" gorm:"column:input_size_bytes"`
 	Status         types.DatasetVersionState `json:"status"           gorm:"column:status"`
+	ImportMethod   types.DatasetImportMethod `json:"import_method"    gorm:"column:import_method"`
+	ExtraInfo      datatypes.JSON            `json:"extra_info"       gorm:"column:extra_info"`
 
 	// Dataset fields
 	OrganizationID string          `json:"organization_id" gorm:"column:organization_id"`

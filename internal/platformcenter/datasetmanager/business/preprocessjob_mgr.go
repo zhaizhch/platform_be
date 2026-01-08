@@ -23,6 +23,7 @@ import (
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbjm "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
 
+	"gorm.io/datatypes"
 	"gorm.io/gorm"
 )
 
@@ -447,7 +448,12 @@ func (pm *preprocessJobManager) calculateInputSizeBytes(
 	req *PreprocessJobCreationRequest,
 	originalVersion *api.DatasetVersion,
 ) (inputSizeBytes int64) {
-	inputSizeBytes = *originalVersion.TotalSizeBytes
+	if originalVersion.TotalSizeBytes != nil {
+		inputSizeBytes = *originalVersion.TotalSizeBytes
+	} else {
+		inputSizeBytes = originalVersion.InputSizeBytes
+	}
+
 	if req.SizeBytes != 0 {
 		inputSizeBytes = req.SizeBytes
 	}
@@ -788,6 +794,13 @@ func (pm *preprocessJobManager) updateJobStatusInTx(
 		return NewErrInternal(err)
 	}
 
+	// Handle scheduling status to update extra_info for quota allocation
+	if status >= types.Scheduling {
+		if err := pm.handleVersionQuotaAllocated(ctx, tx, jobEntity); err != nil {
+			return err
+		}
+	}
+
 	// 4. Handle preprocessing job status update for the associated version
 	if check.IsFinalState(int32(jobEntity.Status)) {
 		if err := pm.handleVersionStatusUpdate(ctx, tx, jobEntity); err != nil {
@@ -798,6 +811,59 @@ func (pm *preprocessJobManager) updateJobStatusInTx(
 	logger.Infof("Successfully updated preprocess job %s status from %d to %d",
 		jobID.String(), jobEntity.Status, status)
 
+	return nil
+}
+
+func (pm *preprocessJobManager) handleVersionQuotaAllocated(
+	ctx context.Context,
+	tx *gorm.DB,
+	jobEntity *api.PreprocessJob,
+) error {
+	logger := trace.GetLogger(ctx)
+	logger.Infof("Marking quota allocated for version %s triggered by job %s scheduled",
+		jobEntity.TargetVersionID, jobEntity.ID)
+
+	version, err := pm.versionRepo.GetByIDWithLock(ctx, tx, jobEntity.TargetVersionID)
+	if err != nil {
+		logger.Errorf("Failed to get version %s for quota allocation mark: %v",
+			jobEntity.TargetVersionID, err)
+		return err
+	}
+
+	// Parse existing ExtraInfo
+	var extraInfoMap map[string]interface{}
+	if len(version.ExtraInfo) > 0 {
+		if err := json.Unmarshal(version.ExtraInfo, &extraInfoMap); err != nil {
+			logger.Warnf("Failed to unmarshal ExtraInfo for version %s: %v, resetting", version.ID, err)
+			extraInfoMap = make(map[string]interface{})
+		}
+	} else {
+		extraInfoMap = make(map[string]interface{})
+	}
+
+	// Check if quota_allocated is already set
+	if val, ok := extraInfoMap["quota_allocated"]; ok {
+		if allocated, ok := val.(bool); ok && allocated {
+			logger.Infof("Quota allocated flag already set for version %s, skipping update", version.ID)
+			return nil
+		}
+	}
+
+	// Set flag
+	extraInfoMap["quota_allocated"] = true
+
+	// Marshal back
+	newExtraInfo, err := json.Marshal(extraInfoMap)
+	if err != nil {
+		return NewErrInternal(fmt.Errorf("failed to marshal extra info: %w", err))
+	}
+
+	version.ExtraInfo = datatypes.JSON(newExtraInfo)
+
+	if err := pm.versionRepo.Update(ctx, tx, version); err != nil {
+		logger.Errorf("Failed to update version extra info: %v", err)
+		return NewErrInternal(err)
+	}
 	return nil
 }
 
