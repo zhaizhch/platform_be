@@ -68,15 +68,14 @@ func scrapeFromQuota(now time.Time) {
 				gpu_num high_gpu_num,
 				gpu_mem_size high_gpu_mem_size
 			FROM report_usages
-			WHERE priority = ? AND created_at = ?
-			GROUP BY 1, 2
+			WHERE priority_id = ? AND created_at = ?
 		) t
 		WHERE report_usages.created_at = ?
 		AND report_usages.scope_id = t.scope_id
 		AND report_usages.machine_id = t.machine_id
 		AND report_usages.priority_id = ?
-	`
-	db.Report().Exec(sql, types.High, now, now, types.Medium) // Finally make medium = guaranteed - high
+	` // Finally make medium = guaranteed - high
+	db.Report().Exec(sql, model.PriorityID(types.High), now, now, model.PriorityID(types.Medium))
 }
 
 // activeJobStates is a list of job states that are responsible for quota-in-use.

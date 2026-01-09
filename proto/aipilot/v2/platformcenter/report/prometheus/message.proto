@@ -2,17 +2,16 @@ syntax = "proto3";
 
 package aipilot.v2.platformcenter.report.prometheus;
 
-option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/report/prometheus";
-
 import "aipilot/v2/common/header.proto";
-
 import "google/protobuf/struct.proto";
 import "google/protobuf/timestamp.proto";
 import "validate/validate.proto";
 
+option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/report/prometheus";
+
 message Hostnames {
   message Request {
-    aipilot.v2.common.Header header= 1;
+    aipilot.v2.common.Header header = 1;
   }
 
   message Response {
@@ -22,10 +21,21 @@ message Hostnames {
 
 message Query {
   message Request {
-    aipilot.v2.common.Header header= 1;
-    repeated string queries = 11 [(validate.rules).repeated = { min_items: 1, max_items: 20, items: { string: { min_len: 1 } } }];
-    repeated string hostnames = 12 [(validate.rules).repeated = { items: { string: { min_len: 1 } } }];
-    google.protobuf.Timestamp time = 13;
+    aipilot.v2.common.Header header = 1;
+    repeated string queries = 11 [(validate.rules).repeated = {
+      min_items: 1
+      max_items: 20
+      items: {
+        string: {min_len: 1}
+      }
+    }];
+    repeated string hostnames = 12 [(validate.rules).repeated = {
+      items: {
+        string: {min_len: 1}
+      }
+    }];
+    string by = 13;
+    google.protobuf.Timestamp time = 14;
   }
 
   message Response {
@@ -35,12 +45,23 @@ message Query {
 
 message Qrange {
   message Request {
-    aipilot.v2.common.Header header= 1;
-    repeated string queries = 11 [(validate.rules).repeated = { min_items: 1, max_items: 20, items: { string: { min_len: 1 } } }];
-    repeated string hostnames = 12 [(validate.rules).repeated = { items: { string: { min_len: 1 } } }];
-    google.protobuf.Timestamp start = 13;
-    google.protobuf.Timestamp end = 14;
-    int32 step = 15 [(validate.rules).int32 = { gt: 0 }];
+    aipilot.v2.common.Header header = 1;
+    repeated string queries = 11 [(validate.rules).repeated = {
+      min_items: 1
+      max_items: 20
+      items: {
+        string: {min_len: 1}
+      }
+    }];
+    repeated string hostnames = 12 [(validate.rules).repeated = {
+      items: {
+        string: {min_len: 1}
+      }
+    }];
+    string by = 13;
+    google.protobuf.Timestamp start = 14;
+    google.protobuf.Timestamp end = 15;
+    int32 step = 16 [(validate.rules).int32 = {gt: 0}];
   }
 
   message Response {
@@ -50,7 +71,7 @@ message Qrange {
 
 message Alerts {
   message Request {
-    aipilot.v2.common.Header header= 1;
+    aipilot.v2.common.Header header = 1;
   }
 
   message Response {

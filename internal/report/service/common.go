@@ -20,33 +20,42 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-func authorized(header *pb.Header, scopeID *int32) (bool, error) {
-	scope := model.Scopes().Find(scopeID)
-	if scope == nil {
-		return false, errors.NewRPCError(codes.PermissionDenied, "the scope ID is required")
+func authorized(header *pb.Header, scopeIDs ...int32) error {
+	scopes := model.Scopes().Wherekv("id", scopeIDs).Take()
+	if len(scopes) == 0 {
+		return errors.NewRPCError(codes.PermissionDenied, "the scope ID is required")
 	}
-	orgUnit := scope.OrgUnit()
-	if orgUnit == nil {
-		return false, errors.NewRPCError(codes.PermissionDenied, "the scope is unknown")
+	for i := range scopes {
+		orgUnit := scopes[i].OrgUnit()
+		if orgUnit == nil {
+			return errors.NewRPCError(codes.PermissionDenied, "the scope is unknown")
+		}
+		if err := authorize(header, orgUnit, api.PermissionViewAnalytics); err != nil {
+			return err
+		}
 	}
-	return authorize(header, orgUnit, api.PermissionViewAnalytics)
+	return nil
 }
 
-func prometheusAuthorized(header *pb.Header) (bool, error) {
+func prometheusAuthorized(header *pb.Header) error {
 	orgUnit := pmapi.OrgUnit{Type: types.OwnerTypePlatform.String(), ID: api.GetPlatformID()}
 	return authorize(header, &orgUnit, api.PermissionViewMetrics)
 }
 
-func authorize(header *pb.Header, orgUnit *pmapi.OrgUnit, permissions ...api.PlatformPermission) (bool, error) {
+func authorize(header *pb.Header, orgUnit *pmapi.OrgUnit, permissions ...api.PlatformPermission) error {
 	userID := header.GetUser().GetId()
 	ids := util.Map(permissions, func(i int) int64 { return api.PermissionIDMap[permissions[i]] })
 	items := []internalapi.VerifyPermissionItem{{OrgUnit: *orgUnit, PermissionIDs: ids}}
 	mode := header.GetContext().GetInManagementMode()
 	ok, _, err := internalapi.VerifyPermissions(db.Primary(), userID, items, mode, false)
-	if err != nil {
-		return false, errors.NewRPCError(codes.PermissionDenied, err.Error())
+	if !ok {
+		msg := ""
+		if err != nil {
+			msg = err.Error()
+		}
+		return errors.NewRPCError(codes.PermissionDenied, msg)
 	}
-	return ok, nil
+	return nil
 }
 
 func params(message proto.Message, only ...string) util.M {

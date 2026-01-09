@@ -19,7 +19,7 @@ import (
 
 // UsagesLatest action.
 func (*ReportService) UsagesLatest(_ context.Context, req *pb.Latest_Request) (*pb.Latest_Response, error) {
-	if ok, err := authorized(req.Header, req.ScopeId); !ok {
+	if err := authorized(req.Header, req.ScopeId...); err != nil {
 		return nil, err
 	}
 	only := []string{"scope_id", "machine_id", "priority_id"}
@@ -46,7 +46,7 @@ func (*ReportService) UsagesLatest(_ context.Context, req *pb.Latest_Request) (*
 
 // UsagesHistory action.
 func (*ReportService) UsagesHistory(_ context.Context, req *pb.History_Request) (*pb.History_Response, error) {
-	if ok, err := authorized(req.Header, req.ScopeId); !ok {
+	if err := authorized(req.Header, req.ScopeId...); err != nil {
 		return nil, err
 	}
 	if req.From == nil {

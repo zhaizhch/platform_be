@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"slices"
 	"strings"
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
@@ -21,7 +20,7 @@ import (
 func (*ReportService) PrometheusHostnames(_ context.Context, req *pb.Hostnames_Request) (
 	*pb.Hostnames_Response, error,
 ) {
-	if ok, err := prometheusAuthorized(req.Header); !ok {
+	if err := prometheusAuthorized(req.Header); err != nil {
 		return nil, err
 	}
 	return &pb.Hostnames_Response{Hostnames: prometheus.Hostnames()}, nil
@@ -29,11 +28,11 @@ func (*ReportService) PrometheusHostnames(_ context.Context, req *pb.Hostnames_R
 
 // PrometheusQuery action.
 func (*ReportService) PrometheusQuery(_ context.Context, req *pb.Query_Request) (*pb.Query_Response, error) {
-	if ok, err := prometheusAuthorized(req.Header); !ok {
+	if err := prometheusAuthorized(req.Header); err != nil {
 		return nil, err
 	}
 	at := req.Time.AsTime()
-	dataset, err := merge(req.Queries, req.Hostnames, func(query string) ([]any, string, error) {
+	dataset, err := merge(req.Queries, req.Hostnames, req.By, func(query string) ([]any, string, error) {
 		return prometheus.Query[any](query, &at)
 	})
 	if err != nil {
@@ -44,13 +43,13 @@ func (*ReportService) PrometheusQuery(_ context.Context, req *pb.Query_Request) 
 
 // PrometheusQrange action.
 func (*ReportService) PrometheusQrange(_ context.Context, req *pb.Qrange_Request) (*pb.Qrange_Response, error) {
-	if ok, err := prometheusAuthorized(req.Header); !ok {
+	if err := prometheusAuthorized(req.Header); err != nil {
 		return nil, err
 	}
 	start := req.Start.AsTime()
 	end := req.End.AsTime()
 	step := int(req.Step)
-	dataset, err := merge(req.Queries, req.Hostnames, func(query string) ([]any, string, error) {
+	dataset, err := merge(req.Queries, req.Hostnames, req.By, func(query string) ([]any, string, error) {
 		return prometheus.Qrange[any](query, &start, &end, &step)
 	})
 	if err != nil {
@@ -61,7 +60,7 @@ func (*ReportService) PrometheusQrange(_ context.Context, req *pb.Qrange_Request
 
 // PrometheusAlerts action.
 func (*ReportService) PrometheusAlerts(_ context.Context, req *pb.Alerts_Request) (*pb.Alerts_Response, error) {
-	if ok, err := prometheusAuthorized(req.Header); !ok {
+	if err := prometheusAuthorized(req.Header); err != nil {
 		return nil, err
 	}
 	result, err := prometheus.Alerts()
@@ -90,38 +89,29 @@ func (*ReportService) PrometheusAlerts(_ context.Context, req *pb.Alerts_Request
 func merge(
 	queries []string,
 	hostnames []string,
+	by string,
 	fn func(query string) ([]any, string, error),
 ) (*structpb.Struct, error) {
 	dataset := util.M{}
-	allHostnames := prometheus.Hostnames()
-	if len(hostnames) == 0 {
-		hostnames = allHostnames
-	} else {
-		for i := range hostnames {
-			if !slices.Contains(allHostnames, hostnames[i]) {
-				hostnames = append(hostnames[:i], hostnames[i+1:]...)
-			}
-		}
-	}
 	queryMap := config.Reader("prometheus/query_map.yaml")
+	hostname := strings.Join(hostnames, "|")
 	for i := range queries {
 		rawQuery := queries[i]
-		allowedQueries := queryMap.GetStringSlice("prometheus_query_map." + rawQuery)
-		if len(allowedQueries) == 0 {
+		allowedQuery := queryMap.GetString("prometheus_query_map." + rawQuery)
+		if allowedQuery == "" {
 			return nil, fmt.Errorf("query %s is malformed", rawQuery)
 		}
-		data := util.M{"result": []any{}, "dataType": ""}
-		for j := range allowedQueries {
-			allowedQuery := allowedQueries[j]
-			hostnameExpression := fmt.Sprintf(`Hostname=~%q`, strings.Join(hostnames, "|"))
-			results, dataType, err := fn(strings.ReplaceAll(allowedQuery, "_HOSTNAME_", hostnameExpression))
-			if err != nil {
-				return nil, err
-			}
-			data["result"] = append(data["result"].([]any), results...)
-			data["dataType"] = dataType
+		if hostname != "" {
+			allowedQuery = strings.ReplaceAll(allowedQuery, `Hostname=~".*"`, fmt.Sprintf(`Hostname=~%q`, hostname))
 		}
-		dataset[rawQuery] = data
+		if by != "" {
+			allowedQuery = strings.ReplaceAll(allowedQuery, `by ()`, fmt.Sprintf("by (%s)", by))
+		}
+		results, dataType, err := fn(allowedQuery)
+		if err != nil {
+			return nil, err
+		}
+		dataset[rawQuery] = util.M{"result": results, "dataType": dataType}
 	}
 	datasetStruct, err := structpb.NewStruct(dataset)
 	if err != nil {
