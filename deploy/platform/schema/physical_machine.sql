@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS physical_machine (
                                   device_memory_name VARCHAR(255),
                                   device_memory_unit INTEGER,
                                   vendor VARCHAR(255),
+                                  arch VARCHAR(255),
                                   rdma_shared_count INTEGER
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_physical_machine_machine_model_unique ON physical_machine(machine_model) WHERE
