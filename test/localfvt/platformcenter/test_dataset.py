@@ -1470,14 +1470,20 @@ class TestDatasetManager:
             "X-File-Size-Bytes": "200",  # Very large file size
             "X-Original-URI": f"/api/v2/datasets/{dataset_id}/versions/{version_id}/upload",
         }
-        large_file_check_status, _, large_file_check_res_body = client.get(
+        large_file_check_status, large_file_check_headers, large_file_check_res_body = client.get(
             f"/api/v2/datasets/checkUploadPrerequisites",
             headers=large_file_checkheaders,
         )
 
         # 验证检查上传前提条件失败 (quota不足)
-        assert large_file_check_status == 500
+        assert large_file_check_status == 400
         print(f"检查上传前提条件失败 (quota不足): {large_file_check_res_body}")
+        
+        # 验证部分HTTP客户端可能会将Header转为小写，处理这种情况
+        headers_lower = {k.lower(): v for k, v in large_file_check_headers.items()}
+        assert "x-error-code" in headers_lower
+        assert "x-error-reason" in headers_lower
+        assert "x-error-message" in headers_lower
 
     @pytest.mark.smoke
     def test_fix_share_version(self, ctx, platform_auth_headers):
@@ -3124,6 +3130,9 @@ class TestDatasetManager:
 
         jobmanager = ctx.grpc_server("JobManagerServer")
         jobmanager.start()
+
+        # Wait for services to be ready
+        wait_for_services(platformcenter, quotamanager, jobmanager)
 
         # 获取数据库连接
         db = ctx.pgsql_database("PlatformPgsqlDB")

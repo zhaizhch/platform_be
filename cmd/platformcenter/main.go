@@ -46,6 +46,12 @@ func main() {
 	opts.AuthFuncBuilder = authBuilder
 	// 配置HTTP header到gRPC请求字段的映射，确保认证信息正确传递
 	opts.ExtractIncomingMetadataFields = server.DefaultExtractIncomingMetadataFields
+	// 配置gRPC metadata到HTTP响应头的映射，用于Nginx auth_request
+	opts.ExportOutgoingMetadataFields = map[string]string{
+		"x-error-code":    "x-error-code",
+		"x-error-reason":  "x-error-reason",
+		"x-error-message": "x-error-message",
+	}
 
 	platformServer, err := server.NewPlatformServer(&opts)
 	if err != nil {
