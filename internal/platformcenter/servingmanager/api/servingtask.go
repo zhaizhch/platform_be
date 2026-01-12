@@ -302,7 +302,7 @@ type InstanceResourceDemand struct {
 	ResourcePerNode *commonapi.ComputingResourceSpec `json:"resource_per_node"`
 }
 
-// AcceleratorMachineModel 根据资源需求，获取机器型号
+// AcceleratorMachineModel 根据资源需求，获取加速卡机器型号
 func (r *InstanceResourceDemand) AcceleratorMachineModel() string {
 	if r == nil || r.ResourcePerNode == nil {
 		return ""
@@ -314,6 +314,15 @@ func (r *InstanceResourceDemand) AcceleratorMachineModel() string {
 	}
 
 	return ""
+}
+
+// MachineModel 根据资源需求，获取CPU机器型号
+func (r *InstanceResourceDemand) MachineModel() string {
+	if r == nil || r.ResourcePerNode == nil {
+		return ""
+	}
+
+	return r.ResourcePerNode.MachineModel
 }
 
 // PDInstanceResourceDemand P/D分离模式的资源需求

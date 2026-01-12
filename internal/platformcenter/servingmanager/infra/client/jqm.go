@@ -44,11 +44,10 @@ func (c *realExternalClient) GetAcceleratorResourceMeta(
 		return nil, err
 	}
 
-	// 转换返回结果到加速卡meta信息格式
+	// 转换返回结果到机型meta信息格式 （因为要提供arch, 需要包含非GPU机型信息）
 	result := make(map[string]*types.AcceleratorResourceMeta)
 	for _, item := range resp.Items {
-		if item.ResourceDetail != nil && item.ResourceDetail.ResourceSpec != nil &&
-			item.ResourceDetail.ResourceSpec.AcceleratorCount > 0 {
+		if item.ResourceDetail != nil && item.ResourceDetail.ResourceSpec != nil {
 			resourceMeta := &types.AcceleratorResourceMeta{
 				AcceleratorModel:        item.AcceleratorModel,
 				AcceleratorResourceName: item.ResourceDetail.AcceleratorResourceName,
@@ -56,6 +55,7 @@ func (c *realExternalClient) GetAcceleratorResourceMeta(
 				RDMASharedCount:         item.ResourceDetail.RdmaSharedCount,
 				DeviceMemUnitMiB:        int32(item.ResourceDetail.DeviceMemUnitMib), //nolint:gosec // 单设备显存大小
 				AcceleratorVendor:       item.ResourceDetail.Vendor,
+				HostArch:                item.ResourceDetail.Arch,
 			}
 
 			result[item.ResourceDetail.ResourceSpec.MachineModel] = resourceMeta

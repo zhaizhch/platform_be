@@ -76,7 +76,7 @@ BEGIN
         "user_args": null,
         "user_envs": null,
         "vllm_params": null,
-        "runtime_name": "rt25.2-py3.12-infer",
+        "runtime_name": "rt25.2-py3.12-infer-cpu",
         "runtime_image": "",
         "user_launcher": ""
     }', 1) ON CONFLICT (id) DO NOTHING;

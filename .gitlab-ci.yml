@@ -74,7 +74,11 @@ fvt-job:
       fi
     - make docker-build arch=${ARCH} REGISTRY_URL="$REGISTRY_URL"
     - echo "build complete."
-    - make docker-push arch=${ARCH} REGISTRY_URL="$REGISTRY_URL" REGISTRY_USER=$DOCKER_USERNAME REGISTRY_TOKEN=$DOCKER_PASSWORD
+    - make docker-push arch=${ARCH} \
+        REGISTRY_URL="$REGISTRY_URL" \
+        REGISTRY_USER=$DOCKER_USERNAME \
+        REGISTRY_TOKEN=$DOCKER_PASSWORD \
+        USE_PROD_REGISTRY=true
     - echo "push complete."
   rules:
     - if: $CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE == "push" && $CI_PROJECT_NAMESPACE == "ai-platform"

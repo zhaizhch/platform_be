@@ -169,6 +169,7 @@ type RuntimeConfig struct {
 type InferCenterConfig struct {
 	Runtime struct {
 		GenService  bool              `mapstructure:"genService"`
+		DefaultArch string            `mapstructure:"defaultArch"`
 		Definitions map[string]string `mapstructure:"definitions"`
 	} `mapstructure:"runtime"`
 	LeaderElection struct {
