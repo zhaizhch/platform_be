@@ -20,6 +20,9 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/utils"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/metadata"
 )
 
 // UploadVersionFile handles uploading version file from Nginx
@@ -814,6 +817,7 @@ func (s *DatasetManagerService) FileSizeCallback(
 
 // handleCheckUploadError converts upload authorization errors to appropriate RPC errors
 // This function is specifically designed to handle errors from CheckUploadPrerequisites
+// The ErrorResponse will be automatically converted to HTTP headers by the gateway
 func (s *DatasetManagerService) handleCheckUploadError(ctx context.Context, err error) error {
 	if err == nil {
 		return nil
@@ -822,28 +826,46 @@ func (s *DatasetManagerService) handleCheckUploadError(ctx context.Context, err 
 	// Get logger from context
 	logger := trace.GetLogger(ctx)
 
+	var code codes.ErrorCode
+	message := err.Error()
+
 	// Handle specific upload authorization errors
 	switch {
 	case stderrors.Is(err, api.ErrNotFound):
+		code = codes.DatasetNotFound
 		logger.Infof("Upload authorization - resource not found error: %v", err)
-		return commonerrors.NewRPCErrorf(codes.DatasetNotFound, "%s", err.Error())
 	case stderrors.Is(err, api.ErrValidation):
+		code = codes.InvalidArguments
 		logger.Infof("Upload authorization - validation error: %v", err)
-		return commonerrors.NewRPCErrorf(codes.InvalidArguments, "%s", err.Error())
 	case stderrors.Is(err, api.ErrPermissionDenied):
+		code = codes.PermissionDenied
 		logger.Infof("Upload authorization - permission denied error: %v", err)
-		return commonerrors.NewRPCErrorf(codes.PermissionDenied, "%s", err.Error())
 	case stderrors.Is(err, api.ErrUnauthenticated):
+		code = codes.Unauthenticated
 		logger.Infof("Upload authorization - unauthenticated error: %v", err)
-		return commonerrors.NewRPCErrorf(codes.Unauthenticated, "%s", err.Error())
+	case stderrors.Is(err, api.ErrQuotaNotEnough):
+		code = codes.QuotaNotEnough
+		logger.Infof("Upload authorization - quota not enough error: %v", err)
 	case stderrors.Is(err, api.ErrInternal):
+		code = codes.UnknownInternalError
+		message = "internal server error"
 		logger.Errorf("Upload authorization - internal error: %v", err)
-		return commonerrors.NewRPCErrorf(codes.UnknownInternalError, "internal server error")
 	default:
 		// For quota-related and unknown errors, return as internal error without exposing details
+		code = codes.UnknownInternalError
+		message = fmt.Sprintf("internal server error: %v", err)
 		logger.Errorf("Upload authorization - error: %v, returning internal error", err)
-		return commonerrors.NewRPCErrorf(codes.UnknownInternalError, "internal server error: %v", err)
 	}
+
+	// Set metadata to expose error headers for Nginx auth_request
+	// These headers are exported because they are in ExportOutgoingMetadataFields in main.go
+	_ = grpc.SetHeader(ctx, metadata.Pairs(
+		"x-error-code", code.Code,
+		"x-error-reason", code.Reason,
+		"x-error-message", message,
+	))
+
+	return commonerrors.NewRPCErrorf(code, "%s", message)
 }
 
 // handleGetDatasetError 处理获取数据集时的错误

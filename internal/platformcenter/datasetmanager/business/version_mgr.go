@@ -1716,7 +1716,7 @@ func (vm *versionManager) CheckUploadPrerequisites(
 
 	currentSize, err := vm.getVersionSourceFileSize(ctx, header, version.SourceID)
 	if err != nil {
-		return false, fmt.Errorf("failed to get version source file size: %w", err)
+		return false, NewErrInternal(fmt.Errorf("failed to get version source file size: %w", err))
 	}
 	totalSize := currentSize + fileSize
 	logger.Infof(
@@ -1735,11 +1735,10 @@ func (vm *versionManager) CheckUploadPrerequisites(
 		vm.quotaClient,
 	)
 	if err != nil {
-		return false, fmt.Errorf("quota check failed: %w", err)
+		return false, NewErrQuotaCheckFailed(fmt.Sprintf("failed to check quota: %v", err))
 	}
 	if !quotaCheckSuccess {
-		return false, NewErrValidation(
-			"quota",
+		return false, NewErrQuotaNotEnough(
 			fmt.Sprintf("insufficient storage quota: required %d bytes, current size %d bytes, new file size %d bytes",
 				totalSize, currentSize, fileSize),
 		)
