@@ -11,6 +11,7 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/inferproxy/auth"
 	"gitlab.bjuci.io/platform-be/internal/inferproxy/common"
+	"gitlab.bjuci.io/platform-be/internal/inferproxy/ratelimiter"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/serving"
 
 	corev3 "github.com/envoyproxy/go-control-plane/envoy/config/core/v3"
@@ -28,19 +29,8 @@ import (
 type Service struct {
 	inferClient pb.OnlineInferenceServiceClient
 
-	// Rate limiting configuration
-	rateLimitConfig *RateLimitConfig
-
 	// authorize processor
 	authProcessor *auth.Processor
-}
-
-// RateLimitConfig holds rate limiting configuration
-type RateLimitConfig struct {
-	// Requests per second per user
-	RequestsPerSecond float64
-	// Burst size
-	Burst int
 }
 
 // ExtProcContext params and result data context
@@ -50,29 +40,19 @@ type ExtProcContext struct {
 	requestID   string
 	logger      *zap.SugaredLogger
 	bodyBuf     bytes.Buffer
+	user        string
 }
 
 // NewService creates a new External Processing service
-func NewService(
-	inferClient pb.OnlineInferenceServiceClient,
-	rateLimitConfig *RateLimitConfig,
-) (*Service, error) {
-	if rateLimitConfig == nil {
-		rateLimitConfig = &RateLimitConfig{
-			RequestsPerSecond: 10.0,
-			Burst:             20,
-		}
-	}
-
+func NewService(inferClient pb.OnlineInferenceServiceClient) (*Service, error) {
 	authProcessor, err := auth.NewProcessor(inferClient)
 	if err != nil {
 		return nil, err
 	}
 
 	return &Service{
-		inferClient:     inferClient,
-		rateLimitConfig: rateLimitConfig,
-		authProcessor:   authProcessor,
+		inferClient:   inferClient,
+		authProcessor: authProcessor,
 	}, nil
 }
 
@@ -214,9 +194,9 @@ func generateErrorResponse(
 // generateHeaderValueOptionsByAuthResponse generate corev3.HeaderValueOption by authorization response
 func generateHeaderValueOptionsByAuthResponse(
 	authResp *pb.AuthorizeInferenceServiceResponse,
-	routingStrategy string,
+	ctx *ExtProcContext,
 ) []*corev3.HeaderValueOption {
-	if authResp == nil || routingStrategy != "" {
+	if authResp == nil || ctx.hvalue.RoutingStrategy != "" {
 		return nil
 	}
 
@@ -224,7 +204,9 @@ func generateHeaderValueOptionsByAuthResponse(
 	for _, header := range authResp.DefaultHeaders {
 		if strings.EqualFold(header.Key, "routing-strategy") {
 			routingInDefaultHeader = header.Value
-			break
+		}
+		if strings.EqualFold(header.Key, "user") {
+			ctx.user = header.Value
 		}
 	}
 
@@ -237,5 +219,17 @@ func generateHeaderValueOptionsByAuthResponse(
 		return []*corev3.HeaderValueOption{headerValueOption}
 	}
 
+	return nil
+}
+
+func handleRateLimiter(ctx *ExtProcContext) []*corev3.HeaderValueOption {
+	if ctx.user != "" {
+		if ratelimiter.EnableRateLimiter(ctx.user) {
+			return []*corev3.HeaderValueOption{
+				{Header: &corev3.HeaderValue{Key: "user", RawValue: []byte(ctx.user)}},
+			}
+		}
+		ratelimiter.SetUserRateLimiter(ctx.user)
+	}
 	return nil
 }

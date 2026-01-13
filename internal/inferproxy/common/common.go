@@ -2,9 +2,15 @@
 package common
 
 import (
+	"context"
+
+	"gitlab.bjuci.io/platform-be/internal/common/env"
+
 	corev3 "github.com/envoyproxy/go-control-plane/envoy/config/core/v3"
 	extProcPb "github.com/envoyproxy/go-control-plane/envoy/service/ext_proc/v3"
 	envoyTypePb "github.com/envoyproxy/go-control-plane/envoy/type/v3"
+	"github.com/redis/go-redis/v9"
+	"go.uber.org/zap"
 )
 
 const (
@@ -67,4 +73,23 @@ func GenerateErrorResponse(
 			ImmediateResponse: immediateResponse,
 		},
 	}
+}
+
+// GetRedisClient aibrix redis service client
+func GetRedisClient() *redis.Client {
+	redisHost := env.GetEnvOrDefault("REDIS_HOST", "localhost")
+	redisPort := env.GetEnvOrDefault("REDIS_PORT", "6379")
+	redisPassword := env.GetEnvOrDefault("REDIS_PASSWORD", "")
+	// Connect to Redis
+	client := redis.NewClient(&redis.Options{
+		Addr:     redisHost + ":" + redisPort,
+		Password: redisPassword,
+		DB:       0, // Default DB
+	})
+	pong, err := client.Ping(context.Background()).Result()
+	if err != nil {
+		zap.S().Fatalf("Error connecting to Redis: %v", err)
+	}
+	zap.S().Infof("Connected to Redis [%s]: %s", redisHost, pong)
+	return client
 }

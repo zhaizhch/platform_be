@@ -14,6 +14,7 @@ var store = &Store{}
 type Store struct {
 	initialized bool             // Initialization status flag
 	authCache   *ristretto.Cache // Authotization cache
+	ratelimiter *ristretto.Cache // ratelimiter cache
 }
 
 // NewStore creates a new cache store instance
@@ -29,9 +30,21 @@ func NewStore() (*Store, error) {
 		return nil, err
 	}
 
+	rateLimitCache, err := ristretto.NewCache(&ristretto.Config{
+		NumCounters: 1e5,
+		MaxCost:     100000,
+		BufferItems: 16,
+	})
+	if err != nil {
+		err = fmt.Errorf("Error creating ristretto cache: %w", err)
+		zap.S().Error(err)
+		return nil, err
+	}
+
 	tmp := &Store{
 		initialized: true,
 		authCache:   authCache,
+		ratelimiter: rateLimitCache,
 	}
 	return tmp, nil
 }

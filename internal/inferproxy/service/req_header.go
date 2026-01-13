@@ -57,28 +57,18 @@ func (s *Service) HandleRequestHeaders(
 			envoyTypePb.StatusCode_BadRequest, "No request headers", "")
 	}
 
-	// 1.解析header，获取授权/路由/模型名等信息
 	setHeaders := []*corev3.HeaderValueOption{}
+	// 1.解析header，获取授权/路由/模型名等信息
 	res, headerOptions := s.authorizeInHandleRequestHeaders(ctx, extProCtx, headers)
 	if res != nil {
 		return res
 	}
 	setHeaders = append(setHeaders, headerOptions...)
 
-	response := &extProcPb.ProcessingResponse_RequestHeaders{}
-	response.RequestHeaders = &extProcPb.HeadersResponse{}
-	response.RequestHeaders.Response = &extProcPb.CommonResponse{}
-	response.RequestHeaders.Response.Status = extProcPb.CommonResponse_CONTINUE
-	response.RequestHeaders.Response.HeaderMutation = &extProcPb.HeaderMutation{}
-	response.RequestHeaders.Response.HeaderMutation.SetHeaders = setHeaders
+	// 2.限流逻辑
+	setHeaders = append(setHeaders, handleRateLimiter(extProCtx)...)
 
-	// 对后面的数据没有依赖，显式的告诉网关忽略后续的数据
-	modeOverride := &ext_procv3.ProcessingMode{}
-	modeOverride.RequestBodyMode = ext_procv3.ProcessingMode_NONE
-	modeOverride.ResponseBodyMode = ext_procv3.ProcessingMode_NONE
-	modeOverride.ResponseHeaderMode = ext_procv3.ProcessingMode_SKIP
-
-	return &extProcPb.ProcessingResponse{Response: response, ModeOverride: modeOverride}
+	return getSuccessRequestHeaderResponse(setHeaders)
 }
 
 func (s *Service) authorizeInHandleRequestHeaders(
@@ -108,7 +98,7 @@ func (s *Service) authorizeInHandleRequestHeaders(
 	extProCtx.authAlready = true
 
 	// 3.根据鉴权结果生成header
-	headerValueOptions := generateHeaderValueOptionsByAuthResponse(authResp, extProCtx.hvalue.RoutingStrategy)
+	headerValueOptions := generateHeaderValueOptionsByAuthResponse(authResp, extProCtx)
 	headerMutationBuf, _ := json.Marshal(headerValueOptions)
 	authRespBuf, _ := json.Marshal(authResp)
 	extProCtx.logger.Infof(
@@ -119,6 +109,23 @@ func (s *Service) authorizeInHandleRequestHeaders(
 	)
 
 	return nil, headerValueOptions
+}
+
+// getSuccessRequestHeaderResponse return success request header response
+func getSuccessRequestHeaderResponse(setHeaders []*corev3.HeaderValueOption) *extProcPb.ProcessingResponse {
+	response := &extProcPb.ProcessingResponse_RequestHeaders{}
+	response.RequestHeaders = &extProcPb.HeadersResponse{}
+	response.RequestHeaders.Response = &extProcPb.CommonResponse{}
+	response.RequestHeaders.Response.Status = extProcPb.CommonResponse_CONTINUE
+	response.RequestHeaders.Response.HeaderMutation = &extProcPb.HeaderMutation{}
+	response.RequestHeaders.Response.HeaderMutation.SetHeaders = setHeaders
+
+	// 对后面的数据没有依赖，显式的告诉网关忽略后续的数据
+	modeOverride := &ext_procv3.ProcessingMode{}
+	modeOverride.ResponseBodyMode = ext_procv3.ProcessingMode_NONE
+	modeOverride.ResponseHeaderMode = ext_procv3.ProcessingMode_SKIP
+
+	return &extProcPb.ProcessingResponse{Response: response, ModeOverride: modeOverride}
 }
 
 // checkHeaderValue check the value in header.
