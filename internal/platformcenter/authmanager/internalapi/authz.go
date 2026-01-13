@@ -7,7 +7,7 @@ import (
 	apicommon "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/dbmodel"
-	apipm "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
+	apipm "gitlab.bjuci.io/platform-be/internal/projectcommon/internalapi"
 
 	"github.com/samber/lo"
 	"gorm.io/gorm"

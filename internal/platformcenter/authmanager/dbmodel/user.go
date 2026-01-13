@@ -9,7 +9,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
-	pbapi "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
+	pbapi "gitlab.bjuci.io/platform-be/internal/projectcommon/api"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/authmanager"
 
 	"go.uber.org/zap"

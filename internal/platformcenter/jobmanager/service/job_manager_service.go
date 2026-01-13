@@ -12,7 +12,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/repo"
 	modelinterlnapi "gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/internalapi"
 	modelsvc "gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/service"
-	projectinternal "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
+	projectinternal "gitlab.bjuci.io/platform-be/internal/projectcommon/internalapi"
 	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	internalpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/jobmanager"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"

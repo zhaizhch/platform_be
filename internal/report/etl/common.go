@@ -8,8 +8,8 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/db"
 	"gitlab.bjuci.io/platform-be/internal/common/util"
 	model2 "gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/domain"
-	model1 "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
 	model3 "gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
+	model1 "gitlab.bjuci.io/platform-be/internal/projectcommon/api"
 	"gitlab.bjuci.io/platform-be/internal/report/model"
 
 	"github.com/google/uuid"

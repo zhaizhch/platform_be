@@ -12,10 +12,10 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	project "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 	trainapi "gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
 	traininternal "gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/internalapi"
+	project "gitlab.bjuci.io/platform-be/internal/projectcommon/internalapi"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/trainmanager"
 

@@ -5,8 +5,8 @@ import (
 	"errors"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
+	"gitlab.bjuci.io/platform-be/internal/projectcommon/api"
+	"gitlab.bjuci.io/platform-be/internal/projectcommon/internalapi"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/projectmanager"
 
 	"gorm.io/gorm"

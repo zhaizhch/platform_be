@@ -7,7 +7,7 @@ import (
 
 	apicommon "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
+	"gitlab.bjuci.io/platform-be/internal/projectcommon/api"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/projectmanager"
 
 	"gorm.io/gorm"

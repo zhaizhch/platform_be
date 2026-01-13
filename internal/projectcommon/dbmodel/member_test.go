@@ -7,7 +7,7 @@ import (
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	iamapi "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
+	"gitlab.bjuci.io/platform-be/internal/projectcommon/api"
 
 	"github.com/stretchr/testify/suite"
 )
@@ -17,7 +17,7 @@ type OrgMemberSuite struct {
 }
 
 func TestOrgMember(t *testing.T) {
-	s := types.NewDatabaseWithDataSuite([]string{"../../../../deploy/platform/init/iam.sql"},
+	s := types.NewDatabaseWithDataSuite([]string{"../../../deploy/platform/init/iam.sql"},
 		&iamapi.User{},
 		&iamapi.Role{},
 		&api.Organization{},

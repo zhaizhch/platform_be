@@ -10,7 +10,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/infra/clients"
-	apipm "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
+	apipm "gitlab.bjuci.io/platform-be/internal/projectcommon/internalapi"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"

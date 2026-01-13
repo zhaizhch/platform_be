@@ -12,18 +12,12 @@ var (
 	// FailOnDBOperations failed on DB operations
 	FailOnDBOperations = Factory.RegisterCode(
 		"120101", "FailOnDBOperations", codes.Internal, http.StatusInternalServerError)
-	// FailGetOrganizations failed to get organizations
-	FailGetOrganizations = Factory.RegisterCode(
-		"120102", "FailGetOrganizations", codes.InvalidArgument, http.StatusBadRequest)
 	// OrganizationNotExist specified organization does not exist
 	OrganizationNotExist = Factory.RegisterCode(
 		"120103", "OrganizationNotExist", codes.NotFound, http.StatusNotFound)
 	// FailCreateOrganization failed to create a queue
 	FailCreateOrganization = Factory.RegisterCode(
 		"120104", "FailCreateOrganization", codes.InvalidArgument, http.StatusBadRequest)
-	// FailGetProjects failed to get projects
-	FailGetProjects = Factory.RegisterCode(
-		"120105", "FailGetProjects", codes.InvalidArgument, http.StatusBadRequest)
 	// ProjectNotExist specified project does not exist
 	ProjectNotExist = Factory.RegisterCode(
 		"120106", "ProjectNotExist", codes.NotFound, http.StatusNotFound)

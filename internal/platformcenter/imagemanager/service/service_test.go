@@ -28,7 +28,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/models"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/repositories"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/utils"
-	projectInternalAPI "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
+	projectInternalAPI "gitlab.bjuci.io/platform-be/internal/projectcommon/internalapi"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	proto "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/imagemanager"
 	qmpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"

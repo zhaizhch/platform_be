@@ -14,9 +14,9 @@ import (
 	datainternalapi "gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/internalapi"
 	imageapi "gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/api"
 	modelinternalapi "gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/internalapi"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/dbmodel"
+	"gitlab.bjuci.io/platform-be/internal/projectcommon/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/quotamanager/cache/node"
 	storagequotacache "gitlab.bjuci.io/platform-be/internal/quotamanager/cache/storage_quota_cache"
 

@@ -8,7 +8,7 @@ import (
 	api "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	iamAPI "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
-	projectAPI "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
+	projectAPI "gitlab.bjuci.io/platform-be/internal/projectcommon/internalapi"
 
 	"gorm.io/gorm"
 )

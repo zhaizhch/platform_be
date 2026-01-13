@@ -6,8 +6,8 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
-	apipm "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
+	"gitlab.bjuci.io/platform-be/internal/projectcommon/api"
+	apipm "gitlab.bjuci.io/platform-be/internal/projectcommon/internalapi"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbticket "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/ticketmanager"
 )

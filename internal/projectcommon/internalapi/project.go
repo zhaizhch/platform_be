@@ -8,8 +8,8 @@ import (
 
 	apicommon "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/dbmodel"
+	"gitlab.bjuci.io/platform-be/internal/projectcommon/api"
+	"gitlab.bjuci.io/platform-be/internal/projectcommon/dbmodel"
 
 	"go.uber.org/zap"
 	"gorm.io/gorm"

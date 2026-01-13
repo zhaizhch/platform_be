@@ -6,7 +6,6 @@ import (
 	"fmt"
 
 	apicommon "gitlab.bjuci.io/platform-be/internal/api"
-	"gitlab.bjuci.io/platform-be/internal/common/client"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/components"
 	errorrpc "gitlab.bjuci.io/platform-be/internal/common/errors"
@@ -31,10 +30,9 @@ type PMCService struct {
 	pbpmc.UnimplementedPMCServiceServer
 }
 
-// NewPMCService just empty for now.
+// NewPMCService the project manager controller service
 func NewPMCService(
 	components components.PlatformComponents,
-	resourceClient client.ResourceClientOperation,
 	qmcClient pbqm.QuotaManagerServiceClient,
 	inferClient inferpb.OnlineInferenceServiceClient,
 	conn *grpc.ClientConn,
@@ -43,7 +41,7 @@ func NewPMCService(
 	server.Runner,
 	error,
 ) {
-	pmcManager := manager.NewPMCManager(resourceClient, components.GetDB(), qmcClient, inferClient, conn)
+	pmcManager := manager.NewPMCManager(components.GetDB(), qmcClient, inferClient, conn)
 	if pmcManager == nil {
 		panic(fmt.Errorf("failed to create PMCManager instance"))
 	}

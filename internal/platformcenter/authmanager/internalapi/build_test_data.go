@@ -6,7 +6,7 @@ import (
 	api2 "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
-	pmapi "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
+	pmapi "gitlab.bjuci.io/platform-be/internal/projectcommon/api"
 
 	"gorm.io/gorm"
 )

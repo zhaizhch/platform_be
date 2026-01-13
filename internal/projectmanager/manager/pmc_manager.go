@@ -7,12 +7,11 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/api"
 	dbmodeliam "gitlab.bjuci.io/platform-be/internal/authmanager/dbmodel"
-	"gitlab.bjuci.io/platform-be/internal/common/client"
 	"gitlab.bjuci.io/platform-be/internal/common/env"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	apiseverapi "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
-	dbmodelapiserver "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/dbmodel"
+	apiseverapi "gitlab.bjuci.io/platform-be/internal/projectcommon/api"
+	dbmodelprojcommon "gitlab.bjuci.io/platform-be/internal/projectcommon/dbmodel"
 	"gitlab.bjuci.io/platform-be/internal/projectmanager/dbmodel"
 	datapb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
 	imagepb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/imagemanager"
@@ -28,10 +27,9 @@ import (
 
 // PMCManager project manager controller side manager
 type PMCManager struct {
-	resourceClient client.ResourceClientOperation
-	pmcDBModel     dbmodel.PMCDBModel
-	pmDBModel      dbmodelapiserver.ProjectManagementDBModel // the DB model for query operations
-	iamDBModel     dbmodeliam.AuthDBModel
+	pmcDBModel dbmodel.PMCDBModel
+	pmDBModel  dbmodelprojcommon.ProjectManagementDBModel // the DB model for query operations
+	iamDBModel dbmodeliam.AuthDBModel
 
 	// following two clients are standalone servers, not in platform api-server
 	qmcClient   quotamanager.QuotaManagerServiceClient
@@ -54,7 +52,6 @@ var (
 
 // NewPMCManager create the pmc's manager instance
 func NewPMCManager(
-	resourceClient client.ResourceClientOperation,
 	db *gorm.DB,
 	quotaManagerControllerClient quotamanager.QuotaManagerServiceClient,
 	inferClient inferpb.OnlineInferenceServiceClient,
@@ -62,10 +59,9 @@ func NewPMCManager(
 ) *PMCManager {
 	pmcManagerOnce.Do(func() {
 		pmcManagerInstance = &PMCManager{
-			resourceClient: resourceClient,
-			pmcDBModel:     dbmodel.NewDBModel(db),
-			pmDBModel:      dbmodelapiserver.NewDBModel(db),
-			iamDBModel:     dbmodeliam.NewAuthDBModel(),
+			pmcDBModel: dbmodel.NewDBModel(db),
+			pmDBModel:  dbmodelprojcommon.NewDBModel(db),
+			iamDBModel: dbmodeliam.NewAuthDBModel(),
 
 			srvToken: env.GetServiceTokenWithPrefix(),
 
@@ -106,11 +102,12 @@ func (m *PMCManager) getDeletingOrgUnits() ([]*orgUnitWithFlag, error) {
 		Paging: types.NewNoPaging(),
 		Status: api.DELETING,
 	}
-	orgUnitsWithFlag := []*orgUnitWithFlag{}
 	deletingOrganizations, _, err := m.pmDBModel.GetOrganizations(queryParams)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query organizations under deleting:%w", err)
 	}
+
+	orgUnitsWithFlag := make([]*orgUnitWithFlag, 0, len(deletingOrganizations))
 	for _, organization := range deletingOrganizations {
 		orgUnitsWithFlag = append(orgUnitsWithFlag, &orgUnitWithFlag{
 			orgUnitType:     types.OrganizationLevel,

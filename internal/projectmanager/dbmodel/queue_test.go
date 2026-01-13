@@ -6,8 +6,8 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	iamapi "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
-	dbmodelapiserver "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/dbmodel"
+	"gitlab.bjuci.io/platform-be/internal/projectcommon/api"
+	dbmodelprojcommon "gitlab.bjuci.io/platform-be/internal/projectcommon/dbmodel"
 
 	"github.com/stretchr/testify/suite"
 	"gorm.io/gorm"
@@ -91,7 +91,7 @@ func (s *QueueTestSuite) BeforeTest(suiteName, testName string) {
 func (s *QueueTestSuite) TestCreateQueue() {
 	db := s.DB()
 	pmcDB := NewDBModel(db)
-	pmDB := dbmodelapiserver.NewDBModel(db)
+	pmDB := dbmodelprojcommon.NewDBModel(db)
 
 	tests := []*struct {
 		queue             api.Queue

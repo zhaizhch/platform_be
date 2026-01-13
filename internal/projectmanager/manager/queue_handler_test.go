@@ -8,8 +8,8 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
-	dbmodelapiserver "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/dbmodel"
+	"gitlab.bjuci.io/platform-be/internal/projectcommon/api"
+	dbmodelprojcommon "gitlab.bjuci.io/platform-be/internal/projectcommon/dbmodel"
 	"gitlab.bjuci.io/platform-be/internal/projectmanager/dbmodel"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbcenter "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/projectmanager"
@@ -41,7 +41,7 @@ func (s *QueueHandlerTestSuite) SetupSuite() {
 	s.DatabaseSuiteWithData.SetupSuite()
 
 	s.pmcManager = PMCManager{
-		pmDBModel:  dbmodelapiserver.NewDBModel(s.DB()),
+		pmDBModel:  dbmodelprojcommon.NewDBModel(s.DB()),
 		pmcDBModel: dbmodel.NewDBModel(s.DB()),
 		qmcClient:  client.FakeQMInstance,
 		jmClient:   client.NewFakeJMClient(),

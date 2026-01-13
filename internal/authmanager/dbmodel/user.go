@@ -10,7 +10,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
-	pmapi "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
+	pmapi "gitlab.bjuci.io/platform-be/internal/projectcommon/api"
 
 	"go.uber.org/zap"
 	"gorm.io/gorm"

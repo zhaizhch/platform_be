@@ -22,7 +22,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/dbmodel"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/service"
-	internalapipm "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
+	internalapipm "gitlab.bjuci.io/platform-be/internal/projectcommon/internalapi"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/authmanager"
 

@@ -7,7 +7,7 @@ import (
 	api "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	iamapi "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
-	projectapi "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
+	projectapi "gitlab.bjuci.io/platform-be/internal/projectcommon/internalapi"
 
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"

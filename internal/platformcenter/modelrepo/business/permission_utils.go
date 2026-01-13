@@ -12,7 +12,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/infra/clients"
-	pmapi "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
+	pmapi "gitlab.bjuci.io/platform-be/internal/projectcommon/internalapi"
 
 	"gorm.io/gorm"
 )
