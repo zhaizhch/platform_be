@@ -36,14 +36,8 @@ func main() {
 	// Create inference service client
 	inferClient := pb.NewOnlineInferenceServiceClient(inferConn)
 
-	// Create rate limit config
-	rateLimitConfig := &service.RateLimitConfig{
-		RequestsPerSecond: args.RateLimitRPS,
-		Burst:             args.RateLimitBurst,
-	}
-
 	// Create extprocess service
-	extProcessService, err := service.NewService(inferClient, rateLimitConfig)
+	extProcessService, err := service.NewService(inferClient)
 	if err != nil {
 		zap.S().Panicf("Failed to create ext_proc services: %v", err)
 	}
@@ -78,11 +72,10 @@ func main() {
 		"service-port", args.ServicePort,
 		"monitor-port", args.MonitorPort,
 		"infercenter-endpoint", args.InfercenterEndpoint,
-		"rate-limit-rps", args.RateLimitRPS,
-		"rate-limit-burst", args.RateLimitBurst,
 	).Info("inferproxy started")
 
 	// Start server (this will block until shutdown)
+	platformServer.Init()
 	platformServer.Serve()
 }
 

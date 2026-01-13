@@ -7,7 +7,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/inferproxy/common"
 
 	corev3 "github.com/envoyproxy/go-control-plane/envoy/config/core/v3"
-	"github.com/envoyproxy/go-control-plane/envoy/extensions/filters/http/ext_proc/v3"
+	ext_procv3 "github.com/envoyproxy/go-control-plane/envoy/extensions/filters/http/ext_proc/v3"
 	extProcPb "github.com/envoyproxy/go-control-plane/envoy/service/ext_proc/v3"
 	envoyTypePb "github.com/envoyproxy/go-control-plane/envoy/type/v3"
 	"go.uber.org/zap"
@@ -22,37 +22,27 @@ const (
 func (s *Service) HandleRequestBody(
 	ctx context.Context,
 	req *extProcPb.ProcessingRequest,
-	result *ExtProcContext,
+	extProCtx *ExtProcContext,
 ) *extProcPb.ProcessingResponse {
-	if result == nil || result.hvalue == nil {
+	if extProCtx == nil || extProCtx.hvalue == nil {
 		return common.GenerateErrorResponse(
 			envoyTypePb.StatusCode_Forbidden, "invalid header", common.ErrorCodeInvalidRequest)
 	}
 
 	// 1.未鉴权，走鉴权流程
 	setHeaders := []*corev3.HeaderValueOption{}
-	if !result.authAlready {
-		res, headerValueOptions := s.authorizeInHandleRequestBody(ctx, result, req)
+	if !extProCtx.authAlready {
+		res, headerValueOptions := s.authorizeInHandleRequestBody(ctx, extProCtx, req)
 		if res != nil {
 			return res
 		}
 		setHeaders = append(setHeaders, headerValueOptions...)
 	}
 
-	response := &extProcPb.ProcessingResponse_RequestBody{}
-	response.RequestBody = &extProcPb.BodyResponse{}
-	response.RequestBody.Response = &extProcPb.CommonResponse{}
-	response.RequestBody.Response.Status = extProcPb.CommonResponse_CONTINUE
-	response.RequestBody.Response.HeaderMutation = &extProcPb.HeaderMutation{}
-	response.RequestBody.Response.HeaderMutation.SetHeaders = setHeaders
+	// 2.限流逻辑
+	setHeaders = append(setHeaders, handleRateLimiter(extProCtx)...)
 
-	// 对后面的数据没有依赖，显式的告诉网关忽略后续的数据
-	modeOverride := &ext_procv3.ProcessingMode{}
-	modeOverride.RequestBodyMode = ext_procv3.ProcessingMode_NONE
-	modeOverride.ResponseBodyMode = ext_procv3.ProcessingMode_NONE
-	modeOverride.ResponseHeaderMode = ext_procv3.ProcessingMode_SKIP
-
-	return &extProcPb.ProcessingResponse{Response: response, ModeOverride: modeOverride}
+	return getSuccessRequestBodyResponse(setHeaders)
 }
 
 // authorizeInHandleRequestBody authorize when handle RequestBody
@@ -91,7 +81,7 @@ func (s *Service) authorizeInHandleRequestBody(
 	extProcCtx.logger.Infof("request body authorize success, %v", *extProcCtx.hvalue)
 
 	// 4.根据鉴权结果生成header
-	return nil, generateHeaderValueOptionsByAuthResponse(authResp, extProcCtx.hvalue.RoutingStrategy)
+	return nil, generateHeaderValueOptionsByAuthResponse(authResp, extProcCtx)
 }
 
 // getDefaultRequestBodyResponse return default request body response
@@ -102,6 +92,23 @@ func getDefaultRequestBodyResponse() *extProcPb.ProcessingResponse {
 	response.RequestBody.Response.Status = extProcPb.CommonResponse_CONTINUE
 
 	return &extProcPb.ProcessingResponse{Response: response}
+}
+
+// getSuccessRequestBodyResponse return success request body response
+func getSuccessRequestBodyResponse(setHeaders []*corev3.HeaderValueOption) *extProcPb.ProcessingResponse {
+	response := &extProcPb.ProcessingResponse_RequestBody{}
+	response.RequestBody = &extProcPb.BodyResponse{}
+	response.RequestBody.Response = &extProcPb.CommonResponse{}
+	response.RequestBody.Response.Status = extProcPb.CommonResponse_CONTINUE
+	response.RequestBody.Response.HeaderMutation = &extProcPb.HeaderMutation{}
+	response.RequestBody.Response.HeaderMutation.SetHeaders = setHeaders
+
+	// 对后面的数据没有依赖，显式的告诉网关忽略后续的数据
+	modeOverride := &ext_procv3.ProcessingMode{}
+	modeOverride.ResponseBodyMode = ext_procv3.ProcessingMode_NONE
+	modeOverride.ResponseHeaderMode = ext_procv3.ProcessingMode_SKIP
+
+	return &extProcPb.ProcessingResponse{Response: response, ModeOverride: modeOverride}
 }
 
 // getModelFromRequestBody 从body的前MaxInspectRequestBodyBytes字节获取model
