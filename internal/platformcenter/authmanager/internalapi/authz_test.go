@@ -349,6 +349,10 @@ func (s *AuthzTestSuite) TestGetTargetsUserHasPermissionPositive() {
 			includeDescendants: true,
 			expectedTargets: []*internalapi.OrgUnit{
 				{
+					Type: types.PlatformLevel,
+					ID:   api.GetPlatformID(),
+				},
+				{
 					Type: types.OrganizationLevel,
 					ID:   s.organizationIDs[0],
 				},

@@ -409,7 +409,13 @@ func fillDescendants(db *gorm.DB, orgUnits []*apipm.OrgUnit) ([]*apipm.OrgUnit, 
 	}
 
 	if orgUnits[0].Type == types.PlatformLevel {
-		return convertTreeToOrgUnits(fullOrgUnitTree), nil
+		childOrgUnits := convertTreeToOrgUnits(fullOrgUnitTree)
+
+		result := make([]*apipm.OrgUnit, 1, len(childOrgUnits)+1)
+		result[0] = orgUnits[0]
+		result = append(result, childOrgUnits...)
+
+		return result, nil
 	}
 
 	// build the map from id to node in the tree
