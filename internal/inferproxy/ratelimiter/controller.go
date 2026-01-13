@@ -59,7 +59,6 @@ func (t *Controller) Initialize(_ *framework.ControllerOption) error {
 	}
 
 	controller.Cache = c
-	controller.RedisClient = common.GetRedisClient()
 
 	rpmStr := env.GetEnvOrDefault("RATE_LIMITER_RPM", "100")
 	tpmStr := env.GetEnvOrDefault("RATE_LIMITER_TPM", "100")
@@ -77,7 +76,11 @@ func (t *Controller) Initialize(_ *framework.ControllerOption) error {
 		return fmt.Errorf("invalid rate limiter enable: %s", enableStr)
 	}
 
-	return framework.RegisterController(controller)
+	if controller.EnableRateLimit {
+		controller.RedisClient = common.GetRedisClient()
+	}
+
+	return nil
 }
 
 // Run start the controller
