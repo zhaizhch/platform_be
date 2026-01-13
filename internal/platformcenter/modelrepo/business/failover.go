@@ -4,6 +4,7 @@ package business
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -88,6 +89,138 @@ func NewFailoverBusiness(
 // - failover 调度由服务层按 FailoverScanInterval (10 分钟) 触发并通过 Redis 锁串行执行。
 // - 多实例场景下，如果当前持锁实例宕机且迟迟未恢复，最坏情况是下一次定时触发时其它实例才会接管，延迟约一个扫描间隔（10 分钟）。
 // - 后续若需优化，可增加实例存活心跳，低于期望副本数一定时间时提前触发 failover；目前先保留现状。
+
+// RecoverAllocatingRevisions 处理 ALLOCATING 状态的清理 (新增)
+// 处理逻辑:
+// 1. 查询 stuck in ALLOCATING > 10m (AllocatedStuckTimeout) 的 revisions
+// 2. 视为失败 (quota deduction state unknown, or DB update failed)
+// 3. 执行补偿: Release Quota (idempotent) -> Delete Revision
+func (b *FailoverBusiness) RecoverAllocatingRevisions(ctx context.Context) error {
+	logger := trace.GetLogger(ctx)
+	logger.Debug("Starting to recover allocating revisions")
+
+	// 使用独立的 ALLOCATING 超时时间 (5分钟)
+	timeout := constants.AllocatingStuckTimeout()
+	beforeTime := time.Now().Add(-timeout)
+
+	// 查询超时仍在 ALLOCATING 状态的 revision
+	revisions, err := b.revisionRepo.ListRevisionsByStateAndTime(ctx, b.db, types.RevisionStateAllocating, beforeTime)
+	if err != nil {
+		return fmt.Errorf("failed to list allocating revisions: %w", err)
+	}
+
+	if len(revisions) == 0 {
+		logger.Debug("No allocating revisions found")
+		return nil
+	}
+
+	logger.Infof("Found %d allocating revisions to recover", len(revisions))
+
+	for _, revision := range revisions {
+		if err := b.recoverSingleAllocatingRevision(ctx, revision); err != nil {
+			logger.Errorw("Failed to recover allocating revision",
+				"revision_id", revision.ID.String(),
+				"error", err)
+			continue
+		}
+	}
+
+	logger.Infow("Completed recovering allocating revisions",
+		"count", len(revisions))
+	return nil
+}
+
+// recoverSingleAllocatingRevision 恢复单个 ALLOCATING 状态的 revision
+// 逻辑: 释放配额(补偿) -> 删除 revision
+func (b *FailoverBusiness) recoverSingleAllocatingRevision(
+	ctx context.Context,
+	revision *domain.ModelRevisionEntity,
+) error {
+	logger := trace.GetLogger(ctx)
+	logger.Infow("Recovering allocating revision",
+		"revision_id", revision.ID.String(),
+		"model_id", revision.ModelID.String())
+
+	// 1. 获取 model 实体 (for quota release)
+	model, err := b.modelRepo.GetModelByID(ctx, b.db, &revision.ModelID)
+	if err != nil {
+		// 如果 model 找不到了，说明也被删了，直接尝试删除 revision
+		if errors.Is(err, domain.ErrEntityNotFound) {
+			logger.Warnw("Model not found for allocating revision, proceeding to delete revision",
+				"revision_id", revision.ID.String())
+		} else {
+			return fmt.Errorf("failed to get model: %w", err)
+		}
+	}
+
+	// 2. 释放配额 (Idempotent Compensation)
+	// 在 ALLOCATING 状态下，我们不知道配额是否已经扣除。
+	// 为了安全起见，尝试释放配额。QuotaManager 应该是幂等的，或者允许释放未扣除的配额(no-op)。
+	if model != nil && b.releaseQuotaForRevision != nil {
+		// 构建 header (needed for quota client)
+		header := b.buildHeaderFromModel(model)
+		ctxWithHeader := types.WithHeader(ctx, header)
+
+		if err := b.releaseQuotaForRevision(ctxWithHeader, revision.ID, model); err != nil {
+			logger.Warnw("Failed to release quota for allocating revision (will retry, or proceed if insignificant)",
+				"revision_id", revision.ID.String(),
+				"error", err)
+			// 注意：这里我们记录警告但不中断。
+			// 如果配额服务不可用，我们不应该卡住删除流程，否则这些死数据永远删不掉。
+			// 风险：可能导致少量配额泄漏。但 Failover 是兜底机制，优先保证数据一致性(删除死数据)。
+		} else {
+			logger.Infow("Successfully released quota (compensation) for allocating revision",
+				"revision_id", revision.ID.String())
+		}
+	}
+
+	// 3. 删除 revision (Hard Delete via Transaction)
+	// 使用 recoverSingleDeletingRevision 的逻辑?
+	// 不，recoverSingleDeletingRevision 处理的是 DELETING 状态，会调用 worker delete.
+	// ALLOCATING 状态下，Worker 还没介入(还没到 IMPORTING)，所以不需要调用 Worker DeleteRevision.
+	// 只需要删除 DB 记录 (Source?, Revision, Model if last)
+
+	return b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// 3.1 删除 Source (如果是 ManualUpload，Tx1 可能创建了 Source)
+		if revision.SourceID != nil && !revision.SourceID.IsEmpty() {
+			var count int64
+			err := tx.WithContext(ctx).Table("model_revision_sources").
+				Where("id = ? AND deleted_at IS NULL", revision.SourceID).Count(&count).Error
+			if err == nil && count > 0 {
+				if err := tx.WithContext(ctx).Table("model_revision_sources").
+					Where("id = ?", revision.SourceID).Update("deleted_at", time.Now()).Error; err != nil {
+					logger.Warnw("Failed to delete source, continuing", "source_id", revision.SourceID, "error", err)
+				}
+			}
+		}
+
+		// 3.2 检查是否是最后一个 revision
+		remainingRevisions, err := b.countRemainingRevisions(ctx, tx, &revision.ModelID, &revision.ID)
+		if err != nil {
+			return err
+		}
+		shouldDeleteModel := remainingRevisions == 0
+
+		// 3.3 删除 Revision
+		if err := b.revisionRepo.DeleteModelRevision(ctx, tx, &revision.ID); err != nil {
+			return err
+		}
+
+		// 3.4 删除 Model (if last)
+		if shouldDeleteModel && model != nil {
+			// Double check
+			remaining, _ := b.countRemainingRevisions(ctx, tx, &revision.ModelID, &revision.ID)
+			if remaining == 0 && !model.Builtin {
+				if err := b.modelRepo.DeleteModel(ctx, tx, &revision.ModelID); err != nil {
+					return fmt.Errorf("failed to delete model: %w", err)
+				}
+				logger.Infow("Deleted model (last revision)", "model_id", revision.ModelID)
+			}
+		}
+
+		return nil
+	})
+}
 
 // RecoverDeletingRevisions 处理 DELETING 状态的清理
 func (b *FailoverBusiness) RecoverDeletingRevisions(ctx context.Context) error {

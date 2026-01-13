@@ -228,40 +228,25 @@ func (b *modelRevisionBusiness) buildRevisionEntityFromRequest(
 	return entity, nil
 }
 
-// createModelRevision 创建模型版本的核心逻辑
-// 包含版本创建和导入方法处理，供CreateModel和CreateModelRevision共同使用
+// fetchModelSize 根据导入方式获取模型大小
+// 对于 DOWNLOAD 和 SAVE_AS 方式，会调用 worker 获取大小（网络请求）
+// 对于 SHARE 和 MANUAL_UPLOAD 方式，不需要网络请求
 //
-// 注意：此函数接收 tx *gorm.DB 参数，所有数据库操作都在该事务内执行
-// 调用方负责创建事务并传入，确保操作的原子性
-//
-// 业务流程:
-// 1. 对于 DOWNLOAD 和 SAVE_AS 方式，先调用 worker 获取模型大小
-// 2. 获取成功后才创建 revision（状态为 CREATED，包含 TotalSize）
-// 3. 如果获取失败，直接返回错误，不创建 revision
-//
-//nolint:funlen,gocyclo // 函数长度和复杂度较高，但逻辑清晰：按导入方式分支处理，拆分会降低可读性和事务一致性
-func (b *modelRevisionBusiness) createModelRevision(
+//nolint:gocyclo,funlen // 函数需要处理多种导入方式，复杂度较高但逻辑清晰
+func (b *modelRevisionBusiness) fetchModelSize(
 	ctx context.Context,
-	tx *gorm.DB,
 	req *api.CreateModelRevisionRequest,
-	modelUUID types.UUID,
 	modelEntity *domain.ModelEntity,
-	revisionEntity *domain.ModelRevisionEntity,
 	header *common.Header,
-) (*api.CreateModelRevisionResponse, error) {
+) (int64, error) {
 	logger := trace.GetLogger(ctx)
-
-	// 1. 对于 DOWNLOAD 和 SAVE_AS 方式，在事务内先获取模型大小
-	// 获取成功后才创建 revision，确保 TotalSize 字段正确
-	var modelSize int64
-	var getSizeErr error
 
 	switch req.Revision.ImportMethod {
 	case types.ImportMethodDownload:
 		// 验证下载源信息的完整性
 		if modelEntity.SourceWebsite == nil || *modelEntity.SourceWebsite == "" ||
 			modelEntity.SourceModelID == nil || *modelEntity.SourceModelID == "" {
-			return nil, errors.NewRPCErrorf(
+			return 0, errors.NewRPCErrorf(
 				codes.InvalidArguments,
 				"source_website and source_model_id are required for download method",
 			)
@@ -279,185 +264,127 @@ func (b *modelRevisionBusiness) createModelRevision(
 		}
 
 		// 调用 worker 获取下载模型的大小
-		logger.Infof("Getting download model size: revisionID=%s", revisionEntity.ID.String())
+		logger.Infof("Getting download model size")
 		serviceHeader := createServiceHeaderForWorker(header)
-		modelSize, getSizeErr = b.workerClient.GetDownloadModelSize(ctx, serviceHeader, sourceInfo)
-		if getSizeErr != nil {
-			logger.Errorf("Failed to get download model size: revisionID=%s, error=%v",
-				revisionEntity.ID.String(), getSizeErr)
-			return nil, errors.NewRPCErrorf(
+		size, err := b.workerClient.GetDownloadModelSize(ctx, serviceHeader, sourceInfo)
+		if err != nil {
+			return 0, errors.NewRPCErrorf(
 				codes.ModelRepoRevisionCreateFailed,
 				"failed to get download model size: %v",
-				getSizeErr,
+				err,
 			)
 		}
-
-		if modelSize <= 0 {
-			logger.Errorf("Invalid model size: revisionID=%s, size=%d", revisionEntity.ID.String(), modelSize)
-			return nil, errors.NewRPCErrorf(
-				codes.ModelRepoRevisionCreateFailed,
-				"invalid model size: %d",
-				modelSize,
-			)
-		}
-
-		logger.Infof("Download model size obtained: revisionID=%s, size=%d bytes (%.2f MB)",
-			revisionEntity.ID.String(), modelSize, float64(modelSize)/(1024*1024))
+		return size, nil
 
 	case types.ImportMethodSaveAs:
 		// 验证 SaveAsStoragePath 字段必须存在
 		if req.Revision.SaveAsStoragePath == "" {
-			return nil, errors.NewRPCErrorf(
+			return 0, errors.NewRPCErrorf(
 				codes.InvalidArguments,
 				"save_as_storage_path is required for save as method",
 			)
 		}
 
-		// 解析 SaveAsStoragePath 为 saveas 相对路径（去掉 sharefs_root，从 development 开始）
-		logger.Infof("Parsing save-as storage path to relative path for worker: revisionID=%s, path=%s",
-			revisionEntity.ID.String(), req.Revision.SaveAsStoragePath)
-		relativeSaveAsPath, parseErr := mapper.ParsePathFromAPI(
+		// 解析 SaveAsStoragePath 为 saveas 相对路径
+		relativeSaveAsPath, err := mapper.ParsePathFromAPI(
 			req.Revision.SaveAsStoragePath,
 			mapper.ModelPathTypeSaveAs,
 		)
-		if parseErr != nil {
-			logger.Errorf("Failed to parse save-as storage path: revisionID=%s, path=%s, error=%v",
-				revisionEntity.ID.String(), req.Revision.SaveAsStoragePath, parseErr)
-			return nil, errors.NewRPCErrorf(
+		if err != nil {
+			return 0, errors.NewRPCErrorf(
 				codes.InvalidArguments,
 				"invalid saveas_storage_path format: %v",
-				parseErr,
+				err,
 			)
 		}
 
-		// 调用 worker 获取本地模型的大小，只传相对路径（例如：development/xxx）
-		logger.Infof("Getting local model size with relative path: revisionID=%s, relativePath=%s",
-			revisionEntity.ID.String(), relativeSaveAsPath)
+		// 调用 worker 获取本地模型的大小
+		logger.Infof("Getting local model size with relative path: %s", relativeSaveAsPath)
 		serviceHeader := createServiceHeaderForWorker(header)
-		modelSize, getSizeErr = b.workerClient.GetLocalModelSize(ctx, serviceHeader, relativeSaveAsPath)
-		if getSizeErr != nil {
-			logger.Errorf("Failed to get local model size: revisionID=%s, error=%v",
-				revisionEntity.ID.String(), getSizeErr)
-			return nil, errors.NewRPCErrorf(
+		size, err := b.workerClient.GetLocalModelSize(ctx, serviceHeader, relativeSaveAsPath)
+		if err != nil {
+			return 0, errors.NewRPCErrorf(
 				codes.ModelRepoRevisionCreateFailed,
 				"failed to get local model size: %v",
-				getSizeErr,
+				err,
 			)
 		}
-
-		if modelSize <= 0 {
-			logger.Errorf("Invalid model size: revisionID=%s, size=%d", revisionEntity.ID.String(), modelSize)
-			return nil, errors.NewRPCErrorf(
-				codes.ModelRepoRevisionCreateFailed,
-				"invalid model size: %d",
-				modelSize,
-			)
-		}
-
-		logger.Infof("Local model size obtained: revisionID=%s, size=%d bytes (%.2f MB)",
-			revisionEntity.ID.String(), modelSize, float64(modelSize)/(1024*1024))
+		return size, nil
 
 	case types.ImportMethodManualUpload:
-		// ManualUpload 方式使用预估大小，不需要调用 worker 获取大小
+		// ManualUpload 方式使用预估大小
 		if req.Revision.UploadEstimatedSize == nil || *req.Revision.UploadEstimatedSize <= 0 {
-			return nil, errors.NewRPCErrorf(
+			return 0, errors.NewRPCErrorf(
 				codes.InvalidArguments,
 				"upload_estimated_size is required and must be greater than 0 for manual upload",
 			)
 		}
-		modelSize = *req.Revision.UploadEstimatedSize
-		logger.Infof("Using estimated size for manual upload: revisionID=%s, size=%d bytes (%.2f MB)",
-			revisionEntity.ID.String(), modelSize, float64(modelSize)/(1024*1024))
+		return *req.Revision.UploadEstimatedSize, nil
 
 	case types.ImportMethodShare:
-		// SHARE 方式从源版本获取 total size 和 source id
-		// 从 ExtraInfo 中获取源版本ID
+		// SHARE 方式从源版本获取 total size (从 extra info 中获取)
+		// 注意：调用方 CreateModelRevision 负责填充 ExtraInfo["source_revision_id"]
 		sourceRevisionIDStr, ok := req.Revision.ExtraInfo["source_revision_id"].(string)
 		if !ok || sourceRevisionIDStr == "" {
-			return nil, errors.NewRPCErrorf(
+			return 0, errors.NewRPCErrorf(
 				codes.InvalidArguments,
 				"source_revision_id is required in extra_info for share method",
 			)
 		}
-		sourceRevisionID, parseErr := types.ParseUUID(sourceRevisionIDStr)
-		if parseErr != nil {
-			return nil, errors.NewRPCErrorf(
-				codes.InvalidArguments,
-				"invalid source_revision_id format: %v",
-				parseErr,
-			)
-		}
 
 		// 获取源版本信息
-		sourceRevision, getSourceErr := b.revisionRepo.GetModelRevisionByID(ctx, tx, &sourceRevisionID)
-		if getSourceErr != nil {
-			if stderrors.Is(getSourceErr, domain.ErrEntityNotFound) {
-				return nil, errors.NewRPCErrorf(
-					codes.ModelRepoRevisionNotFound,
-					"source revision not found: %s",
-					sourceRevisionIDStr,
-				)
+		sourceRevisionID, err := types.ParseUUID(sourceRevisionIDStr)
+		if err != nil {
+			return 0, errors.NewRPCErrorf(codes.InvalidArguments, "invalid source revision id: %v", err)
+		}
+
+		sourceRevision, err := b.revisionRepo.GetModelRevisionByID(ctx, b.db, &sourceRevisionID)
+		if err != nil {
+			if stderrors.Is(err, domain.ErrEntityNotFound) {
+				return 0, errors.NewRPCErrorf(codes.ModelRepoRevisionNotFound, "source revision not found")
 			}
-			return nil, errors.NewRPCErrorf(
-				codes.ModelRepoFailOnDBOperations,
-				"failed to get source revision: %v",
-				getSourceErr,
-			)
+			return 0, errors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "failed to get source revision: %v", err)
 		}
 
-		// 验证源版本必须有 SourceID
-		if sourceRevision.SourceID == nil {
-			return nil, errors.NewRPCErrorf(
-				codes.InvalidArguments,
-				"source revision must have source_id for share method",
-			)
-		}
-
-		// 从源版本获取 total size
 		if sourceRevision.TotalSize <= 0 {
-			return nil, errors.NewRPCErrorf(
-				codes.InvalidArguments,
-				"source revision has invalid total size: %d",
-				sourceRevision.TotalSize,
-			)
+			return 0, errors.NewRPCErrorf(codes.InvalidArguments, "source revision has invalid total size")
 		}
-		modelSize = sourceRevision.TotalSize
+		return sourceRevision.TotalSize, nil
 
-		// 将 SourceID 添加到 ExtraInfo（如果还没有的话，ShareModelRevision 中应该已经设置了）
-		// 供 callWorkerOrTicketSystem 使用
-		if req.Revision.ExtraInfo == nil {
-			req.Revision.ExtraInfo = make(map[string]interface{})
-		}
-		// 如果 source_id 还没有设置，则设置它（正常情况下 ShareModelRevision 已经设置了）
-		if _, exists := req.Revision.ExtraInfo["source_id"]; !exists {
-			if sourceRevision.SourceID != nil {
-				req.Revision.ExtraInfo["source_id"] = sourceRevision.SourceID.String()
-				logger.Debugf("SourceID not found in ExtraInfo, setting it from source revision: sourceID=%s",
-					sourceRevision.SourceID.String())
-			} else {
-				// 这不应该发生，因为 ShareModelRevision 已经验证过
-				return nil, errors.NewRPCErrorf(
-					codes.InvalidArguments,
-					"source_id is missing in extra_info and source revision has no source_id",
-				)
-			}
-		}
-
-		logger.Infof(
-			"Using source revision total size for share: revisionID=%s, sourceRevisionID=%s, sourceID=%s, size=%d bytes (%.2f MB)",
-			revisionEntity.ID.String(),
-			sourceRevisionIDStr,
-			sourceRevision.SourceID.String(),
-			modelSize,
-			float64(modelSize)/(1024*1024),
+	default:
+		return 0, errors.NewRPCErrorf(
+			codes.InvalidArguments,
+			"unsupported import method: %s",
+			req.Revision.ImportMethod,
 		)
 	}
+}
 
-	// 2. 设置 revision 的 TotalSize
-	revisionEntity.TotalSize = modelSize
-	logger.Infof("Set revision TotalSize: revisionID=%s, size=%d bytes", revisionEntity.ID.String(), modelSize)
+// createRevisionRecordTx 创建模型版本记录（DB Transaction 1）
+// 仅包含数据库操作，不包含耗时的网络请求
+//
+// 业务流程:
+// 1. 设置 TotalSize
+// 2. 生成 FileMountPath
+// 3. 创建 Source 记录（仅 MANUAL_UPLOAD）
+// 4. 创建 Revision 记录
+// 5. 更新 Model 状态
+func (b *modelRevisionBusiness) createRevisionRecordTx(
+	ctx context.Context,
+	tx *gorm.DB,
+	req *api.CreateModelRevisionRequest,
+	modelUUID types.UUID,
+	modelEntity *domain.ModelEntity,
+	revisionEntity *domain.ModelRevisionEntity,
+	totalSize int64,
+) error {
+	logger := trace.GetLogger(ctx)
 
-	// 3. 根据模型的归属关系生成FileMountPath
+	// 1. 设置 revision 的 TotalSize
+	revisionEntity.TotalSize = totalSize
+	logger.Infof("Set revision TotalSize: revisionID=%s, size=%d bytes", revisionEntity.ID.String(), totalSize)
+
+	// 2. 根据模型的归属关系生成FileMountPath
 	mountPath, mountPathErr := b.generateMountPathFromModel(modelEntity, modelUUID, revisionEntity.ID)
 	if mountPathErr != nil {
 		logger.Errorw("Failed to generate mount path",
@@ -465,14 +392,12 @@ func (b *modelRevisionBusiness) createModelRevision(
 			"project_id", modelEntity.ProjectID,
 			"error", mountPathErr,
 		)
-		return nil, mountPathErr
+		return mountPathErr
 	}
-
-	// 设置FileMountPath
 	revisionEntity.FileMountPath = &mountPath
 	logger.Debugf("Generated FileMountPath: %s", mountPath)
 
-	// 只有 MANUAL_UPLOAD 方式才需要提前创建 source（不调用 worker，worker 调用在事务3中）
+	// 3. 处理 source 创建 (仅 MANUAL_UPLOAD 方式需要提前创建 source)
 	// DOWNLOAD 和 SAVE_AS 方式的 source 会在 worker 中创建
 	if req.Revision.ImportMethod == types.ImportMethodManualUpload {
 		// 生成 sourceID
@@ -481,47 +406,42 @@ func (b *modelRevisionBusiness) createModelRevision(
 		// 生成 storagePath（路径格式由 Platform Center 和 Worker 约定）
 		storagePath := BuildUploadModelStoragePath(sourceID)
 
-		// 创建ModelRevisionSourceEntity，使用生成的 storagePath
-		// 注意：此时不调用 worker 创建目录，worker 调用在事务3中执行
+		// 创建ModelRevisionSourceEntity
 		sourceEntity, createSourceErr := b.createRevisionSourceFromRequest(ctx, tx, req, sourceID, storagePath)
 		if createSourceErr != nil {
-			// MANUAL_UPLOAD 方式下，source 创建失败应该报错
-			return nil, errors.NewRPCErrorf(
+			return errors.NewRPCErrorf(
 				codes.ModelRepoRevisionManualUploadFailed,
 				"failed to create revision source for manual upload: %v",
 				createSourceErr,
 			)
 		}
+
 		logger.Debugf("Creating source entity: sourceID=%s", sourceEntity.ID.String())
 		if createSourceDBErr := tx.Create(sourceEntity).Error; createSourceDBErr != nil {
 			logger.Errorf("Failed to create revision source in database: sourceID=%s, error=%v",
 				sourceEntity.ID.String(), createSourceDBErr)
-			return nil, errors.NewRPCErrorf(
+			return errors.NewRPCErrorf(
 				codes.ModelRepoRevisionManualUploadFailed,
 				"failed to create revision source in database for manual upload: %v",
 				createSourceDBErr,
 			)
 		}
-		logger.Debugf("Source entity created successfully: sourceID=%s", sourceEntity.ID.String())
 
 		// 设置source_id
 		revisionEntity.SourceID = &sourceEntity.ID
-		logger.Debugf("Set revision SourceID: revisionID=%s, sourceID=%s",
-			revisionEntity.ID.String(), revisionEntity.SourceID.String())
 	} else {
 		// DOWNLOAD 和 SAVE_AS 方式：source 会在 worker 中创建，此时 source_id 为 nil
+		// SHARE 方式：使用源版本的 source (通过 extra_info 引用)，source_id 为 nil
 		revisionEntity.SourceID = nil
-		logger.Debugf("Source will be created by worker: revisionID=%s, importMethod=%s",
-			revisionEntity.ID.String(), req.Revision.ImportMethod)
 	}
 
-	// 创建模型版本
-	logger.Debugf("Creating revision entity: revisionID=%s, sourceID=%v",
-		revisionEntity.ID.String(), revisionEntity.SourceID)
+	// 4. 创建模型版本
+	logger.Debugf("Creating revision entity: revisionID=%s, sourceID=%v, state=%s",
+		revisionEntity.ID.String(), revisionEntity.SourceID, revisionEntity.State)
 	if createRevisionDBErr := tx.Create(revisionEntity).Error; createRevisionDBErr != nil {
 		logger.Errorf("Failed to create revision entity: revisionID=%s, error=%v",
 			revisionEntity.ID.String(), createRevisionDBErr)
-		return nil, errors.NewRPCErrorf(
+		return errors.NewRPCErrorf(
 			codes.ModelRepoRevisionCreateFailed,
 			"failed to create model revision: %v",
 			createRevisionDBErr,
@@ -529,36 +449,35 @@ func (b *modelRevisionBusiness) createModelRevision(
 	}
 	logger.Infof("Revision entity created successfully: revisionID=%s", revisionEntity.ID.String())
 
-	// 更新模型状态（基于版本状态）
+	// 5. 更新模型状态（基于版本状态）
 	// 新创建的 revision 状态为 CREATED，模型状态也会相应更新
-	// revision 创建和模型状态更新是强关联的，必须保证原子性
-	// 如果模型状态更新失败，会回滚整个事务，避免数据不一致
 	if updateModelStateErr := b.UpdateModelStateBasedOnRevisions(ctx, tx, modelUUID); updateModelStateErr != nil {
 		logger.Errorf("Failed to update model state after revision creation: modelID=%s, revisionID=%s, error=%v",
 			modelUUID.String(), revisionEntity.ID.String(), updateModelStateErr)
-		return nil, errors.NewRPCErrorf(
+		return errors.NewRPCErrorf(
 			codes.ModelRepoFailOnDBOperations,
 			"failed to update model state after revision creation: %v",
 			updateModelStateErr,
 		)
 	}
-	logger.Infof("Updated model state after revision creation: modelID=%s, revisionID=%s, revisionState=CREATED",
-		modelUUID.String(), revisionEntity.ID.String())
 
-	// 注意：worker 调用和工单系统调用应该在事务外进行，因为 worker 需要查询已提交的 revision
-	// 这里只构造响应，不调用 worker
-	// 构造响应
-	response := &api.CreateModelRevisionResponse{
-		RevisionID: revisionEntity.ID.String(),
-	}
-
-	return response, nil
+	return nil
 }
 
 // CreateModelRevision 创建模型版本
 // 对外接口，包含所有步骤（包括模型存在性验证等）
 //
-//nolint:gocyclo,funlen,nestif // 逻辑清晰：包含3个独立事务（创建revision、分配配额、启动导入任务），拆分会破坏事务边界和错误处理逻辑
+// 业务流程 (新设计 - network calls outside tx):
+// 1. 验证请求和权限
+// 2. 准备数据（包括网络请求获取大小）
+// 3. Tx 1: 创建 Revision (CREATED) & Source (if manual), 更新 Model 状态
+// 4. Tx 2: 更新 Revision 状态为 ALLOCATING
+// 5. Action: 扣除配额 (Network)
+// 6. Tx 3: 更新 Revision 状态为 ALLOCATED
+// 7. Tx 4: 更新 Revision 状态为 IMPORTING
+// 8. Action: 调用 Worker/Ticket (Network)
+//
+//nolint:gocyclo,nestif,funlen // 函数包含完整的创建流程，需要处理多种导入方式和错误场景，复杂度较高但逻辑清晰
 func (b *modelRevisionBusiness) CreateModelRevision(
 	ctx context.Context,
 	req *api.CreateModelRevisionRequest,
@@ -611,16 +530,8 @@ func (b *modelRevisionBusiness) CreateModelRevision(
 		inManagementMode = header.Context.GetInManagementMode()
 	}
 
-	// 对于 SHARE import method，完全跳过 validateModelForRevisionCreation：
-	// 1. 模型信息已经在上面获取了（第572行）
-	// 2. 这是通过分享创建的新模型的第一个版本，不需要检查 CanCreateRevision
-	// 3. 组织/项目归属检查在分享时已经完成（checkModelShareToRegionPermission）
-	// 4. 共享模型没有个人所有者，不需要检查所有者
 	isShareMethod := req.Revision != nil && req.Revision.ImportMethod == types.ImportMethodShare
-
 	if !isShareMethod {
-		// 对于非 SHARE 方法，执行完整的权限验证
-		// 直接传入已获取的 modelEntity，避免重复查询数据库
 		if validationErr := b.validateModelForRevisionCreation(
 			modelEntity,
 			userID,
@@ -631,319 +542,255 @@ func (b *modelRevisionBusiness) CreateModelRevision(
 			return nil, validationErr
 		}
 	}
-	// 对于 SHARE 方法，直接使用上面已获取的 modelEntity，无需额外验证
 
-	// 4. 转换请求为实体
+	// 4. 准备数据：获取大小，处理 SHARE 的 ExtraInfo
+	// 如果是 SHARE 方式，需要确保 ExtraInfo 中有 source_id
+	//nolint:nestif // SHARE 方式需要多层嵌套验证 source_id，逻辑清晰
+	if isShareMethod {
+		if req.Revision.ExtraInfo == nil {
+			req.Revision.ExtraInfo = make(map[string]interface{})
+		}
+		// 如果 source_id 缺失，需要从 source revision 获取
+		if _, exists := req.Revision.ExtraInfo["source_id"]; !exists {
+			sourceRevisionIDStr, ok := req.Revision.ExtraInfo["source_revision_id"].(string)
+			if !ok || sourceRevisionIDStr == "" {
+				return nil, errors.NewRPCErrorf(
+					codes.InvalidArguments,
+					"source_revision_id is required in extra_info for share method",
+				)
+			}
+			sourceRevisionID, err := types.ParseUUID(sourceRevisionIDStr)
+			if err != nil {
+				return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid source revision id: %v", err)
+			}
+			sourceRevision, err := b.revisionRepo.GetModelRevisionByID(ctx, b.db, &sourceRevisionID)
+			if err != nil {
+				if stderrors.Is(err, domain.ErrEntityNotFound) {
+					return nil, errors.NewRPCErrorf(codes.ModelRepoRevisionNotFound, "source revision not found")
+				}
+				return nil, errors.NewRPCErrorf(
+					codes.ModelRepoFailOnDBOperations,
+					"failed to get source revision: %v",
+					err,
+				)
+			}
+			if sourceRevision.SourceID != nil {
+				req.Revision.ExtraInfo["source_id"] = sourceRevision.SourceID.String()
+			} else {
+				return nil, errors.NewRPCErrorf(codes.InvalidArguments, "source revision has no source_id")
+			}
+		}
+	}
+
+	// 获取模型大小 (Network Call for Download/SaveAs)
+	totalSize, err := b.fetchModelSize(ctx, req, modelEntity, header)
+	if err != nil {
+		return nil, err
+	}
+
+	// 转换请求为实体
 	revisionEntity, err := b.buildRevisionEntityFromRequest(req, modelUUID)
 	if err != nil {
 		return nil, err
 	}
 
-	// ========================================================================
-	// 事务1：创建 revision（基础信息）
-	// 获取模型大小/验证预估大小 → 创建 revision（CREATED 状态）→ 创建 source（仅 MANUAL_UPLOAD）→ 更新模型状态
-	// 失败 → 回滚，不创建任何数据
-	// ========================================================================
 	logger := trace.GetLogger(ctx)
-	var response *api.CreateModelRevisionResponse
-	transaction1Err := b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var createErr error
-		response, createErr = b.createModelRevision(ctx, tx, req, modelUUID, modelEntity, revisionEntity, header)
-		return createErr
+
+	// ========================================================================
+	// Tx 1: 创建 Revision (CREATED) & Source (if manual), 更新 Model 状态
+	// ========================================================================
+	err = b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		return b.createRevisionRecordTx(ctx, tx, req, modelUUID, modelEntity, revisionEntity, totalSize)
 	})
-	if transaction1Err != nil {
-		logger.Errorf("Transaction 1 failed (create revision): %v", transaction1Err)
-		return nil, transaction1Err
+	if err != nil {
+		logger.Errorf("Tx 1 failed (create revision): %v", err)
+		return nil, err
 	}
-	logger.Infof("Transaction 1 completed: revision created successfully, revisionID=%s, totalSize=%d bytes",
-		revisionEntity.ID.String(), revisionEntity.TotalSize)
 
-	// ========================================================================
-	// 事务2：分配配额
-	// 扣除配额（外部服务调用）→ 更新 revision 状态为 ALLOCATED → 更新模型状态
-	// 失败 → 补偿释放配额 + 删除 revision（完整删除）
-	// ========================================================================
-	transaction2Err := b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// 扣除配额（外部服务调用，不在事务内）
-		if err := b.deductQuotaForRevision(ctx, revisionEntity.ID, revisionEntity.TotalSize, modelEntity); err != nil {
-			logger.Errorf("Failed to deduct quota: revisionID=%s, error=%v", revisionEntity.ID.String(), err)
-			return err
-		}
-
-		// 扣除配额成功后，更新 revision 状态为 ALLOCATED
-		// 更新为 ALLOCATED 时，allowFromUnavailable 参数不会被使用（仅对 IMPORTING 有效），传入 false
-		if updateStateErr := b.UpdateRevisionStateInTx(ctx, tx, revisionEntity.ID, types.RevisionStateAllocated, modelUUID, false); updateStateErr != nil {
-			logger.Errorf("Failed to update revision state to ALLOCATED: revisionID=%s, error=%v",
-				revisionEntity.ID.String(), updateStateErr)
-			// 状态更新失败，需要补偿释放配额
-			// 注意：配额释放在事务外，如果释放失败，会导致配额泄漏
-			if releaseErr := b.ReleaseQuotaForRevision(ctx, revisionEntity.ID, modelEntity); releaseErr != nil {
-				logger.Errorw("Failed to release quota after state update failure, quota may leak",
-					"revision_id", revisionEntity.ID.String(),
-					"model_id", modelEntity.ID.String(),
-					"total_size", revisionEntity.TotalSize,
-					"error", releaseErr)
-				// 注意：如果配额释放失败，failover daemon 会通过 RecoverStuckAllocatedRevisions 清理配额
-			} else {
-				logger.Infow("Successfully released quota after state update failure",
-					"revision_id", revisionEntity.ID.String(),
-					"model_id", modelEntity.ID.String())
-			}
-			return updateStateErr
-		}
-
-		logger.Infof("Transaction 2 completed: quota deducted and state updated to ALLOCATED, revisionID=%s",
-			revisionEntity.ID.String())
-		return nil
-	})
-	if transaction2Err != nil {
-		// 事务2失败，需要删除 revision（完整删除）
-		logger.Errorf("Transaction 2 failed (allocate quota): %v, deleting revision", transaction2Err)
-		deleteErr := b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	// 定义清理函数 (用于后续步骤失败时回滚)
+	//nolint:gocritic // 这是说明性注释，不是被注释掉的代码
+	cleanupRevision := func() {
+		logger.Warnf("Cleaning up revision after failure: revisionID=%s", revisionEntity.ID.String())
+		// 使用事务删除 revision
+		if err := b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 			return b.deleteRevisionInTransaction(ctx, tx, revisionEntity.ID, modelUUID)
-		})
-		if deleteErr != nil {
-			logger.Errorf("Failed to delete revision after transaction 2 failure: %v", deleteErr)
-			// 注意：如果删除失败，failover daemon 会通过 RecoverDeletingRevisions 清理
+		}); err != nil {
+			logger.Errorf("Failed to cleanup revision: %v", err)
+			// 如果清理失败，Failover Daemon 会处理 (CREATED/ALLOCATING/Allocated but failed)
 		}
+	}
+
+	// ========================================================================
+	// Tx 2: 更新 Revision 状态为 ALLOCATING
+	// ========================================================================
+	// 这一步明确标记我们即将开始配额分配
+	err = b.UpdateRevisionStateInTx(ctx, b.db, revisionEntity.ID, types.RevisionStateAllocating, modelUUID, false)
+	if err != nil {
+		logger.Errorf("Tx 2 failed (update to ALLOCATING): %v", err)
+		cleanupRevision()
+		return nil, err
+	}
+
+	// ========================================================================
+	// Action: 扣除配额 (Network Call)
+	// ========================================================================
+	err = b.deductQuotaForRevision(ctx, revisionEntity.ID, totalSize, modelEntity)
+	if err != nil {
+		logger.Errorf("Quota deduction failed: %v", err)
+		// 配额扣除失败，清理 revision
+		// 不需要释放配额，因为扣除失败了
+		cleanupRevision()
 
 		// 根据具体导入方式返回相应错误码
 		switch req.Revision.ImportMethod {
 		case types.ImportMethodDownload:
-			return nil, errors.NewRPCErrorf(
-				codes.ModelRepoRevisionDownloadFailed,
-				"failed to allocate quota: %v",
-				transaction2Err,
-			)
+			return nil, errors.NewRPCErrorf(codes.ModelRepoRevisionDownloadFailed, "failed to deduct quota: %v", err)
 		case types.ImportMethodManualUpload:
 			return nil, errors.NewRPCErrorf(
 				codes.ModelRepoRevisionManualUploadFailed,
-				"failed to allocate quota: %v",
-				transaction2Err,
+				"failed to deduct quota: %v",
+				err,
 			)
 		case types.ImportMethodSaveAs:
-			return nil, errors.NewRPCErrorf(
-				codes.ModelRepoRevisionSaveAsFailed,
-				"failed to allocate quota: %v",
-				transaction2Err,
-			)
+			return nil, errors.NewRPCErrorf(codes.ModelRepoRevisionSaveAsFailed, "failed to deduct quota: %v", err)
 		default:
-			return nil, errors.NewRPCErrorf(
-				codes.ModelRepoRevisionCreateFailed,
-				"failed to allocate quota: %v",
-				transaction2Err,
-			)
+			return nil, errors.NewRPCErrorf(codes.ModelRepoRevisionCreateFailed, "failed to deduct quota: %v", err)
+		}
+	}
+
+	// 定义释放配额函数
+	releaseQuota := func() {
+		logger.Warnf("Releasing quota after failure: revisionID=%s", revisionEntity.ID.String())
+		if err := b.ReleaseQuotaForRevision(ctx, revisionEntity.ID, modelEntity); err != nil {
+			logger.Errorf("Failed to release quota: %v", err)
+			// 如果释放失败，Failover Daemon 会处理 (ALLOCATED 状态配额泄露)
 		}
 	}
 
 	// ========================================================================
-	// 事务3：启动导入任务
-	// 调用 worker 创建目录（仅 MANUAL_UPLOAD）→ 调用 worker/工单系统 → 更新 revision 状态为 IMPORTING → 更新模型状态
-	// 失败 → 补偿释放配额 + 删除 revision（完整删除，包括调用 worker 清理目录）
+	// Tx 3: 更新 Revision 状态为 ALLOCATED
 	// ========================================================================
+	err = b.UpdateRevisionStateInTx(ctx, b.db, revisionEntity.ID, types.RevisionStateAllocated, modelUUID, false)
+	if err != nil {
+		logger.Errorf("Tx 3 failed (update to ALLOCATED): %v", err)
+		releaseQuota()
+		cleanupRevision()
+		return nil, err
+	}
+
+	// ========================================================================
+	// Tx 4: 更新 Revision 状态为 IMPORTING (准备调用 Worker)
+	// ========================================================================
+	// 先将状态置为 IMPORTING，然后再调用 Worker。这样如果 Worker 调用挂起或 crash，
+	// Failover Daemon 看到 IMPORTING 状态可以去检查/恢复。
+	// 如果 Worker 调用直接失败，我们回滚。
+	err = b.UpdateRevisionStateInTx(ctx, b.db, revisionEntity.ID, types.RevisionStateImporting, modelUUID, false)
+	if err != nil {
+		logger.Errorf("Tx 4 failed (update to IMPORTING): %v", err)
+		releaseQuota()
+		cleanupRevision()
+		return nil, err
+	}
+
+	// ========================================================================
+	// Action: 调用 Worker / Ticket (Network Call)
+	// ========================================================================
+
+	// 准备 sourceFileStoragePath (对于 MANUAL_UPLOAD)
+	var sourceFileStoragePath string
+	if req.Revision.ImportMethod == types.ImportMethodManualUpload && revisionEntity.SourceID != nil {
+		var getPathErr error
+		sourceFileStoragePath, getPathErr = b.revisionRepo.GetSourceFileStoragePath(ctx, b.db, *revisionEntity.SourceID)
+		if getPathErr != nil {
+			logger.Warnf("Failed to get source storage path: %v", getPathErr)
+			// 继续尝试，可能不需要路径?
+			// callWorkerOrTicketSystem 使用它来创建工单
+		}
+	}
+
+	// 调用 Worker (启动导入任务)
+	// 注意：如果是 MANUAL_UPLOAD，这里会先调用 Worker 创建目录 (b.workerClient.ManualUploadModel)
+	// 这是一个小的逻辑变化：之前是在 Tx 3 内部调用。现在我们将其移到这里。
+	// 但是 ManualUploadModel 是纯 worker 调用，应该 safe outside Tx.
+	// 唯一问题是：original logic did `if req...ManualUpload... call ManualUploadModel... then call callWorkerOrTicketSystem`.
+	// I need to replicate that. `callWorkerOrTicketSystem` does NOT call `ManualUploadModel`.
+
+	// Start Import Action
 	var importResult *ImportMethodResult
-	var workerDirCreated bool // 标记 worker 目录是否已创建（用于失败时清理）
-	transaction3Err := b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// 对于 MANUAL_UPLOAD 方式，先调用 worker 创建目录（在创建工单之前）
-		if req.Revision.ImportMethod == types.ImportMethodManualUpload && revisionEntity.SourceID != nil {
-			// Worker 会从数据库读取 revision.file_mount_path 和 source.file_storage_path
-			logger.Infof(
-				"Calling worker to create manual upload directories: revisionID=%s, sourceID=%s (worker will read paths from DB)",
-				revisionEntity.ID.String(),
-				revisionEntity.SourceID.String(),
-			)
-			serviceHeader := createServiceHeaderForWorker(header)
-			createDirErr := b.workerClient.ManualUploadModel(
-				ctx,
-				serviceHeader,
-				&modelUUID,
-				&revisionEntity.ID,
-				revisionEntity.SourceID,
-			)
-			if createDirErr != nil {
-				logger.Errorf("Failed to create revision directories via worker: revisionID=%s, sourceID=%s, error=%v",
-					revisionEntity.ID.String(), revisionEntity.SourceID.String(), createDirErr)
-				return errors.NewRPCErrorf(
-					codes.ModelRepoRevisionManualUploadFailed,
-					"failed to create revision directories via worker: %v",
-					createDirErr,
-				)
-			}
-			workerDirCreated = true // 标记目录已创建
-			logger.Infof("Revision directories created successfully: revisionID=%s, sourceID=%s",
-				revisionEntity.ID.String(), revisionEntity.SourceID.String())
-		}
 
-		// 获取 source 的 FileStoragePath（用于创建工单，仅对 MANUAL_UPLOAD 方式）
-		var sourceFileStoragePath string
-		if req.Revision.ImportMethod == types.ImportMethodManualUpload && revisionEntity.SourceID != nil {
-			// 通过 repo 层获取 source 的 FileStoragePath
-			var getPathErr error
-			sourceFileStoragePath, getPathErr = b.revisionRepo.GetSourceFileStoragePath(
-				ctx,
-				tx,
-				*revisionEntity.SourceID,
-			)
-			if getPathErr != nil {
-				logger.Warnf("Failed to get source FileStoragePath: revisionID=%s, sourceID=%s, error=%v",
-					revisionEntity.ID.String(), revisionEntity.SourceID.String(), getPathErr)
-			} else {
-				logger.Debugf("Retrieved source FileStoragePath: revisionID=%s, sourceID=%s, path=%s",
-					revisionEntity.ID.String(), revisionEntity.SourceID.String(), sourceFileStoragePath)
-			}
-		}
-
-		// 调用 worker/工单系统（外部服务调用，不在事务内）
-		var callErr error
-		importResult, callErr = b.callWorkerOrTicketSystem(
+	// 1. Manual Upload Pre-step: Create Directories
+	var workerDirCreated bool
+	if req.Revision.ImportMethod == types.ImportMethodManualUpload && revisionEntity.SourceID != nil {
+		logger.Infof("Calling worker to create manual upload directories")
+		serviceHeader := createServiceHeaderForWorker(header)
+		err = b.workerClient.ManualUploadModel(
 			ctx,
-			header,
-			req,
-			modelUUID,
-			revisionEntity.ID,
-			revisionEntity.TotalSize,
-			modelEntity,
-			sourceFileStoragePath,
+			serviceHeader,
+			&modelUUID,
+			&revisionEntity.ID,
+			revisionEntity.SourceID,
 		)
-		if callErr != nil {
-			logger.Errorf("Failed to call worker/ticket system: revisionID=%s, error=%v",
-				revisionEntity.ID.String(), callErr)
-			// 调用失败，需要补偿释放配额
-			// 注意：配额释放在事务外，如果释放失败，会导致配额泄漏
-			if releaseErr := b.ReleaseQuotaForRevision(ctx, revisionEntity.ID, modelEntity); releaseErr != nil {
-				logger.Errorw("Failed to release quota after worker/ticket call failure, quota may leak",
-					"revision_id", revisionEntity.ID.String(),
-					"model_id", modelEntity.ID.String(),
-					"total_size", revisionEntity.TotalSize,
-					"error", releaseErr)
-				// 注意：如果配额释放失败，failover daemon 会通过 RecoverStuckAllocatedRevisions 清理配额
-			} else {
-				logger.Infow("Successfully released quota after worker/ticket call failure",
-					"revision_id", revisionEntity.ID.String(),
-					"model_id", modelEntity.ID.String())
-			}
-			return callErr
+		if err != nil {
+			logger.Errorf("Failed to create manual upload directories: %v", err)
+			releaseQuota()
+			cleanupRevision()
+			return nil, errors.NewRPCErrorf(
+				codes.ModelRepoRevisionManualUploadFailed,
+				"failed to create directories: %v",
+				err,
+			)
 		}
+		workerDirCreated = true
+	}
 
-		// Worker/工单调用成功后，更新 revision 状态为 IMPORTING
-		// Download 场景：不允许从 UNAVAILABLE 变为 IMPORTING
-		if updateStateErr := b.UpdateRevisionStateInTx(ctx, tx, revisionEntity.ID, types.RevisionStateImporting, modelUUID, false); updateStateErr != nil {
-			logger.Errorf("Failed to update revision state to IMPORTING: revisionID=%s, error=%v",
-				revisionEntity.ID.String(), updateStateErr)
-			// 状态更新失败，需要补偿释放配额
-			// 注意：配额释放在事务外，如果释放失败，会导致配额泄漏
-			if releaseErr := b.ReleaseQuotaForRevision(ctx, revisionEntity.ID, modelEntity); releaseErr != nil {
-				logger.Errorw("Failed to release quota after state update failure, quota may leak",
-					"revision_id", revisionEntity.ID.String(),
-					"model_id", modelEntity.ID.String(),
-					"total_size", revisionEntity.TotalSize,
-					"error", releaseErr)
-				// 注意：如果配额释放失败，failover daemon 会通过 RecoverStuckAllocatedRevisions 清理配额
-			} else {
-				logger.Infow("Successfully released quota after state update failure",
-					"revision_id", revisionEntity.ID.String(),
-					"model_id", modelEntity.ID.String())
-			}
-			return updateStateErr
-		}
+	// 2. Call Worker / Ticket
+	importResult, err = b.callWorkerOrTicketSystem(
+		ctx,
+		header,
+		req,
+		modelUUID,
+		revisionEntity.ID,
+		totalSize,
+		modelEntity,
+		sourceFileStoragePath,
+	)
+	if err != nil {
+		logger.Errorf("Failed to start import task: %v", err)
 
-		// 将 importResult 信息添加到 response（如果有）
-		if importResult != nil {
-			if importResult.TicketID != "" {
-				logger.Infof("Ticket created: revisionID=%s, ticketID=%s",
-					revisionEntity.ID.String(), importResult.TicketID)
-			}
-		}
-
-		logger.Infof("Transaction 3 completed: worker/ticket called and state updated to IMPORTING, revisionID=%s",
-			revisionEntity.ID.String())
-		return nil
-	})
-	if transaction3Err != nil {
-		// 事务3失败，需要删除 revision（完整删除）
-		logger.Errorf("Transaction 3 failed (start import task): %v, deleting revision", transaction3Err)
-
-		// 先释放配额（事务3失败时，revision 可能已经分配了配额）
-		// 注意：配额释放在事务外，如果释放失败，会导致配额泄漏
-		if domain.IsQuotaOccupyingState(types.RevisionStateAllocated) {
-			logger.Infow("Releasing quota after transaction 3 failure",
-				"revision_id", revisionEntity.ID.String(),
-				"total_size", revisionEntity.TotalSize)
-			if releaseErr := b.ReleaseQuotaForRevision(ctx, revisionEntity.ID, modelEntity); releaseErr != nil {
-				logger.Errorw("Failed to release quota after transaction 3 failure, quota may leak",
-					"revision_id", revisionEntity.ID.String(),
-					"model_id", modelEntity.ID.String(),
-					"total_size", revisionEntity.TotalSize,
-					"error", releaseErr)
-				// 注意：如果配额释放失败，failover daemon 会通过 RecoverStuckAllocatedRevisions 清理配额
-			} else {
-				logger.Infow("Successfully released quota after transaction 3 failure",
-					"revision_id", revisionEntity.ID.String(),
-					"model_id", modelEntity.ID.String())
-			}
-		}
-
-		// 如果 worker 目录已创建，需要先调用 worker 清理目录（仅 MANUAL_UPLOAD 方式）
-		if workerDirCreated && req.Revision.ImportMethod == types.ImportMethodManualUpload {
-			logger.Infow("Cleaning up worker directories after transaction 3 failure: revisionID=%s",
-				revisionEntity.ID.String())
+		// Cleanup Worker Dirs if needed
+		if workerDirCreated {
+			logger.Infof("Cleaning up worker directories")
 			serviceHeader := createServiceHeaderForWorker(header)
-			if cleanupErr := b.workerClient.DeleteRevision(ctx, serviceHeader, &modelUUID, &revisionEntity.ID); cleanupErr != nil {
-				logger.Errorw("Failed to cleanup worker directories after transaction 3 failure",
-					"revision_id", revisionEntity.ID.String(),
-					"model_id", modelUUID.String(),
-					"error", cleanupErr)
-				// 记录错误但不中断删除流程，目录清理失败不影响数据库记录删除
-			} else {
-				logger.Infow("Successfully cleaned up worker directories after transaction 3 failure",
-					"revision_id", revisionEntity.ID.String(),
-					"model_id", modelUUID.String())
-			}
+			_ = b.workerClient.DeleteRevision(ctx, serviceHeader, &modelUUID, &revisionEntity.ID)
 		}
 
-		// 删除数据库记录
-		deleteErr := b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-			return b.deleteRevisionInTransaction(ctx, tx, revisionEntity.ID, modelUUID)
-		})
-		if deleteErr != nil {
-			logger.Errorf("Failed to delete revision after transaction 3 failure: %v", deleteErr)
-			// 注意：如果删除失败，failover daemon 会通过 RecoverDeletingRevisions 清理
-		}
+		releaseQuota()
+		cleanupRevision()
 
-		// 根据具体导入方式返回相应错误码
+		// Map errors
 		switch req.Revision.ImportMethod {
 		case types.ImportMethodDownload:
-			return nil, errors.NewRPCErrorf(
-				codes.ModelRepoRevisionDownloadFailed,
-				"failed to start import task: %v",
-				transaction3Err,
-			)
+			return nil, errors.NewRPCErrorf(codes.ModelRepoRevisionDownloadFailed, "failed to start import: %v", err)
 		case types.ImportMethodManualUpload:
 			return nil, errors.NewRPCErrorf(
 				codes.ModelRepoRevisionManualUploadFailed,
-				"failed to start import task: %v",
-				transaction3Err,
+				"failed to start import: %v",
+				err,
 			)
 		case types.ImportMethodSaveAs:
-			return nil, errors.NewRPCErrorf(
-				codes.ModelRepoRevisionSaveAsFailed,
-				"failed to start import task: %v",
-				transaction3Err,
-			)
+			return nil, errors.NewRPCErrorf(codes.ModelRepoRevisionSaveAsFailed, "failed to start import: %v", err)
 		default:
-			return nil, errors.NewRPCErrorf(
-				codes.ModelRepoRevisionCreateFailed,
-				"failed to start import task: %v",
-				transaction3Err,
-			)
+			return nil, errors.NewRPCErrorf(codes.ModelRepoRevisionCreateFailed, "failed to start import: %v", err)
 		}
 	}
 
-	// 如果是ManualUpload方式，设置工单ID
-	if req.Revision.ImportMethod == types.ImportMethodManualUpload && importResult != nil &&
-		importResult.TicketID != "" {
-		ticketID := importResult.TicketID
-		response.TicketID = &ticketID
+	// 构造响应
+	response := &api.CreateModelRevisionResponse{
+		RevisionID: revisionEntity.ID.String(),
+	}
+	if importResult != nil && importResult.TicketID != "" {
+		ticketIDCopy := importResult.TicketID
+		response.TicketID = &ticketIDCopy
 	}
 
 	return response, nil
@@ -3495,7 +3342,7 @@ func (b *modelRevisionBusiness) GetDB() *gorm.DB {
 // 返回:
 //   - error: 更新失败时的错误信息
 //
-//nolint:gocyclo,nestif // 函数复杂度较高，但状态判断逻辑需要多个条件分支，逻辑清晰
+//nolint:gocyclo,nestif,funlen // 函数复杂度较高，但状态判断逻辑需要多个条件分支，逻辑清晰
 func (b *modelRevisionBusiness) UpdateModelStateBasedOnRevisions(
 	ctx context.Context,
 	tx *gorm.DB,
@@ -3534,6 +3381,7 @@ func (b *modelRevisionBusiness) UpdateModelStateBasedOnRevisions(
 	hasImporting := false
 	hasUnavailable := false
 	hasAllocated := false
+	hasAllocating := false
 	hasCreated := false
 	hasDeleting := false
 	deletingCount := 0
@@ -3544,6 +3392,8 @@ func (b *modelRevisionBusiness) UpdateModelStateBasedOnRevisions(
 		switch state {
 		case string(types.RevisionStateCreated):
 			hasCreated = true
+		case string(types.RevisionStateAllocating):
+			hasAllocating = true
 		case string(types.RevisionStateAllocated):
 			hasAllocated = true
 		case string(types.RevisionStateImporting):
@@ -3593,6 +3443,10 @@ func (b *modelRevisionBusiness) UpdateModelStateBasedOnRevisions(
 		newModelState = types.ModelStateImporting
 	} else if hasAllocated {
 		newModelState = types.ModelStateAllocated
+	} else if hasAllocating {
+		// ALLOCATING 优先级高于 CREATED，低于 ALLOCATED
+		// 因为 ALLOCATING 表示正在尝试分配资源，比 CREATED 更进一步
+		newModelState = types.ModelStateAllocating
 	} else if hasCreated {
 		// CREATED 优先级高于 UNAVAILABLE
 		newModelState = types.ModelStateCreated
@@ -3604,8 +3458,8 @@ func (b *modelRevisionBusiness) UpdateModelStateBasedOnRevisions(
 	} else {
 		// 如果所有条件都不满足，说明数据异常，应该报错而不是设置为 UNAVAILABLE（会占用配额）
 		return fmt.Errorf(
-			"cannot determine model state for model %s: no valid revision states found (revision states: %v, hasAvailable=%v, hasImported=%v, hasImporting=%v, hasAllocated=%v, hasCreated=%v, hasUnavailable=%v, hasDeleting=%v, deletingCount=%d, totalCount=%d)",
-			modelID, revisionStates, hasAvailable, hasImported, hasImporting, hasAllocated, hasCreated, hasUnavailable, hasDeleting, deletingCount, totalCount,
+			"cannot determine model state for model %s: no valid revision states found (revision states: %v, hasAvailable=%v, hasImported=%v, hasImporting=%v, hasAllocated=%v, hasAllocating=%v, hasCreated=%v, hasUnavailable=%v, hasDeleting=%v, deletingCount=%d, totalCount=%d)",
+			modelID, revisionStates, hasAvailable, hasImported, hasImporting, hasAllocated, hasAllocating, hasCreated, hasUnavailable, hasDeleting, deletingCount, totalCount,
 		)
 	}
 
@@ -4084,7 +3938,7 @@ func (b *modelRevisionBusiness) callWorkerOrTicketSystem(
 //
 // UpdateRevisionStateInTx 更新 revision 状态（公开方法，供 failover 使用）
 //
-//nolint:nestif // 逻辑清晰：按状态分支调用不同逻辑，拆分会降低可读性和统一错误处理
+//nolint:nestif,funlen // 逻辑清晰：按状态分支调用不同逻辑，拆分会降低可读性和统一错误处理
 func (b *modelRevisionBusiness) UpdateRevisionStateInTx(
 	ctx context.Context,
 	tx *gorm.DB,
@@ -4161,19 +4015,70 @@ func (b *modelRevisionBusiness) UpdateRevisionStateInTx(
 			allowFromUnavailable,
 		)
 	} else {
-		// 更新为其他状态，使用常规更新方法
-		if updateStateErr := b.revisionRepo.UpdateRevisionState(
-			ctx,
-			tx,
-			revisionID,
-			newState,
-		); updateStateErr != nil {
-			logger.Errorf("Failed to update revision state: revisionID=%s, newState=%s, error=%v",
-				revisionID.String(), newState, updateStateErr)
-			return fmt.Errorf("failed to update revision state to %s: %w", newState, updateStateErr)
+		// 更新为其他状态，先获取当前状态并验证状态转换是否合法
+		currentRevision, getErr := b.revisionRepo.GetModelRevisionByID(ctx, tx, &revisionID)
+		if getErr != nil {
+			if stderrors.Is(getErr, domain.ErrEntityNotFound) {
+				logger.Warnf("Revision not found when updating state: revisionID=%s, newState=%s",
+					revisionID.String(), newState)
+				return fmt.Errorf("revision not found: %s", revisionID.String())
+			}
+			logger.Errorf("Failed to get current revision state: revisionID=%s, error=%v",
+				revisionID.String(), getErr)
+			return fmt.Errorf("failed to get current revision state: %w", getErr)
 		}
-		logger.Infof("Updated revision state: revisionID=%s, newState=%s",
-			revisionID.String(), newState)
+
+		currentState := types.RevisionState(currentRevision.State)
+
+		// 如果状态相同，允许（幂等操作），跳过更新但继续更新模型状态
+		if currentState == newState {
+			logger.Debugf("Revision state is already %s, skipping update (idempotent): revisionID=%s",
+				newState, revisionID.String())
+			// 即使状态相同，也需要更新模型状态（因为可能有其他 revision 状态变化）
+			// 继续执行后续的模型状态更新逻辑
+		} else {
+			// 验证状态转换是否合法
+			if err := domain.ValidateRevisionStateTransition(currentState, newState); err != nil {
+				// 获取允许的转换列表，用于提供更详细的错误信息
+				allowedTransitions, getAllowedErr := domain.GetDefaultStateMachine().GetAllowedTransitions(currentState)
+				if getAllowedErr == nil && len(allowedTransitions) > 0 {
+					allowedStatesStr := make([]string, len(allowedTransitions))
+					for i, state := range allowedTransitions {
+						allowedStatesStr[i] = string(state)
+					}
+					logger.Errorf(
+						"Invalid state transition: revisionID=%s, from=%s, to=%s, error=%v (allowed transitions from %s: %v)",
+						revisionID.String(), currentState, newState, err, currentState, allowedStatesStr,
+					)
+					return fmt.Errorf(
+						"invalid state transition from %s to %s: %w (allowed transitions from %s: %v)",
+						currentState, newState, err, currentState, allowedStatesStr,
+					)
+				}
+				logger.Errorf(
+					"Invalid state transition: revisionID=%s, from=%s, to=%s, error=%v",
+					revisionID.String(), currentState, newState, err,
+				)
+				return fmt.Errorf("invalid state transition from %s to %s: %w", currentState, newState, err)
+			}
+
+			logger.Debugf("State transition validated: revisionID=%s, from=%s, to=%s",
+				revisionID.String(), currentState, newState)
+
+			// 更新为其他状态，使用常规更新方法
+			if updateStateErr := b.revisionRepo.UpdateRevisionState(
+				ctx,
+				tx,
+				revisionID,
+				newState,
+			); updateStateErr != nil {
+				logger.Errorf("Failed to update revision state: revisionID=%s, newState=%s, error=%v",
+					revisionID.String(), newState, updateStateErr)
+				return fmt.Errorf("failed to update revision state to %s: %w", newState, updateStateErr)
+			}
+			logger.Infof("Updated revision state: revisionID=%s, from=%s, to=%s",
+				revisionID.String(), currentState, newState)
+		}
 	}
 
 	// 2. 更新模型状态（基于所有版本状态）

@@ -286,5 +286,6 @@ type ModelRepoFailoverCfg struct {
 	DeletingStuckTimeout       time.Duration `mapstructure:"deleting_stuck_timeout"`
 	ImportingStuckGracePeriod  time.Duration `mapstructure:"importing_stuck_grace_period"`
 	AllocatedStuckTimeout      time.Duration `mapstructure:"allocated_stuck_timeout"`
+	AllocatingStuckTimeout     time.Duration `mapstructure:"allocating_stuck_timeout"`
 	ModelNoRevisionGracePeriod time.Duration `mapstructure:"model_no_revision_grace_period"`
 }
