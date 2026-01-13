@@ -77,9 +77,9 @@ INSERT INTO runtime_definitions (
     name, display_name, description, runtime_type, author, builtin, deprecated, project_id, tags, definition
 ) VALUES
 (
-    'rt25.2-py3.12-infer-huawei',
-    'dl-vllm_rt25.2-py3.12-ascend',
-    'AI推理运行时25.2, 提供Python 3.12和华为升腾CANN8.1环境上的vLLM推理框架',
+    'rt25.2-py3.10-infer-huawei',
+    'dl-vllm_rt25.2-py3.10-ascend',
+    'AI推理运行时25.2, 提供Python 3.10和华为升腾CANN8.1环境上的vLLM推理框架',
     'dl-inference',
     'UCI',
     false,
@@ -93,7 +93,7 @@ INSERT INTO runtime_definitions (
     '{
       "labels": {},
       "annotations": {},
-      "image": "hub.bjuci.io/ai-platform/aipilot-runtime-vllm-ascend-rt25.2-py3.12:2.1.0",
+      "image": "hub.bjuci.io/ai-platform/aipilot-runtime-vllm-ascend-rt25.2-py3.10:2.1.0",
       "envs": {},
       "launcher": "/opt/uci/ai-platform/launcher/dlserv.sh",
       "conda_home": "",
