@@ -1,7 +1,6 @@
 package etl
 
 import (
-	"fmt"
 	"math"
 	"slices"
 	"strconv"
@@ -159,40 +158,33 @@ func sumUp(now time.Time) {
 }
 
 func etlFromPrometheus() _Data {
-	targetQueries := map[string][]string{
-		"gpu_num":      {"DCGM_FI_DEV_GPU_UTIL / 100", "ix_gpu_utilization / 100"},
-		"gpu_mem_size": {"DCGM_FI_DEV_FB_USED * 1024 * 1024", "ix_mem_used * 1024 * 1024"},
-		"cpu_core_num": {"irate(container_cpu_usage_seconds_total{image=''}[1m])"},
-		"mem_size":     {"container_memory_working_set_bytes{image=''}"},
+	targetQueries := map[string]string{
+		"gpu_num":      `sum by (pod) (DCGM_FI_DEV_GPU_UTIL{pod!=""} or label_replace(ix_gpu_utilization{exported_pod!=""}, "pod", "$0", "exported_pod", ".*")) / 100`,
+		"gpu_mem_size": `sum by (pod) (DCGM_FI_DEV_FB_USED{pod!=""} or label_replace(ix_mem_used{exported_pod!=""}, "pod", "$0", "exported_pod", ".*")) * 1024 * 1024`,
+		"cpu_core_num": `sum by (pod) (irate(container_cpu_usage_seconds_total{pod!="",image=""}[1m]))`,
+		"mem_size":     `sum by (pod) (container_memory_working_set_bytes{pod!="",image=""})`,
 	}
 	targets := util.Keys(targetQueries)
 	data := _Data{}
 	for i := range targets {
 		target := targets[i]
-		queries := targetQueries[target]
-		for i := range queries {
-			query := fmt.Sprintf("sum(%s) by (pod)", queries[i]) // Sum up pods data for corresponding jobs
-			results := prometheus.SimpleQuery(query, nil)
-			for _, result := range results {
-				resultMetric, _ := result["metric"].(util.M)
-				podName, _ := resultMetric["exported_pod"].(string) // ix-exporter
-				if podName == "" {
-					podName, _ = resultMetric["pod"].(string) // dcgm-exporter
-				}
-				if podName == "" {
-					continue
-				}
-				if _, ok := data[podName]; !ok {
-					data[podName] = map[string]float64{}
-				}
-				resultValue, _ := result["value"].([]any)
-				if len(resultValue) < 2 {
-					continue
-				}
-				stringValue, _ := resultValue[1].(string)
-				if value, err := strconv.ParseFloat(stringValue, 64); err == nil {
-					data[podName][target] = value
-				}
+		results := prometheus.SimpleQuery(targetQueries[target], nil)
+		for _, result := range results {
+			resultMetric, _ := result["metric"].(util.M)
+			podName, _ := resultMetric["pod"].(string)
+			if podName == "" {
+				continue
+			}
+			if _, ok := data[podName]; !ok {
+				data[podName] = map[string]float64{}
+			}
+			resultValue, _ := result["value"].([]any)
+			if len(resultValue) < 2 {
+				continue
+			}
+			stringValue, _ := resultValue[1].(string)
+			if value, err := strconv.ParseFloat(stringValue, 64); err == nil {
+				data[podName][target] = value
 			}
 		}
 	}

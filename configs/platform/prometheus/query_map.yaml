@@ -1,43 +1,36 @@
 prometheus_query_map:
   # GPU util rate
   DCGM_FI_DEV_GPU_UTIL: >
-    (
-      avg by () (DCGM_FI_DEV_GPU_UTIL{Hostname=~".*"}) / 100 * count by () (DCGM_FI_DEV_GPU_UTIL{Hostname=~".*"}) or vector(0) +
-      avg by () (ix_gpu_utilization{Hostname=~".*"}) / 100 * count by () (ix_gpu_utilization{Hostname=~".*"}) or vector(0)
-    ) / (
-      count by () (DCGM_FI_DEV_GPU_UTIL{Hostname=~".*"}) or vector(0) +
-      count by () (ix_gpu_utilization{Hostname=~".*"}) or vector(0)
-    )
+    avg by () (
+      DCGM_FI_DEV_GPU_UTIL{Hostname=~".*"} or
+      ix_gpu_utilization{Hostname=~".*"}
+    ) / 100
   # GPU memory util rate
   DCGM_FI_DEV_MEM_COPY_UTIL: >
-    (
-      sum by () (DCGM_FI_DEV_FB_USED{Hostname=~".*"}) or vector(0) +
-      sum by () (ix_mem_used{Hostname=~".*"}) or vector(0)
-    ) / (
-      sum by () (DCGM_FI_DEV_FB_USED{Hostname=~".*"} + DCGM_FI_DEV_FB_FREE{Hostname=~".*"}) or vector(0) +
-      sum by () (ix_mem_used{Hostname=~".*"} + ix_mem_free{Hostname=~".*"}) or vector(0)
+    sum by () (
+      DCGM_FI_DEV_FB_USED{Hostname=~".*"} or
+      ix_mem_used{Hostname=~".*"}
+    ) / sum by () (
+      DCGM_FI_DEV_FB_USED{Hostname=~".*"} + DCGM_FI_DEV_FB_FREE{Hostname=~".*"} or
+      ix_mem_used{Hostname=~".*"} + ix_mem_free{Hostname=~".*"}
     )
   # GPU power usage
   DCGM_FI_DEV_POWER_USAGE: >
-    sum by () (DCGM_FI_DEV_POWER_USAGE{Hostname=~".*"}) or vector(0) +
-    sum by () (ix_power_usage{Hostname=~".*"}) or vector(0)
+    sum by () (
+      DCGM_FI_DEV_POWER_USAGE{Hostname=~".*"} or
+      ix_power_usage{Hostname=~".*"}
+    )
   # GPU temperature
   DCGM_FI_DEV_GPU_TEMP: >
-    (
-      sum by () (DCGM_FI_DEV_GPU_TEMP{Hostname=~".*"}) or vector(0) +
-      sum by () (ix_temperature{Hostname=~".*"}) or vector(0)
-    ) / (
-      count by () (DCGM_FI_DEV_GPU_TEMP{Hostname=~".*"}) or vector(0) +
-      count by () (ix_temperature{Hostname=~".*"}) or vector(0)
+    avg by () (
+      DCGM_FI_DEV_GPU_TEMP{Hostname=~".*"} or
+      ix_temperature{Hostname=~".*"}
     )
   # GPU SM clock
   DCGM_FI_DEV_SM_CLOCK: >
-    (
-      sum by () (DCGM_FI_DEV_SM_CLOCK{Hostname=~".*"}) or vector(0) +
-      sum by () (ix_sm_clock{Hostname=~".*"}) or vector(0)
-    ) / (
-      count by () (DCGM_FI_DEV_SM_CLOCK{Hostname=~".*"}) or vector(0) +
-      count by () (ix_sm_clock{Hostname=~".*"}) or vector(0)
+    avg by () (
+      DCGM_FI_DEV_SM_CLOCK{Hostname=~".*"} or
+      ix_sm_clock{Hostname=~".*"}
     )
   # GPU NVLink received bytes
   DCGM_FI_PROF_NVLINK_RX_BYTES: >
