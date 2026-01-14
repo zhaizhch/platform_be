@@ -3,6 +3,7 @@ package service
 import (
 	"testing"
 
+	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	iamapi "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/authmanager"
@@ -99,4 +100,31 @@ func (suite *IamRoleSuite) TestCreateAndGetRole() {
 	suite.Greater(len(response5.RoleInfoList[0].PermissionInfoList), 0)
 	suite.Equal(40, len(response5.RoleInfoList[0].PermissionInfoList))
 	suite.T().Log(response5.RoleInfoList[0].PermissionInfoList)
+
+	response6, err := suite.iamService.GetRoles(&iamapi.RoleQuery{
+		Paging: types.Paging{
+			Page:     1,
+			PageSize: 20,
+		},
+	})
+	suite.Nil(err)
+	suite.Equal(11, len(response6.RoleInfoList))
+	suite.Equal(api.PlatformRoleAnalyst.String(), response6.RoleInfoList[1].Name)
+	suite.Equal(api.PlatformRoleUser.String(), response6.RoleInfoList[2].Name)
+	suite.Equal(api.OrganizationRoleAdmin.String(), response6.RoleInfoList[3].Name)
+	suite.Equal(api.OrganizationRoleAnalyst.String(), response6.RoleInfoList[4].Name)
+	suite.Equal(api.OrganizationRoleUser.String(), response6.RoleInfoList[5].Name)
+	suite.Equal(api.ProjectRoleAdmin.String(), response6.RoleInfoList[6].Name)
+	suite.Equal(api.ProjectRoleAnalyst.String(), response6.RoleInfoList[7].Name)
+	suite.Equal(api.ProjectRoleUser.String(), response6.RoleInfoList[8].Name)
+	suite.Equal(api.QueuePrivilegedUser.String(), response6.RoleInfoList[9].Name)
+
+	response7, err := suite.iamService.GetRoles(&iamapi.RoleQuery{
+		RoleType: "project",
+	})
+	suite.Nil(err)
+	suite.Equal(3, len(response7.RoleInfoList))
+	suite.Equal(api.ProjectRoleAdmin.String(), response7.RoleInfoList[0].Name)
+	suite.Equal(api.ProjectRoleAnalyst.String(), response7.RoleInfoList[1].Name)
+	suite.Equal(api.ProjectRoleUser.String(), response7.RoleInfoList[2].Name)
 }

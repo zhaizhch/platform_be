@@ -119,6 +119,9 @@ func (iams *iamService) GetRoles(query *api.RoleQuery) (*pb.RoleInfoList, error)
 		zap.S().Errorf("get roles failed: %v", err)
 		return nil, errors.NewRPCErrorf(codes.FailedQueryRoles, "failed to get role list: %v", err)
 	}
+	if len(roles) > 0 {
+		sortRolesExact(roles)
+	}
 	result := make([]*pb.RoleInfo, 0, len(roles))
 	for _, role := range roles {
 		roleInfo := &pb.RoleInfo{
