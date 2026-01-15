@@ -32,7 +32,7 @@ func buildModelAndDatasets(jobVolumes *[]corev1.Volume, jobVolumesMounts *[]core
 	// Add model/dataset/share
 	volumes, volumesMounts, err := crdCommnon.BuildVolumeAndVolumeMount(req.GetHeader(),
 		batchJob.RunResult.ModelRevisions, batchJob.RunResult.DatasetVersionInfo,
-		storage, pvcName, batchJob.JobID.String())
+		storage, pvcName, batchJob.JobID.String(), strings.ToLower(string(types.WorkloadTypeBatchInfer)))
 	if err != nil {
 		zap.S().Error("[Kubeflow Template] Failed to build volume", zap.Error(err))
 		return fmt.Errorf("failed to build volume: %w", err)
@@ -77,7 +77,7 @@ func buildContainers(jobContainer *corev1.Container,
 func buildEnv(
 	jobContainer *corev1.Container,
 	req *pb.CreateBatchJobRequest,
-	role string,
+	role, jobID string,
 ) error {
 	if req == nil {
 		zap.S().Error("[Kubeflow Template] req is nil")
@@ -104,7 +104,7 @@ func buildEnv(
 		crdCommnon.AddCommonEnv(jobContainer,
 			req.GetDatasetsConfig(),
 			req.GetModelConfig(),
-			req.GetHeader().GetUser().GetUsername(), req.GetRuntimeConfig().GetEnvs())
+			req.GetHeader().GetUser().GetUsername(), req.GetRuntimeConfig().GetEnvs(), jobID)
 	} else {
 		crdCommnon.AddEnvByExtraMap(jobContainer, req.GetRuntimeConfig().GetEnvs())
 	}

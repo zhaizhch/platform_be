@@ -3,16 +3,19 @@ package crd
 
 import (
 	"fmt"
+	"path/filepath"
 	"testing"
 
 	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/config"
+	"gitlab.bjuci.io/platform-be/internal/common/hierarchy"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbquota "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
 
 	v1 "github.com/kubeflow/training-operator/pkg/apis/kubeflow.org/v1"
 	"github.com/stretchr/testify/assert"
+	"google.golang.org/protobuf/types/known/structpb"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -374,12 +377,14 @@ func TestAddSharedVolumesAndMounts(t *testing.T) {
 
 		storageProtocol := "pvc"
 		pvcName := "test-pvc"
+		trainID := "test-train-id"
+		workloadType := "train"
 
-		addSharedVolumesAndMounts(&volumes, &mounts, header, storageProtocol, pvcName, "")
+		addSharedVolumesAndMounts(&volumes, &mounts, header, storageProtocol, pvcName, trainID, workloadType)
 
 		// Should have 5 shared volumes/mounts: platform, organization, project, user, user_result
-		assert.Len(t, volumes, 5)
-		assert.Len(t, mounts, 5)
+		assert.Len(t, volumes, 6)
+		assert.Len(t, mounts, 6)
 
 		// Check platform share volume
 		assert.Equal(t, "platform-share", volumes[0].Name)
@@ -504,10 +509,11 @@ func TestAddCommonEnv(t *testing.T) {
 		models := []*pbcommon.ResourceIdentifier{{Id: "test-model-id"}}
 		userName := "test-user"
 		extraMap := map[string]string{}
+		jobID := "test-job-id"
 
 		// Should not panic or cause any errors
 		assert.NotPanics(t, func() {
-			AddCommonEnv(container, datasets, models, userName, extraMap)
+			AddCommonEnv(container, datasets, models, userName, extraMap, jobID)
 		})
 	})
 
@@ -525,11 +531,12 @@ func TestAddCommonEnv(t *testing.T) {
 		models := []*pbcommon.ResourceIdentifier{{Id: "test-model-id"}}
 		userName := "test-user"
 		extraMap := map[string]string{}
+		jobID := "test-job-id"
 
-		AddCommonEnv(container, datasets, models, userName, extraMap)
+		AddCommonEnv(container, datasets, models, userName, extraMap, jobID)
 
-		// Should have 5 environment variables now (1 existing + 4 added)
-		assert.Len(t, container.Env, 5)
+		// Should have 6 environment variables now (1 existing + 5 added)
+		assert.Len(t, container.Env, 6)
 
 		// Check existing variable is still there
 		assert.Equal(t, "EXISTING_VAR", container.Env[0].Name)
@@ -545,11 +552,15 @@ func TestAddCommonEnv(t *testing.T) {
 
 		// Check DL_WORK_RESULT_DIR
 		assert.Equal(t, "DL_WORK_RESULT_DIR", container.Env[3].Name)
-		assert.Equal(t, "/workspace/test-user/result", container.Env[3].Value)
+		assert.Equal(t, "/workspace/test-job-id/result", container.Env[3].Value)
 
 		// Check DL_WORK_DIR
 		assert.Equal(t, "DL_WORK_DIR", container.Env[4].Name)
-		assert.Equal(t, "/workspace/test-user", container.Env[4].Value)
+		assert.Equal(t, "/workspace/test-job-id", container.Env[4].Value)
+
+		// Check DL_USER_DIR
+		assert.Equal(t, "DL_USER_DIR", container.Env[5].Name)
+		assert.Equal(t, "/workspace/test-user", container.Env[5].Value)
 	})
 
 	t.Run("should handle empty IDs correctly", func(t *testing.T) {
@@ -561,19 +572,24 @@ func TestAddCommonEnv(t *testing.T) {
 		models := make([]*pbcommon.ResourceIdentifier, 0)
 		userName := ""
 		extraMap := map[string]string{}
+		jobID := ""
 
-		AddCommonEnv(container, datasets, models, userName, extraMap)
+		AddCommonEnv(container, datasets, models, userName, extraMap, jobID)
 
-		// Should have 2 environment variables (DL_WORK_RESULT_DIR and DL_WORK_DIR)
-		assert.Len(t, container.Env, 2)
+		// Should have 3 environment variables (DL_WORK_RESULT_DIR, DL_WORK_DIR and DL_USER_DIR)
+		assert.Len(t, container.Env, 3)
 
-		// Check DL_WORK_RESULT_DIR with empty userName
+		// Check DL_WORK_RESULT_DIR with empty jobID
 		assert.Equal(t, "DL_WORK_RESULT_DIR", container.Env[0].Name)
 		assert.Equal(t, "/workspace/result", container.Env[0].Value)
 
-		// Check DL_WORK_DIR with empty userName
+		// Check DL_WORK_DIR with empty jobID
 		assert.Equal(t, "DL_WORK_DIR", container.Env[1].Name)
 		assert.Equal(t, "/workspace", container.Env[1].Value)
+
+		// Check DL_USER_DIR with empty userName
+		assert.Equal(t, "DL_USER_DIR", container.Env[2].Name)
+		assert.Equal(t, "/workspace", container.Env[2].Value)
 	})
 
 	t.Run("should add extra environment variables correctly", func(t *testing.T) {
@@ -593,11 +609,12 @@ func TestAddCommonEnv(t *testing.T) {
 			"EXTRA_KEY1": "extra_value1",
 			"EXTRA_KEY2": "extra_value2",
 		}
+		jobID := "test-job-id"
 
-		AddCommonEnv(container, datasets, models, userName, extraMap)
+		AddCommonEnv(container, datasets, models, userName, extraMap, jobID)
 
-		// Should have 7 environment variables now (1 existing + 4 common + 2 extra)
-		assert.Len(t, container.Env, 7)
+		// Should have 8 environment variables now (1 existing + 5 common + 2 extra)
+		assert.Len(t, container.Env, 8)
 		// Check that extra environment variables are added
 		envMap := make(map[string]string)
 		for _, env := range container.Env {
@@ -874,5 +891,358 @@ func TestAddCloudStorageCR(t *testing.T) {
 			}
 		}
 		assert.True(t, hasVolumeMount)
+	})
+}
+
+func TestBuildVolumeAndVolumeMount(t *testing.T) {
+	t.Run("should build volumes and mounts correctly", func(t *testing.T) {
+		header := &pbcommon.Header{
+			User: &pbcommon.User{
+				Id:       12345,
+				Username: "test-user",
+			},
+			Context: &pbcommon.Context{
+				ProjectId:      "test-project",
+				OrganizationId: "test-org",
+			},
+		}
+
+		models := []api.ModelRevision{
+			{
+				ModelID:     "model-1",
+				StoragePath: "pvc://test-pvc/path/to/model",
+			},
+		}
+
+		datasets := []api.DatasetVersion{
+			{
+				DatasetID:   "dataset-1",
+				StoragePath: "pvc://test-pvc/path/to/dataset",
+			},
+		}
+
+		storageProtocol := "pvc"
+		pvcName := "test-pvc"
+		trainID := "test-train-id"
+		workloadType := "train"
+
+		volumes, mounts, err := BuildVolumeAndVolumeMount(
+			header,
+			models,
+			datasets,
+			storageProtocol,
+			pvcName,
+			trainID,
+			workloadType,
+		)
+		assert.NoError(t, err)
+		assert.NotNil(t, volumes)
+		assert.NotNil(t, mounts)
+
+		// Should have 2 model/dataset volumes + 6 shared volumes = 8 total
+		assert.Len(t, *volumes, 8)
+		assert.Len(t, *mounts, 8)
+	})
+
+	t.Run("should handle error when parsing storage URI fails", func(t *testing.T) {
+		header := &pbcommon.Header{
+			User: &pbcommon.User{
+				Id:       12345,
+				Username: "test-user",
+			},
+			Context: &pbcommon.Context{
+				ProjectId:      "test-project",
+				OrganizationId: "test-org",
+			},
+		}
+
+		models := []api.ModelRevision{
+			{
+				ModelID:     "model-1",
+				StoragePath: "invalid-uri", // Invalid URI that will cause ParseStorageURI to fail
+			},
+		}
+
+		datasets := make([]api.DatasetVersion, 0)
+		workloadType := "train"
+
+		_, _, err := BuildVolumeAndVolumeMount(
+			header,
+			models,
+			datasets,
+			"pvc",
+			"test-pvc",
+			"test-train-id",
+			workloadType,
+		)
+		assert.Error(t, err)
+	})
+}
+
+func TestBuildDatasetsMap(t *testing.T) {
+	t.Run("should build datasets map correctly", func(t *testing.T) {
+		datasetsInfo := []api.DatasetVersion{
+			{
+				DatasetID: "dataset-1",
+			},
+			{
+				DatasetID: "dataset-2",
+			},
+		}
+
+		result := BuildDatasetsMap(datasetsInfo)
+
+		assert.Len(t, result, 2)
+		assert.Equal(
+			t,
+			filepath.Join(Sep, hierarchy.WORKSPACE, hierarchy.JobDatasetsPath, "dataset-1"),
+			result["dataset-1"],
+		)
+		assert.Equal(
+			t,
+			filepath.Join(Sep, hierarchy.WORKSPACE, hierarchy.JobDatasetsPath, "dataset-2"),
+			result["dataset-2"],
+		)
+	})
+
+	t.Run("should handle empty datasets list", func(t *testing.T) {
+		datasetsInfo := make([]api.DatasetVersion, 0)
+
+		result := BuildDatasetsMap(datasetsInfo)
+
+		assert.Empty(t, result)
+	})
+}
+
+func TestBuildModelsMap(t *testing.T) {
+	t.Run("should build models map correctly", func(t *testing.T) {
+		modelsInfo := []api.ModelRevision{
+			{
+				ModelID: "model-1",
+			},
+			{
+				ModelID: "model-2",
+			},
+		}
+
+		result := BuildModelsMap(modelsInfo)
+
+		assert.Len(t, result, 2)
+		assert.Equal(t, filepath.Join(Sep, hierarchy.WORKSPACE, hierarchy.JobModelPath, "model-1"), result["model-1"])
+		assert.Equal(t, filepath.Join(Sep, hierarchy.WORKSPACE, hierarchy.JobModelPath, "model-2"), result["model-2"])
+	})
+
+	t.Run("should handle empty models list", func(t *testing.T) {
+		modelsInfo := make([]api.ModelRevision, 0)
+
+		result := BuildModelsMap(modelsInfo)
+
+		assert.Empty(t, result)
+	})
+}
+
+func TestBuildPriorityClassName(t *testing.T) {
+	t.Run("should set priority class name correctly", func(t *testing.T) {
+		podSpec := &corev1.PodSpec{}
+
+		BuildPriorityClassName("high", podSpec)
+
+		expected := types.GetPriorityClassName("high")
+		assert.Equal(t, expected, podSpec.PriorityClassName)
+	})
+
+	t.Run("should not set priority class name when empty priority is given", func(t *testing.T) {
+		podSpec := &corev1.PodSpec{}
+
+		BuildPriorityClassName("", podSpec)
+
+		assert.Equal(t, "", podSpec.PriorityClassName)
+	})
+}
+
+func TestAddDLCodeEnvVar(t *testing.T) {
+	t.Run("nil container should return error", func(t *testing.T) {
+		err := AddDLCodeEnvVar(nil, "test-code", "test-branch")
+		assert.Error(t, err)
+		assert.Contains(t, err.Error(), "container is nil")
+	})
+
+	t.Run("empty code should return error", func(t *testing.T) {
+		container := &corev1.Container{
+			Env: []corev1.EnvVar{},
+		}
+		err := AddDLCodeEnvVar(container, "", "test-branch")
+		assert.Error(t, err)
+		assert.Contains(t, err.Error(), "code or branch is nil")
+	})
+
+	t.Run("empty branch should return error", func(t *testing.T) {
+		container := &corev1.Container{
+			Env: []corev1.EnvVar{},
+		}
+		err := AddDLCodeEnvVar(container, "test-code", "")
+		assert.Error(t, err)
+		assert.Contains(t, err.Error(), "code or branch is nil")
+	})
+
+	t.Run("should add code and branch env vars correctly", func(t *testing.T) {
+		container := &corev1.Container{
+			Env: []corev1.EnvVar{
+				{
+					Name:  "EXISTING_VAR",
+					Value: "existing_value",
+				},
+			},
+		}
+
+		err := AddDLCodeEnvVar(container, "test-code", "test-branch")
+		assert.NoError(t, err)
+
+		// Should have 4 environment variables now (1 existing + 3 added)
+		assert.Len(t, container.Env, 4)
+
+		// Check existing variable is still there
+		assert.Equal(t, "EXISTING_VAR", container.Env[0].Name)
+		assert.Equal(t, "existing_value", container.Env[0].Value)
+
+		// Check DL_TRAIN_CODE
+		assert.Equal(t, types.EnvDLTrainCode, container.Env[1].Name)
+		assert.Equal(t, "test-code", container.Env[1].Value)
+
+		// Check DL_CODE_BRANCH
+		assert.Equal(t, types.EnvDLCodeBranch, container.Env[2].Name)
+		assert.Equal(t, "test-branch", container.Env[2].Value)
+
+		// Check SSL Ignore
+		assert.Equal(t, types.EnvCodeSSLIgnore, container.Env[3].Name)
+		assert.Equal(t, types.DefaultTrue, container.Env[3].Value)
+	})
+}
+
+func TestBuildInitContainerEnvVars(t *testing.T) {
+	t.Run("nil init container should return error", func(t *testing.T) {
+		trainCode := &pbcommon.TrainCodeConfig{
+			CodeSource:  types.CodeSourceList[0],
+			CodeAddress: "test-address",
+			Branch:      "test-branch",
+		}
+		err := BuildInitContainerEnvVars(nil, trainCode)
+		assert.Error(t, err)
+		assert.Contains(t, err.Error(), "initContainer is nil")
+	})
+
+	t.Run("nil trainCode should return error", func(t *testing.T) {
+		container := &corev1.Container{}
+		err := BuildInitContainerEnvVars(container, nil)
+		assert.Error(t, err)
+		assert.Contains(t, err.Error(), "trainCode is nil")
+	})
+
+	t.Run("should add env vars when code source is first in list", func(t *testing.T) {
+		container := &corev1.Container{
+			Env: []corev1.EnvVar{},
+		}
+		trainCode := &pbcommon.TrainCodeConfig{
+			CodeSource:  types.CodeSourceList[0], // Code source type that should trigger env var addition
+			CodeAddress: "test-address",
+			Branch:      "test-branch",
+		}
+
+		err := BuildInitContainerEnvVars(container, trainCode)
+		assert.NoError(t, err)
+
+		// Should have 3 environment variables added
+		assert.Len(t, container.Env, 3)
+		assert.Equal(t, types.EnvDLTrainCode, container.Env[0].Name)
+		assert.Equal(t, "test-address", container.Env[0].Value)
+		assert.Equal(t, types.EnvDLCodeBranch, container.Env[1].Name)
+		assert.Equal(t, "test-branch", container.Env[1].Value)
+		assert.Equal(t, types.EnvCodeSSLIgnore, container.Env[2].Name)
+		assert.Equal(t, types.DefaultTrue, container.Env[2].Value)
+	})
+
+	t.Run("should not add env vars when code source is not first in list", func(t *testing.T) {
+		container := &corev1.Container{
+			Env: []corev1.EnvVar{},
+		}
+		trainCode := &pbcommon.TrainCodeConfig{
+			CodeSource:  types.CodeSourceList[1], // Different code source
+			CodeAddress: "test-address",
+			Branch:      "test-branch",
+		}
+
+		err := BuildInitContainerEnvVars(container, trainCode)
+		assert.NoError(t, err)
+
+		// Should have no environment variables added
+		assert.Len(t, container.Env, 0)
+	})
+}
+
+func TestMergeExtraParams(t *testing.T) {
+	t.Run("should handle nil extraParams", func(t *testing.T) {
+		hyperParams := map[string]interface{}{
+			"existing_key": "existing_value",
+		}
+
+		MergeExtraParams(nil, hyperParams)
+
+		// Should still have the original values
+		assert.Len(t, hyperParams, 1)
+		assert.Equal(t, "existing_value", hyperParams["existing_key"])
+	})
+
+	t.Run("should merge extra params correctly", func(t *testing.T) {
+		extraParamsStruct, _ := structpb.NewStruct(map[string]interface{}{
+			"new_key":    "new_value",
+			"number_key": 42.0, // protobuf represents all numbers as float64
+			"bool_key":   true,
+		})
+
+		hyperParams := map[string]interface{}{
+			"existing_key": "existing_value",
+		}
+
+		MergeExtraParams(extraParamsStruct, hyperParams)
+
+		// Should have merged values
+		assert.Len(t, hyperParams, 4) // existing + 3 new keys
+		assert.Equal(t, "existing_value", hyperParams["existing_key"])
+		assert.Equal(t, "new_value", hyperParams["new_key"])
+		// Numbers should stay as numbers
+		assert.Equal(t, int64(42), hyperParams["number_key"])
+		assert.Equal(t, true, hyperParams["bool_key"])
+	})
+
+	t.Run("should convert integer floats to int64", func(t *testing.T) {
+		extraParamsStruct, _ := structpb.NewStruct(map[string]interface{}{
+			"int_float": 5.0, // This should be converted to int64
+		})
+
+		hyperParams := make(map[string]interface{})
+
+		MergeExtraParams(extraParamsStruct, hyperParams)
+
+		assert.Len(t, hyperParams, 1)
+		// The float representing an integer should be converted to int64
+		assert.Equal(t, int64(5), hyperParams["int_float"])
+	})
+
+	t.Run("should convert string representations to appropriate types", func(t *testing.T) {
+		extraParamsStruct, _ := structpb.NewStruct(map[string]interface{}{
+			"str_int":    "42",    // Should convert to int
+			"str_float":  "3.14",  // Should convert to float
+			"str_bool_t": "true",  // Should convert to bool
+			"str_bool_f": "false", // Should convert to bool
+		})
+
+		hyperParams := make(map[string]interface{})
+
+		MergeExtraParams(extraParamsStruct, hyperParams)
+
+		assert.Equal(t, int64(42), hyperParams["str_int"])
+		assert.Equal(t, int64(3), hyperParams["str_float"])
+		assert.Equal(t, true, hyperParams["str_bool_t"])
+		assert.Equal(t, false, hyperParams["str_bool_f"])
 	})
 }

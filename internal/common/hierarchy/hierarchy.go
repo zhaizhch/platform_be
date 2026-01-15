@@ -35,6 +35,8 @@ const (
 	User DirectoryType = "user" // 用户目录
 	// UserResult represents user result directory
 	UserResult DirectoryType = "user_result" // 用户结果目录
+	// UserShare represents user shared directory
+	UserShare DirectoryType = "user_share"
 )
 
 // JobVolumeNameConst 任务卷名称常量
@@ -122,6 +124,8 @@ func GenerateContainerPath(directoryType DirectoryType, userName string) string 
 		return filepath.Join(sep, WORKSPACE, userName)
 	case UserResult:
 		return filepath.Join(sep, WORKSPACE, userName, JobResultPath)
+	case UserShare:
+		return filepath.Join(sep, WORKSPACE, userName, SHARE)
 	}
 	return ""
 }
