@@ -5,7 +5,7 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/common/util"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
+	"gitlab.bjuci.io/platform-be/internal/projectcommon/api"
 )
 
 func (dbm *pmDBModel) GetQueueList(queryParams *api.QueueQuery) ([]*api.QueueInfo, int64, error) {

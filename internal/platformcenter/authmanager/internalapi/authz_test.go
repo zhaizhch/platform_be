@@ -10,8 +10,8 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	iamapi "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/service"
-	pmapi "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
+	pmapi "gitlab.bjuci.io/platform-be/internal/projectcommon/api"
+	"gitlab.bjuci.io/platform-be/internal/projectcommon/internalapi"
 
 	"github.com/stretchr/testify/suite"
 )

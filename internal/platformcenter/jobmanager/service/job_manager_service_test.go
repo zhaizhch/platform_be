@@ -22,7 +22,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/domain"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/repo"
 	modeldomain "gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
+	"gitlab.bjuci.io/platform-be/internal/projectcommon/api"
 	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	internalpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/jobmanager"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"

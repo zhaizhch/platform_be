@@ -6,9 +6,9 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/client"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	api2 "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/dbmodel"
+	api2 "gitlab.bjuci.io/platform-be/internal/projectcommon/api"
 	cache "gitlab.bjuci.io/platform-be/internal/quotamanager/cache/computing_quota_cache"
 	storagequotacache "gitlab.bjuci.io/platform-be/internal/quotamanager/cache/storage_quota_cache"
 	"gitlab.bjuci.io/platform-be/internal/storagemanager/filesystem/mock"

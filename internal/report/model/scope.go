@@ -3,7 +3,7 @@ package model
 import (
 	"gitlab.bjuci.io/platform-be/internal/common/db"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
+	"gitlab.bjuci.io/platform-be/internal/projectcommon/internalapi"
 )
 
 // Scope dimension.

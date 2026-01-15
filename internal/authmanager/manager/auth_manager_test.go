@@ -10,7 +10,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
 	svc "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/service"
-	pmapi "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
+	pmapi "gitlab.bjuci.io/platform-be/internal/projectcommon/api"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/authmanager"
 

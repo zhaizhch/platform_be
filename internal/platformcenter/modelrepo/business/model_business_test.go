@@ -15,8 +15,8 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/infra/clients"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/mapper"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/repo"
-	projectapi "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
-	apipm "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
+	projectapi "gitlab.bjuci.io/platform-be/internal/projectcommon/api"
+	apipm "gitlab.bjuci.io/platform-be/internal/projectcommon/internalapi"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
 	_ "github.com/ncruces/go-sqlite3/embed" // import sqlite3 driver

@@ -11,10 +11,10 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	authz "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
-	apipm "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/infra/client"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/repo"
+	apipm "gitlab.bjuci.io/platform-be/internal/projectcommon/internalapi"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
 	"go.uber.org/zap"

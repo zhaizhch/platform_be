@@ -133,7 +133,6 @@ func main() {
 	qmcClient := pbqm.NewQuotaManagerServiceClient(qmConnection)
 	inferClient := inferpb.NewOnlineInferenceServiceClient(inferConn)
 	pmcService, pmcSrvRunner, _ := pmcsrv.NewPMCService(quotaServer.GetComponents(),
-		quotaServer.GetResourceClient(),
 		qmcClient,
 		inferClient,
 		platformConn,

@@ -11,7 +11,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	iamapi "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
-	pbapi "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
+	pbapi "gitlab.bjuci.io/platform-be/internal/projectcommon/api"
 
 	"github.com/stretchr/testify/suite"
 )

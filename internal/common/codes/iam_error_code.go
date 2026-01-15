@@ -45,8 +45,6 @@ var (
 		codes.Unauthenticated,
 		http.StatusUnauthorized,
 	)
-	// InvalidJWT the provide basic JWT token is not valid
-	InvalidJWT = Factory.RegisterCode("070108", "Unauthenticated", codes.Unauthenticated, http.StatusUnauthorized)
 	// InvalidAuthorizationType the token is not valid or not supported
 	InvalidAuthorizationType = Factory.RegisterCode(
 		"070109",

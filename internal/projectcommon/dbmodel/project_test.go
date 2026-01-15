@@ -6,32 +6,34 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	iamapi "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
+	"gitlab.bjuci.io/platform-be/internal/projectcommon/api"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/authmanager"
 
 	"github.com/stretchr/testify/suite"
 )
 
-var testOrganizations []*api.Organization
+var testProjects []*api.Project
 
-type OrganizationTestSuite struct {
+type ProjectTestSuite struct {
 	*types.DatabaseSuiteWithData
 }
 
-func TestOrganization(t *testing.T) {
-	s := types.NewDatabaseWithDataSuite([]string{"../../../../deploy/platform/init/iam.sql"},
+func TestProject(t *testing.T) {
+	s := types.NewDatabaseWithDataSuite([]string{"../../../deploy/platform/init/iam.sql"},
 		&iamapi.User{},
 		&iamapi.Role{},
-		&api.Organization{})
-	suite.Run(t, &OrganizationTestSuite{DatabaseSuiteWithData: s})
+		&api.Organization{},
+		&api.Project{})
+
+	suite.Run(t, &ProjectTestSuite{DatabaseSuiteWithData: s})
 }
 
-func (s *OrganizationTestSuite) BeforeTest(suiteName, testName string) {
+func (s *ProjectTestSuite) BeforeTest(suiteName, testName string) {
 	s.DatabaseSuiteWithData.BeforeTest(suiteName, testName)
 	s.InitTestData()
 }
 
-func (s *OrganizationTestSuite) InitTestData() {
+func (s *ProjectTestSuite) InitTestData() {
 	db := s.DB()
 
 	testOrganizations = []*api.Organization{
@@ -40,56 +42,84 @@ func (s *OrganizationTestSuite) InitTestData() {
 				ID:        types.NewUUID(),
 				CreatedAt: time.Now(),
 			},
-			Name:        "Test-org-1",
-			Creator:     1,
-			Owner:       1,
-			Description: "处于active状态的Test-org-1",
-			Status:      "active",
+			Name:    "Test-org-1",
+			Creator: 1,
+			Owner:   1,
+			Status:  "active",
+		},
+		{
+			BaseModel: types.BaseModel{
+				ID:        types.NewUUID(),
+				CreatedAt: time.Now(),
+			},
+			Name:    "Test-org-2",
+			Creator: 1,
+			Owner:   1,
+			Status:  "active",
+		},
+	}
+
+	testProjects = []*api.Project{
+		{
+			BaseModel: types.BaseModel{
+				ID:        types.NewUUID(),
+				CreatedAt: time.Now(),
+			},
+			Name:           "Test-proj-1",
+			Creator:        1,
+			Owner:          1,
+			Description:    "处于active状态的Test-proj-1",
+			Status:         "active",
+			OrganizationID: testOrganizations[0].ID,
 		},
 		{
 			BaseModel: types.BaseModel{
 				ID:        types.NewUUID(),
 				CreatedAt: time.Now().Add(time.Second),
 			},
-			Name:        "Test-org-2",
-			Creator:     1,
-			Owner:       1,
-			Description: "处于active状态的Test-org-2",
-			Status:      "active",
+			Name:           "Test-proj-2",
+			Creator:        1,
+			Owner:          1,
+			Description:    "处于active状态的Test-proj-2",
+			Status:         "active",
+			OrganizationID: testOrganizations[0].ID,
 		},
 		{
 			BaseModel: types.BaseModel{
 				ID:        types.NewUUID(),
 				CreatedAt: time.Now().Add(time.Second * 2),
 			},
-			Name:        "测试组织-1",
-			Creator:     1,
-			Owner:       1,
-			Description: "处于frozen状态的测试组织-1",
-			Status:      "frozen",
+			Name:           "测试项目-1",
+			Creator:        1,
+			Owner:          1,
+			Description:    "处于frozen状态的测试项目-1",
+			Status:         "frozen",
+			OrganizationID: testOrganizations[1].ID,
 		},
 		{
 			BaseModel: types.BaseModel{
 				ID:        types.NewUUID(),
 				CreatedAt: time.Now().Add(time.Second * 3),
 			},
-			Name:        "测试组织-2",
-			Creator:     1,
-			Owner:       1,
-			Description: "处于deleting状态的测试组织-2",
-			Status:      "deleting",
+			Name:           "测试项目-2",
+			Creator:        1,
+			Owner:          1,
+			Description:    "处于deleting状态的测试项目-2",
+			Status:         "deleting",
+			OrganizationID: testOrganizations[1].ID,
 		},
 	}
 
 	db.CreateInBatches(&testOrganizations, 10)
+	db.CreateInBatches(&testProjects, 10)
 }
 
-func (s *OrganizationTestSuite) TestOrganization() {
+func (s *ProjectTestSuite) TestProject() {
 	db := s.DB()
 	pmDB := NewDBModel(db)
 
 	tests := []*struct {
-		query           api.OrganizationQuery
+		query           api.ProjectQuery
 		expectedErr     error
 		expectedIDList  []types.UUID
 		expectedCreator []authmanager.UserBasicInfo
@@ -97,17 +127,17 @@ func (s *OrganizationTestSuite) TestOrganization() {
 		expectTotal     int64
 	}{
 		{
-			query: api.OrganizationQuery{
+			query: api.ProjectQuery{
 				CommonQueryParam: api.CommonQueryParam{
-					Name: "Test-org-1",
+					Name: "Test-proj-1",
 				},
 			},
 			expectedIDList: []types.UUID{
-				testOrganizations[0].ID,
+				testProjects[0].ID,
 			},
 			expectedCreator: []authmanager.UserBasicInfo{
 				{
-					UserId:      testOrganizations[0].Creator,
+					UserId:      testProjects[0].Creator,
 					UserName:    "admin",
 					DisplayName: "admin",
 					Email:       "admin@test.com",
@@ -115,7 +145,7 @@ func (s *OrganizationTestSuite) TestOrganization() {
 			},
 			expectedOwner: []authmanager.UserBasicInfo{
 				{
-					UserId:      testOrganizations[0].Owner,
+					UserId:      testProjects[0].Owner,
 					UserName:    "admin",
 					DisplayName: "admin",
 					Email:       "admin@test.com",
@@ -124,69 +154,53 @@ func (s *OrganizationTestSuite) TestOrganization() {
 			expectTotal: 1,
 		},
 		{
-			query: api.OrganizationQuery{
+			query: api.ProjectQuery{
 				CommonQueryParam: api.CommonQueryParam{
-					Name: "Test-org",
+					Name: "Test-proj",
 				},
 			},
 			expectedIDList: []types.UUID{
-				testOrganizations[1].ID,
-				testOrganizations[0].ID,
+				testProjects[1].ID,
+				testProjects[0].ID,
 			},
 			expectTotal: 2,
 		},
 		{
-			query: api.OrganizationQuery{
-				CommonQueryParam: api.CommonQueryParam{
-					Name: "Test_org",
-				},
-			},
-			expectTotal: 0,
-		},
-		{
-			query: api.OrganizationQuery{
-				CommonQueryParam: api.CommonQueryParam{
-					Name: "Test%",
-				},
-			},
-			expectTotal: 0,
-		},
-		{
-			query: api.OrganizationQuery{
+			query: api.ProjectQuery{
 				CommonQueryParam: api.CommonQueryParam{
 					Name: "-1",
 				},
 			},
 			expectedIDList: []types.UUID{
-				testOrganizations[2].ID,
-				testOrganizations[0].ID,
+				testProjects[2].ID,
+				testProjects[0].ID,
 			},
 			expectTotal: 2,
 		},
 		{
-			query: api.OrganizationQuery{
+			query: api.ProjectQuery{
 				CommonQueryParam: api.CommonQueryParam{
 					Name: "测试",
 				},
 			},
 			expectedIDList: []types.UUID{
-				testOrganizations[3].ID,
-				testOrganizations[2].ID,
+				testProjects[3].ID,
+				testProjects[2].ID,
 			},
 			expectTotal: 2,
 		},
 		{
-			query: api.OrganizationQuery{
+			query: api.ProjectQuery{
 				CommonQueryParam: api.CommonQueryParam{
 					Status: []string{"frozen"},
 				},
 			},
 			expectedIDList: []types.UUID{
-				testOrganizations[2].ID,
+				testProjects[2].ID,
 			},
 			expectedCreator: []authmanager.UserBasicInfo{
 				{
-					UserId:      testOrganizations[2].Creator,
+					UserId:      testProjects[2].Creator,
 					UserName:    "admin",
 					DisplayName: "admin",
 					Email:       "admin@test.com",
@@ -194,7 +208,7 @@ func (s *OrganizationTestSuite) TestOrganization() {
 			},
 			expectedOwner: []authmanager.UserBasicInfo{
 				{
-					UserId:      testOrganizations[2].Owner,
+					UserId:      testProjects[2].Owner,
 					UserName:    "admin",
 					DisplayName: "admin",
 					Email:       "admin@test.com",
@@ -203,31 +217,31 @@ func (s *OrganizationTestSuite) TestOrganization() {
 			expectTotal: 1,
 		},
 		{
-			query: api.OrganizationQuery{
+			query: api.ProjectQuery{
 				CommonQueryParam: api.CommonQueryParam{
 					Status: []string{"frozen", "active"},
 				},
 			},
 			expectedIDList: []types.UUID{
-				testOrganizations[2].ID,
-				testOrganizations[1].ID,
-				testOrganizations[0].ID,
+				testProjects[2].ID,
+				testProjects[1].ID,
+				testProjects[0].ID,
 			},
 			expectTotal: 3,
 		},
 		{
-			query: api.OrganizationQuery{
+			query: api.ProjectQuery{
 				CommonQueryParam: api.CommonQueryParam{
-					IDs: []types.UUID{testOrganizations[2].ID},
+					IDs: []types.UUID{testProjects[2].ID},
 				},
 			},
 			expectedIDList: []types.UUID{
-				testOrganizations[2].ID,
+				testProjects[2].ID,
 			},
 			expectTotal: 1,
 		},
 		{
-			query: api.OrganizationQuery{
+			query: api.ProjectQuery{
 				Paging: types.Paging{
 					Page:     1,
 					PageSize: 3,
@@ -236,14 +250,14 @@ func (s *OrganizationTestSuite) TestOrganization() {
 				},
 			},
 			expectedIDList: []types.UUID{
-				testOrganizations[0].ID,
-				testOrganizations[1].ID,
-				testOrganizations[2].ID,
+				testProjects[0].ID,
+				testProjects[1].ID,
+				testProjects[2].ID,
 			},
 			expectTotal: 4,
 		},
 		{
-			query: api.OrganizationQuery{
+			query: api.ProjectQuery{
 				Paging: types.Paging{
 					Page:     2,
 					PageSize: 2,
@@ -254,12 +268,30 @@ func (s *OrganizationTestSuite) TestOrganization() {
 				},
 			},
 			expectedIDList: []types.UUID{
-				testOrganizations[0].ID,
+				testProjects[0].ID,
 			},
 			expectTotal: 3,
 		},
 		{
-			query: api.OrganizationQuery{
+			query: api.ProjectQuery{
+				Paging: types.Paging{
+					Page:     1,
+					PageSize: 2,
+					Sort:     "name",
+				},
+				CommonQueryParam: api.CommonQueryParam{
+					Status: []string{"frozen", "active"},
+				},
+				OrganizationID: testOrganizations[0].ID,
+			},
+			expectedIDList: []types.UUID{
+				testProjects[1].ID,
+				testProjects[0].ID,
+			},
+			expectTotal: 2,
+		},
+		{
+			query: api.ProjectQuery{
 				CommonQueryParam: api.CommonQueryParam{
 					Status: []string{"deleting"},
 					Name:   "Test",
@@ -271,13 +303,13 @@ func (s *OrganizationTestSuite) TestOrganization() {
 		},
 	}
 
-	for i := range tests {
-		test := tests[i]
-		gotList, gotTotal, gotErr := pmDB.GetOrganizationList(&test.query)
+	for j := range tests {
+		test := tests[j]
+		gotList, gotTotal, gotErr := pmDB.GetProjectList(&test.query)
 		s.Equal(test.expectedErr, gotErr)
 		s.Equal(len(test.expectedIDList), len(gotList))
 		for i, id := range test.expectedIDList {
-			s.Equal(id, gotList[i].Organization.ID)
+			s.Equal(id, gotList[i].Project.ID)
 		}
 		for i := range test.expectedCreator {
 			user := &test.expectedCreator[i]
@@ -295,9 +327,10 @@ func (s *OrganizationTestSuite) TestOrganization() {
 		}
 		s.Equal(test.expectTotal, gotTotal)
 
-		gotList2, gotErr2 := pmDB.GetOrganizationsWithIDs(test.expectedIDList)
-		s.Equal(nil, gotErr2)
-		s.Equal(len(test.expectedIDList), len(gotList2))
-
+		if len(test.expectedIDList) > 0 {
+			gotList2, gotErr2 := pmDB.GetProjectsWithIDs(test.expectedIDList)
+			s.Equal(nil, gotErr2)
+			s.Equal(len(test.expectedIDList), len(gotList2))
+		}
 	}
 }

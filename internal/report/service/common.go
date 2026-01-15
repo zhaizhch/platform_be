@@ -12,7 +12,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
-	pmapi "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
+	pmapi "gitlab.bjuci.io/platform-be/internal/projectcommon/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/report/model"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 

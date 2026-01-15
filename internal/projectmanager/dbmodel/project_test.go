@@ -6,8 +6,8 @@ import (
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
-	dbmodelapiserver "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/dbmodel"
+	"gitlab.bjuci.io/platform-be/internal/projectcommon/api"
+	dbmodelprojcommon "gitlab.bjuci.io/platform-be/internal/projectcommon/dbmodel"
 
 	"github.com/stretchr/testify/suite"
 	"gorm.io/gorm"
@@ -71,7 +71,7 @@ func (s *ProjectTestSuite) BeforeTest(suiteName, testName string) {
 func (s *ProjectTestSuite) TestCreateProject() {
 	db := s.DB()
 	pmcDB := NewDBModel(db)
-	pmDB := dbmodelapiserver.NewDBModel(db)
+	pmDB := dbmodelprojcommon.NewDBModel(db)
 
 	tests := []*struct {
 		project           api.Project

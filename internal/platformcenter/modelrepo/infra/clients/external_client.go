@@ -12,9 +12,9 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	apiauth "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
-	projectapi "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/dbmodel"
-	apipm "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
+	projectapi "gitlab.bjuci.io/platform-be/internal/projectcommon/api"
+	"gitlab.bjuci.io/platform-be/internal/projectcommon/dbmodel"
+	apipm "gitlab.bjuci.io/platform-be/internal/projectcommon/internalapi"
 
 	"gorm.io/gorm"
 )

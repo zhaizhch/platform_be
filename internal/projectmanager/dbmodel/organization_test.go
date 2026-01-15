@@ -6,8 +6,8 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	iamapi "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/api"
-	dbmodelapiserver "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/dbmodel"
+	"gitlab.bjuci.io/platform-be/internal/projectcommon/api"
+	dbmodelprojcommon "gitlab.bjuci.io/platform-be/internal/projectcommon/dbmodel"
 
 	"github.com/stretchr/testify/suite"
 	"gorm.io/gorm"
@@ -38,7 +38,7 @@ func (s *OrganizationTestSuite) SetupTest() {
 func (s *OrganizationTestSuite) TestOrganization() {
 	db := s.DB()
 	pmcDB := NewDBModel(db)
-	pmDB := dbmodelapiserver.NewDBModel(db)
+	pmDB := dbmodelprojcommon.NewDBModel(db)
 
 	tests := []*struct {
 		organization api.Organization
@@ -144,7 +144,7 @@ func (s *OrganizationTestSuite) TestOrganization() {
 	}
 }
 
-func isUserInOrg(pmdb dbmodelapiserver.ProjectManagementDBModel, userID int64, orgUnitID types.UUID) bool {
+func isUserInOrg(pmdb dbmodelprojcommon.ProjectManagementDBModel, userID int64, orgUnitID types.UUID) bool {
 	gotLocatedOrganizations, _, _ := pmdb.GetUserLocatedOrganizations(userID,
 		&api.UserInOrgUnitQuery{
 			Paging: types.NewNoPaging(),

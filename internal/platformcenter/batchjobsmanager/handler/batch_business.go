@@ -13,8 +13,8 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/entity"
-	project "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/internalapi"
 	traininternal "gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/internalapi"
+	project "gitlab.bjuci.io/platform-be/internal/projectcommon/internalapi"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/batchmanager"
 
