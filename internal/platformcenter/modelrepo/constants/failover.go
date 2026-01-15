@@ -13,6 +13,7 @@ const (
 	defaultDeletingStuckTimeout       = 10 * time.Minute
 	defaultImportingStuckGracePeriod  = 10 * time.Minute
 	defaultAllocatedStuckTimeout      = 10 * time.Minute
+	defaultAllocatingStuckTimeout     = 5 * time.Minute
 	defaultModelNoRevisionGracePeriod = 5 * time.Minute
 )
 
@@ -63,6 +64,17 @@ func AllocatedStuckTimeout() time.Duration {
 		return cfg.ModelRepo.AllocatedStuckTimeout
 	}
 	return defaultAllocatedStuckTimeout
+}
+
+// AllocatingStuckTimeout ALLOCATING 状态卡住的超时时间
+// - 默认值：5 分钟
+// - 可通过配置项 modelrepo.allocating_stuck_timeout 覆盖
+func AllocatingStuckTimeout() time.Duration {
+	cfg := getConfig()
+	if cfg != nil && cfg.ModelRepo.AllocatingStuckTimeout > 0 {
+		return cfg.ModelRepo.AllocatingStuckTimeout
+	}
+	return defaultAllocatingStuckTimeout
 }
 
 // ModelNoRevisionGracePeriod Model 没有 revision 的宽限期

@@ -5,8 +5,6 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
-	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
 	"gorm.io/gorm"
 )
@@ -76,27 +74,6 @@ type ModelRevisionBusiness interface {
 	CreateModelRevision(
 		ctx context.Context,
 		req *api.CreateModelRevisionRequest,
-	) (*api.CreateModelRevisionResponse, error)
-
-	// buildRevisionEntityFromRequest 根据请求构建版本实体
-	// 包括实体转换、验证、UUID生成等
-	// 这是一个可复用的方法，供CreateModel和CreateModelRevision共同使用
-	buildRevisionEntityFromRequest(
-		req *api.CreateModelRevisionRequest,
-		modelUUID types.UUID,
-	) (*domain.ModelRevisionEntity, error)
-
-	// createModelRevision 创建模型版本的核心逻辑
-	// 包含版本创建和导入方法处理，供CreateModel和CreateModelRevision共同使用
-	// 返回值是 *api.CreateModelRevisionResponse，如果是ManualUpload方式，响应中包含TicketID
-	createModelRevision(
-		ctx context.Context,
-		tx *gorm.DB,
-		req *api.CreateModelRevisionRequest,
-		modelUUID types.UUID,
-		modelEntity *domain.ModelEntity,
-		revisionEntity *domain.ModelRevisionEntity,
-		header *common.Header,
 	) (*api.CreateModelRevisionResponse, error)
 
 	// GetModelRevision 获取模型版本详情

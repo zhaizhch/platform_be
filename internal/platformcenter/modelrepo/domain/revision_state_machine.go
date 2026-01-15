@@ -25,13 +25,21 @@ func NewRevisionStateMachine() *RevisionStateMachine {
 
 // initTransitions 初始化状态转换规则
 // 状态转换顺序：
-//   - 正常流程：CREATED -> ALLOCATED -> IMPORTING -> IMPORTED -> AVAILABLE / UNAVAILABLE -> DELETING
-//   - 分享流程：CREATED -> ALLOCATED -> AVAILABLE（worker 创建软链接后直接可用）
+//   - 正常流程：CREATED -> ALLOCATING -> ALLOCATED -> IMPORTING -> IMPORTED -> AVAILABLE / UNAVAILABLE -> DELETING
+//   - 分享流程：CREATED -> ALLOCATING -> ALLOCATED -> AVAILABLE（worker 创建软链接后直接可用）
 func (fsm *RevisionStateMachine) initTransitions() {
-	// CREATED 可以转换到 ALLOCATED 或 DELETING
+	// CREATED 可以转换到 ALLOCATING 或 DELETING
 	fsm.transitions[types.RevisionStateCreated] = []types.RevisionState{
-		types.RevisionStateAllocated,
-		types.RevisionStateDeleting, // 允许直接删除
+		types.RevisionStateAllocating, // 开始配额分配流程
+		types.RevisionStateDeleting,   // 允许直接删除
+	}
+
+	// ALLOCATING 可以转换到 ALLOCATED 或 DELETING
+	// ALLOCATING 表示正在尝试分配配额，如果配额分配成功则转换到 ALLOCATED
+	// 如果配额分配失败或需要取消，可以转换到 DELETING（由 failover 处理）
+	fsm.transitions[types.RevisionStateAllocating] = []types.RevisionState{
+		types.RevisionStateAllocated, // 配额分配成功
+		types.RevisionStateDeleting,  // 配额分配失败或超时，由 failover 清理
 	}
 
 	// ALLOCATED 可以转换到 IMPORTING、AVAILABLE 或 DELETING
@@ -211,7 +219,7 @@ func CanTransitionRevisionState(from, to types.RevisionState) (bool, error) {
 
 // IsQuotaOccupyingState 判断状态是否占用配额
 // 占用配额的状态包括：ALLOCATED、IMPORTING、IMPORTED、AVAILABLE、UNAVAILABLE、DELETING
-// 不占用配额的状态：CREATED（刚创建但尚未分配存储配额）
+// 不占用配额的状态：CREATED（刚创建但尚未分配存储配额）、ALLOCATING（正在尝试分配配额，但尚未成功）
 // 参数:
 //   - state: 要检查的状态
 //
@@ -226,7 +234,11 @@ func IsQuotaOccupyingState(state types.RevisionState) bool {
 		types.RevisionStateUnavailable,
 		types.RevisionStateDeleting:
 		return true
-	case types.RevisionStateCreated:
+	case types.RevisionStateCreated,
+		types.RevisionStateAllocating:
+		// CREATED 和 ALLOCATING 状态不占用配额
+		// CREATED: 刚创建但尚未分配存储配额
+		// ALLOCATING: 正在尝试分配配额，但配额尚未成功扣除
 		return false
 	default:
 		// 对于未知状态，为了安全起见，假设占用配额

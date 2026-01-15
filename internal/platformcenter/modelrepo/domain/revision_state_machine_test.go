@@ -20,10 +20,17 @@ func TestRevisionStateMachine_CanTransition(t *testing.T) {
 		canTransit bool
 		shouldErr  bool
 	}{
-		// 正常流程转换
+		// 正常流程转换（新设计：引入 ALLOCATING 状态）
 		{
-			name:       "CREATED -> ALLOCATED",
+			name:       "CREATED -> ALLOCATING",
 			from:       types.RevisionStateCreated,
+			to:         types.RevisionStateAllocating,
+			canTransit: true,
+			shouldErr:  false,
+		},
+		{
+			name:       "ALLOCATING -> ALLOCATED",
+			from:       types.RevisionStateAllocating,
 			to:         types.RevisionStateAllocated,
 			canTransit: true,
 			shouldErr:  false,
@@ -222,9 +229,19 @@ func TestRevisionStateMachine_GetAllowedTransitions(t *testing.T) {
 			name: "CREATED transitions",
 			from: types.RevisionStateCreated,
 			expectedStates: []types.RevisionState{
-				types.RevisionStateAllocated,
+				types.RevisionStateAllocating, // 新设计：CREATED 先转换到 ALLOCATING
 				types.RevisionStateDeleting,
 				types.RevisionStateCreated, // 自身状态（幂等）
+			},
+			shouldErr: false,
+		},
+		{
+			name: "ALLOCATING transitions",
+			from: types.RevisionStateAllocating,
+			expectedStates: []types.RevisionState{
+				types.RevisionStateAllocated,  // 配额分配成功
+				types.RevisionStateDeleting,   // 配额分配失败或超时
+				types.RevisionStateAllocating, // 自身状态（幂等）
 			},
 			shouldErr: false,
 		},

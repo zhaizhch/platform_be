@@ -58,6 +58,8 @@ const (
 	ModelStateUnspecified ModelState = "MODEL_STATE_UNSPECIFIED"
 	// ModelStateCreated 模型已创建状态
 	ModelStateCreated ModelState = "CREATED"
+	// ModelStateAllocating 模型配额分配中状态
+	ModelStateAllocating ModelState = "ALLOCATING"
 	// ModelStateImporting 模型正在导入中
 	ModelStateImporting ModelState = "IMPORTING"
 	// ModelStateImported 模型已导入状态（上传完成，介于导入中和可用之间）
@@ -108,6 +110,8 @@ const (
 	RevisionStateUnspecified RevisionState = "REVISION_STATE_UNSPECIFIED"
 	// RevisionStateCreated 版本已创建状态
 	RevisionStateCreated RevisionState = "CREATED"
+	// RevisionStateAllocating 版本配额分配中状态
+	RevisionStateAllocating RevisionState = "ALLOCATING"
 	// RevisionStateImporting 导入中状态
 	RevisionStateImporting RevisionState = "IMPORTING"
 	// RevisionStateImported 已导入状态（上传完成，介于导入中和可用之间）

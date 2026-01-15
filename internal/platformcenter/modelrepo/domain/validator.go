@@ -34,6 +34,7 @@ type FileInfo struct {
 func ValidateRevisionState(state types.RevisionState) bool {
 	switch state {
 	case types.RevisionStateCreated,
+		types.RevisionStateAllocating,
 		types.RevisionStateAllocated,
 		types.RevisionStateImporting,
 		types.RevisionStateImported,

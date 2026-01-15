@@ -437,17 +437,22 @@ func (s *ModelRepoService) runFailoverOnce(ctx context.Context) {
 		zap.S().Errorf("Failed to recover deleting revisions: %v", err)
 	}
 
-	// 2. 处理长时间 IMPORTING 状态
+	// 2. 处理 ALLOCATING 状态
+	if err := s.failoverBusiness.RecoverAllocatingRevisions(ctx); err != nil {
+		zap.S().Errorf("Failed to recover allocating revisions: %v", err)
+	}
+
+	// 3. 处理长时间 IMPORTING 状态
 	if err := s.failoverBusiness.RecoverStuckImportingRevisions(ctx); err != nil {
 		zap.S().Errorf("Failed to recover stuck importing revisions: %v", err)
 	}
 
-	// 3. 处理长时间 ALLOCATED 状态
+	// 4. 处理长时间 ALLOCATED 状态
 	if err := s.failoverBusiness.RecoverStuckAllocatedRevisions(ctx); err != nil {
 		zap.S().Errorf("Failed to recover stuck allocated revisions: %v", err)
 	}
 
-	// 4. 处理没有 revision 的 Model
+	// 5. 处理没有 revision 的 Model
 	if err := s.failoverBusiness.RecoverModelsWithoutRevisions(ctx); err != nil {
 		zap.S().Errorf("Failed to recover models without revisions: %v", err)
 	}
