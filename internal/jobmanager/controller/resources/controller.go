@@ -3,6 +3,7 @@ package resources
 
 import (
 	"context"
+	"fmt"
 
 	"gitlab.bjuci.io/platform-be/internal/common/client"
 	"gitlab.bjuci.io/platform-be/internal/common/components"
@@ -14,6 +15,8 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/manager"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/resource"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/domain"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/repo"
+	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
 
 	gerrors "github.com/pkg/errors"
 	"go.uber.org/zap"
@@ -134,10 +137,41 @@ func (rc *ResourceController) initWorkQueueManager(workerNum uint64) {
 }
 
 func (rc *ResourceController) failover() {
+	ctx := context.Background()
+	rc.recoverJobs()
+	rc.recoverPods(ctx)
+}
+
+func (rc *ResourceController) recoverPods(ctx context.Context) {
+	rc.prunePods(ctx)
+}
+
+func (rc *ResourceController) prunePods(ctx context.Context) {
+	pods, _, err := repo.PodRepo.ListPods(ctx, repo.DB(), &jobmanager.ListPodsRequest{})
+	if err != nil {
+		panic(fmt.Sprintf("resourceHandler.recoverPods panic: %v", err))
+	}
+	for _, pod := range pods {
+		_, err := resource.Repo.GetPod(ctx, pod.Metadata.Name)
+		if errors.IsNotFound(err) {
+			if err1 := repo.PodRepo.DeletePod(ctx, repo.DB(), pod); err1 != nil {
+				zap.S().Errorf("resourceHandler.recoverPods delete pod %s failed: %v", pod, err1)
+			} else {
+				zap.S().Infof("resourceHandler.recoverPods delete pod %s", pod)
+			}
+		} else if err != nil {
+			zap.S().Errorf("resourceHandler.recoverPods get k8s pod %s failed: %v", pod, err)
+		}
+	}
+
+	zap.S().Info("resourceHandler.recoverPods finished")
+}
+
+func (rc *ResourceController) recoverJobs() {
 	for _, job := range cache.GetSortedJobs() {
 		if job.Status.LatestOp == nil {
 			// 忽略不合法记录
-			zap.S().Errorf("resourceHandler.failover illegal job %s found", job)
+			zap.S().Errorf("resourceHandler.recoverJobs illegal job %s found", job)
 			continue
 		}
 		op := job.Status.LatestOp
@@ -174,7 +208,7 @@ func (rc *ResourceController) failover() {
 			operations.Handle(op)
 		}
 	}
-	zap.S().Infof("%s failover finished", rc.Name())
+	zap.S().Info("resourceHandler.recoverJobs finished")
 }
 
 func (rc *ResourceController) failDisappearedJob(job *domain.Job) {

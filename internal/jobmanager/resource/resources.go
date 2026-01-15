@@ -62,8 +62,10 @@ type (
 
 		// ListPods 列出任务关联的所有Pod
 		ListPods(jobID types.UUID) (pods []*core.Pod, err error)
-		// GetPodLogs
+		// GetPodLogs 获取Pod日志
 		GetPodLogs(ctx context.Context, podName string, option *core.PodLogOptions) (logs string, err error)
+		// GetPod 查询Pod
+		GetPod(ctx context.Context, podName string) (pod *core.Pod, err error)
 	}
 
 	// ResolverInterface 资源解析器接口
@@ -87,6 +89,15 @@ type (
 		resolvers map[types.JobK8sObjectType]crucialResourceResolver
 	}
 )
+
+// GetPod implements RepoInterface.
+func (r *repo) GetPod(_ context.Context, podName string) (pod *core.Pod, err error) {
+	obj, err := r.repos[types.JobK8sObjectTypePod].Get(podName)
+	if err != nil {
+		return nil, err
+	}
+	return obj.(*core.Pod), nil
+}
 
 // GetPodLogs implements RepoInterface.
 func (r *repo) GetPodLogs(ctx context.Context, podName string, option *core.PodLogOptions) (logs string, err error) {
