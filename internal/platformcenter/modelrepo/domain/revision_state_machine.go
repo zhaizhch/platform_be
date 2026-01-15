@@ -52,11 +52,19 @@ func (fsm *RevisionStateMachine) initTransitions() {
 		types.RevisionStateDeleting,
 	}
 
-	// IMPORTING 可以转换到 IMPORTED、AVAILABLE、UNAVAILABLE 或 DELETING
+	// IMPORTING 可以转换到 SIZE_CALCULATED、IMPORTED、AVAILABLE、UNAVAILABLE 或 DELETING
 	fsm.transitions[types.RevisionStateImporting] = []types.RevisionState{
-		types.RevisionStateImported,    // manual upload 完成后设置为 IMPORTED
-		types.RevisionStateAvailable,   // 导入成功
-		types.RevisionStateUnavailable, // 导入失败
+		types.RevisionStateSizeCalculated, // 计算大小完成
+		types.RevisionStateImported,       // 直接导入完成（兼容旧流程）
+		types.RevisionStateAvailable,      // 导入成功
+		types.RevisionStateUnavailable,    // 导入失败
+		types.RevisionStateDeleting,
+	}
+
+	// SIZE_CALCULATED 可以转换到 IMPORTED、IMPORTING 或 DELETING
+	fsm.transitions[types.RevisionStateSizeCalculated] = []types.RevisionState{
+		types.RevisionStateImported,  // 配额扣减成功
+		types.RevisionStateImporting, // 配额扣减失败，回退（可选）
 		types.RevisionStateDeleting,
 	}
 
@@ -218,7 +226,7 @@ func CanTransitionRevisionState(from, to types.RevisionState) (bool, error) {
 }
 
 // IsQuotaOccupyingState 判断状态是否占用配额
-// 占用配额的状态包括：ALLOCATED、IMPORTING、IMPORTED、AVAILABLE、UNAVAILABLE、DELETING
+// 占用配额的状态包括：ALLOCATED、IMPORTING、SIZE_CALCULATED、IMPORTED、AVAILABLE、UNAVAILABLE、DELETING
 // 不占用配额的状态：CREATED（刚创建但尚未分配存储配额）、ALLOCATING（正在尝试分配配额，但尚未成功）
 // 参数:
 //   - state: 要检查的状态
@@ -229,6 +237,7 @@ func IsQuotaOccupyingState(state types.RevisionState) bool {
 	switch state {
 	case types.RevisionStateAllocated,
 		types.RevisionStateImporting,
+		types.RevisionStateSizeCalculated,
 		types.RevisionStateImported,
 		types.RevisionStateAvailable,
 		types.RevisionStateUnavailable,
@@ -254,6 +263,7 @@ func GetQuotaOccupyingStates() []types.RevisionState {
 	return []types.RevisionState{
 		types.RevisionStateAllocated,
 		types.RevisionStateImporting,
+		types.RevisionStateSizeCalculated,
 		types.RevisionStateImported,
 		types.RevisionStateAvailable,
 		types.RevisionStateUnavailable,

@@ -324,6 +324,12 @@ func NewModelRepoService(
 	type revisionBusinessWithFailoverMethods interface {
 		DeleteRevisionWithRetry(ctx context.Context, modelID, revisionID *types.UUID) error
 		ReleaseQuotaForRevision(ctx context.Context, revisionID types.UUID, modelEntity *domain.ModelEntity) error
+		DeductQuotaForRevision(
+			ctx context.Context,
+			revisionID types.UUID,
+			size int64,
+			modelEntity *domain.ModelEntity,
+		) error
 		UpdateRevisionStateInTx(
 			ctx context.Context,
 			tx *gorm.DB,
@@ -345,6 +351,7 @@ func NewModelRepoService(
 		db,
 		rb.DeleteRevisionWithRetry,
 		rb.ReleaseQuotaForRevision,
+		rb.DeductQuotaForRevision,
 		rb.UpdateRevisionStateInTx,
 		clientsInst.WorkerClient,
 		clientsInst.TicketClient,
@@ -452,7 +459,12 @@ func (s *ModelRepoService) runFailoverOnce(ctx context.Context) {
 		zap.S().Errorf("Failed to recover stuck allocated revisions: %v", err)
 	}
 
-	// 5. 处理没有 revision 的 Model
+	// 5. 处理长时间 SIZE_CALCULATED 状态
+	if err := s.failoverBusiness.RecoverSizeCalculatedRevisions(ctx); err != nil {
+		zap.S().Errorf("Failed to recover size calculated revisions: %v", err)
+	}
+
+	// 6. 处理没有 revision 的 Model
 	if err := s.failoverBusiness.RecoverModelsWithoutRevisions(ctx); err != nil {
 		zap.S().Errorf("Failed to recover models without revisions: %v", err)
 	}

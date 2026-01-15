@@ -129,12 +129,12 @@ type CompleteUploadResponse struct {
 	StoragePath string `json:"storage_path"` // 存储路径（hostpath 格式）
 }
 
-// AcceptRevisionRequest 验收通过版本并扣减配额的请求
+// AcceptRevisionRequest 验收通过版本的请求（配额已在 CompleteUpload 时扣减）
 type AcceptRevisionRequest struct {
 	RevisionID string `json:"revision_id" validate:"required,uuid"`
 }
 
-// AcceptRevisionResponse 验收通过版本并扣减配额的响应
+// AcceptRevisionResponse 验收通过版本的响应（QuotaSize 字段保留用于兼容性）
 type AcceptRevisionResponse struct {
 	RevisionID string `json:"revision_id"`
 	ModelID    string `json:"model_id"`

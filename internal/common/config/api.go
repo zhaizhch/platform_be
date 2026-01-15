@@ -280,6 +280,8 @@ type NodeAffinityConfig struct {
 //	deleting_stuck_timeout: 10m
 //	importing_stuck_grace_period: 10m
 //	allocated_stuck_timeout: 10m
+//	allocating_stuck_timeout: 5m
+//	size_calculated_stuck_timeout: 10m
 //	model_no_revision_grace_period: 5m
 type ModelRepoFailoverCfg struct {
 	FailoverScanInterval       time.Duration `mapstructure:"failover_scan_interval"`
@@ -287,5 +289,6 @@ type ModelRepoFailoverCfg struct {
 	ImportingStuckGracePeriod  time.Duration `mapstructure:"importing_stuck_grace_period"`
 	AllocatedStuckTimeout      time.Duration `mapstructure:"allocated_stuck_timeout"`
 	AllocatingStuckTimeout     time.Duration `mapstructure:"allocating_stuck_timeout"`
+	SizeCalculatedStuckTimeout time.Duration `mapstructure:"size_calculated_stuck_timeout"`
 	ModelNoRevisionGracePeriod time.Duration `mapstructure:"model_no_revision_grace_period"`
 }

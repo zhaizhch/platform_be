@@ -56,9 +56,9 @@ type ModelEntity struct {
 	Tags        TagsJSONB       `json:"tags"        gorm:"column:tags;type:jsonb"`       // 模型标签列表，JSON格式存储，使用Scanner/Valuer自动解析
 
 	// 状态和来源字段
-	State         string  `json:"state"           gorm:"not null;size:50;default:'UNAVAILABLE';check:state IN ('CREATED', 'ALLOCATING', 'IMPORTING', 'IMPORTED', 'AVAILABLE', 'ALLOCATED', 'UNAVAILABLE', 'DELETING')"` // 模型状态，限定枚举值
-	SourceWebsite *string `json:"source_website"  gorm:"size:50;check:source_website IS NULL OR source_website = '' OR source_website IN ('HUGGINGFACE_MIRROR', 'MODELSCOPE')"`                                         // 来源网站，限定枚举值
-	SourceModelID *string `json:"source_model_id" gorm:"size:255"`                                                                                                                                                      // 来源平台的模型ID，可选
+	State         string  `json:"state"           gorm:"not null;size:50;default:'UNAVAILABLE';check:state IN ('CREATED', 'ALLOCATING', 'ALLOCATED', 'IMPORTING', 'SIZE_CALCULATED', 'IMPORTED', 'AVAILABLE', 'UNAVAILABLE', 'DELETING')"` // 模型状态，限定枚举值
+	SourceWebsite *string `json:"source_website"  gorm:"size:50;check:source_website IS NULL OR source_website = '' OR source_website IN ('HUGGINGFACE_MIRROR', 'MODELSCOPE')"`                                                            // 来源网站，限定枚举值
+	SourceModelID *string `json:"source_model_id" gorm:"size:255"`                                                                                                                                                                         // 来源平台的模型ID，可选
 
 	// JSON存储字段
 	Specs     SpecsJSONB     `json:"specs"      gorm:"type:jsonb;default:'{}'"` // 模型规格信息，JSONB格式，使用Scanner/Valuer自动解析
@@ -100,8 +100,8 @@ type ModelRevisionEntity struct {
 	Description *string    `json:"description" gorm:"column:description;type:text"`       // 版本描述，可选，文本类型
 
 	// 时间和状态字段
-	AvailableAt *time.Time `json:"available_at" gorm:"column:available_at"`                                                                                                                                  // 版本可用时间，可选
-	State       string     `json:"state"        gorm:"column:state;not null;size:50;check:state IN ('CREATED', 'ALLOCATING', 'IMPORTING', 'IMPORTED', 'AVAILABLE', 'ALLOCATED', 'UNAVAILABLE', 'DELETING')"` // 版本状态，限定枚举值
+	AvailableAt *time.Time `json:"available_at" gorm:"column:available_at"`                                                                                                                                                     // 版本可用时间，可选
+	State       string     `json:"state"        gorm:"column:state;not null;size:50;check:state IN ('CREATED', 'ALLOCATING', 'ALLOCATED', 'IMPORTING', 'SIZE_CALCULATED', 'IMPORTED', 'AVAILABLE', 'UNAVAILABLE', 'DELETING')"` // 版本状态，限定枚举值
 
 	// 导入相关字段
 	ImportMethod string      `json:"import_method" gorm:"column:import_method;not null;size:50;check:import_method IN ('DOWNLOAD', 'MANUAL_UPLOAD', 'SAVE_AS', 'SHARE')"` // 导入方式，限定枚举值

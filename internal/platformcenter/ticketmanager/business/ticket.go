@@ -1016,10 +1016,17 @@ func (b *ticketBusiness) handleCancelOrFailOperation(
 			// Get the state from the revision
 			state := modelResponse.Revision.State
 
-			// Check if model revision is in importing state
-			if state != pbmodel.RevisionState_REVISION_IMPORTED {
-				return NewErrValidation("model_revision_state",
-					fmt.Sprintf("model revision is in %s state, cannot cancel or reject", state.String()))
+			// Check if model revision is in imported or size_calculated state
+			// SIZE_CALCULATED 状态表示大小已计算但配额尚未扣减，允许取消或拒绝
+			if state != pbmodel.RevisionState_REVISION_IMPORTED &&
+				state != pbmodel.RevisionState_REVISION_SIZE_CALCULATED {
+				return NewErrValidation(
+					"model_revision_state",
+					fmt.Sprintf(
+						"model revision is in %s state, cannot cancel or reject (must be IMPORTED or SIZE_CALCULATED)",
+						state.String(),
+					),
+				)
 			}
 
 			// Log the model info for debugging
@@ -1588,6 +1595,9 @@ func (b *ticketBusiness) validateModelRevisionState(
 				"model_revision_state",
 				"cannot create restart ticket for revision in deleting state",
 			)
+		case pbmodel.RevisionState_REVISION_SIZE_CALCULATED:
+			// SIZE_CALCULATED 状态允许创建重启工单（类似 IMPORTED）
+			return nil
 		}
 		return nil
 	}

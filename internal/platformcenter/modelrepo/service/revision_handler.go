@@ -1486,7 +1486,7 @@ func (s *ModelRepoService) RemanualUpload(
 	}, nil
 }
 
-// AcceptRevision 验收模型版本（imported -> available），基于实际大小扣减配额
+// AcceptRevision 验收模型版本（imported -> available），配额已在 CompleteUpload 时扣减
 func (s *ModelRepoService) AcceptRevision(
 	ctx context.Context,
 	req *pb.AcceptRevisionRequest,

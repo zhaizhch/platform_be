@@ -21,7 +21,7 @@ CREATE TABLE IF NOT EXISTS models (
     description TEXT, -- Model description
     readme TEXT NOT NULL, -- Model documentation
     tags JSONB DEFAULT '[]', -- Model tags list, stored as JSON array
-    state VARCHAR(50) NOT NULL DEFAULT 'UNAVAILABLE' CHECK (state IN ('CREATED', 'IMPORTING', 'IMPORTED', 'AVAILABLE', 'ALLOCATED', 'ALLOCATING', 'UNAVAILABLE', 'DELETING')), -- Model state: CREATED(created), IMPORTING(importing), IMPORTED(imported), AVAILABLE(available), ALLOCATED(allocated), ALLOCATING(allocating), UNAVAILABLE(unavailable), DELETING(deleting)
+    state VARCHAR(50) NOT NULL DEFAULT 'UNAVAILABLE' CHECK (state IN ('CREATED', 'IMPORTING', 'SIZE_CALCULATED', 'IMPORTED', 'AVAILABLE', 'ALLOCATED', 'ALLOCATING', 'UNAVAILABLE', 'DELETING')), -- Model state: CREATED(created), IMPORTING(importing), SIZE_CALCULATED(size_calculated), IMPORTED(imported), AVAILABLE(available), ALLOCATED(allocated), ALLOCATING(allocating), UNAVAILABLE(unavailable), DELETING(deleting)
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP, -- Record creation time
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP, -- Record last update time
     deleted_at TIMESTAMP WITH TIME ZONE, -- Soft delete timestamp, NULL means not deleted
@@ -67,7 +67,7 @@ CREATE TABLE IF NOT EXISTS model_revisions (
     available_at TIMESTAMP WITH TIME ZONE, -- Revision available time
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP, -- Record last update time
     deleted_at TIMESTAMP WITH TIME ZONE, -- Soft delete timestamp, NULL means not deleted
-    state VARCHAR(50) NOT NULL CHECK (state IN ('CREATED', 'IMPORTING', 'IMPORTED', 'AVAILABLE', 'ALLOCATED', 'ALLOCATING', 'UNAVAILABLE', 'DELETING')), -- Revision state: CREATED(created), IMPORTING(importing), IMPORTED(imported), AVAILABLE(available), ALLOCATED(allocated), ALLOCATING(allocating), UNAVAILABLE(unavailable), DELETING(deleting)
+    state VARCHAR(50) NOT NULL CHECK (state IN ('CREATED', 'IMPORTING', 'SIZE_CALCULATED', 'IMPORTED', 'AVAILABLE', 'ALLOCATED', 'ALLOCATING', 'UNAVAILABLE', 'DELETING')), -- Revision state: CREATED(created), IMPORTING(importing), SIZE_CALCULATED(size_calculated), IMPORTED(imported), AVAILABLE(available), ALLOCATED(allocated), ALLOCATING(allocating), UNAVAILABLE(unavailable), DELETING(deleting)
     import_method VARCHAR(50) NOT NULL CHECK (import_method IN ('DOWNLOAD', 'MANUAL_UPLOAD', 'SAVE_AS', 'SHARE')), -- Import method: DOWNLOAD(download from external), MANUAL_UPLOAD(manual upload), SAVE_AS(save as), SHARE(share from another region)
     source_id UUID, -- Associated revision source ID
     file_mount_path VARCHAR(255), -- Mount path, access path in container

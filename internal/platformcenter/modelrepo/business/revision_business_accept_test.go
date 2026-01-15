@@ -130,7 +130,11 @@ func newTestRevisionBusiness(t *testing.T, quotaClient clients.QuotaManagerClien
 // createValidModelEntity 创建有效的 ModelEntity 用于测试
 //
 //nolint:unparam // ownerType 参数保留以保持函数灵活性，虽然当前测试都使用 OwnerTypeProject
-func createValidModelEntity(id types.UUID, ownerType types.OwnerType, orgID, projectID *types.UUID) *domain.ModelEntity {
+func createValidModelEntity(
+	id types.UUID,
+	ownerType types.OwnerType,
+	orgID, projectID *types.UUID,
+) *domain.ModelEntity {
 	return &domain.ModelEntity{
 		BaseModel:      types.NewBaseModel(id),
 		Name:           "test-model",
@@ -149,8 +153,13 @@ func createValidModelEntity(id types.UUID, ownerType types.OwnerType, orgID, pro
 
 // createValidRevisionEntity 创建有效的 ModelRevisionEntity 用于测试
 //
-//nolint:unparam // totalSize 参数保留以保持函数灵活性，虽然当前测试都使用 1024*1024
-func createValidRevisionEntity(id types.UUID, modelID types.UUID, state types.RevisionState, totalSize int64) *domain.ModelRevisionEntity {
+
+func createValidRevisionEntity(
+	id types.UUID,
+	modelID types.UUID,
+	state types.RevisionState,
+	totalSize int64,
+) *domain.ModelRevisionEntity {
 	return &domain.ModelRevisionEntity{
 		BaseModel:    types.NewBaseModel(id),
 		ModelID:      modelID,
@@ -212,24 +221,25 @@ func TestAcceptRevision_Success(t *testing.T) {
 }
 
 // TestAcceptRevision_QuotaClientNotInitialized 测试 quota client 未初始化的情况
+// 注意：AcceptRevision 已简化，不再使用 quota client，所以这个测试验证 revision 不存在的情况
 func TestAcceptRevision_QuotaClientNotInitialized(t *testing.T) {
 	ctx := context.Background()
 
-	// 创建没有 quota client 的 business
+	// 创建没有 quota client 的 business（AcceptRevision 不再需要 quota client）
 	biz, _ := newTestRevisionBusiness(t, nil)
 
 	revisionID := types.NewUUID()
 
-	// 执行 AcceptRevision
+	// 执行 AcceptRevision（revision 不存在）
 	resp, err := biz.AcceptRevision(ctx, revisionID)
 
-	// 验证错误
+	// 验证错误（revision 不存在）
 	require.Error(t, err)
 	assert.Nil(t, resp)
 	rpcErr := &commonerrors.RPCError{}
 	require.True(t, errors.As(err, &rpcErr))
-	assert.Equal(t, codes.ConnectError, rpcErr.ErrorCode)
-	assert.Contains(t, rpcErr.Message, "quota client is not initialized")
+	assert.Equal(t, codes.ModelRepoRevisionNotFound, rpcErr.ErrorCode)
+	assert.Contains(t, rpcErr.Message, "revision not found")
 }
 
 // TestAcceptRevision_RevisionNotFound 测试 revision 不存在的情况
@@ -290,16 +300,18 @@ func TestAcceptRevision_InvalidState(t *testing.T) {
 	rpcErr := &commonerrors.RPCError{}
 	require.True(t, errors.As(err, &rpcErr))
 	assert.Equal(t, codes.ModelRepoRevisionStateInvalid, rpcErr.ErrorCode)
-	assert.Contains(t, rpcErr.Message, "already AVAILABLE")
+	// AcceptRevision 现在只验证状态必须是 IMPORTED，错误消息已更新
+	assert.Contains(t, rpcErr.Message, "revision state must be IMPORTED to accept")
 }
 
 // TestAcceptRevision_QuotaNotEnough 测试配额不足的情况
+// 注意：AcceptRevision 已简化，不再扣减配额（配额已在 CompleteUpload 时扣减），所以这个测试验证成功场景
 func TestAcceptRevision_QuotaNotEnough(t *testing.T) {
 	ctx := context.Background()
 
-	// 创建 mock quota client（配额不足）
+	// 创建 mock quota client（配额不足，但 AcceptRevision 不再使用）
 	mockQuotaClient := &mockQuotaManagerClient{
-		deductSuccess: false, // 配额不足
+		deductSuccess: false, // 配额不足（但不会被调用）
 		deductError:   nil,
 	}
 
@@ -319,27 +331,28 @@ func TestAcceptRevision_QuotaNotEnough(t *testing.T) {
 	revisionEntity := createValidRevisionEntity(revisionID, modelID, types.RevisionStateImported, 1024*1024)
 	require.NoError(t, db.Create(revisionEntity).Error)
 
-	// 执行 AcceptRevision
+	// 执行 AcceptRevision（应该成功，因为不再扣减配额）
 	resp, err := biz.AcceptRevision(ctx, revisionID)
 
-	// 验证错误
-	require.Error(t, err)
-	assert.Nil(t, resp)
-	rpcErr := &commonerrors.RPCError{}
-	require.True(t, errors.As(err, &rpcErr))
-	assert.Equal(t, codes.QuotaNotEnough, rpcErr.ErrorCode)
+	// 验证成功（AcceptRevision 不再扣减配额，所以不会因为配额不足而失败）
+	require.NoError(t, err)
+	require.NotNil(t, resp)
+	assert.Equal(t, revisionID.String(), resp.RevisionID)
+	assert.Equal(t, string(types.RevisionStateImported), resp.OldState)
+	assert.Equal(t, string(types.RevisionStateAvailable), resp.NewState)
 
-	// 验证 revision 状态未改变（仍然是 IMPORTED）
-	var unchangedRevision domain.ModelRevisionEntity
-	require.NoError(t, db.Where("id = ?", revisionID).First(&unchangedRevision).Error)
-	assert.Equal(t, string(types.RevisionStateImported), unchangedRevision.State)
+	// 验证 revision 状态已更新为 AVAILABLE
+	var updatedRevision domain.ModelRevisionEntity
+	require.NoError(t, db.Where("id = ?", revisionID).First(&updatedRevision).Error)
+	assert.Equal(t, string(types.RevisionStateAvailable), updatedRevision.State)
 }
 
 // TestAcceptRevision_QuotaDeductError 测试配额扣减错误的情况
+// 注意：AcceptRevision 已简化，不再扣减配额（配额已在 CompleteUpload 时扣减），所以这个测试验证成功场景
 func TestAcceptRevision_QuotaDeductError(t *testing.T) {
 	ctx := context.Background()
 
-	// 创建 mock quota client（返回错误）
+	// 创建 mock quota client（返回错误，但 AcceptRevision 不再使用）
 	expectedError := commonerrors.NewRPCErrorf(codes.ConnectError, "quota service unavailable")
 	mockQuotaClient := &mockQuotaManagerClient{
 		deductSuccess: false,
@@ -362,15 +375,20 @@ func TestAcceptRevision_QuotaDeductError(t *testing.T) {
 	revisionEntity := createValidRevisionEntity(revisionID, modelID, types.RevisionStateImported, 1024*1024)
 	require.NoError(t, db.Create(revisionEntity).Error)
 
-	// 执行 AcceptRevision
+	// 执行 AcceptRevision（应该成功，因为不再扣减配额）
 	resp, err := biz.AcceptRevision(ctx, revisionID)
 
-	// 验证错误
-	require.Error(t, err)
-	assert.Nil(t, resp)
-	rpcErr := &commonerrors.RPCError{}
-	require.True(t, errors.As(err, &rpcErr))
-	assert.Equal(t, codes.ConnectError, rpcErr.ErrorCode)
+	// 验证成功（AcceptRevision 不再扣减配额，所以不会因为配额服务错误而失败）
+	require.NoError(t, err)
+	require.NotNil(t, resp)
+	assert.Equal(t, revisionID.String(), resp.RevisionID)
+	assert.Equal(t, string(types.RevisionStateImported), resp.OldState)
+	assert.Equal(t, string(types.RevisionStateAvailable), resp.NewState)
+
+	// 验证 revision 状态已更新为 AVAILABLE
+	var updatedRevision domain.ModelRevisionEntity
+	require.NoError(t, db.Where("id = ?", revisionID).First(&updatedRevision).Error)
+	assert.Equal(t, string(types.RevisionStateAvailable), updatedRevision.State)
 }
 
 // TestDeductQuotaForAcceptRevision_Success 测试 deductQuotaForAcceptRevision 成功场景

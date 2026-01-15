@@ -1,0 +1,943 @@
+package business
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"testing"
+
+	"gitlab.bjuci.io/platform-be/internal/common/codes"
+	commonerrors "gitlab.bjuci.io/platform-be/internal/common/errors"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/infra/clients"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/mapper"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/repo"
+	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+
+	sqlite "github.com/ncruces/go-sqlite3/gormlite"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+)
+
+// mockWorkerClientForCompleteUpload 用于测试的 mock worker client
+type mockWorkerClientForCompleteUpload struct {
+	responseBody []byte
+	err          error
+}
+
+func (m *mockWorkerClientForCompleteUpload) CompleteUpload(
+	ctx context.Context,
+	_ *common.Header,
+	modelID, revisionID *types.UUID,
+	readmeFilename string,
+) ([]byte, error) {
+	_ = ctx
+	_ = modelID
+	_ = revisionID
+	_ = readmeFilename
+
+	if m.err != nil {
+		return nil, m.err
+	}
+	return m.responseBody, nil
+}
+
+// 实现其他 WorkerClient 接口方法（测试中不需要，但需要满足接口）
+func (m *mockWorkerClientForCompleteUpload) DownloadModel(
+	_ context.Context,
+	_ *common.Header,
+	_, _ *types.UUID,
+	_ map[string]interface{},
+) error {
+	return nil
+}
+
+func (m *mockWorkerClientForCompleteUpload) GetDownloadModelSize(
+	_ context.Context,
+	_ *common.Header,
+	_ map[string]interface{},
+) (int64, error) {
+	return 0, nil
+}
+
+func (m *mockWorkerClientForCompleteUpload) GetLocalModelSize(
+	_ context.Context,
+	_ *common.Header,
+	_ string,
+) (int64, error) {
+	return 0, nil
+}
+
+func (m *mockWorkerClientForCompleteUpload) DeleteRevision(
+	_ context.Context,
+	_ *common.Header,
+	_, _ *types.UUID,
+) error {
+	return nil
+}
+
+func (m *mockWorkerClientForCompleteUpload) DeleteSourceFiles(
+	_ context.Context,
+	_ *common.Header,
+	_ *types.UUID,
+	_ string,
+) error {
+	return nil
+}
+
+func (m *mockWorkerClientForCompleteUpload) RedownloadModel(
+	_ context.Context,
+	_ *common.Header,
+	_, _ *types.UUID,
+	_ map[string]interface{},
+) error {
+	return nil
+}
+
+func (m *mockWorkerClientForCompleteUpload) StopModel(
+	_ context.Context,
+	_ *common.Header,
+	_, _ *types.UUID,
+) error {
+	return nil
+}
+
+func (m *mockWorkerClientForCompleteUpload) ManualUploadModel(
+	_ context.Context,
+	_ *common.Header,
+	_, _, _ *types.UUID,
+) error {
+	return nil
+}
+
+func (m *mockWorkerClientForCompleteUpload) CopyModel(
+	_ context.Context,
+	_ *common.Header,
+	_, _ *types.UUID,
+	_ string,
+) error {
+	return nil
+}
+
+func (m *mockWorkerClientForCompleteUpload) GetDownloadProgress(
+	_ context.Context,
+	_ *common.Header,
+	_, _ *types.UUID,
+) (progress float64, currentSize, totalSize int64, err error) {
+	return 0.0, 0, 0, nil
+}
+
+func (m *mockWorkerClientForCompleteUpload) ShareModel(
+	_ context.Context,
+	_ *common.Header,
+	_, _ *types.UUID,
+	_ *types.UUID,
+) error {
+	return nil
+}
+
+// newTestRevisionBusinessWithWorker 使用内存数据库和真实 repo 构造一个用于测试的 ModelRevisionBusiness（包含 worker client）
+func newTestRevisionBusinessWithWorker(
+	t *testing.T,
+	workerClient clients.WorkerClient,
+	quotaClient clients.QuotaManagerClient,
+) (*modelRevisionBusiness, *gorm.DB) {
+	t.Helper()
+
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err, "should create in-memory sqlite db")
+
+	// 迁移模型 / 版本 / 源表结构
+	err = db.AutoMigrate(
+		&domain.ModelEntity{},
+		&domain.ModelRevisionEntity{},
+		&domain.ModelRevisionSourceEntity{},
+	)
+	require.NoError(t, err, "should migrate schema")
+
+	modelRepo := repo.NewModelRepo(db)
+	revisionRepo := repo.NewModelRevisionRepo(db)
+	revisionMapper := mapper.NewRevisionMapper()
+	modelMapper := mapper.NewModelMapper()
+
+	biz := NewModelRevisionBusiness(
+		revisionRepo,
+		modelRepo,
+		revisionMapper,
+		modelMapper,
+		db,
+		workerClient,
+		nil, // externalClient
+		quotaClient,
+		nil, // ticketClient
+		nil, // jobClient
+	).(*modelRevisionBusiness)
+
+	return biz, db
+}
+
+// createContextWithHeader 创建包含 header 的 context
+func createContextWithHeader(ctx context.Context) context.Context {
+	header := &common.Header{
+		Token: "test-service-token",
+	}
+	return types.WithHeader(ctx, header)
+}
+
+// TestCompleteUpload_Success 测试 CompleteUpload 成功场景
+func TestCompleteUpload_Success(t *testing.T) {
+	ctx := createContextWithHeader(context.Background())
+
+	// 创建测试数据
+	modelID := types.NewUUID()
+	revisionID := types.NewUUID()
+	sourceID := types.NewUUID()
+	orgID := types.NewUUID()
+	projectID := types.NewUUID()
+
+	// 创建 mock worker client（返回成功响应）
+	workerResponse := map[string]interface{}{
+		"message":      "Manual upload completed successfully",
+		"model_id":     modelID.String(),
+		"revision_id":  revisionID.String(),
+		"source_id":    sourceID.String(),
+		"file_count":   2,
+		"total_size":   1024 * 1024, // 1MB
+		"storage_path": "/opt/platform-assets/model_storage/test",
+	}
+	responseBody, err := json.Marshal(workerResponse)
+	require.NoError(t, err)
+
+	mockWorkerClient := &mockWorkerClientForCompleteUpload{
+		responseBody: responseBody,
+		err:          nil,
+	}
+
+	// 创建 mock quota client（成功扣减）
+	mockQuotaClient := &mockQuotaManagerClient{
+		deductSuccess: true,
+		deductError:   nil,
+	}
+
+	biz, db := newTestRevisionBusinessWithWorker(t, mockWorkerClient, mockQuotaClient)
+
+	// 创建模型
+	modelEntity := createValidModelEntity(modelID, types.OwnerTypeProject, &orgID, &projectID)
+	require.NoError(t, db.Create(modelEntity).Error)
+
+	// 创建 revision（IMPORTING 状态）
+	revisionEntity := createValidRevisionEntity(revisionID, modelID, types.RevisionStateImporting, 0)
+	require.NoError(t, db.Create(revisionEntity).Error)
+
+	// 创建 source（ModelRevisionSourceEntity 没有 ModelRevisionID 字段，通过 revision 的 SourceID 关联）
+	sourceEntity := &domain.ModelRevisionSourceEntity{
+		BaseModel:       types.NewBaseModel(sourceID),
+		State:           types.RevisionSourceStateCreated,
+		FileStoragePath: "",
+		TotalSize:       0,
+		Files:           []byte("{}"),
+	}
+	require.NoError(t, db.Create(sourceEntity).Error)
+
+	// 更新 revision 的 SourceID
+	revisionEntity.SourceID = &sourceID
+	require.NoError(t, db.Save(revisionEntity).Error)
+
+	// 执行 CompleteUpload
+	req := &api.CompleteUploadRequest{
+		ModelRevisionIdentifier: api.ModelRevisionIdentifier{
+			ModelID:    modelID.String(),
+			RevisionID: revisionID.String(),
+		},
+		ReadmeFilename: nil, // 使用默认值
+	}
+	resp, err := biz.CompleteUpload(ctx, req)
+
+	// 验证结果
+	require.NoError(t, err)
+	require.NotNil(t, resp)
+	assert.Equal(t, workerResponse["message"], resp.Message)
+	assert.Equal(t, workerResponse["model_id"], resp.ModelID)
+	assert.Equal(t, workerResponse["revision_id"], resp.RevisionID)
+	assert.Equal(t, workerResponse["source_id"], resp.SourceID)
+	assert.Equal(t, int32(2), resp.FileCount)
+	assert.Equal(t, int64(1024*1024), resp.TotalSize)
+	assert.Equal(t, workerResponse["storage_path"], resp.StoragePath)
+
+	// 验证 revision 状态已更新为 IMPORTED
+	var updatedRevision domain.ModelRevisionEntity
+	require.NoError(t, db.Where("id = ?", revisionID).First(&updatedRevision).Error)
+	assert.Equal(t, string(types.RevisionStateImported), updatedRevision.State)
+	assert.Equal(t, int64(1024*1024), updatedRevision.TotalSize)
+
+	// 验证 source 已更新
+	var updatedSource domain.ModelRevisionSourceEntity
+	require.NoError(t, db.Where("id = ?", sourceID).First(&updatedSource).Error)
+	assert.Equal(t, workerResponse["storage_path"], updatedSource.FileStoragePath)
+	assert.Equal(t, int64(1024*1024), updatedSource.TotalSize)
+}
+
+// TestCompleteUpload_InvalidRequest 测试无效请求
+func TestCompleteUpload_InvalidRequest(t *testing.T) {
+	ctx := createContextWithHeader(context.Background())
+
+	mockWorkerClient := &mockWorkerClientForCompleteUpload{}
+	mockQuotaClient := &mockQuotaManagerClient{}
+	biz, _ := newTestRevisionBusinessWithWorker(t, mockWorkerClient, mockQuotaClient)
+
+	tests := []struct {
+		name        string
+		req         *api.CompleteUploadRequest
+		expectedErr codes.ErrorCode
+	}{
+		{
+			name:        "nil request",
+			req:         nil,
+			expectedErr: codes.InvalidArguments,
+		},
+		{
+			name: "empty model id",
+			req: &api.CompleteUploadRequest{
+				ModelRevisionIdentifier: api.ModelRevisionIdentifier{
+					ModelID:    "",
+					RevisionID: types.NewUUID().String(),
+				},
+			},
+			expectedErr: codes.InvalidArguments,
+		},
+		{
+			name: "empty revision id",
+			req: &api.CompleteUploadRequest{
+				ModelRevisionIdentifier: api.ModelRevisionIdentifier{
+					ModelID:    types.NewUUID().String(),
+					RevisionID: "",
+				},
+			},
+			expectedErr: codes.InvalidArguments,
+		},
+		{
+			name: "invalid model id format",
+			req: &api.CompleteUploadRequest{
+				ModelRevisionIdentifier: api.ModelRevisionIdentifier{
+					ModelID:    "invalid-uuid",
+					RevisionID: types.NewUUID().String(),
+				},
+			},
+			expectedErr: codes.InvalidArguments,
+		},
+		{
+			name: "invalid revision id format",
+			req: &api.CompleteUploadRequest{
+				ModelRevisionIdentifier: api.ModelRevisionIdentifier{
+					ModelID:    types.NewUUID().String(),
+					RevisionID: "invalid-uuid",
+				},
+			},
+			expectedErr: codes.InvalidArguments,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			resp, err := biz.CompleteUpload(ctx, tt.req)
+			require.Error(t, err)
+			assert.Nil(t, resp)
+			rpcErr := &commonerrors.RPCError{}
+			require.True(t, errors.As(err, &rpcErr))
+			assert.Equal(t, tt.expectedErr, rpcErr.ErrorCode)
+		})
+	}
+}
+
+// TestCompleteUpload_NoHeader 测试缺少 header 的情况
+func TestCompleteUpload_NoHeader(t *testing.T) {
+	ctx := context.Background() // 没有 header
+
+	mockWorkerClient := &mockWorkerClientForCompleteUpload{}
+	mockQuotaClient := &mockQuotaManagerClient{}
+	biz, _ := newTestRevisionBusinessWithWorker(t, mockWorkerClient, mockQuotaClient)
+
+	req := &api.CompleteUploadRequest{
+		ModelRevisionIdentifier: api.ModelRevisionIdentifier{
+			ModelID:    types.NewUUID().String(),
+			RevisionID: types.NewUUID().String(),
+		},
+	}
+	resp, err := biz.CompleteUpload(ctx, req)
+
+	require.Error(t, err)
+	assert.Nil(t, resp)
+	rpcErr := &commonerrors.RPCError{}
+	require.True(t, errors.As(err, &rpcErr))
+	assert.Equal(t, codes.InvalidArguments, rpcErr.ErrorCode)
+	assert.Contains(t, rpcErr.Message, "failed to get header from context")
+}
+
+// TestCompleteUpload_WorkerError 测试 worker 返回错误的情况
+func TestCompleteUpload_WorkerError(t *testing.T) {
+	ctx := createContextWithHeader(context.Background())
+
+	// 创建 mock worker client（返回错误）
+	expectedError := errors.New("worker service unavailable")
+	mockWorkerClient := &mockWorkerClientForCompleteUpload{
+		err: expectedError,
+	}
+
+	mockQuotaClient := &mockQuotaManagerClient{}
+	biz, _ := newTestRevisionBusinessWithWorker(t, mockWorkerClient, mockQuotaClient)
+
+	req := &api.CompleteUploadRequest{
+		ModelRevisionIdentifier: api.ModelRevisionIdentifier{
+			ModelID:    types.NewUUID().String(),
+			RevisionID: types.NewUUID().String(),
+		},
+	}
+	resp, err := biz.CompleteUpload(ctx, req)
+
+	require.Error(t, err)
+	assert.Nil(t, resp)
+	rpcErr := &commonerrors.RPCError{}
+	require.True(t, errors.As(err, &rpcErr))
+	assert.Equal(t, codes.ModelRepoRevisionUploadFailed, rpcErr.ErrorCode)
+}
+
+// TestCompleteUpload_WorkerEmptyResponse 测试 worker 返回空响应的情况
+func TestCompleteUpload_WorkerEmptyResponse(t *testing.T) {
+	ctx := createContextWithHeader(context.Background())
+
+	// 创建 mock worker client（返回空响应）
+	mockWorkerClient := &mockWorkerClientForCompleteUpload{
+		responseBody: []byte{},
+		err:          nil,
+	}
+
+	mockQuotaClient := &mockQuotaManagerClient{}
+	biz, _ := newTestRevisionBusinessWithWorker(t, mockWorkerClient, mockQuotaClient)
+
+	req := &api.CompleteUploadRequest{
+		ModelRevisionIdentifier: api.ModelRevisionIdentifier{
+			ModelID:    types.NewUUID().String(),
+			RevisionID: types.NewUUID().String(),
+		},
+	}
+	resp, err := biz.CompleteUpload(ctx, req)
+
+	require.Error(t, err)
+	assert.Nil(t, resp)
+	rpcErr := &commonerrors.RPCError{}
+	require.True(t, errors.As(err, &rpcErr))
+	assert.Equal(t, codes.ModelRepoRevisionUploadFailed, rpcErr.ErrorCode)
+	assert.Contains(t, rpcErr.Message, "empty response body")
+}
+
+// TestCompleteUpload_WorkerInvalidResponse 测试 worker 返回无效 JSON 的情况
+func TestCompleteUpload_WorkerInvalidResponse(t *testing.T) {
+	ctx := createContextWithHeader(context.Background())
+
+	// 创建 mock worker client（返回无效 JSON）
+	mockWorkerClient := &mockWorkerClientForCompleteUpload{
+		responseBody: []byte("invalid json"),
+		err:          nil,
+	}
+
+	mockQuotaClient := &mockQuotaManagerClient{}
+	biz, _ := newTestRevisionBusinessWithWorker(t, mockWorkerClient, mockQuotaClient)
+
+	req := &api.CompleteUploadRequest{
+		ModelRevisionIdentifier: api.ModelRevisionIdentifier{
+			ModelID:    types.NewUUID().String(),
+			RevisionID: types.NewUUID().String(),
+		},
+	}
+	resp, err := biz.CompleteUpload(ctx, req)
+
+	require.Error(t, err)
+	assert.Nil(t, resp)
+	rpcErr := &commonerrors.RPCError{}
+	require.True(t, errors.As(err, &rpcErr))
+	assert.Equal(t, codes.ModelRepoRevisionUploadFailed, rpcErr.ErrorCode)
+	assert.Contains(t, rpcErr.Message, "failed to parse worker response")
+}
+
+// TestCompleteUpload_WorkerMissingFields 测试 worker 响应缺少必需字段的情况
+func TestCompleteUpload_WorkerMissingFields(t *testing.T) {
+	ctx := createContextWithHeader(context.Background())
+
+	tests := []struct {
+		name           string
+		workerResponse map[string]interface{}
+		expectedField  string
+	}{
+		{
+			name: "missing model_id",
+			workerResponse: map[string]interface{}{
+				"revision_id": types.NewUUID().String(),
+				"source_id":   types.NewUUID().String(),
+			},
+			expectedField: "model_id",
+		},
+		{
+			name: "missing revision_id",
+			workerResponse: map[string]interface{}{
+				"model_id":  types.NewUUID().String(),
+				"source_id": types.NewUUID().String(),
+			},
+			expectedField: "revision_id",
+		},
+		{
+			name: "missing source_id",
+			workerResponse: map[string]interface{}{
+				"model_id":    types.NewUUID().String(),
+				"revision_id": types.NewUUID().String(),
+			},
+			expectedField: "source_id",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			responseBody, err := json.Marshal(tt.workerResponse)
+			require.NoError(t, err)
+
+			mockWorkerClient := &mockWorkerClientForCompleteUpload{
+				responseBody: responseBody,
+				err:          nil,
+			}
+
+			mockQuotaClient := &mockQuotaManagerClient{}
+			biz, _ := newTestRevisionBusinessWithWorker(t, mockWorkerClient, mockQuotaClient)
+
+			req := &api.CompleteUploadRequest{
+				ModelRevisionIdentifier: api.ModelRevisionIdentifier{
+					ModelID:    types.NewUUID().String(),
+					RevisionID: types.NewUUID().String(),
+				},
+			}
+			resp, err := biz.CompleteUpload(ctx, req)
+
+			require.Error(t, err)
+			assert.Nil(t, resp)
+			rpcErr := &commonerrors.RPCError{}
+			require.True(t, errors.As(err, &rpcErr))
+			assert.Equal(t, codes.ModelRepoRevisionUploadFailed, rpcErr.ErrorCode)
+			assert.Contains(t, rpcErr.Message, tt.expectedField)
+		})
+	}
+}
+
+// TestCompleteUpload_RevisionNotFound 测试 revision 不存在的情况
+func TestCompleteUpload_RevisionNotFound(t *testing.T) {
+	ctx := createContextWithHeader(context.Background())
+
+	modelID := types.NewUUID()
+	revisionID := types.NewUUID()
+	sourceID := types.NewUUID()
+
+	// 创建 mock worker client（返回成功响应）
+	workerResponse := map[string]interface{}{
+		"model_id":     modelID.String(),
+		"revision_id":  revisionID.String(),
+		"source_id":    sourceID.String(),
+		"total_size":   1024 * 1024,
+		"storage_path": "/opt/test",
+	}
+	responseBody, err := json.Marshal(workerResponse)
+	require.NoError(t, err)
+
+	mockWorkerClient := &mockWorkerClientForCompleteUpload{
+		responseBody: responseBody,
+		err:          nil,
+	}
+
+	mockQuotaClient := &mockQuotaManagerClient{}
+	biz, _ := newTestRevisionBusinessWithWorker(t, mockWorkerClient, mockQuotaClient)
+
+	req := &api.CompleteUploadRequest{
+		ModelRevisionIdentifier: api.ModelRevisionIdentifier{
+			ModelID:    modelID.String(),
+			RevisionID: revisionID.String(),
+		},
+	}
+	resp, err := biz.CompleteUpload(ctx, req)
+
+	require.Error(t, err)
+	assert.Nil(t, resp)
+	rpcErr := &commonerrors.RPCError{}
+	require.True(t, errors.As(err, &rpcErr))
+	assert.Equal(t, codes.ModelRepoRevisionNotFound, rpcErr.ErrorCode)
+}
+
+// TestCompleteUpload_InvalidState 测试 revision 状态不正确的情况
+func TestCompleteUpload_InvalidState(t *testing.T) {
+	ctx := createContextWithHeader(context.Background())
+
+	modelID := types.NewUUID()
+	revisionID := types.NewUUID()
+	sourceID := types.NewUUID()
+	orgID := types.NewUUID()
+	projectID := types.NewUUID()
+
+	// 创建 mock worker client（返回成功响应）
+	workerResponse := map[string]interface{}{
+		"model_id":     modelID.String(),
+		"revision_id":  revisionID.String(),
+		"source_id":    sourceID.String(),
+		"total_size":   1024 * 1024,
+		"storage_path": "/opt/test",
+	}
+	responseBody, err := json.Marshal(workerResponse)
+	require.NoError(t, err)
+
+	mockWorkerClient := &mockWorkerClientForCompleteUpload{
+		responseBody: responseBody,
+		err:          nil,
+	}
+
+	mockQuotaClient := &mockQuotaManagerClient{}
+	biz, db := newTestRevisionBusinessWithWorker(t, mockWorkerClient, mockQuotaClient)
+
+	// 创建模型
+	modelEntity := createValidModelEntity(modelID, types.OwnerTypeProject, &orgID, &projectID)
+	require.NoError(t, db.Create(modelEntity).Error)
+
+	// 创建 revision（IMPORTED 状态，不是 IMPORTING）
+	revisionEntity := createValidRevisionEntity(revisionID, modelID, types.RevisionStateImported, 0)
+	require.NoError(t, db.Create(revisionEntity).Error)
+
+	req := &api.CompleteUploadRequest{
+		ModelRevisionIdentifier: api.ModelRevisionIdentifier{
+			ModelID:    modelID.String(),
+			RevisionID: revisionID.String(),
+		},
+	}
+	resp, err := biz.CompleteUpload(ctx, req)
+
+	require.Error(t, err)
+	assert.Nil(t, resp)
+	rpcErr := &commonerrors.RPCError{}
+	require.True(t, errors.As(err, &rpcErr))
+	assert.Equal(t, codes.ModelRepoRevisionStateInvalid, rpcErr.ErrorCode)
+	assert.Contains(t, rpcErr.Message, "revision state must be IMPORTING to complete upload")
+}
+
+// TestCompleteUpload_QuotaNotEnough 测试配额不足的情况
+func TestCompleteUpload_QuotaNotEnough(t *testing.T) {
+	ctx := createContextWithHeader(context.Background())
+
+	modelID := types.NewUUID()
+	revisionID := types.NewUUID()
+	sourceID := types.NewUUID()
+	orgID := types.NewUUID()
+	projectID := types.NewUUID()
+
+	// 创建 mock worker client（返回成功响应）
+	workerResponse := map[string]interface{}{
+		"model_id":     modelID.String(),
+		"revision_id":  revisionID.String(),
+		"source_id":    sourceID.String(),
+		"total_size":   1024 * 1024,
+		"storage_path": "/opt/test",
+	}
+	responseBody, err := json.Marshal(workerResponse)
+	require.NoError(t, err)
+
+	mockWorkerClient := &mockWorkerClientForCompleteUpload{
+		responseBody: responseBody,
+		err:          nil,
+	}
+
+	// 创建 mock quota client（配额不足）
+	mockQuotaClient := &mockQuotaManagerClient{
+		deductSuccess: false,
+		deductError:   nil,
+	}
+
+	biz, db := newTestRevisionBusinessWithWorker(t, mockWorkerClient, mockQuotaClient)
+
+	// 创建模型
+	modelEntity := createValidModelEntity(modelID, types.OwnerTypeProject, &orgID, &projectID)
+	require.NoError(t, db.Create(modelEntity).Error)
+
+	// 创建 revision（IMPORTING 状态）
+	revisionEntity := createValidRevisionEntity(revisionID, modelID, types.RevisionStateImporting, 0)
+	require.NoError(t, db.Create(revisionEntity).Error)
+
+	// 创建 source（ModelRevisionSourceEntity 没有 ModelRevisionID 字段，通过 revision 的 SourceID 关联）
+	sourceEntity := &domain.ModelRevisionSourceEntity{
+		BaseModel:       types.NewBaseModel(sourceID),
+		State:           types.RevisionSourceStateCreated,
+		FileStoragePath: "",
+		TotalSize:       0,
+		Files:           []byte("{}"),
+	}
+	require.NoError(t, db.Create(sourceEntity).Error)
+
+	// 更新 revision 的 SourceID
+	revisionEntity.SourceID = &sourceID
+	require.NoError(t, db.Save(revisionEntity).Error)
+
+	// 执行 CompleteUpload
+	req := &api.CompleteUploadRequest{
+		ModelRevisionIdentifier: api.ModelRevisionIdentifier{
+			ModelID:    modelID.String(),
+			RevisionID: revisionID.String(),
+		},
+	}
+	resp, err := biz.CompleteUpload(ctx, req)
+
+	// 验证错误
+	require.Error(t, err)
+	assert.Nil(t, resp)
+	rpcErr := &commonerrors.RPCError{}
+	require.True(t, errors.As(err, &rpcErr))
+	assert.Equal(t, codes.QuotaNotEnough, rpcErr.ErrorCode)
+
+	// 验证 revision 状态保持在 SIZE_CALCULATED（配额扣减失败，但大小已计算）
+	var updatedRevision domain.ModelRevisionEntity
+	require.NoError(t, db.Where("id = ?", revisionID).First(&updatedRevision).Error)
+	assert.Equal(t, string(types.RevisionStateSizeCalculated), updatedRevision.State)
+	assert.Equal(t, int64(1024*1024), updatedRevision.TotalSize)
+}
+
+// TestCompleteUpload_QuotaClientNotInitialized 测试 quota client 未初始化的情况
+func TestCompleteUpload_QuotaClientNotInitialized(t *testing.T) {
+	ctx := createContextWithHeader(context.Background())
+
+	modelID := types.NewUUID()
+	revisionID := types.NewUUID()
+	sourceID := types.NewUUID()
+	orgID := types.NewUUID()
+	projectID := types.NewUUID()
+
+	// 创建 mock worker client（返回成功响应）
+	workerResponse := map[string]interface{}{
+		"model_id":     modelID.String(),
+		"revision_id":  revisionID.String(),
+		"source_id":    sourceID.String(),
+		"total_size":   1024 * 1024,
+		"storage_path": "/opt/test",
+	}
+	responseBody, err := json.Marshal(workerResponse)
+	require.NoError(t, err)
+
+	mockWorkerClient := &mockWorkerClientForCompleteUpload{
+		responseBody: responseBody,
+		err:          nil,
+	}
+
+	// 创建没有 quota client 的 business
+	biz, db := newTestRevisionBusinessWithWorker(t, mockWorkerClient, nil)
+
+	// 创建模型
+	modelEntity := createValidModelEntity(modelID, types.OwnerTypeProject, &orgID, &projectID)
+	require.NoError(t, db.Create(modelEntity).Error)
+
+	// 创建 revision（IMPORTING 状态）
+	revisionEntity := createValidRevisionEntity(revisionID, modelID, types.RevisionStateImporting, 0)
+	require.NoError(t, db.Create(revisionEntity).Error)
+
+	// 创建 source（ModelRevisionSourceEntity 没有 ModelRevisionID 字段，通过 revision 的 SourceID 关联）
+	sourceEntity := &domain.ModelRevisionSourceEntity{
+		BaseModel:       types.NewBaseModel(sourceID),
+		State:           types.RevisionSourceStateCreated,
+		FileStoragePath: "",
+		TotalSize:       0,
+		Files:           []byte("{}"),
+	}
+	require.NoError(t, db.Create(sourceEntity).Error)
+
+	// 更新 revision 的 SourceID
+	revisionEntity.SourceID = &sourceID
+	require.NoError(t, db.Save(revisionEntity).Error)
+
+	// 执行 CompleteUpload
+	req := &api.CompleteUploadRequest{
+		ModelRevisionIdentifier: api.ModelRevisionIdentifier{
+			ModelID:    modelID.String(),
+			RevisionID: revisionID.String(),
+		},
+	}
+	resp, err := biz.CompleteUpload(ctx, req)
+
+	// 验证错误
+	require.Error(t, err)
+	assert.Nil(t, resp)
+	rpcErr := &commonerrors.RPCError{}
+	require.True(t, errors.As(err, &rpcErr))
+	assert.Equal(t, codes.ConnectError, rpcErr.ErrorCode)
+	assert.Contains(t, rpcErr.Message, "quota client is not initialized")
+
+	// 验证 revision 状态已更新为 SIZE_CALCULATED（大小已计算，但配额未扣减）
+	var updatedRevision domain.ModelRevisionEntity
+	require.NoError(t, db.Where("id = ?", revisionID).First(&updatedRevision).Error)
+	assert.Equal(t, string(types.RevisionStateSizeCalculated), updatedRevision.State)
+}
+
+// TestCompleteUpload_QuotaDeductError 测试配额扣减错误的情况
+func TestCompleteUpload_QuotaDeductError(t *testing.T) {
+	ctx := createContextWithHeader(context.Background())
+
+	modelID := types.NewUUID()
+	revisionID := types.NewUUID()
+	sourceID := types.NewUUID()
+	orgID := types.NewUUID()
+	projectID := types.NewUUID()
+
+	// 创建 mock worker client（返回成功响应）
+	workerResponse := map[string]interface{}{
+		"model_id":     modelID.String(),
+		"revision_id":  revisionID.String(),
+		"source_id":    sourceID.String(),
+		"total_size":   1024 * 1024,
+		"storage_path": "/opt/test",
+	}
+	responseBody, err := json.Marshal(workerResponse)
+	require.NoError(t, err)
+
+	mockWorkerClient := &mockWorkerClientForCompleteUpload{
+		responseBody: responseBody,
+		err:          nil,
+	}
+
+	// 创建 mock quota client（返回连接错误）
+	expectedError := commonerrors.NewRPCErrorf(codes.ConnectError, "quota service unavailable")
+	mockQuotaClient := &mockQuotaManagerClient{
+		deductSuccess: false,
+		deductError:   expectedError,
+	}
+
+	biz, db := newTestRevisionBusinessWithWorker(t, mockWorkerClient, mockQuotaClient)
+
+	// 创建模型
+	modelEntity := createValidModelEntity(modelID, types.OwnerTypeProject, &orgID, &projectID)
+	require.NoError(t, db.Create(modelEntity).Error)
+
+	// 创建 revision（IMPORTING 状态）
+	revisionEntity := createValidRevisionEntity(revisionID, modelID, types.RevisionStateImporting, 0)
+	require.NoError(t, db.Create(revisionEntity).Error)
+
+	// 创建 source（ModelRevisionSourceEntity 没有 ModelRevisionID 字段，通过 revision 的 SourceID 关联）
+	sourceEntity := &domain.ModelRevisionSourceEntity{
+		BaseModel:       types.NewBaseModel(sourceID),
+		State:           types.RevisionSourceStateCreated,
+		FileStoragePath: "",
+		TotalSize:       0,
+		Files:           []byte("{}"),
+	}
+	require.NoError(t, db.Create(sourceEntity).Error)
+
+	// 更新 revision 的 SourceID
+	revisionEntity.SourceID = &sourceID
+	require.NoError(t, db.Save(revisionEntity).Error)
+
+	// 执行 CompleteUpload
+	req := &api.CompleteUploadRequest{
+		ModelRevisionIdentifier: api.ModelRevisionIdentifier{
+			ModelID:    modelID.String(),
+			RevisionID: revisionID.String(),
+		},
+	}
+	resp, err := biz.CompleteUpload(ctx, req)
+
+	// 验证错误（应该返回原始错误码）
+	require.Error(t, err)
+	assert.Nil(t, resp)
+	rpcErr := &commonerrors.RPCError{}
+	require.True(t, errors.As(err, &rpcErr))
+	assert.Equal(t, codes.ConnectError, rpcErr.ErrorCode)
+
+	// 验证 revision 状态保持在 SIZE_CALCULATED
+	var updatedRevision domain.ModelRevisionEntity
+	require.NoError(t, db.Where("id = ?", revisionID).First(&updatedRevision).Error)
+	assert.Equal(t, string(types.RevisionStateSizeCalculated), updatedRevision.State)
+}
+
+// TestCompleteUpload_StateUpdateAfterQuota 测试配额扣减后状态更新失败的情况
+func TestCompleteUpload_StateUpdateAfterQuota(t *testing.T) {
+	// 这个测试比较复杂，需要模拟数据库更新失败
+	// 在实际场景中，这种情况应该很少见，由 Failover 处理
+	// 这里只测试正常流程，异常情况由 Failover 测试覆盖
+	t.Skip("State update failure after quota deduction is handled by Failover")
+}
+
+// TestCompleteUpload_AlreadyImported 测试 revision 已经是 IMPORTED 状态的情况
+// 注意：CompleteUpload 只应该在 IMPORTING 状态时调用，如果已经是 IMPORTED，说明已经处理过了，应该返回错误
+func TestCompleteUpload_AlreadyImported(t *testing.T) {
+	ctx := createContextWithHeader(context.Background())
+
+	modelID := types.NewUUID()
+	revisionID := types.NewUUID()
+	sourceID := types.NewUUID()
+	orgID := types.NewUUID()
+	projectID := types.NewUUID()
+
+	// 创建 mock worker client（返回成功响应）
+	workerResponse := map[string]interface{}{
+		"model_id":     modelID.String(),
+		"revision_id":  revisionID.String(),
+		"source_id":    sourceID.String(),
+		"total_size":   1024 * 1024,
+		"storage_path": "/opt/test",
+	}
+	responseBody, err := json.Marshal(workerResponse)
+	require.NoError(t, err)
+
+	mockWorkerClient := &mockWorkerClientForCompleteUpload{
+		responseBody: responseBody,
+		err:          nil,
+	}
+
+	mockQuotaClient := &mockQuotaManagerClient{
+		deductSuccess: true,
+		deductError:   nil,
+	}
+
+	biz, db := newTestRevisionBusinessWithWorker(t, mockWorkerClient, mockQuotaClient)
+
+	// 创建模型
+	modelEntity := createValidModelEntity(modelID, types.OwnerTypeProject, &orgID, &projectID)
+	require.NoError(t, db.Create(modelEntity).Error)
+
+	// 创建 revision（已经是 IMPORTED 状态，不应该再调用 CompleteUpload）
+	revisionEntity := createValidRevisionEntity(revisionID, modelID, types.RevisionStateImported, 1024*1024)
+	require.NoError(t, db.Create(revisionEntity).Error)
+
+	// 创建 source
+	sourceEntity := &domain.ModelRevisionSourceEntity{
+		BaseModel:       types.NewBaseModel(sourceID),
+		State:           types.RevisionSourceStateCreated,
+		FileStoragePath: "/opt/test",
+		TotalSize:       1024 * 1024,
+		Files:           []byte("{}"),
+	}
+	require.NoError(t, db.Create(sourceEntity).Error)
+
+	// 更新 revision 的 SourceID
+	revisionEntity.SourceID = &sourceID
+	require.NoError(t, db.Save(revisionEntity).Error)
+
+	// 执行 CompleteUpload（应该返回错误，因为状态不是 IMPORTING）
+	req := &api.CompleteUploadRequest{
+		ModelRevisionIdentifier: api.ModelRevisionIdentifier{
+			ModelID:    modelID.String(),
+			RevisionID: revisionID.String(),
+		},
+	}
+	resp, err := biz.CompleteUpload(ctx, req)
+
+	// 验证错误（状态不正确）
+	require.Error(t, err)
+	assert.Nil(t, resp)
+	rpcErr := &commonerrors.RPCError{}
+	require.True(t, errors.As(err, &rpcErr))
+	assert.Equal(t, codes.ModelRepoRevisionStateInvalid, rpcErr.ErrorCode)
+	assert.Contains(t, rpcErr.Message, "revision state must be IMPORTING to complete upload")
+
+	// 验证 revision 状态仍然是 IMPORTED（未改变）
+	var unchangedRevision domain.ModelRevisionEntity
+	require.NoError(t, db.Where("id = ?", revisionID).First(&unchangedRevision).Error)
+	assert.Equal(t, string(types.RevisionStateImported), unchangedRevision.State)
+}

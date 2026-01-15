@@ -634,14 +634,20 @@ func (b *modelRevisionBusiness) CreateModelRevision(
 	// ========================================================================
 	// Action: 扣除配额 (Network Call)
 	// ========================================================================
-	err = b.deductQuotaForRevision(ctx, revisionEntity.ID, totalSize, modelEntity)
+	err = b.DeductQuotaForRevision(ctx, revisionEntity.ID, totalSize, modelEntity)
 	if err != nil {
 		logger.Errorf("Quota deduction failed: %v", err)
 		// 配额扣除失败，清理 revision
 		// 不需要释放配额，因为扣除失败了
 		cleanupRevision()
 
-		// 根据具体导入方式返回相应错误码
+		// 如果是配额不足，直接返回 QuotaNotEnough，不根据 ImportMethod 转换
+		// 这样调用方可以正确识别配额不足错误，避免不必要的重试
+		if errors.IsRPCError(err) && errors.IsError(err, codes.QuotaNotEnough) {
+			return nil, err // 保持原始错误码
+		}
+
+		// 其他错误根据具体导入方式返回相应错误码
 		switch req.Revision.ImportMethod {
 		case types.ImportMethodDownload:
 			return nil, errors.NewRPCErrorf(codes.ModelRepoRevisionDownloadFailed, "failed to deduct quota: %v", err)
@@ -2769,7 +2775,7 @@ func (b *modelRevisionBusiness) RemanualUpload(
 // 转发请求到 worker 的 complete 接口，完成手动上传流程
 // 此接口使用 service token 鉴权，不需要检查用户权限
 //
-//nolint:funlen // 函数包含复杂的完成上传逻辑，但逻辑清晰
+//nolint:gocyclo,funlen // 函数包含复杂的状态转换逻辑（计算大小、扣减配额、状态更新），需要按顺序执行多个步骤，拆分会影响可读性和错误处理
 func (b *modelRevisionBusiness) CompleteUpload(
 	ctx context.Context,
 	req *api.CompleteUploadRequest,
@@ -2875,6 +2881,220 @@ func (b *modelRevisionBusiness) CompleteUpload(
 		return nil, errors.NewRPCErrorf(
 			codes.ModelRepoRevisionUploadFailed,
 			"worker response missing source_id field",
+		)
+	}
+
+	// 解析 SourceID
+	sourceUUID, parseSourceUUIDErr := types.ParseUUID(workerResponse.SourceID)
+	if parseSourceUUIDErr != nil {
+		return nil, errors.NewRPCErrorf(
+			codes.ModelRepoRevisionUploadFailed,
+			"invalid source id in worker response: %v",
+			parseSourceUUIDErr,
+		)
+	}
+
+	// ========================================================================
+	// 步骤1：在事务内更新 revision 和 source 信息，并更新状态为 SIZE_CALCULATED
+	// ========================================================================
+	var modelEntity *domain.ModelEntity
+	err = b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// 1.1 获取 revision 并验证状态为 IMPORTING
+		revisionEntity, getRevisionErr := b.revisionRepo.GetModelRevisionByID(ctx, tx, &revisionUUID)
+		if getRevisionErr != nil {
+			if stderrors.Is(getRevisionErr, domain.ErrEntityNotFound) {
+				return errors.NewRPCErrorf(
+					codes.ModelRepoRevisionNotFound,
+					"revision not found: %s",
+					revisionUUID.String(),
+				)
+			}
+			return errors.NewRPCErrorf(
+				codes.ModelRepoFailOnDBOperations,
+				"failed to get revision: %v",
+				getRevisionErr,
+			)
+		}
+
+		// 验证当前状态为 IMPORTING
+		currentState := types.RevisionState(revisionEntity.State)
+		if currentState != types.RevisionStateImporting {
+			return errors.NewRPCErrorf(
+				codes.ModelRepoRevisionStateInvalid,
+				"revision state must be IMPORTING to complete upload, current state: %s, revisionID=%s",
+				currentState,
+				revisionUUID.String(),
+			)
+		}
+
+		// 1.2 获取 model 实体（用于后续配额扣减）
+		var getModelErr error
+		modelEntity, getModelErr = b.modelRepo.GetModelByID(ctx, tx, &modelUUID)
+		if getModelErr != nil {
+			return errors.NewRPCErrorf(
+				codes.ModelRepoFailOnDBOperations,
+				"failed to get model: %v",
+				getModelErr,
+			)
+		}
+
+		// 1.3 更新 revision 的 total_size
+		revisionEntity.TotalSize = workerResponse.TotalSize
+		_, updateRevisionErr := b.revisionRepo.UpdateModelRevision(ctx, tx, revisionEntity)
+		if updateRevisionErr != nil {
+			return errors.NewRPCErrorf(
+				codes.ModelRepoFailOnDBOperations,
+				"failed to update revision total_size: %v",
+				updateRevisionErr,
+			)
+		}
+
+		// 1.4 更新 source 的 file_storage_path 和 total_size
+		var sourceEntity domain.ModelRevisionSourceEntity
+		if getSourceErr := tx.WithContext(ctx).Where("id = ?", sourceUUID).First(&sourceEntity).Error; getSourceErr != nil {
+			return errors.NewRPCErrorf(
+				codes.ModelRepoFailOnDBOperations,
+				"failed to get revision source: %v",
+				getSourceErr,
+			)
+		}
+		sourceEntity.FileStoragePath = workerResponse.StoragePath
+		sourceEntity.TotalSize = workerResponse.TotalSize
+		if updateSourceErr := tx.WithContext(ctx).Model(&sourceEntity).Updates(map[string]interface{}{
+			"file_storage_path": workerResponse.StoragePath,
+			"total_size":        workerResponse.TotalSize,
+		}).Error; updateSourceErr != nil {
+			return errors.NewRPCErrorf(
+				codes.ModelRepoFailOnDBOperations,
+				"failed to update source file_storage_path: %v",
+				updateSourceErr,
+			)
+		}
+
+		// 1.5 更新状态为 SIZE_CALCULATED
+		if updateStateErr := b.UpdateRevisionStateInTx(
+			ctx,
+			tx,
+			revisionUUID,
+			types.RevisionStateSizeCalculated,
+			modelUUID,
+			false,
+		); updateStateErr != nil {
+			return updateStateErr
+		}
+
+		logger.Infof("Updated revision to SIZE_CALCULATED: revisionID=%s, totalSize=%d bytes",
+			revisionUUID.String(), workerResponse.TotalSize)
+		return nil
+	})
+	if err != nil {
+		logger.Errorf("Failed to update revision to SIZE_CALCULATED: %v", err)
+		return nil, err
+	}
+
+	// ========================================================================
+	// 步骤2：事务外扣减配额（基于实际大小）
+	// ========================================================================
+	if b.quotaClient == nil {
+		return nil, errors.NewRPCErrorf(
+			codes.ConnectError,
+			"quota client is not initialized",
+		)
+	}
+
+	quotaDeductionErr := b.DeductQuotaForRevision(ctx, revisionUUID, workerResponse.TotalSize, modelEntity)
+	if quotaDeductionErr != nil {
+		logger.Errorf("Quota deduction failed for revision %s: %v", revisionUUID.String(), quotaDeductionErr)
+		// 配额扣减失败，版本保持在 SIZE_CALCULATED 状态，由 Failover 处理
+		// 保持原始错误码，让 Failover 能够正确区分错误类型（配额不足 vs 服务异常）
+		// 返回错误，但不回滚文件上传（文件已占用存储空间）
+		return nil, quotaDeductionErr
+	}
+
+	logger.Infof("Successfully deducted quota: revisionID=%s, size=%d bytes (%.2f MB)",
+		revisionUUID.String(), workerResponse.TotalSize, float64(workerResponse.TotalSize)/(1024*1024))
+
+	// ========================================================================
+	// 步骤3：在事务内更新状态为 IMPORTED
+	// ========================================================================
+	err = b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// 3.1 使用原子更新：只有当状态是 SIZE_CALCULATED 时才更新为 IMPORTED
+		// 这样可以避免先读取再更新的竞态条件，提高并发安全性
+		excludeStates := []types.RevisionState{
+			types.RevisionStateCreated,
+			types.RevisionStateAllocating,
+			types.RevisionStateAllocated,
+			types.RevisionStateImporting,
+			// 不排除 SIZE_CALCULATED，允许从 SIZE_CALCULATED 更新为 IMPORTED
+			types.RevisionStateImported,  // 如果已经是 IMPORTED，跳过更新（幂等）
+			types.RevisionStateAvailable, // 如果已经是 AVAILABLE，跳过更新（幂等）
+			types.RevisionStateUnavailable,
+			types.RevisionStateDeleting,
+		}
+		updated, updateErr := b.revisionRepo.UpdateRevisionStateIfNotIn(
+			ctx,
+			tx,
+			revisionUUID,
+			types.RevisionStateImported,
+			excludeStates,
+		)
+		if updateErr != nil {
+			return errors.NewRPCErrorf(
+				codes.ModelRepoFailOnDBOperations,
+				"failed to update revision state atomically: %v",
+				updateErr,
+			)
+		}
+
+		if !updated {
+			// 状态不在 SIZE_CALCULATED，可能是其他进程已处理
+			// 读取当前状态以确定是正常情况还是异常
+			currentRevision, getRevisionErr := b.revisionRepo.GetModelRevisionByID(ctx, tx, &revisionUUID)
+			if getRevisionErr != nil {
+				return errors.NewRPCErrorf(
+					codes.ModelRepoFailOnDBOperations,
+					"failed to get revision after atomic update failed: %v",
+					getRevisionErr,
+				)
+			}
+			currentState := types.RevisionState(currentRevision.State)
+			// 如果状态已经是 IMPORTED 或 AVAILABLE，说明其他进程已处理，正常返回（幂等）
+			if currentState == types.RevisionStateImported || currentState == types.RevisionStateAvailable {
+				logger.Infof(
+					"Revision state already updated to %s by another process (atomic update skipped), skipping: revisionID=%s",
+					currentState,
+					revisionUUID.String(),
+				)
+				return nil
+			}
+			// 其他状态不应该出现，记录错误
+			logger.Errorf("Unexpected revision state %s after quota deduction (atomic update skipped), revisionID=%s",
+				currentState, revisionUUID.String())
+			return errors.NewRPCErrorf(
+				codes.ModelRepoRevisionStateInvalid,
+				"unexpected revision state %s after quota deduction: revisionID=%s",
+				currentState, revisionUUID.String(),
+			)
+		}
+
+		// 3.2 原子更新成功，继续更新模型状态
+		if updateModelStateErr := b.UpdateModelStateBasedOnRevisions(ctx, tx, modelUUID); updateModelStateErr != nil {
+			logger.Warnf("Failed to update model state after revision state update: modelID=%s, error=%v",
+				modelUUID.String(), updateModelStateErr)
+			// 不中断流程，模型状态更新失败不应该影响版本状态更新
+		}
+
+		logger.Infof("Updated revision to IMPORTED: revisionID=%s", revisionUUID.String())
+		return nil
+	})
+	if err != nil {
+		logger.Errorf("Failed to update revision to IMPORTED: %v", err)
+		// 配额已扣减，但状态更新失败，这种情况应该很少见
+		// Failover 可以检测到这种情况并修复
+		return nil, errors.NewRPCErrorf(
+			codes.ModelRepoFailOnDBOperations,
+			"quota deducted but failed to update state to IMPORTED: %v",
+			err,
 		)
 	}
 
@@ -3378,6 +3598,7 @@ func (b *modelRevisionBusiness) UpdateModelStateBasedOnRevisions(
 	// 统计各种状态的版本数量
 	hasAvailable := false
 	hasImported := false
+	hasSizeCalculated := false
 	hasImporting := false
 	hasUnavailable := false
 	hasAllocated := false
@@ -3398,6 +3619,8 @@ func (b *modelRevisionBusiness) UpdateModelStateBasedOnRevisions(
 			hasAllocated = true
 		case string(types.RevisionStateImporting):
 			hasImporting = true
+		case string(types.RevisionStateSizeCalculated):
+			hasSizeCalculated = true
 		case string(types.RevisionStateImported):
 			hasImported = true
 		case string(types.RevisionStateAvailable):
@@ -3428,16 +3651,21 @@ func (b *modelRevisionBusiness) UpdateModelStateBasedOnRevisions(
 	// 按优先级确定模型状态（从高到低）：
 	// 1. AVAILABLE - 最高优先级，表示有可用版本
 	// 2. IMPORTED - 第二优先级，表示上传完成但尚未可用
-	// 3. IMPORTING - 第三优先级，因为 IMPORTING 状态都是在 ALLOCATED 之后的
-	// 4. ALLOCATED - 第四优先级，表示已分配配额但尚未开始导入
-	// 5. CREATED - 第五优先级，比 UNAVAILABLE 高，表示刚创建但尚未分配配额
-	// 6. UNAVAILABLE - 第六优先级，表示不可用状态
-	// 7. DELETING - 最低优先级，只有当所有版本都是 DELETING 时才使用
+	// 3. SIZE_CALCULATED - 第三优先级，表示大小已计算，等待配额扣减
+	// 4. IMPORTING - 第四优先级，因为 IMPORTING 状态都是在 ALLOCATED 之后的
+	// 5. ALLOCATED - 第五优先级，表示已分配配额但尚未开始导入
+	// 6. ALLOCATING - 第六优先级，表示正在尝试分配配额
+	// 7. CREATED - 第七优先级，比 UNAVAILABLE 高，表示刚创建但尚未分配配额
+	// 8. UNAVAILABLE - 第八优先级，表示不可用状态
+	// 9. DELETING - 最低优先级，只有当所有版本都是 DELETING 时才使用
 	if hasAvailable {
 		newModelState = types.ModelStateAvailable
 	} else if hasImported {
-		// IMPORTED 优先级高于 IMPORTING，表示上传已完成
+		// IMPORTED 优先级高于 SIZE_CALCULATED，表示上传已完成且配额已扣减
 		newModelState = types.ModelStateImported
+	} else if hasSizeCalculated {
+		// SIZE_CALCULATED 优先级高于 IMPORTING，表示大小已计算但配额尚未扣减
+		newModelState = types.ModelStateSizeCalculated
 	} else if hasImporting {
 		// IMPORTING 优先级高于 ALLOCATED，因为 IMPORTING 状态都是在 ALLOCATED 之后的
 		newModelState = types.ModelStateImporting
@@ -3458,8 +3686,8 @@ func (b *modelRevisionBusiness) UpdateModelStateBasedOnRevisions(
 	} else {
 		// 如果所有条件都不满足，说明数据异常，应该报错而不是设置为 UNAVAILABLE（会占用配额）
 		return fmt.Errorf(
-			"cannot determine model state for model %s: no valid revision states found (revision states: %v, hasAvailable=%v, hasImported=%v, hasImporting=%v, hasAllocated=%v, hasAllocating=%v, hasCreated=%v, hasUnavailable=%v, hasDeleting=%v, deletingCount=%d, totalCount=%d)",
-			modelID, revisionStates, hasAvailable, hasImported, hasImporting, hasAllocated, hasAllocating, hasCreated, hasUnavailable, hasDeleting, deletingCount, totalCount,
+			"cannot determine model state for model %s: no valid revision states found (revision states: %v, hasAvailable=%v, hasImported=%v, hasSizeCalculated=%v, hasImporting=%v, hasAllocated=%v, hasAllocating=%v, hasCreated=%v, hasUnavailable=%v, hasDeleting=%v, deletingCount=%d, totalCount=%d)",
+			modelID, revisionStates, hasAvailable, hasImported, hasSizeCalculated, hasImporting, hasAllocated, hasAllocating, hasCreated, hasUnavailable, hasDeleting, deletingCount, totalCount,
 		)
 	}
 
@@ -4096,7 +4324,7 @@ func (b *modelRevisionBusiness) UpdateRevisionStateInTx(
 // 配额管理辅助函数
 // ============================================================================
 
-// deductQuotaForRevision 为版本扣除存储配额
+// DeductQuotaForRevision 为版本扣除存储配额（公开方法，供 failover 使用）
 // 这是一个辅助函数，用于简化配额扣除的重复逻辑
 //
 // 参数:
@@ -4107,7 +4335,7 @@ func (b *modelRevisionBusiness) UpdateRevisionStateInTx(
 //
 // 返回:
 //   - error: 扣除失败时的错误信息
-func (b *modelRevisionBusiness) deductQuotaForRevision(
+func (b *modelRevisionBusiness) DeductQuotaForRevision(
 	ctx context.Context,
 	revisionID types.UUID,
 	size int64,
@@ -4151,6 +4379,14 @@ func (b *modelRevisionBusiness) deductQuotaForRevision(
 		false, // 不强制扣除
 	)
 	if err != nil {
+		// 检查是否是连接错误
+		if errors.IsRPCError(err) && errors.IsError(err, codes.ConnectError) {
+			return errors.NewRPCErrorf(
+				codes.ConnectError,
+				"failed to deduct storage quota (service unavailable): %v",
+				err,
+			)
+		}
 		return errors.NewRPCErrorf(
 			codes.ModelRepoRevisionCreateFailed,
 			"failed to deduct storage quota: %v",
@@ -4159,7 +4395,7 @@ func (b *modelRevisionBusiness) deductQuotaForRevision(
 	}
 	if !success {
 		return errors.NewRPCErrorf(
-			codes.ModelRepoRevisionCreateFailed,
+			codes.QuotaNotEnough,
 			"insufficient storage quota for revision creation, required: %d bytes",
 			size,
 		)
@@ -4168,114 +4404,6 @@ func (b *modelRevisionBusiness) deductQuotaForRevision(
 	trace.GetLogger(ctx).
 		Infof("Successfully deducted storage quota for revision %s, size: %d bytes", revisionID.String(), size)
 	return nil
-}
-
-// validateAndPrepareAcceptRevision 验证并准备 AcceptRevision 所需的数据
-// 包括：查询 revision 和 model 实体、验证状态、获取配额信息
-// 返回：revisionEntity, modelEntity, oldState, quotaSize, ownerType, ownerID, projectID
-//
-//nolint:gocritic // 返回多个相关值是合理的，使用结构体会增加复杂度
-func (b *modelRevisionBusiness) validateAndPrepareAcceptRevision(
-	ctx context.Context,
-	revisionUUID types.UUID,
-	targetState types.RevisionState,
-) (
-	*domain.ModelRevisionEntity,
-	*domain.ModelEntity,
-	types.RevisionState,
-	int64,
-	types.OwnerType,
-	string,
-	string,
-	error,
-) {
-	// 查询 revision 实体
-	revisionEntity, err := b.revisionRepo.GetModelRevisionByID(ctx, b.db, &revisionUUID)
-	if err != nil {
-		if errors.IsError(err, codes.ModelRepoRevisionNotFound) || stderrors.Is(err, domain.ErrEntityNotFound) {
-			return nil, nil, "", 0, 0, "", "",
-				errors.NewRPCErrorf(
-					codes.ModelRepoRevisionNotFound,
-					"revision not found: %s",
-					revisionUUID.String(),
-				)
-		}
-		return nil, nil, "", 0, 0, "", "",
-			errors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "failed to get revision: %v", err)
-	}
-
-	// 验证 revision 状态
-	oldState := types.RevisionState(revisionEntity.State)
-	if !domain.ValidateRevisionState(oldState) {
-		return nil, nil, "", 0, 0, "", "",
-			errors.NewRPCErrorf(codes.ModelRepoRevisionStateInvalid,
-				"revision has invalid current state: %s (revisionID=%s)", oldState, revisionUUID.String())
-	}
-	if oldState == types.RevisionStateAvailable {
-		return nil, nil, "", 0, 0, "", "",
-			errors.NewRPCErrorf(
-				codes.ModelRepoRevisionStateInvalid,
-				"revision state is already AVAILABLE, this interface should not be called: revisionID=%s",
-				revisionUUID.String(),
-			)
-	}
-	if oldState != types.RevisionStateImported {
-		return nil, nil, "", 0, 0, "", "",
-			errors.NewRPCErrorf(codes.ModelRepoRevisionStateInvalid,
-				"revision state must be IMPORTED to transition to AVAILABLE, current state: %s (revisionID=%s)",
-				oldState, revisionUUID.String())
-	}
-	if err := domain.ValidateRevisionStateTransition(oldState, targetState); err != nil {
-		allowedTransitions, getAllowedErr := domain.GetDefaultStateMachine().GetAllowedTransitions(oldState)
-		if getAllowedErr == nil && len(allowedTransitions) > 0 {
-			allowedStatesStr := make([]string, len(allowedTransitions))
-			for i, state := range allowedTransitions {
-				allowedStatesStr[i] = string(state)
-			}
-			return nil, nil, "", 0, 0, "", "",
-				errors.NewRPCErrorf(
-					codes.ModelRepoRevisionStateInvalid,
-					"invalid state transition from %s to %s: %v (allowed transitions from %s: %v)",
-					oldState, targetState, err, oldState, allowedStatesStr)
-		}
-		return nil, nil, "", 0, 0, "", "",
-			errors.NewRPCErrorf(
-				codes.ModelRepoRevisionStateInvalid,
-				"invalid state transition from %s to %s: %v",
-				oldState, targetState, err)
-	}
-
-	// 查询 model 实体
-	modelEntity, err := b.modelRepo.GetModelByID(ctx, b.db, &revisionEntity.ModelID)
-	if err != nil {
-		if stderrors.Is(err, domain.ErrEntityNotFound) {
-			return nil, nil, "", 0, 0, "", "",
-				errors.NewRPCErrorf(
-					codes.ModelRepoModelNotFound,
-					"model not found: %s",
-					revisionEntity.ModelID.String(),
-				)
-		}
-		return nil, nil, "", 0, 0, "", "",
-			errors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "failed to get model: %v", err)
-	}
-
-	// 验证配额大小
-	quotaSize := revisionEntity.TotalSize
-	if quotaSize <= 0 {
-		return nil, nil, "", 0, 0, "", "",
-			errors.NewRPCErrorf(codes.InvalidArguments,
-				"revision total_size must be greater than 0, got: %d (revisionID=%s)", quotaSize, revisionUUID.String())
-	}
-
-	// 获取配额拥有者信息
-	ownerType, ownerID, projectID, err := getQuotaOwnerInfoFromModelEntity(modelEntity)
-	if err != nil {
-		return nil, nil, "", 0, 0, "", "",
-			errors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "failed to get quota owner info: %v", err)
-	}
-
-	return revisionEntity, modelEntity, oldState, quotaSize, ownerType, ownerID, projectID, nil
 }
 
 // deductQuotaForAcceptRevision 扣减配额用于 AcceptRevision
@@ -4419,7 +4547,7 @@ func (b *modelRevisionBusiness) updateRevisionStateInTransaction(
 	return updatedEntity, nil
 }
 
-// AcceptRevision 验收通过 imported -> available，并基于实际大小扣减配额
+// AcceptRevision 验收通过 imported -> available（配额已在 CompleteUpload 时扣减）
 // 流程：
 // 1) 事务外查询 revision/model，获取配额拥有者信息与实际大小
 // 2) 事务外扣减配额（基于实际大小），失败直接返回
@@ -4431,49 +4559,67 @@ func (b *modelRevisionBusiness) AcceptRevision(
 ) (*api.AcceptRevisionResponse, error) {
 	logger := trace.GetLogger(ctx)
 
-	if b.quotaClient == nil {
-		return nil, errors.NewRPCErrorf(codes.ConnectError, "quota client is not initialized")
-	}
-
 	targetState := types.RevisionStateAvailable
 	logger.Infof("AcceptRevision: revisionID=%s, targetState=%s", revisionID.String(), targetState)
 
-	// ========== 事务外：查询基础信息并验证 ==========
-	_, _, oldState, quotaSize, ownerType, ownerID, projectID, err := b.validateAndPrepareAcceptRevision(
-		ctx,
-		revisionID,
-		targetState,
-	)
-	if err != nil {
-		return nil, err
-	}
-
-	// ========== 事务外：扣减配额 ==========
-	if err := b.deductQuotaForAcceptRevision(ctx, revisionID, quotaSize, ownerType, ownerID, projectID); err != nil {
-		return nil, err
-	}
-
-	// ========== 事务内：原子状态更新 + 聚合 ==========
+	// ========== 事务内：查询基础信息、验证状态并更新 ==========
 	var resp *api.AcceptRevisionResponse
 	txErr := b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		updatedEntity, err := b.updateRevisionStateInTransaction(ctx, tx, revisionID, targetState)
-		if err != nil {
-			return err
+		// 1. 获取 revision 并验证状态为 IMPORTED
+		revisionEntity, getRevisionErr := b.revisionRepo.GetModelRevisionByID(ctx, tx, &revisionID)
+		if getRevisionErr != nil {
+			if stderrors.Is(getRevisionErr, domain.ErrEntityNotFound) {
+				return errors.NewRPCErrorf(
+					codes.ModelRepoRevisionNotFound,
+					"revision not found: %s",
+					revisionID.String(),
+				)
+			}
+			return errors.NewRPCErrorf(
+				codes.ModelRepoFailOnDBOperations,
+				"failed to get revision: %v",
+				getRevisionErr,
+			)
 		}
+
+		oldState := types.RevisionState(revisionEntity.State)
+		if oldState != types.RevisionStateImported {
+			return errors.NewRPCErrorf(
+				codes.ModelRepoRevisionStateInvalid,
+				"revision state must be IMPORTED to accept, current state: %s, revisionID=%s",
+				oldState,
+				revisionID.String(),
+			)
+		}
+
+		// 2. 更新状态为 AVAILABLE
+		if updateStateErr := b.UpdateRevisionStateInTx(
+			ctx,
+			tx,
+			revisionID,
+			targetState,
+			revisionEntity.ModelID,
+			false,
+		); updateStateErr != nil {
+			return updateStateErr
+		}
+
+		// 3. 构建响应（配额大小从 revision 的 total_size 获取，用于兼容性）
+		quotaSize := revisionEntity.TotalSize
 
 		resp = &api.AcceptRevisionResponse{
 			RevisionID: revisionID.String(),
-			ModelID:    updatedEntity.ModelID.String(),
+			ModelID:    revisionEntity.ModelID.String(),
 			OldState:   string(oldState),
 			NewState:   string(targetState),
-			QuotaSize:  quotaSize,
+			QuotaSize:  quotaSize, // 保留字段用于兼容性，实际配额已在 CompleteUpload 时扣减
 		}
 		return nil
 	})
 
 	if txErr != nil {
 		logger.Errorf(
-			"Failed to accept revision in transaction: revisionID=%s, error=%v (quota already deducted based on actual size, no need to release)",
+			"Failed to accept revision in transaction: revisionID=%s, error=%v",
 			revisionID.String(),
 			txErr,
 		)

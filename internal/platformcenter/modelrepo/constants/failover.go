@@ -14,6 +14,7 @@ const (
 	defaultImportingStuckGracePeriod  = 10 * time.Minute
 	defaultAllocatedStuckTimeout      = 10 * time.Minute
 	defaultAllocatingStuckTimeout     = 5 * time.Minute
+	defaultSizeCalculatedStuckTimeout = 10 * time.Minute
 	defaultModelNoRevisionGracePeriod = 5 * time.Minute
 )
 
@@ -75,6 +76,17 @@ func AllocatingStuckTimeout() time.Duration {
 		return cfg.ModelRepo.AllocatingStuckTimeout
 	}
 	return defaultAllocatingStuckTimeout
+}
+
+// SizeCalculatedStuckTimeout SIZE_CALCULATED 状态卡住的超时时间
+// - 默认值：10 分钟
+// - 可通过配置项 modelrepo.size_calculated_stuck_timeout 覆盖
+func SizeCalculatedStuckTimeout() time.Duration {
+	cfg := getConfig()
+	if cfg != nil && cfg.ModelRepo.SizeCalculatedStuckTimeout > 0 {
+		return cfg.ModelRepo.SizeCalculatedStuckTimeout
+	}
+	return defaultSizeCalculatedStuckTimeout
 }
 
 // ModelNoRevisionGracePeriod Model 没有 revision 的宽限期

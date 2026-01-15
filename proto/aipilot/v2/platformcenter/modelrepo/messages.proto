@@ -27,7 +27,7 @@ message ListModelsRequest {
   // 统一使用多值查询，移除单值查询字段
   repeated string names = 12 [(validate.rules).repeated = {max_items: 50, items: {string: {min_len: 1, max_len: 100, pattern: "^[\\p{Han}a-zA-Z0-9._-]+$"}}}]; // 模型名称列表（模糊匹配），最多50个，每个1-100字符
   repeated ModelType types = 13 [(validate.rules).repeated = {max_items: 10, items: {enum: {defined_only: true}}}]; // 模型类型列表，最多10个
-  repeated string states = 14 [(validate.rules).repeated = {max_items: 10, items: {string: {in: ["CREATED", "ALLOCATED", "IMPORTING", "IMPORTED", "AVAILABLE", "UNAVAILABLE", "DELETING"]}}}]; // 模型状态列表，最多10个，限定枚举值
+  repeated string states = 14 [(validate.rules).repeated = {max_items: 10, items: {string: {in: ["CREATED", "ALLOCATING", "ALLOCATED", "IMPORTING", "SIZE_CALCULATED", "IMPORTED", "AVAILABLE", "UNAVAILABLE", "DELETING"]}}}]; // 模型状态列表，最多10个，限定枚举值
   optional bool builtin = 15; // 是否内置模型
   optional bool recommended = 16; // 是否推荐模型
   optional string cluster_id = 17 [(validate.rules).string = {uuid: true, ignore_empty: true}]; // 集群ID，UUID格式
