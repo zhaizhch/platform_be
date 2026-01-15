@@ -1236,6 +1236,7 @@ class TestDatasetManager:
         assert get_shared_version_res_body.version_item.total_size_bytes is not None
         print(f"验证分享成功的版本详情成功: {get_shared_version_res_body}")
 
+
         get_shared_dataset_status, _, get_shared_dataset_res_body = client.get(
             f"/api/v2/datasets/{shared_dataset_id}",
             headers=headers,
@@ -1245,6 +1246,25 @@ class TestDatasetManager:
         assert get_shared_dataset_res_body.dataset_item.tags is not None
         assert get_shared_dataset_res_body.dataset_item.tags.shared_by == "testuser-8"
         assert get_shared_dataset_res_body.dataset_item.tags.purpose == "collaboration"
+
+        # 尝试批量删除分享出去的数据集版本，应该失败
+        batch_delete_request = {
+            "dataset_id": shared_dataset_id,
+            "version_id": [shared_version_id],
+        }
+
+        # 调用批量删除接口
+        delete_status, _, delete_res_body = client.delete(
+            f"/api/v2/datasets/{shared_dataset_id}/versions",
+            body=batch_delete_request,
+            headers=headers,
+        )
+
+        # 验证删除失败（预期）
+        # 这里期望返回400 Bad Request，并且错误信息包含 "only personal dataset allowed to delete"
+        assert delete_status == 400
+        print(f"尝试删除分享的数据集版本失败（预期）: {delete_res_body}")
+        assert "only personal dataset allowed to delete" in str(delete_res_body)
 
         # 测试成功跨组织分享数据到项目范围
         organizationID = "a1b2c3d4-e5f6-4890-abcd-ef1234567890"

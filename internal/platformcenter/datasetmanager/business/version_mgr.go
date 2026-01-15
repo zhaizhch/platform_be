@@ -509,6 +509,12 @@ func (vm *versionManager) BatchDeleteVersions(
 		return vm.handleDatasetError(ctx, datasetID, err)
 	}
 
+	// 与模型保持一致，因为共享数据集只有一个version，只允许数据集纬度删除，不允许版本纬度删除
+	if dataset.OwnerType != types.OwnerTypeUser {
+		logger.Errorf("dataset %s is not personal dataset", datasetID.String())
+		return nil, NewErrValidation("dataset", "only personal dataset allowed to delete version")
+	}
+
 	// 检查版本是否被任务引用
 	if !force {
 		// 检查版本是否被任务引用
