@@ -231,7 +231,7 @@ type volumeMountConfig struct {
 func BuildVolumeAndVolumeMount(header *pbcommon.Header,
 	models []api.ModelRevision,
 	datasets []api.DatasetVersion,
-	storageProtocol, pvcName, trainID string,
+	storageProtocol, pvcName, trainID, workloadType string,
 ) (*[]corev1.Volume, *[]corev1.VolumeMount, error) {
 	// 主要包含如下卷
 	// 1 根据模型和数据集的信息
@@ -289,7 +289,7 @@ func BuildVolumeAndVolumeMount(header *pbcommon.Header,
 
 	// 平台/组织/项目共享数据
 	addSharedVolumesAndMounts(&volumes, &volumesMount, header, storageProtocol,
-		pvcName, trainID)
+		pvcName, trainID, workloadType)
 
 	return &volumes, &volumesMount, nil
 }
@@ -345,8 +345,7 @@ func addSharedVolumesAndMounts(volumes *[]corev1.Volume,
 	mounts *[]corev1.VolumeMount,
 	header *pbcommon.Header,
 	storageProtocol,
-	pvcName string,
-	trainID string,
+	pvcName, trainID, workloadType string,
 ) {
 	sharedConfigs := []sharedVolumeConfig{
 		{
@@ -369,6 +368,10 @@ func addSharedVolumesAndMounts(volumes *[]corev1.Volume,
 			hierarchy.UserResult, quotaapi.StorageQuotaTypeDevelopment,
 			false, &[]corev1.HostPathType{corev1.HostPathDirectoryOrCreate}[0],
 		},
+		{
+			hierarchy.UserShare, quotaapi.StorageQuotaTypeDevelopment,
+			false, &[]corev1.HostPathType{corev1.HostPathDirectoryOrCreate}[0],
+		},
 	}
 
 	username := header.GetUser().GetUsername()
@@ -376,7 +379,7 @@ func addSharedVolumesAndMounts(volumes *[]corev1.Volume,
 
 	for _, conf := range sharedConfigs {
 		mountPath := hierarchy.GenerateContainerPath(conf.directoryType, username)
-		subPath := generateSubPath(&commonConfig, conf, header, trainID)
+		subPath := generateSubPath(&commonConfig, conf, header, trainID, workloadType)
 
 		volume, mount := addVolumeAndMount(&volumeMountConfig{
 			name:         strings.ReplaceAll(string(conf.directoryType), "_", "-"),
@@ -399,7 +402,7 @@ func generateSubPath(
 	commonConfig *config.CommonConfig,
 	conf sharedVolumeConfig,
 	header *pbcommon.Header,
-	trainID string,
+	trainID, workloadType string,
 ) string {
 	orgID := ""
 	projectID := ""
@@ -411,7 +414,7 @@ func generateSubPath(
 	case hierarchy.ProjectShare:
 		orgID = header.GetContext().GetOrganizationId()
 		projectID = header.GetContext().GetProjectId()
-	case hierarchy.User, hierarchy.UserResult:
+	case hierarchy.User, hierarchy.UserResult, hierarchy.UserShare:
 		orgID = header.GetContext().GetOrganizationId()
 		projectID = header.GetContext().GetProjectId()
 		userID = header.GetUser().GetId()
@@ -420,10 +423,14 @@ func generateSubPath(
 	// 处理用户输出路径
 	if conf.directoryType == hierarchy.UserResult {
 		return filepath.Join(Sep, commonConfig.SharefsRoot, hierarchy.DEVELOPMENT,
-			hierarchy.GenerateDirectoryPath(conf.quotaType, orgID, projectID, userID), trainID, hierarchy.JobResultPath)
+			hierarchy.GenerateDirectoryPath(conf.quotaType, orgID, projectID, userID), workloadType, trainID,
+			hierarchy.JobResultPath)
 	} else if conf.directoryType == hierarchy.User {
 		return filepath.Join(Sep, commonConfig.SharefsRoot, hierarchy.DEVELOPMENT,
-			hierarchy.GenerateDirectoryPath(conf.quotaType, orgID, projectID, userID), trainID)
+			hierarchy.GenerateDirectoryPath(conf.quotaType, orgID, projectID, userID), workloadType, trainID)
+	} else if conf.directoryType == hierarchy.UserShare {
+		return filepath.Join(Sep, commonConfig.SharefsRoot, hierarchy.DEVELOPMENT,
+			hierarchy.GenerateDirectoryPath(conf.quotaType, orgID, projectID, userID))
 	}
 	return filepath.Join(Sep, commonConfig.SharefsRoot, hierarchy.DEVELOPMENT,
 		hierarchy.GenerateDirectoryPath(conf.quotaType, orgID, projectID, userID))
@@ -544,18 +551,19 @@ func AddCommonEnv(container *corev1.Container,
 	datasets, models []*pbcommon.ResourceIdentifier,
 	userName string,
 	extraMap map[string]string,
+	jobID string,
 ) {
 	if container == nil {
 		return
 	}
 
-	AddUserOutputEnv(container, datasets, models, userName)
+	AddUserOutputEnv(container, datasets, models, userName, jobID)
 	AddEnvByExtraMap(container, extraMap)
 }
 
 // AddUserOutputEnv 添加用户通用环境变量
 func AddUserOutputEnv(container *corev1.Container, datasets, models []*pbcommon.ResourceIdentifier,
-	userName string,
+	userName string, jobID string,
 ) {
 	if container == nil {
 		return
@@ -582,10 +590,14 @@ func AddUserOutputEnv(container *corev1.Container, datasets, models []*pbcommon.
 	container.Env = append(container.Env,
 		corev1.EnvVar{
 			Name:  "DL_WORK_RESULT_DIR",
-			Value: filepath.Join(Sep, hierarchy.WORKSPACE, userName, hierarchy.JobResultPath),
+			Value: filepath.Join(Sep, hierarchy.WORKSPACE, jobID, hierarchy.JobResultPath),
 		},
 		corev1.EnvVar{
 			Name:  "DL_WORK_DIR",
+			Value: filepath.Join(Sep, hierarchy.WORKSPACE, jobID),
+		},
+		corev1.EnvVar{
+			Name:  "DL_USER_DIR",
 			Value: filepath.Join(Sep, hierarchy.WORKSPACE, userName),
 		},
 	)

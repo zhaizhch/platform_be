@@ -70,7 +70,8 @@ func buildModelAndDatasets(jobVolumes *[]corev1.Volume, jobVolumesMounts *[]core
 	commonConfig := config.GetConfig().Common
 	volumes, volumesMounts, err := crd.BuildVolumeAndVolumeMount(req.GetHeader(),
 		trainDetail.TrainResults.ModelRevisions, trainDetail.TrainResults.DatasetVersionInfo,
-		commonConfig.SharefsMethod, trainConfig.Pod.PVCName, trainDetail.TrainID.String())
+		commonConfig.SharefsMethod, trainConfig.Pod.PVCName, trainDetail.TrainID.String(),
+		strings.ToLower(string(types.WorkloadTypeTrainingFT)))
 	if err != nil {
 		zap.S().Error("[Kubeflow Template] Failed to build volume", zap.Error(err))
 		return fmt.Errorf("failed to build volume: %w", err)

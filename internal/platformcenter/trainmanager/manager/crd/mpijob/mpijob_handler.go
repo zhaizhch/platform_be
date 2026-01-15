@@ -2,6 +2,7 @@ package mpijob
 
 import (
 	"fmt"
+	"strings"
 
 	"gitlab.bjuci.io/platform-be/internal/common/config"
 	crdCommnon "gitlab.bjuci.io/platform-be/internal/common/offlinejob/crd"
@@ -45,7 +46,8 @@ func buildModelAndDatasets(jobVolumes *[]corev1.Volume, jobVolumesMounts *[]core
 	commonConfig := config.GetConfig().Common
 	volumes, volumesMounts, err := crdCommnon.BuildVolumeAndVolumeMount(req.GetHeader(),
 		trainDetail.TrainResults.ModelRevisions, trainDetail.TrainResults.DatasetVersionInfo,
-		commonConfig.SharefsMethod, trainConfig.Pod.PVCName, trainDetail.TrainID.String())
+		commonConfig.SharefsMethod, trainConfig.Pod.PVCName, trainDetail.TrainID.String(),
+		strings.ToLower(string(types.WorkloadTypeTraining)))
 	if err != nil {
 		zap.S().Error("[Kubeflow Template] Failed to build volume", zap.Error(err))
 		return fmt.Errorf("failed to build volume: %w", err)
@@ -115,7 +117,8 @@ func buildEnv(
 	crdCommnon.AddCommonEnv(jobContainer,
 		req.GetTrainDatasets().GetDatasets(),
 		req.GetModel(),
-		req.GetHeader().GetUser().GetUsername(), req.GetRuntimeConfig().GetEnvs())
+		req.GetHeader().GetUser().GetUsername(), req.GetRuntimeConfig().GetEnvs(),
+		trainDetail.TrainID.String())
 
 	return nil
 }
