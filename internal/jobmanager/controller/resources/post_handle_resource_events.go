@@ -28,8 +28,10 @@ var _ EventPostHandler = new(JobResourceEventPostHandler)
 // PostHandle 处理事件
 func (j *JobResourceEventPostHandler) PostHandle(event *ResourceEvent) {
 	switch event.Type {
+	case ResourceEventAdded:
+		j.postHandleEventUpserted(event)
 	case ResourceEventUpdated:
-		j.postHandleEventUpdated(event)
+		j.postHandleEventUpserted(event)
 	case ResourceEventDeleted:
 		j.postHandleEventDeleted(event)
 	default:
@@ -37,7 +39,7 @@ func (j *JobResourceEventPostHandler) PostHandle(event *ResourceEvent) {
 	}
 }
 
-func (j *JobResourceEventPostHandler) postHandleEventUpdated(event *ResourceEvent) {
+func (j *JobResourceEventPostHandler) postHandleEventUpserted(event *ResourceEvent) {
 	crucialObj := event.Job.Spec.CrucialObject()
 
 	newStatus, err := resource.Resolver.ResolveCrucial(crucialObj)
