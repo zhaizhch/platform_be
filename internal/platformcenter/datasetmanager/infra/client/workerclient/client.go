@@ -24,8 +24,9 @@ const (
 
 // WorkerClient represents a client for communicating with the worker service
 type WorkerClient struct {
-	baseURL    string
-	httpClient *http.Client
+	baseURL      string
+	httpClient   *http.Client
+	serviceToken string
 }
 
 // Ensure WorkerClient implements WorkerClientInterface
@@ -43,6 +44,14 @@ func NewWorkerClient(baseURL string) *WorkerClient {
 		httpClient: &http.Client{
 			Timeout: 30 * time.Second,
 		},
+		serviceToken: env.GetServiceTokenWithPrefix(),
+	}
+}
+
+func (c *WorkerClient) setCommonHeaders(req *http.Request) {
+	req.Header.Set("Content-Type", "application/json")
+	if c.serviceToken != "" {
+		req.Header.Set("Authorization", c.serviceToken)
 	}
 }
 
@@ -79,7 +88,7 @@ func (c *WorkerClient) CreateDataDirectories(
 	}
 
 	// Set headers
-	req.Header.Set("Content-Type", "application/json")
+	c.setCommonHeaders(req)
 
 	// Execute the HTTP request
 	resp, err := c.httpClient.Do(req)
@@ -144,7 +153,7 @@ func (c *WorkerClient) CleanUpDirectories(
 	}
 
 	// Set headers
-	req.Header.Set("Content-Type", "application/json")
+	c.setCommonHeaders(req)
 
 	// Execute the HTTP request
 	resp, err := c.httpClient.Do(req)
@@ -229,7 +238,7 @@ func (c *WorkerClient) DeleteDatasetAsync(
 	}
 
 	// Set headers
-	httpReq.Header.Set("Content-Type", "application/json")
+	c.setCommonHeaders(httpReq)
 
 	// Execute the HTTP request
 	resp, err := c.httpClient.Do(httpReq)
@@ -334,7 +343,7 @@ func (c *WorkerClient) ListFiles(
 	}
 
 	// Set headers
-	httpReq.Header.Set("Content-Type", "application/json")
+	c.setCommonHeaders(httpReq)
 
 	// Execute the HTTP request
 	resp, err := c.httpClient.Do(httpReq)
@@ -406,7 +415,7 @@ func (c *WorkerClient) GetDirectorySize(
 	}
 
 	// Set headers
-	httpReq.Header.Set("Content-Type", "application/json")
+	c.setCommonHeaders(httpReq)
 
 	// Execute the HTTP request
 	resp, err := c.httpClient.Do(httpReq)
@@ -456,7 +465,7 @@ func (c *WorkerClient) httpRequestHelper(
 	}
 
 	// Set headers
-	httpReq.Header.Set("Content-Type", "application/json")
+	c.setCommonHeaders(httpReq)
 
 	// Execute the HTTP request
 	resp, err := c.httpClient.Do(httpReq)
