@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"crypto/rand"
 	"fmt"
+	"sort"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
 
 	"go.uber.org/zap"
 )
@@ -61,4 +63,37 @@ func pkcs7UnPadding(data []byte) ([]byte, error) {
 	}
 
 	return data[:length-padding], nil
+}
+
+func sortRolesExact(roles []*api.Role) {
+	rolePriorityMap := map[string]int{
+		// platform类型
+		"Admin":                    1,
+		"PlatformReportingAnalyst": 2,
+		"User":                     3,
+
+		// organization类型
+		"OrganizationAdmin":            4,
+		"OrganizationReportingAnalyst": 5,
+		"OrganizationNormalUser":       6,
+
+		// project类型
+		"ProjectAdmin":            7,
+		"ProjectReportingAnalyst": 8,
+		"ProjectNormalUser":       9,
+
+		// queue类型
+		"QueuePrivilegedUser": 10,
+		"QueueUser":           11,
+	}
+
+	sort.Slice(roles, func(i, j int) bool {
+		roleI := roles[i]
+		roleJ := roles[j]
+
+		priorityI := rolePriorityMap[roleI.Name]
+		priorityJ := rolePriorityMap[roleJ.Name]
+
+		return priorityI < priorityJ
+	})
 }

@@ -340,7 +340,7 @@ func (s *PlatformAuthService) GetRoles(ctx context.Context, in *pb.GetRolesReque
 		Paging:          types.NewPagingFromRequest(in.Page),
 		RoleName:        in.RoleName,
 		RoleType:        in.RoleType,
-		ListPermissions: true,
+		ListPermissions: in.ListPermissions,
 	})
 }
 
