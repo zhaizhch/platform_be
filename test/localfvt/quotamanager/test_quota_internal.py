@@ -940,7 +940,7 @@ class TestQuotaGrpcManager:
         response = grpc_client.GetUserStorageUsage(request)
         assert response.quota.development_storage_quota_gib == 100
         assert response.quota.asset_storage_quota_gib == 200
-        assert response.used.asset_storage_used_bytes == 17852341248
+        assert response.used.asset_storage_used_bytes == 17862655076
 
     @pytest.mark.smoke
     def test_delete_organization_quota(self,ctx):

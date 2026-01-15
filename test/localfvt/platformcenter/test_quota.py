@@ -243,4 +243,4 @@ class TestQuotaManager:
         assert status == 200
         assert res_body.quota.development_storage_quota_gib == '100'
         assert res_body.quota.asset_storage_quota_gib == '200'
-        assert res_body.used.asset_storage_used_bytes == '17852341248'
+        assert res_body.used.asset_storage_used_bytes == '17862655076'

@@ -29,7 +29,7 @@ CREATE TABLE IF NOT EXISTS dataset_version (
     name VARCHAR (255) NOT NULL, -- 数据集版本名称
     description TEXT, -- 版本描述信息
     input_size_bytes BIGINT DEFAULT 0, -- 输入文件大小（字节）
-    total_size_bytes BIGINT DEFAULT 0, -- 实际文件大小（字节）
+    total_size_bytes BIGINT DEFAULT NULL, -- 实际文件大小（字节）
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP, -- 版本创建时间
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP, -- 版本更新时间
     available_at TIMESTAMP WITH TIME ZONE DEFAULT NULL, -- 版本可用时间
