@@ -39,6 +39,7 @@ type (
 
 // ResourceEventTypes defines the constants for different resource event types.
 const (
+	ResourceEventAdded      = "RESOURCE_ADDED"
 	ResourceEventUpdated    = "RESOURCE_UPDATED"
 	ResourceEventDeleted    = "RESOURCE_DELETED"
 	ResourceEventPodAdded   = "POD_ADDED"

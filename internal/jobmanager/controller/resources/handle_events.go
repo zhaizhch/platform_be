@@ -33,7 +33,7 @@ func newEventHandlerInitializer(controller *ResourceController) *eventHandlerIni
 
 func (initializer *eventHandlerInitializer) forJobResource(informer k8scache.SharedIndexInformer) {
 	_, err := informer.AddEventHandler(k8scache.ResourceEventHandlerFuncs{
-		AddFunc:    nil,
+		AddFunc:    initializer.onResourceAdded,
 		UpdateFunc: initializer.onResourceUpdated,
 		DeleteFunc: initializer.onResourceDeleted,
 	})
@@ -87,6 +87,36 @@ func (initializer *eventHandlerInitializer) runInformers(stopCh <-chan struct{})
 	}
 }
 
+func (initializer *eventHandlerInitializer) onResourceAdded(obj interface{}) {
+	metaObj, ok := obj.(k8smeta.Object)
+	if !ok {
+		zap.S().Errorf("onResourceAdded: obj is not k8smeta.Object")
+		return
+	}
+
+	zap.S().Infof("onResourceAdded: %s added", metaObj.GetName())
+
+	jobID, err := resource.Resolver.ResolveJobID(metaObj)
+	if err != nil {
+		zap.S().Errorf("onResourceAdded failed: ResolveJobID failed: %v", err)
+		return
+	}
+
+	job := cache.GetJob(jobID)
+
+	if job == nil {
+		zap.S().Errorf("onResourceAdded: job %v not found in cache", jobID)
+		return
+	}
+
+	initializer.controller.PostHandleResourceEvent(&ResourceEvent{
+		Type:        ResourceEventAdded,
+		Job:         job,
+		Resource:    metaObj,
+		OldResource: nil,
+	})
+}
+
 // 1. checkt starting job started
 // 2. update job replica status
 func (initializer *eventHandlerInitializer) onResourceUpdated(oldObj, newObj interface{}) {
@@ -95,6 +125,8 @@ func (initializer *eventHandlerInitializer) onResourceUpdated(oldObj, newObj int
 		zap.S().Errorf("onResourceUpdated: newObj is not k8smeta.Object")
 		return
 	}
+
+	zap.S().Infof("onResourceUpdated: %s updated", newMetaObj.GetName())
 
 	oldMetaObj, ok := oldObj.(k8smeta.Object)
 	if !ok {

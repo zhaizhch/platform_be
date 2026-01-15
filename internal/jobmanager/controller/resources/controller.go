@@ -116,6 +116,7 @@ func (rc *ResourceController) initPostHandlers() {
 	podEventPostHandler := &PodEventPostHandler{EventPostHandlerBase: base}
 	resourceEventPostHandler := &JobResourceEventPostHandler{EventPostHandlerBase: base}
 	rc.eventPostHandlers = map[ResourceEventType]EventPostHandler{
+		ResourceEventAdded:      resourceEventPostHandler,
 		ResourceEventUpdated:    resourceEventPostHandler,
 		ResourceEventDeleted:    resourceEventPostHandler,
 		ResourceEventPodAdded:   podEventPostHandler,
