@@ -11,7 +11,9 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/db"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/util"
+	"gitlab.bjuci.io/platform-be/internal/i18n"
 	"gitlab.bjuci.io/platform-be/internal/report/model"
+	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/report/usages"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -63,14 +65,16 @@ func (*ReportService) UsagesHistory(_ context.Context, req *pb.History_Request) 
 	}
 	only := []string{"scope_id", "machine_id", "priority_id"}
 	relation := model.Usages().Where(params(req, only...)).Between(req.From, req.To)
-	pbUsages, err := calculate(relation, *req.Interval, *req.Query)
+	pbUsages, err := calculate(relation, *req.Interval, *req.Query, req.Header)
 	if err != nil {
 		return nil, err
 	}
 	return &pb.History_Response{Usages: pbUsages}, nil
 }
 
-func calculate(relation *db.Relation[model.Usage], interval int32, query string) ([]*pb.History_Usage, error) {
+func calculate(
+	relation *db.Relation[model.Usage], interval int32, query string, header *pbcommon.Header,
+) ([]*pb.History_Usage, error) {
 	calc := func(expr string, cols ...string) ([]*pb.History_Usage, error) {
 		sumCols := util.Map(cols, func(i int) any { return fmt.Sprintf("sum(%s) %s", cols[i], cols[i]) })
 		r1 := db.Report().Table("(?) r1", relation.Group("created_at").Select(append(sumCols, "created_at")...).Db)
@@ -87,7 +91,8 @@ func calculate(relation *db.Relation[model.Usage], interval int32, query string)
 	}
 	parts := strings.Split(query, "-") // sample: cpu_core_num-total
 	if len(parts) < 2 || !slices.Contains(queryNames, parts[0]) || !slices.Contains(queryKinds, parts[1]) {
-		return nil, errors.NewRPCError(codes.InvalidArguments, "the query expression is malformed")
+		msg := i18n.T(header.AcceptLanguage, i18n.ReportServiceQueryMalformed.ID)
+		return nil, errors.NewRPCError(codes.InvalidArguments, msg)
 	}
 	name := parts[0]
 	kind := parts[1]
@@ -105,7 +110,8 @@ func calculate(relation *db.Relation[model.Usage], interval int32, query string)
 		col, totalCol := "leaf_"+name, name
 		return calc("CASE WHEN "+totalCol+" > 0 THEN "+col+" / "+totalCol+"::numeric ELSE 0 END", col, totalCol)
 	default:
-		return nil, errors.NewRPCError(codes.InvalidArguments, "the query expression is unknown")
+		msg := i18n.T(header.AcceptLanguage, i18n.ReportServiceQueryMalformed.ID)
+		return nil, errors.NewRPCError(codes.InvalidArguments, msg)
 	}
 }
 

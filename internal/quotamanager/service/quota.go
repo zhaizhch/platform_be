@@ -235,7 +235,7 @@ func (s *QuotaManagerService) ListQuotaTree(ctx context.Context,
 	}
 	response, err := s.manager.ListQuotaTree(ctx, req)
 	if response == nil {
-		return nil, errors.NewRPCError(codes.PermissionDenied, i18n.T(req.Header.Language,
+		return nil, errors.NewRPCError(codes.PermissionDenied, i18n.T(req.Header.AcceptLanguage,
 			i18n.QuotaListPermission.ID))
 	}
 	return response, err

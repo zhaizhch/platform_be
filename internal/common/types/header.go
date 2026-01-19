@@ -21,7 +21,7 @@ const (
 	HeaderXOriginalURI     = "X-Original-URI"
 
 	// HeaderLanguage local language
-	HeaderLanguage = "Language"
+	HeaderLanguage = "Accept-Language"
 )
 
 // HeaderParam struct
