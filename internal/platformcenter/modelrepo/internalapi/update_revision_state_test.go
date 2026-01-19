@@ -143,10 +143,10 @@ func TestUpdateRevisionState_Success(t *testing.T) {
 	assert.Equal(t, revisionID, checkRevision.ID)
 	assert.Equal(t, "IMPORTING", checkRevision.State)
 
-	// 准备请求
+	// 准备请求 - 对于非工单方式（DOWNLOAD），IMPORTING 应该直接转换到 AVAILABLE
 	req := &UpdateRevisionStateRequest{
 		RevisionID: revisionID,
-		State:      types.RevisionStateImported,
+		State:      types.RevisionStateAvailable,
 	}
 
 	// 执行更新
@@ -158,13 +158,13 @@ func TestUpdateRevisionState_Success(t *testing.T) {
 	assert.Equal(t, revisionID, response.RevisionID)
 	assert.Equal(t, modelID, response.ModelID)
 	assert.Equal(t, types.RevisionStateImporting, response.OldState)
-	assert.Equal(t, types.RevisionStateImported, response.NewState)
+	assert.Equal(t, types.RevisionStateAvailable, response.NewState)
 
 	// 验证数据库中的状态已更新（使用 UUID 类型查询）
 	var revisionEntity domain.ModelRevisionEntity
 	err = db.Where("id = ?", revisionID).First(&revisionEntity).Error
 	require.NoError(t, err)
-	assert.Equal(t, "IMPORTED", revisionEntity.State)
+	assert.Equal(t, "AVAILABLE", revisionEntity.State)
 }
 
 // TestUpdateRevisionState_SameState 测试状态相同（跳过更新）
@@ -285,10 +285,16 @@ func TestUpdateRevisionState_ValidStateTransition(t *testing.T) {
 		shouldErr bool
 	}{
 		{
-			name:      "IMPORTING -> IMPORTED",
+			name:      "IMPORTING -> IMPORT_COMMITTING",
+			oldState:  types.RevisionStateImporting,
+			newState:  types.RevisionStateImportCommitting,
+			shouldErr: false,
+		},
+		{
+			name:      "IMPORTING -> IMPORTED (Invalid, removed for non-ticket methods)",
 			oldState:  types.RevisionStateImporting,
 			newState:  types.RevisionStateImported,
-			shouldErr: false,
+			shouldErr: true,
 		},
 		{
 			name:      "IMPORTED -> AVAILABLE",

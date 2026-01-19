@@ -8,8 +8,6 @@ import (
 	"fmt"
 	"time"
 
-	"gitlab.bjuci.io/platform-be/internal/common/codes"
-	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/constants"
@@ -57,7 +55,7 @@ type FailoverBusiness struct {
 	// 需要从 revisionBusiness 获取的方法
 	deleteRevisionWithRetry func(ctx context.Context, modelID, revisionID *types.UUID) error
 	releaseQuotaForRevision func(ctx context.Context, revisionID types.UUID, modelEntity *domain.ModelEntity) error
-	deductQuotaForRevision  func(ctx context.Context, revisionID types.UUID, size int64, modelEntity *domain.ModelEntity) error
+	deductQuotaForRevision  func(ctx context.Context, revisionID types.UUID, size int64, modelEntity *domain.ModelEntity, force ...bool) error
 	updateRevisionStateInTx func(ctx context.Context, tx *gorm.DB, revisionID types.UUID, newState types.RevisionState, modelID types.UUID, allowFromUnavailable bool) error
 	// Worker 和 Ticket 客户端（用于重新触发创建流程）
 	workerClient failoverWorkerClient
@@ -71,7 +69,7 @@ func NewFailoverBusiness(
 	db *gorm.DB,
 	deleteRevisionWithRetry func(ctx context.Context, modelID, revisionID *types.UUID) error,
 	releaseQuotaForRevision func(ctx context.Context, revisionID types.UUID, modelEntity *domain.ModelEntity) error,
-	deductQuotaForRevision func(ctx context.Context, revisionID types.UUID, size int64, modelEntity *domain.ModelEntity) error,
+	deductQuotaForRevision func(ctx context.Context, revisionID types.UUID, size int64, modelEntity *domain.ModelEntity, force ...bool) error,
 	updateRevisionStateInTx func(ctx context.Context, tx *gorm.DB, revisionID types.UUID, newState types.RevisionState, modelID types.UUID, allowFromUnavailable bool) error,
 	workerClient failoverWorkerClient,
 	ticketClient failoverTicketClient,
@@ -623,41 +621,41 @@ func (b *FailoverBusiness) RecoverStuckAllocatedRevisions(ctx context.Context) e
 	return nil
 }
 
-// RecoverSizeCalculatedRevisions 处理长时间 SIZE_CALCULATED 状态
+// RecoverImportCommittingRevisions 处理长时间 IMPORT_COMMITTING 状态
 // 处理逻辑:
-// 1. 查询 stuck in SIZE_CALCULATED > 10m (SizeCalculatedStuckTimeout) 的 revisions
+// 1. 查询 stuck in IMPORT_COMMITTING > 10m (ImportCommittingStuckTimeout) 的 revisions
 // 2. 尝试重新扣减配额（基于 revision.total_size）
 // 3. 如果成功，更新状态为 IMPORTED
-// 4. 如果失败（配额不足），标记为 UNAVAILABLE 或保持 SIZE_CALCULATED（等待用户处理）
-func (b *FailoverBusiness) RecoverSizeCalculatedRevisions(ctx context.Context) error {
+// 4. 如果失败（服务异常），保持 IMPORT_COMMITTING（等待重试）
+func (b *FailoverBusiness) RecoverImportCommittingRevisions(ctx context.Context) error {
 	logger := trace.GetLogger(ctx)
-	logger.Debug("Starting to recover size calculated revisions")
+	logger.Debug("Starting to recover import committing revisions")
 
-	timeout := constants.SizeCalculatedStuckTimeout()
+	timeout := constants.ImportCommittingStuckTimeout()
 	beforeTime := time.Now().Add(-timeout)
 
-	// 查询长时间停留在 SIZE_CALCULATED 状态的 revision
+	// 查询长时间停留在 IMPORT_COMMITTING 状态的 revision
 	revisions, err := b.revisionRepo.ListRevisionsByStateAndTime(
 		ctx,
 		b.db,
-		types.RevisionStateSizeCalculated,
+		types.RevisionStateImportCommitting,
 		beforeTime,
 	)
 	if err != nil {
-		return fmt.Errorf("failed to list size calculated revisions: %w", err)
+		return fmt.Errorf("failed to list import committing revisions: %w", err)
 	}
 
 	if len(revisions) == 0 {
-		logger.Debug("No stuck size calculated revisions found")
+		logger.Debug("No stuck import committing revisions found")
 		return nil
 	}
 
-	logger.Infof("Found %d stuck size calculated revisions to recover", len(revisions))
+	logger.Infof("Found %d stuck import committing revisions to recover", len(revisions))
 
 	// 对每个 revision 处理
 	for _, revision := range revisions {
-		if err := b.recoverSingleSizeCalculatedRevision(ctx, revision); err != nil {
-			logger.Errorw("Failed to recover size calculated revision",
+		if err := b.recoverSingleImportCommittingRevision(ctx, revision); err != nil {
+			logger.Errorw("Failed to recover import committing revision",
 				"revision_id", revision.ID.String(),
 				"error", err)
 			// 继续处理下一个，不中断整个流程
@@ -665,20 +663,23 @@ func (b *FailoverBusiness) RecoverSizeCalculatedRevisions(ctx context.Context) e
 		}
 	}
 
-	logger.Infow("Completed recovering size calculated revisions",
+	logger.Infow("Completed recovering import committing revisions",
 		"count", len(revisions))
 	return nil
 }
 
-// recoverSingleSizeCalculatedRevision 恢复单个 SIZE_CALCULATED 状态的 revision
+// recoverSingleImportCommittingRevision 恢复单个 IMPORT_COMMITTING 状态的 revision
 // 尝试扣减配额（幂等操作），如果成功则更新状态为 IMPORTED
-// 注意：配额扣减是幂等的，如果配额已扣减则幂等返回成功，无需先检查配额是否已扣减
-func (b *FailoverBusiness) recoverSingleSizeCalculatedRevision(
+// 注意：
+//   - 配额扣减是幂等的，如果配额已扣减则幂等返回成功，无需先检查配额是否已扣减
+//   - 使用 force=true 强制扣减配额，因为文件已经上传完成并占用存储空间，必须扣减配额以避免数据不一致
+//   - 这与 CompleteUpload 的场景一致：修正行为为强行扣减（允许超额使用）
+func (b *FailoverBusiness) recoverSingleImportCommittingRevision(
 	ctx context.Context,
 	revision *domain.ModelRevisionEntity,
 ) error {
 	logger := trace.GetLogger(ctx)
-	logger.Infow("Recovering size calculated revision",
+	logger.Infow("Recovering import committing revision",
 		"revision_id", revision.ID.String(),
 		"model_id", revision.ModelID.String())
 
@@ -686,7 +687,7 @@ func (b *FailoverBusiness) recoverSingleSizeCalculatedRevision(
 	model, err := b.modelRepo.GetModelByID(ctx, b.db, &revision.ModelID)
 	if err != nil {
 		if stderrors.Is(err, domain.ErrEntityNotFound) {
-			logger.Warnw("Model not found for size calculated revision, skipping",
+			logger.Warnw("Model not found for import committing revision, skipping",
 				"revision_id", revision.ID.String())
 			return nil
 		}
@@ -712,20 +713,14 @@ func (b *FailoverBusiness) recoverSingleSizeCalculatedRevision(
 		return b.fixRevisionState(ctx, revision, types.RevisionStateUnavailable)
 	}
 
-	quotaErr := b.deductQuotaForRevision(ctx, revision.ID, quotaSize, model)
+	// 使用 force=true 强制扣除配额（修正行为，允许超额使用）
+	// IMPORT_COMMITTING 状态表示文件已经上传完成并占用存储空间，必须扣减配额，避免数据不一致
+	// 这与 CompleteUpload 的场景一致：文件已占用空间，必须扣减配额
+	quotaErr := b.deductQuotaForRevision(ctx, revision.ID, quotaSize, model, true)
 	if quotaErr != nil {
-		// 检查错误类型，区分配额不足和服务异常
-		if errors.IsRPCError(quotaErr) {
-			// 检查是否是配额不足错误
-			if errors.IsError(quotaErr, codes.QuotaNotEnough) {
-				logger.Warnw("Insufficient quota for size calculated revision, marking as UNAVAILABLE",
-					"revision_id", revision.ID.String(),
-					"quota_size", quotaSize)
-				return b.fixRevisionState(ctx, revision, types.RevisionStateUnavailable)
-			}
-		}
-		// 其他错误（服务异常、网络问题等），保持 SIZE_CALCULATED 状态，等待下次重试
-		logger.Warnw("Quota deduction failed (service error), will retry later",
+		// 使用 force=true 后，配额扣减应该总是成功（除非服务异常）
+		// 如果仍然失败，说明是服务异常（网络问题、服务不可用等），保持 IMPORT_COMMITTING 状态，等待下次重试
+		logger.Warnw("Quota deduction failed (service error, force=true should always succeed), will retry later",
 			"revision_id", revision.ID.String(),
 			"quota_size", quotaSize,
 			"error", quotaErr)

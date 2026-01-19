@@ -9,13 +9,13 @@ import (
 
 // 默认值常量（当未配置或配置非法时回退）
 const (
-	defaultFailoverScanInterval       = 10 * time.Minute
-	defaultDeletingStuckTimeout       = 10 * time.Minute
-	defaultImportingStuckGracePeriod  = 10 * time.Minute
-	defaultAllocatedStuckTimeout      = 10 * time.Minute
-	defaultAllocatingStuckTimeout     = 5 * time.Minute
-	defaultSizeCalculatedStuckTimeout = 10 * time.Minute
-	defaultModelNoRevisionGracePeriod = 5 * time.Minute
+	defaultFailoverScanInterval         = 10 * time.Minute
+	defaultDeletingStuckTimeout         = 10 * time.Minute
+	defaultImportingStuckGracePeriod    = 10 * time.Minute
+	defaultAllocatedStuckTimeout        = 10 * time.Minute
+	defaultAllocatingStuckTimeout       = 5 * time.Minute
+	defaultImportCommittingStuckTimeout = 10 * time.Minute
+	defaultModelNoRevisionGracePeriod   = 5 * time.Minute
 )
 
 // getConfig 安全获取全局配置（可能为 nil）
@@ -78,15 +78,15 @@ func AllocatingStuckTimeout() time.Duration {
 	return defaultAllocatingStuckTimeout
 }
 
-// SizeCalculatedStuckTimeout SIZE_CALCULATED 状态卡住的超时时间
+// ImportCommittingStuckTimeout IMPORT_COMMITTING 状态卡住的超时时间
 // - 默认值：10 分钟
-// - 可通过配置项 modelrepo.size_calculated_stuck_timeout 覆盖
-func SizeCalculatedStuckTimeout() time.Duration {
+// - 可通过配置项 modelrepo.import_committing_stuck_timeout 覆盖
+func ImportCommittingStuckTimeout() time.Duration {
 	cfg := getConfig()
-	if cfg != nil && cfg.ModelRepo.SizeCalculatedStuckTimeout > 0 {
-		return cfg.ModelRepo.SizeCalculatedStuckTimeout
+	if cfg != nil && cfg.ModelRepo.ImportCommittingStuckTimeout > 0 {
+		return cfg.ModelRepo.ImportCommittingStuckTimeout
 	}
-	return defaultSizeCalculatedStuckTimeout
+	return defaultImportCommittingStuckTimeout
 }
 
 // ModelNoRevisionGracePeriod Model 没有 revision 的宽限期

@@ -164,7 +164,12 @@ func convertAPIRevisionToPB(apiRevision *api.ModelRevision) *pb.ModelRevision {
 
 // convertAPIModelStateToPB 转换模型状态
 // 将内部 API 模型状态转换为 gRPC protobuf 模型状态
-// 状态流转顺序：CREATED -> ALLOCATED -> IMPORTING -> IMPORTED -> AVAILABLE / UNAVAILABLE -> DELETING
+// 状态流转顺序：
+//   - 工单方式（MANUAL_UPLOAD）：CREATED -> ALLOCATED -> IMPORTING -> IMPORT_COMMITTING -> IMPORTED -> AVAILABLE
+//   - 非工单方式（DOWNLOAD、SAVE_AS）：CREATED -> ALLOCATED -> IMPORTING -> AVAILABLE
+//   - 分享流程（SHARE）：CREATED -> ALLOCATED -> AVAILABLE
+//
+// 注意：IMPORT_COMMITTING 是 revision 状态，映射到模型的 IMPORTING 状态，不是 model 状态
 func convertAPIModelStateToPB(apiState api.ModelState) pb.ModelState {
 	switch apiState {
 	case types.ModelStateCreated:
@@ -182,12 +187,15 @@ func convertAPIModelStateToPB(apiState api.ModelState) pb.ModelState {
 	case types.ModelStateDeleting:
 		return pb.ModelState_DELETING
 	default:
+		// 如果出现未知状态（包括不应该出现的 IMPORT_COMMITTING），返回 UNSPECIFIED
+		// 注意：IMPORT_COMMITTING 是 revision 状态，不应该出现在 models 表中
+		// 如果数据库约束正确，这里不应该执行到
 		return pb.ModelState_MODEL_STATE_UNSPECIFIED
 	}
 }
 
 // convertAPIRevisionStateToPB 转换版本状态
-// 状态流转顺序：CREATED -> ALLOCATED -> IMPORTING -> IMPORTED -> AVAILABLE / UNAVAILABLE -> DELETING
+// 状态流转顺序：CREATED -> ALLOCATED -> IMPORTING -> IMPORT_COMMITTING -> IMPORTED -> AVAILABLE / UNAVAILABLE -> DELETING
 func convertAPIRevisionStateToPB(state api.RevisionState) pb.RevisionState {
 	switch state {
 	case types.RevisionStateCreated:
@@ -196,6 +204,8 @@ func convertAPIRevisionStateToPB(state api.RevisionState) pb.RevisionState {
 		return pb.RevisionState_REVISION_ALLOCATED
 	case types.RevisionStateImporting:
 		return pb.RevisionState_REVISION_IMPORTING
+	case types.RevisionStateImportCommitting:
+		return pb.RevisionState_REVISION_IMPORT_COMMITTING
 	case types.RevisionStateImported:
 		return pb.RevisionState_REVISION_IMPORTED
 	case types.RevisionStateAvailable:

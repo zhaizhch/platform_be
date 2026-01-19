@@ -634,6 +634,8 @@ func (b *modelRevisionBusiness) CreateModelRevision(
 	// ========================================================================
 	// Action: 扣除配额 (Network Call)
 	// ========================================================================
+	// 使用默认值 force=false，如果配额不足则拒绝创建（此时文件还未上传）
+	// 不传 force 参数，使用默认值 false（向后兼容）
 	err = b.DeductQuotaForRevision(ctx, revisionEntity.ID, totalSize, modelEntity)
 	if err != nil {
 		logger.Errorf("Quota deduction failed: %v", err)
@@ -2895,7 +2897,7 @@ func (b *modelRevisionBusiness) CompleteUpload(
 	}
 
 	// ========================================================================
-	// 步骤1：在事务内更新 revision 和 source 信息，并更新状态为 SIZE_CALCULATED
+	// 步骤1：在事务内更新 revision 和 source 信息，并更新状态为 IMPORT_COMMITTING
 	// ========================================================================
 	var modelEntity *domain.ModelEntity
 	err = b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -2971,24 +2973,24 @@ func (b *modelRevisionBusiness) CompleteUpload(
 			)
 		}
 
-		// 1.5 更新状态为 SIZE_CALCULATED
+		// 1.5 更新状态为 IMPORT_COMMITTING
 		if updateStateErr := b.UpdateRevisionStateInTx(
 			ctx,
 			tx,
 			revisionUUID,
-			types.RevisionStateSizeCalculated,
+			types.RevisionStateImportCommitting,
 			modelUUID,
 			false,
 		); updateStateErr != nil {
 			return updateStateErr
 		}
 
-		logger.Infof("Updated revision to SIZE_CALCULATED: revisionID=%s, totalSize=%d bytes",
+		logger.Infof("Updated revision to IMPORT_COMMITTING: revisionID=%s, totalSize=%d bytes",
 			revisionUUID.String(), workerResponse.TotalSize)
 		return nil
 	})
 	if err != nil {
-		logger.Errorf("Failed to update revision to SIZE_CALCULATED: %v", err)
+		logger.Errorf("Failed to update revision to IMPORT_COMMITTING: %v", err)
 		return nil, err
 	}
 
@@ -3002,10 +3004,12 @@ func (b *modelRevisionBusiness) CompleteUpload(
 		)
 	}
 
-	quotaDeductionErr := b.DeductQuotaForRevision(ctx, revisionUUID, workerResponse.TotalSize, modelEntity)
+	// 使用 force=true 强制扣除配额（修正行为，允许超额使用）
+	// 文件已经占用存储空间，必须扣减配额，避免数据不一致
+	quotaDeductionErr := b.DeductQuotaForRevision(ctx, revisionUUID, workerResponse.TotalSize, modelEntity, true)
 	if quotaDeductionErr != nil {
 		logger.Errorf("Quota deduction failed for revision %s: %v", revisionUUID.String(), quotaDeductionErr)
-		// 配额扣减失败，版本保持在 SIZE_CALCULATED 状态，由 Failover 处理
+		// 配额扣减失败，版本保持在 IMPORT_COMMITTING 状态，由 Failover 处理
 		// 保持原始错误码，让 Failover 能够正确区分错误类型（配额不足 vs 服务异常）
 		// 返回错误，但不回滚文件上传（文件已占用存储空间）
 		return nil, quotaDeductionErr
@@ -3018,14 +3022,14 @@ func (b *modelRevisionBusiness) CompleteUpload(
 	// 步骤3：在事务内更新状态为 IMPORTED
 	// ========================================================================
 	err = b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// 3.1 使用原子更新：只有当状态是 SIZE_CALCULATED 时才更新为 IMPORTED
+		// 3.1 使用原子更新：只有当状态是 IMPORT_COMMITTING 时才更新为 IMPORTED
 		// 这样可以避免先读取再更新的竞态条件，提高并发安全性
 		excludeStates := []types.RevisionState{
 			types.RevisionStateCreated,
 			types.RevisionStateAllocating,
 			types.RevisionStateAllocated,
 			types.RevisionStateImporting,
-			// 不排除 SIZE_CALCULATED，允许从 SIZE_CALCULATED 更新为 IMPORTED
+			// 不排除 IMPORT_COMMITTING，允许从 IMPORT_COMMITTING 更新为 IMPORTED
 			types.RevisionStateImported,  // 如果已经是 IMPORTED，跳过更新（幂等）
 			types.RevisionStateAvailable, // 如果已经是 AVAILABLE，跳过更新（幂等）
 			types.RevisionStateUnavailable,
@@ -3047,7 +3051,7 @@ func (b *modelRevisionBusiness) CompleteUpload(
 		}
 
 		if !updated {
-			// 状态不在 SIZE_CALCULATED，可能是其他进程已处理
+			// 状态不在 IMPORT_COMMITTING，可能是其他进程已处理
 			// 读取当前状态以确定是正常情况还是异常
 			currentRevision, getRevisionErr := b.revisionRepo.GetModelRevisionByID(ctx, tx, &revisionUUID)
 			if getRevisionErr != nil {
@@ -3598,8 +3602,7 @@ func (b *modelRevisionBusiness) UpdateModelStateBasedOnRevisions(
 	// 统计各种状态的版本数量
 	hasAvailable := false
 	hasImported := false
-	hasSizeCalculated := false
-	hasImporting := false
+	hasImporting := false // 包括 IMPORTING 和 IMPORT_COMMITTING（IMPORT_COMMITTING 是 IMPORTING 的中间状态）
 	hasUnavailable := false
 	hasAllocated := false
 	hasAllocating := false
@@ -3619,8 +3622,9 @@ func (b *modelRevisionBusiness) UpdateModelStateBasedOnRevisions(
 			hasAllocated = true
 		case string(types.RevisionStateImporting):
 			hasImporting = true
-		case string(types.RevisionStateSizeCalculated):
-			hasSizeCalculated = true
+		case string(types.RevisionStateImportCommitting):
+			// IMPORT_COMMITTING 是 IMPORTING 的中间状态，映射到模型的 IMPORTING 状态
+			hasImporting = true
 		case string(types.RevisionStateImported):
 			hasImported = true
 		case string(types.RevisionStateAvailable):
@@ -3650,24 +3654,22 @@ func (b *modelRevisionBusiness) UpdateModelStateBasedOnRevisions(
 
 	// 按优先级确定模型状态（从高到低）：
 	// 1. AVAILABLE - 最高优先级，表示有可用版本
-	// 2. IMPORTED - 第二优先级，表示上传完成但尚未可用
-	// 3. SIZE_CALCULATED - 第三优先级，表示大小已计算，等待配额扣减
-	// 4. IMPORTING - 第四优先级，因为 IMPORTING 状态都是在 ALLOCATED 之后的
-	// 5. ALLOCATED - 第五优先级，表示已分配配额但尚未开始导入
-	// 6. ALLOCATING - 第六优先级，表示正在尝试分配配额
-	// 7. CREATED - 第七优先级，比 UNAVAILABLE 高，表示刚创建但尚未分配配额
-	// 8. UNAVAILABLE - 第八优先级，表示不可用状态
-	// 9. DELETING - 最低优先级，只有当所有版本都是 DELETING 时才使用
+	// 2. IMPORTED - 第二优先级，表示上传完成且配额已扣减，但尚未可用
+	// 3. IMPORTING - 第三优先级，表示正在导入中（包括 IMPORT_COMMITTING 中间状态）
+	//    - IMPORT_COMMITTING 是 IMPORTING 的中间状态，映射到模型的 IMPORTING 状态
+	// 4. ALLOCATED - 第四优先级，表示已分配配额但尚未开始导入
+	// 5. ALLOCATING - 第五优先级，表示正在尝试分配配额
+	// 6. CREATED - 第六优先级，比 UNAVAILABLE 高，表示刚创建但尚未分配配额
+	// 7. UNAVAILABLE - 第七优先级，表示不可用状态
+	// 8. DELETING - 最低优先级，只有当所有版本都是 DELETING 时才使用
 	if hasAvailable {
 		newModelState = types.ModelStateAvailable
 	} else if hasImported {
-		// IMPORTED 优先级高于 SIZE_CALCULATED，表示上传已完成且配额已扣减
+		// IMPORTED 优先级高于 IMPORTING，表示上传完成且配额已扣减
 		newModelState = types.ModelStateImported
-	} else if hasSizeCalculated {
-		// SIZE_CALCULATED 优先级高于 IMPORTING，表示大小已计算但配额尚未扣减
-		newModelState = types.ModelStateSizeCalculated
 	} else if hasImporting {
 		// IMPORTING 优先级高于 ALLOCATED，因为 IMPORTING 状态都是在 ALLOCATED 之后的
+		// IMPORT_COMMITTING 是 IMPORTING 的中间状态，也映射到 IMPORTING
 		newModelState = types.ModelStateImporting
 	} else if hasAllocated {
 		newModelState = types.ModelStateAllocated
@@ -3686,8 +3688,8 @@ func (b *modelRevisionBusiness) UpdateModelStateBasedOnRevisions(
 	} else {
 		// 如果所有条件都不满足，说明数据异常，应该报错而不是设置为 UNAVAILABLE（会占用配额）
 		return fmt.Errorf(
-			"cannot determine model state for model %s: no valid revision states found (revision states: %v, hasAvailable=%v, hasImported=%v, hasSizeCalculated=%v, hasImporting=%v, hasAllocated=%v, hasAllocating=%v, hasCreated=%v, hasUnavailable=%v, hasDeleting=%v, deletingCount=%d, totalCount=%d)",
-			modelID, revisionStates, hasAvailable, hasImported, hasSizeCalculated, hasImporting, hasAllocated, hasAllocating, hasCreated, hasUnavailable, hasDeleting, deletingCount, totalCount,
+			"cannot determine model state for model %s: no valid revision states found (revision states: %v, hasAvailable=%v, hasImported=%v, hasImporting=%v, hasAllocated=%v, hasAllocating=%v, hasCreated=%v, hasUnavailable=%v, hasDeleting=%v, deletingCount=%d, totalCount=%d)",
+			modelID, revisionStates, hasAvailable, hasImported, hasImporting, hasAllocated, hasAllocating, hasCreated, hasUnavailable, hasDeleting, deletingCount, totalCount,
 		)
 	}
 
@@ -4332,6 +4334,9 @@ func (b *modelRevisionBusiness) UpdateRevisionStateInTx(
 //   - revisionID: 版本ID
 //   - size: 要扣除的存储大小
 //   - modelEntity: 模型实体（必须提供）
+//   - force: 是否强制扣除（可选参数，默认为 false）
+//   - true: 强制扣除，允许超额使用，用于修正行为（如 CompleteUpload）
+//   - false: 如果配额不足则拒绝扣减（默认行为，向后兼容）
 //
 // 返回:
 //   - error: 扣除失败时的错误信息
@@ -4340,7 +4345,13 @@ func (b *modelRevisionBusiness) DeductQuotaForRevision(
 	revisionID types.UUID,
 	size int64,
 	modelEntity *domain.ModelEntity,
+	force ...bool,
 ) error {
+	// 默认 force=false，保持向后兼容
+	forceValue := false
+	if len(force) > 0 {
+		forceValue = force[0]
+	}
 	// 验证模型实体必须提供
 	if modelEntity == nil {
 		return errors.NewRPCErrorf(
@@ -4365,8 +4376,8 @@ func (b *modelRevisionBusiness) DeductQuotaForRevision(
 	trace.GetLogger(ctx).
 		Infof("Quota owner info: ownerType=%v, ownerID=%s, projectID=%s", ownerType, ownerID, projectID)
 	trace.GetLogger(ctx).
-		Infof("Attempting to deduct storage quota: assetType=model, assetID=%s, size=%d bytes (%.2f MB)",
-			revisionID.String(), size, float64(size)/(1024*1024))
+		Infof("Attempting to deduct storage quota: assetType=model, assetID=%s, size=%d bytes (%.2f MB), force=%v",
+			revisionID.String(), size, float64(size)/(1024*1024), forceValue)
 
 	success, err := b.quotaClient.DeductStorageQuota(
 		ctx,
@@ -4376,7 +4387,7 @@ func (b *modelRevisionBusiness) DeductQuotaForRevision(
 		"model",
 		revisionID,
 		size,
-		false, // 不强制扣除
+		forceValue, // 使用 force 参数（映射到 Enforce），默认为 false
 	)
 	if err != nil {
 		// 检查是否是连接错误

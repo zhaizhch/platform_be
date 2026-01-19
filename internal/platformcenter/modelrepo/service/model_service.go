@@ -329,6 +329,7 @@ func NewModelRepoService(
 			revisionID types.UUID,
 			size int64,
 			modelEntity *domain.ModelEntity,
+			force ...bool, // 可选参数，默认为 false
 		) error
 		UpdateRevisionStateInTx(
 			ctx context.Context,
@@ -459,8 +460,8 @@ func (s *ModelRepoService) runFailoverOnce(ctx context.Context) {
 		zap.S().Errorf("Failed to recover stuck allocated revisions: %v", err)
 	}
 
-	// 5. 处理长时间 SIZE_CALCULATED 状态
-	if err := s.failoverBusiness.RecoverSizeCalculatedRevisions(ctx); err != nil {
+	// 5. 处理长时间 IMPORT_COMMITTING 状态
+	if err := s.failoverBusiness.RecoverImportCommittingRevisions(ctx); err != nil {
 		zap.S().Errorf("Failed to recover size calculated revisions: %v", err)
 	}
 

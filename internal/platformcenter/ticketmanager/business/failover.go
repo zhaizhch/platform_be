@@ -349,8 +349,8 @@ func (fm *FailoverManager) processModelRevisionTicket(
 			return nil
 		}
 
-		// Condition 3: SIZE_CALCULATED -> PROCESSING
-		if state == pbmodel.RevisionState_REVISION_SIZE_CALCULATED {
+		// Condition 3: IMPORT_COMMITTING -> PROCESSING
+		if state == pbmodel.RevisionState_REVISION_IMPORT_COMMITTING {
 			if !TicketStatus(ticket.Status).IsFinal() && ticket.Status != TicketStatusProcessing.String() {
 				// Update to PROCESSING
 				fields := map[string]interface{}{
@@ -360,7 +360,7 @@ func (fm *FailoverManager) processModelRevisionTicket(
 					return err
 				}
 				logger.Infof(
-					"Failover: Updated ticket %s to PROCESSING for model %s revision %s (state: SIZE_CALCULATED)",
+					"Failover: Updated ticket %s to PROCESSING for model %s revision %s (state: IMPORT_COMMITTING)",
 					ticket.ID,
 					modelID,
 					revisionID,

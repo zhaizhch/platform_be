@@ -623,8 +623,9 @@ func TestCompleteUpload_InvalidState(t *testing.T) {
 	assert.Contains(t, rpcErr.Message, "revision state must be IMPORTING to complete upload")
 }
 
-// TestCompleteUpload_QuotaNotEnough 测试配额不足的情况
-func TestCompleteUpload_QuotaNotEnough(t *testing.T) {
+// TestCompleteUpload_QuotaServiceError 测试配额服务异常的情况
+// 注意：使用 force=true 后，配额不足的情况不会发生（会强制扣减），改为测试服务异常场景
+func TestCompleteUpload_QuotaServiceError(t *testing.T) {
 	ctx := createContextWithHeader(context.Background())
 
 	modelID := types.NewUUID()
@@ -649,10 +650,12 @@ func TestCompleteUpload_QuotaNotEnough(t *testing.T) {
 		err:          nil,
 	}
 
-	// 创建 mock quota client（配额不足）
+	// 创建 mock quota client（返回连接错误）
+	// 使用 force=true 后，配额不足的情况不会发生，改为测试服务异常
+	expectedError := commonerrors.NewRPCErrorf(codes.ConnectError, "quota service unavailable")
 	mockQuotaClient := &mockQuotaManagerClient{
 		deductSuccess: false,
-		deductError:   nil,
+		deductError:   expectedError,
 	}
 
 	biz, db := newTestRevisionBusinessWithWorker(t, mockWorkerClient, mockQuotaClient)
@@ -688,17 +691,18 @@ func TestCompleteUpload_QuotaNotEnough(t *testing.T) {
 	}
 	resp, err := biz.CompleteUpload(ctx, req)
 
-	// 验证错误
+	// 验证错误（服务异常，不是配额不足）
 	require.Error(t, err)
 	assert.Nil(t, resp)
 	rpcErr := &commonerrors.RPCError{}
 	require.True(t, errors.As(err, &rpcErr))
-	assert.Equal(t, codes.QuotaNotEnough, rpcErr.ErrorCode)
+	// 使用 force=true 后，配额不足不会发生，改为验证服务异常
+	assert.Equal(t, codes.ConnectError, rpcErr.ErrorCode)
 
-	// 验证 revision 状态保持在 SIZE_CALCULATED（配额扣减失败，但大小已计算）
+	// 验证 revision 状态保持在 IMPORT_COMMITTING（服务异常，等待重试）
 	var updatedRevision domain.ModelRevisionEntity
 	require.NoError(t, db.Where("id = ?", revisionID).First(&updatedRevision).Error)
-	assert.Equal(t, string(types.RevisionStateSizeCalculated), updatedRevision.State)
+	assert.Equal(t, string(types.RevisionStateImportCommitting), updatedRevision.State)
 	assert.Equal(t, int64(1024*1024), updatedRevision.TotalSize)
 }
 
@@ -770,10 +774,10 @@ func TestCompleteUpload_QuotaClientNotInitialized(t *testing.T) {
 	assert.Equal(t, codes.ConnectError, rpcErr.ErrorCode)
 	assert.Contains(t, rpcErr.Message, "quota client is not initialized")
 
-	// 验证 revision 状态已更新为 SIZE_CALCULATED（大小已计算，但配额未扣减）
+	// 验证 revision 状态已更新为 IMPORT_COMMITTING（大小已计算，但配额未扣减）
 	var updatedRevision domain.ModelRevisionEntity
 	require.NoError(t, db.Where("id = ?", revisionID).First(&updatedRevision).Error)
-	assert.Equal(t, string(types.RevisionStateSizeCalculated), updatedRevision.State)
+	assert.Equal(t, string(types.RevisionStateImportCommitting), updatedRevision.State)
 }
 
 // TestCompleteUpload_QuotaDeductError 测试配额扣减错误的情况
@@ -849,10 +853,10 @@ func TestCompleteUpload_QuotaDeductError(t *testing.T) {
 	require.True(t, errors.As(err, &rpcErr))
 	assert.Equal(t, codes.ConnectError, rpcErr.ErrorCode)
 
-	// 验证 revision 状态保持在 SIZE_CALCULATED
+	// 验证 revision 状态保持在 IMPORT_COMMITTING
 	var updatedRevision domain.ModelRevisionEntity
 	require.NoError(t, db.Where("id = ?", revisionID).First(&updatedRevision).Error)
-	assert.Equal(t, string(types.RevisionStateSizeCalculated), updatedRevision.State)
+	assert.Equal(t, string(types.RevisionStateImportCommitting), updatedRevision.State)
 }
 
 // TestCompleteUpload_StateUpdateAfterQuota 测试配额扣减后状态更新失败的情况

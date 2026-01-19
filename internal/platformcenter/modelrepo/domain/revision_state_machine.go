@@ -25,8 +25,9 @@ func NewRevisionStateMachine() *RevisionStateMachine {
 
 // initTransitions 初始化状态转换规则
 // 状态转换顺序：
-//   - 正常流程：CREATED -> ALLOCATING -> ALLOCATED -> IMPORTING -> IMPORTED -> AVAILABLE / UNAVAILABLE -> DELETING
-//   - 分享流程：CREATED -> ALLOCATING -> ALLOCATED -> AVAILABLE（worker 创建软链接后直接可用）
+//   - 工单方式（MANUAL_UPLOAD）：CREATED -> ALLOCATING -> ALLOCATED -> IMPORTING -> IMPORT_COMMITTING -> IMPORTED -> AVAILABLE / UNAVAILABLE -> DELETING
+//   - 非工单方式（DOWNLOAD、SAVE_AS）：CREATED -> ALLOCATING -> ALLOCATED -> IMPORTING -> AVAILABLE / UNAVAILABLE -> DELETING
+//   - 分享流程（SHARE）：CREATED -> ALLOCATING -> ALLOCATED -> AVAILABLE（worker 创建软链接后直接可用）
 func (fsm *RevisionStateMachine) initTransitions() {
 	// CREATED 可以转换到 ALLOCATING 或 DELETING
 	fsm.transitions[types.RevisionStateCreated] = []types.RevisionState{
@@ -52,17 +53,19 @@ func (fsm *RevisionStateMachine) initTransitions() {
 		types.RevisionStateDeleting,
 	}
 
-	// IMPORTING 可以转换到 SIZE_CALCULATED、IMPORTED、AVAILABLE、UNAVAILABLE 或 DELETING
+	// IMPORTING 可以转换到 IMPORT_COMMITTING、AVAILABLE、UNAVAILABLE 或 DELETING
+	// 注意：IMPORTING -> IMPORTED 的转换已移除，因为：
+	//   - 非工单方式（DOWNLOAD、SAVE_AS、SHARE）：IMPORTING -> AVAILABLE（worker 完成后直接可用）
+	//   - 工单方式（MANUAL_UPLOAD）：IMPORTING -> IMPORT_COMMITTING -> IMPORTED -> AVAILABLE（需要 CompleteUpload 和 AcceptRevision）
 	fsm.transitions[types.RevisionStateImporting] = []types.RevisionState{
-		types.RevisionStateSizeCalculated, // 计算大小完成
-		types.RevisionStateImported,       // 直接导入完成（兼容旧流程）
-		types.RevisionStateAvailable,      // 导入成功
-		types.RevisionStateUnavailable,    // 导入失败
+		types.RevisionStateImportCommitting, // 计算大小完成，进入提交阶段（仅 MANUAL_UPLOAD）
+		types.RevisionStateAvailable,        // 导入成功（DOWNLOAD、SAVE_AS 直接到 AVAILABLE）
+		types.RevisionStateUnavailable,      // 导入失败
 		types.RevisionStateDeleting,
 	}
 
-	// SIZE_CALCULATED 可以转换到 IMPORTED、IMPORTING 或 DELETING
-	fsm.transitions[types.RevisionStateSizeCalculated] = []types.RevisionState{
+	// IMPORT_COMMITTING 可以转换到 IMPORTED、IMPORTING 或 DELETING
+	fsm.transitions[types.RevisionStateImportCommitting] = []types.RevisionState{
 		types.RevisionStateImported,  // 配额扣减成功
 		types.RevisionStateImporting, // 配额扣减失败，回退（可选）
 		types.RevisionStateDeleting,
@@ -226,7 +229,7 @@ func CanTransitionRevisionState(from, to types.RevisionState) (bool, error) {
 }
 
 // IsQuotaOccupyingState 判断状态是否占用配额
-// 占用配额的状态包括：ALLOCATED、IMPORTING、SIZE_CALCULATED、IMPORTED、AVAILABLE、UNAVAILABLE、DELETING
+// 占用配额的状态包括：ALLOCATED、IMPORTING、IMPORT_COMMITTING、IMPORTED、AVAILABLE、UNAVAILABLE、DELETING
 // 不占用配额的状态：CREATED（刚创建但尚未分配存储配额）、ALLOCATING（正在尝试分配配额，但尚未成功）
 // 参数:
 //   - state: 要检查的状态
@@ -237,7 +240,7 @@ func IsQuotaOccupyingState(state types.RevisionState) bool {
 	switch state {
 	case types.RevisionStateAllocated,
 		types.RevisionStateImporting,
-		types.RevisionStateSizeCalculated,
+		types.RevisionStateImportCommitting,
 		types.RevisionStateImported,
 		types.RevisionStateAvailable,
 		types.RevisionStateUnavailable,
@@ -263,7 +266,7 @@ func GetQuotaOccupyingStates() []types.RevisionState {
 	return []types.RevisionState{
 		types.RevisionStateAllocated,
 		types.RevisionStateImporting,
-		types.RevisionStateSizeCalculated,
+		types.RevisionStateImportCommitting,
 		types.RevisionStateImported,
 		types.RevisionStateAvailable,
 		types.RevisionStateUnavailable,

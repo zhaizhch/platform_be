@@ -50,10 +50,17 @@ func TestRevisionStateMachine_CanTransition(t *testing.T) {
 			shouldErr:  false,
 		},
 		{
-			name:       "IMPORTING -> IMPORTED",
+			name:       "IMPORTING -> IMPORT_COMMITTING",
+			from:       types.RevisionStateImporting,
+			to:         types.RevisionStateImportCommitting,
+			canTransit: true,
+			shouldErr:  false,
+		},
+		{
+			name:       "IMPORTING -> IMPORTED (Invalid, removed)",
 			from:       types.RevisionStateImporting,
 			to:         types.RevisionStateImported,
-			canTransit: true,
+			canTransit: false,
 			shouldErr:  false,
 		},
 		{

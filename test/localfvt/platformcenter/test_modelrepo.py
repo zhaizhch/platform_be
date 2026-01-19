@@ -515,11 +515,14 @@ class TestModelRepo:
                     print(f"Revision state: {revision_state}")
                     print(f"Revision import_method: {getattr(revision, 'import_method', 'N/A')}")
                     
-                    # 验证状态：应该是 IMPORTING（下载中）或 AVAILABLE（下载完成）
-                    # 注意：REST API 通过 protobuf 枚举返回，状态值带有 REVISION_ 前缀
+                    # 验证状态：对于 DOWNLOAD 方式，可能是 IMPORTING（下载中）或 AVAILABLE（可用）
+                    # 注意：非工单方式（DOWNLOAD、SAVE_AS、SHARE）直接从 IMPORTING -> AVAILABLE，不经过 IMPORTED
+                    # 只有工单方式（MANUAL_UPLOAD）才会经过 IMPORT_COMMITTING -> IMPORTED -> AVAILABLE
+                    # REST API 通过 protobuf 枚举返回，状态值带有 REVISION_ 前缀
                     # 但根据代码，内部状态值没有前缀，所以同时支持两种格式
-                    assert revision_state in ["IMPORTING", "AVAILABLE", "REVISION_IMPORTING", "REVISION_AVAILABLE"], (
-                        f"Expected IMPORTING or AVAILABLE state (with or without REVISION_ prefix), but got {revision_state}"
+                    assert revision_state in ["IMPORTING", "AVAILABLE", 
+                                              "REVISION_IMPORTING", "REVISION_AVAILABLE"], (
+                        f"Expected IMPORTING or AVAILABLE state (with or without REVISION_ prefix) for DOWNLOAD method, but got {revision_state}"
                     )
                     # 统一处理：去掉前缀进行比较
                     normalized_state = revision_state.replace("REVISION_", "") if revision_state else None
@@ -3516,8 +3519,8 @@ class TestModelRepo:
                             revision_info.revision_id
                         ), f"Invalid file_mount_path format for revision {revision_info.revision_id}: {revision_info.file_mount_path}"
                         
-                        # 验证状态值
-                        assert revision_info.state in ['IMPORTING', 'AVAILABLE', 'UNAVAILABLE', 'DELETING'], \
+                        # 验证状态值（包括 IMPORT_COMMITTING 中间状态）
+                        assert revision_info.state in ['IMPORTING', 'IMPORT_COMMITTING', 'IMPORTED', 'AVAILABLE', 'UNAVAILABLE', 'DELETING'], \
                             f"Invalid state: {revision_info.state}"
                         
                         # 验证模型信息字段（include_model=True 时应该存在）
@@ -3722,8 +3725,8 @@ WHERE id = '{shared_revision_id}';
                         revision_info.revision_id
                     ), f"Invalid file_mount_path format for revision {revision_info.revision_id}: {revision_info.file_mount_path}"
                     
-                    # 验证状态值
-                    assert revision_info.state in ['IMPORTING', 'AVAILABLE', 'UNAVAILABLE', 'DELETING'], \
+                    # 验证状态值（包括 IMPORT_COMMITTING 中间状态）
+                    assert revision_info.state in ['IMPORTING', 'IMPORT_COMMITTING', 'IMPORTED', 'AVAILABLE', 'UNAVAILABLE', 'DELETING'], \
                         f"Invalid state: {revision_info.state}"
                     
                     # 验证模型信息字段（include_model=False 时应该为空或不存在）
@@ -3897,8 +3900,8 @@ WHERE id = '{shared_revision_id}';
                         revision_info.revision_id
                     ), f"Invalid file_mount_path format for revision {revision_info.revision_id}: {revision_info.file_mount_path}"
                     
-                    # 验证状态值
-                    assert revision_info.state in ['IMPORTING', 'AVAILABLE', 'UNAVAILABLE', 'DELETING'], \
+                    # 验证状态值（包括 IMPORT_COMMITTING 中间状态）
+                    assert revision_info.state in ['IMPORTING', 'IMPORT_COMMITTING', 'IMPORTED', 'AVAILABLE', 'UNAVAILABLE', 'DELETING'], \
                         f"Invalid state: {revision_info.state}"
                     
                     # 验证 source_name 取值（重点验证）
@@ -9277,7 +9280,7 @@ WHERE id = '{shared_revision_id}';
             print(f"  Total Size: {complete_upload_response.total_size} bytes")
             print(f"  Storage Path: {complete_upload_response.storage_path}")
 
-            # 验证状态转换：IMPORTING -> SIZE_CALCULATED -> IMPORTED
+            # 验证状态转换：IMPORTING -> IMPORT_COMMITTING -> IMPORTED
             print("\n=== Verifying State Transition After CompleteUpload ===")
             time.sleep(1)  # 等待状态更新
             
@@ -9302,12 +9305,12 @@ WHERE id = '{shared_revision_id}';
                 revision_state = getattr(revision, 'state', None)
                 normalized_state = revision_state.replace("REVISION_", "") if revision_state else None
                 
-                # 验证状态应该是 IMPORTED（经过 SIZE_CALCULATED）
+                # 验证状态应该是 IMPORTED（经过 IMPORT_COMMITTING）
                 assert normalized_state == "IMPORTED", (
                     f"Expected IMPORTED state after CompleteUpload, got {revision_state} (normalized: {normalized_state})"
                 )
-                print(f"✓ Revision state is IMPORTED (after SIZE_CALCULATED transition)")
-                print(f"  State transition: IMPORTING -> SIZE_CALCULATED -> IMPORTED")
+                print(f"✓ Revision state is IMPORTED (after IMPORT_COMMITTING transition)")
+                print(f"  State transition: IMPORTING -> IMPORT_COMMITTING -> IMPORTED")
                 print(f"  Quota was deducted during CompleteUpload (based on actual size)")
             else:
                 print(f"⚠️  Failed to get revision state: {status_rev}. Skipping state verification.")

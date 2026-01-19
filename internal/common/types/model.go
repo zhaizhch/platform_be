@@ -62,8 +62,6 @@ const (
 	ModelStateAllocating ModelState = "ALLOCATING"
 	// ModelStateImporting 模型正在导入中
 	ModelStateImporting ModelState = "IMPORTING"
-	// ModelStateSizeCalculated 模型大小已计算状态（介于 IMPORTING 和 IMPORTED 之间）
-	ModelStateSizeCalculated ModelState = "SIZE_CALCULATED"
 	// ModelStateImported 模型已导入状态（上传完成，介于导入中和可用之间）
 	ModelStateImported ModelState = "IMPORTED"
 	// ModelStateAvailable 模型可用状态
@@ -116,8 +114,9 @@ const (
 	RevisionStateAllocating RevisionState = "ALLOCATING"
 	// RevisionStateImporting 导入中状态
 	RevisionStateImporting RevisionState = "IMPORTING"
-	// RevisionStateSizeCalculated 大小已计算状态（介于 IMPORTING 和 IMPORTED 之间）
-	RevisionStateSizeCalculated RevisionState = "SIZE_CALCULATED"
+	// RevisionStateImportCommitting 导入提交中状态（介于 IMPORTING 和 IMPORTED 之间）
+	// 表示文件已上传完成，大小已计算，配额扣减中
+	RevisionStateImportCommitting RevisionState = "IMPORT_COMMITTING"
 	// RevisionStateImported 已导入状态（上传完成，介于导入中和可用之间）
 	RevisionStateImported RevisionState = "IMPORTED"
 	// RevisionStateAvailable 可用状态
