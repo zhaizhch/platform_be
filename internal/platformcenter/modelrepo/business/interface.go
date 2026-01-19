@@ -107,7 +107,7 @@ type ModelRevisionBusiness interface {
 	// 将 revision 的状态改为 IMPORTING，用于重新触发手动上传流程
 	RemanualUpload(ctx context.Context, req *api.RemanualUploadRequest) (*api.RemanualUploadResponse, error)
 
-	// AcceptRevision 验收 imported -> available，并扣减配额
+	// AcceptRevision 验收 imported -> available（配额已在 CompleteUpload 时扣减）
 	AcceptRevision(ctx context.Context, revisionID types.UUID) (*api.AcceptRevisionResponse, error)
 
 	// CompleteUpload 完成手动上传

@@ -277,6 +277,8 @@ func (fm *FailoverManager) processModelFailover(ctx context.Context) {
 }
 
 // processModelRevisionTicket processes a single ticket failover for model revision
+//
+//nolint:gocyclo,funlen // 函数包含复杂的工单处理逻辑（状态检查、工单更新），需要按顺序执行多个步骤，拆分会影响可读性和错误处理
 func (fm *FailoverManager) processModelRevisionTicket(
 	ctx context.Context,
 	modelID, revisionID string,
@@ -347,7 +349,27 @@ func (fm *FailoverManager) processModelRevisionTicket(
 			return nil
 		}
 
-		// Condition 3: IMPORTING -> PROCESSING
+		// Condition 3: IMPORT_COMMITTING -> PROCESSING
+		if state == pbmodel.RevisionState_REVISION_IMPORT_COMMITTING {
+			if !TicketStatus(ticket.Status).IsFinal() && ticket.Status != TicketStatusProcessing.String() {
+				// Update to PROCESSING
+				fields := map[string]interface{}{
+					"status": TicketStatusProcessing.String(),
+				}
+				if err := fm.ticketRepo.UpdateTicketFields(ctx, tx, ticket.ID, fields); err != nil {
+					return err
+				}
+				logger.Infof(
+					"Failover: Updated ticket %s to PROCESSING for model %s revision %s (state: IMPORT_COMMITTING)",
+					ticket.ID,
+					modelID,
+					revisionID,
+				)
+			}
+			return nil
+		}
+
+		// Condition 4: IMPORTING -> PROCESSING
 		if state == pbmodel.RevisionState_REVISION_IMPORTING {
 			if !TicketStatus(ticket.Status).IsFinal() && ticket.Status != TicketStatusProcessing.String() {
 				// Update to PROCESSING

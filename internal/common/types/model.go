@@ -114,6 +114,9 @@ const (
 	RevisionStateAllocating RevisionState = "ALLOCATING"
 	// RevisionStateImporting 导入中状态
 	RevisionStateImporting RevisionState = "IMPORTING"
+	// RevisionStateImportCommitting 导入提交中状态（介于 IMPORTING 和 IMPORTED 之间）
+	// 表示文件已上传完成，大小已计算，配额扣减中
+	RevisionStateImportCommitting RevisionState = "IMPORT_COMMITTING"
 	// RevisionStateImported 已导入状态（上传完成，介于导入中和可用之间）
 	RevisionStateImported RevisionState = "IMPORTED"
 	// RevisionStateAvailable 可用状态

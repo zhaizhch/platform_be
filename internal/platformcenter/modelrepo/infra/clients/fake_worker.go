@@ -164,11 +164,13 @@ func (f *fakeWorkerClient) CompleteUpload(
 		modelID.String(), revisionID.String(), readmeFilename)
 
 	// 返回模拟的响应数据
+	// 注意：source_id 使用固定的测试 UUID，与测试数据中的 source 记录保持一致
+	// 这个 UUID 用于测试 CompleteUpload 功能，对应 revision d1111111-2222-4333-8444-555566667777
 	mockResponse := map[string]interface{}{
 		"message":      "Manual upload completed successfully",
 		"model_id":     modelID.String(),
 		"revision_id":  revisionID.String(),
-		"source_id":    "00000000-0000-0000-0000-000000000000",
+		"source_id":    "e1111111-2222-4333-8444-555566667777",
 		"file_count":   2,
 		"total_size":   1024000, // 1MB
 		"storage_path": "hostpath:///opt/platform-assets/model_storage/fake/version",

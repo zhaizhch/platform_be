@@ -515,11 +515,14 @@ class TestModelRepo:
                     print(f"Revision state: {revision_state}")
                     print(f"Revision import_method: {getattr(revision, 'import_method', 'N/A')}")
                     
-                    # 验证状态：应该是 IMPORTING（下载中）或 AVAILABLE（下载完成）
-                    # 注意：REST API 通过 protobuf 枚举返回，状态值带有 REVISION_ 前缀
+                    # 验证状态：对于 DOWNLOAD 方式，可能是 IMPORTING（下载中）或 AVAILABLE（可用）
+                    # 注意：非工单方式（DOWNLOAD、SAVE_AS、SHARE）直接从 IMPORTING -> AVAILABLE，不经过 IMPORTED
+                    # 只有工单方式（MANUAL_UPLOAD）才会经过 IMPORT_COMMITTING -> IMPORTED -> AVAILABLE
+                    # REST API 通过 protobuf 枚举返回，状态值带有 REVISION_ 前缀
                     # 但根据代码，内部状态值没有前缀，所以同时支持两种格式
-                    assert revision_state in ["IMPORTING", "AVAILABLE", "REVISION_IMPORTING", "REVISION_AVAILABLE"], (
-                        f"Expected IMPORTING or AVAILABLE state (with or without REVISION_ prefix), but got {revision_state}"
+                    assert revision_state in ["IMPORTING", "AVAILABLE", 
+                                              "REVISION_IMPORTING", "REVISION_AVAILABLE"], (
+                        f"Expected IMPORTING or AVAILABLE state (with or without REVISION_ prefix) for DOWNLOAD method, but got {revision_state}"
                     )
                     # 统一处理：去掉前缀进行比较
                     normalized_state = revision_state.replace("REVISION_", "") if revision_state else None
@@ -3516,8 +3519,8 @@ class TestModelRepo:
                             revision_info.revision_id
                         ), f"Invalid file_mount_path format for revision {revision_info.revision_id}: {revision_info.file_mount_path}"
                         
-                        # 验证状态值
-                        assert revision_info.state in ['IMPORTING', 'AVAILABLE', 'UNAVAILABLE', 'DELETING'], \
+                        # 验证状态值（包括 IMPORT_COMMITTING 中间状态）
+                        assert revision_info.state in ['IMPORTING', 'IMPORT_COMMITTING', 'IMPORTED', 'AVAILABLE', 'UNAVAILABLE', 'DELETING'], \
                             f"Invalid state: {revision_info.state}"
                         
                         # 验证模型信息字段（include_model=True 时应该存在）
@@ -3722,8 +3725,8 @@ WHERE id = '{shared_revision_id}';
                         revision_info.revision_id
                     ), f"Invalid file_mount_path format for revision {revision_info.revision_id}: {revision_info.file_mount_path}"
                     
-                    # 验证状态值
-                    assert revision_info.state in ['IMPORTING', 'AVAILABLE', 'UNAVAILABLE', 'DELETING'], \
+                    # 验证状态值（包括 IMPORT_COMMITTING 中间状态）
+                    assert revision_info.state in ['IMPORTING', 'IMPORT_COMMITTING', 'IMPORTED', 'AVAILABLE', 'UNAVAILABLE', 'DELETING'], \
                         f"Invalid state: {revision_info.state}"
                     
                     # 验证模型信息字段（include_model=False 时应该为空或不存在）
@@ -3897,8 +3900,8 @@ WHERE id = '{shared_revision_id}';
                         revision_info.revision_id
                     ), f"Invalid file_mount_path format for revision {revision_info.revision_id}: {revision_info.file_mount_path}"
                     
-                    # 验证状态值
-                    assert revision_info.state in ['IMPORTING', 'AVAILABLE', 'UNAVAILABLE', 'DELETING'], \
+                    # 验证状态值（包括 IMPORT_COMMITTING 中间状态）
+                    assert revision_info.state in ['IMPORTING', 'IMPORT_COMMITTING', 'IMPORTED', 'AVAILABLE', 'UNAVAILABLE', 'DELETING'], \
                         f"Invalid state: {revision_info.state}"
                     
                     # 验证 source_name 取值（重点验证）
@@ -9047,11 +9050,11 @@ WHERE id = '{shared_revision_id}';
         - model_id: 26dc0915-25fe-4100-a8d9-73ad1edc36d9
 
         测试场景：
-        0. CompleteUpload 权限校验：
+        0. CompleteUpload 权限校验（在 UNAVAILABLE 状态下，会先检查状态，然后返回状态错误）：
            - 非 admin 用户调用，期望返回权限错误
-           - admin 用户在管理模式下调用，期望通过后续 CompleteUpload 流程
-        1. CompleteUpload: 完成手动上传，验证返回的文件统计信息
-        2. RemanualUpload: 重新手动上传，验证返回的工单ID
+           - admin 用户在管理模式下调用，期望返回状态错误（因为状态不是 IMPORTING）
+        1. RemanualUpload: 重新手动上传，将状态从 UNAVAILABLE 改为 IMPORTING，验证返回的工单ID
+        2. CompleteUpload: 完成手动上传（状态必须是 IMPORTING），验证返回的文件统计信息和状态转换
         3. RemanualUpload 在 IMPORTING 状态下: 验证在 IMPORTING 状态下可以再次调用 RemanualUpload（幂等操作）
         """
         try:
@@ -9133,59 +9136,29 @@ WHERE id = '{shared_revision_id}';
                     f"Expected permission related error for non-admin CompleteUpload, got: {e}"
                 )
 
-            # 0.2 admin 用户在管理模式下调用，后续场景继续使用
-            print("\n=== Scenario 0.2: Admin user in management mode should pass permission check ===")
-
-            # ========== 测试场景 1: CompleteUpload ==========
-            print("\n" + "="*60)
-            print("Test Scenario 1: CompleteUpload")
-            print("="*60)
-
-            # 构建 CompleteUpload 请求（使用 admin header）
-            complete_upload_request = modelrepo_pb2.CompleteUploadRequest(
+            # 0.2 admin 用户在管理模式下调用，但状态是 UNAVAILABLE，期望返回状态错误
+            print("\n=== Scenario 0.2: Admin user should get state error (UNAVAILABLE -> IMPORTING required) ===")
+            admin_request = modelrepo_pb2.CompleteUploadRequest(
                 header=admin_header,
                 model_id=test_model_id,
                 revision_id=test_revision_id,
-                readme_filename="README.md"  # 可选参数
+                readme_filename="README.md",
             )
+            try:
+                grpc_client.CompleteUpload(admin_request)
+                assert False, "CompleteUpload should fail when revision state is UNAVAILABLE (must be IMPORTING)"
+            except Exception as e:
+                err_str = str(e).lower()
+                print(f"Admin CompleteUpload error (expected): {e}")
+                # 应该返回状态错误，因为状态是 UNAVAILABLE，不是 IMPORTING
+                assert "state" in err_str or "impor" in err_str, (
+                    f"Expected state related error for CompleteUpload with UNAVAILABLE state, got: {e}"
+                )
+                print("✓ CompleteUpload correctly rejected UNAVAILABLE state (must be IMPORTING)")
 
-            print(f"\n=== Calling CompleteUpload ===")
-            print(f"Model ID: {test_model_id}")
-            print(f"Revision ID: {test_revision_id}")
-            print(f"Readme Filename: README.md")
-
-            # 调用 gRPC 接口
-            complete_upload_response = grpc_client.CompleteUpload(complete_upload_request)
-
-            print(f"CompleteUpload Response: {complete_upload_response}")
-
-            # 验证响应
-            assert complete_upload_response is not None, "CompleteUpload response should not be None"
-            assert hasattr(complete_upload_response, 'model_id'), "Response should have model_id field"
-            assert hasattr(complete_upload_response, 'revision_id'), "Response should have revision_id field"
-            assert hasattr(complete_upload_response, 'source_id'), "Response should have source_id field"
-            assert hasattr(complete_upload_response, 'file_count'), "Response should have file_count field"
-            assert hasattr(complete_upload_response, 'total_size'), "Response should have total_size field"
-            assert hasattr(complete_upload_response, 'storage_path'), "Response should have storage_path field"
-
-            # 验证关键字段不为空
-            assert complete_upload_response.model_id != "", "model_id should not be empty"
-            assert complete_upload_response.revision_id != "", "revision_id should not be empty"
-            assert complete_upload_response.source_id != "", "source_id should not be empty"
-
-            print(f"✓ CompleteUpload succeeded:")
-            print(f"  Model ID: {complete_upload_response.model_id}")
-            print(f"  Revision ID: {complete_upload_response.revision_id}")
-            print(f"  Source ID: {complete_upload_response.source_id}")
-            print(f"  File Count: {complete_upload_response.file_count}")
-            print(f"  Total Size: {complete_upload_response.total_size} bytes")
-            print(f"  Storage Path: {complete_upload_response.storage_path}")
-
-            print("\n✓ Test Scenario 1 (CompleteUpload) passed!")
-
-            # ========== 测试场景 2: RemanualUpload ==========
+            # ========== 测试场景 1: RemanualUpload (先调用，将状态改为 IMPORTING) ==========
             print("\n" + "="*60)
-            print("Test Scenario 2: RemanualUpload")
+            print("Test Scenario 1: RemanualUpload (to change state from UNAVAILABLE to IMPORTING)")
             print("="*60)
 
             # 构建 RemanualUpload 请求
@@ -9215,7 +9188,134 @@ WHERE id = '{shared_revision_id}';
             print(f"✓ RemanualUpload succeeded:")
             print(f"  Ticket ID: {remanual_upload_response.ticket_id}")
 
-            print("\n✓ Test Scenario 2 (RemanualUpload) passed!")
+            # 等待状态更新为 IMPORTING
+            print("\n=== Waiting for state to update to IMPORTING ===")
+            time.sleep(2)  # 等待状态更新
+
+            # 验证状态已更新为 IMPORTING
+            client = platform_server.client(endpoint="restful")
+            basic_auth_header = header.get_basic_auth_header("testuser-3", "testuser-3")
+            org_id = "a1b2c3d4-e5f6-4890-abcd-ef1234567890"
+            project_id = "b2c3d4e5-f6a7-4891-bcde-f23456789012"
+            full_header = {
+                **basic_auth_header,
+                "X-Organization-Id": org_id,
+                "X-Project-Id": project_id
+            }
+
+            status_rev, _, body_rev = client.get(
+                f"/api/v2/models/{test_model_id}/revisions/{test_revision_id}",
+                headers=full_header
+            )
+
+            if status_rev == 200 and hasattr(body_rev, 'revision'):
+                revision = body_rev.revision
+                revision_state = getattr(revision, 'state', None)
+                normalized_state = revision_state.replace("REVISION_", "") if revision_state else None
+
+                if normalized_state == "IMPORTING":
+                    print(f"✓ Revision state is IMPORTING (ready for CompleteUpload)")
+                else:
+                    print(f"⚠️  Revision state is {normalized_state}, not IMPORTING. May need to wait longer.")
+                    # 如果状态还不是 IMPORTING，等待更长时间
+                    time.sleep(3)
+                    status_rev2, _, body_rev2 = client.get(
+                        f"/api/v2/models/{test_model_id}/revisions/{test_revision_id}",
+                        headers=full_header
+                    )
+                    if status_rev2 == 200 and hasattr(body_rev2, 'revision'):
+                        revision2 = body_rev2.revision
+                        revision_state2 = getattr(revision2, 'state', None)
+                        normalized_state2 = revision_state2.replace("REVISION_", "") if revision_state2 else None
+                        if normalized_state2 == "IMPORTING":
+                            print(f"✓ Revision state is now IMPORTING (after additional wait)")
+                        else:
+                            print(f"⚠️  Revision state is still {normalized_state2}. Proceeding with CompleteUpload test anyway.")
+
+            print("\n✓ Test Scenario 1 (RemanualUpload) passed!")
+
+            # ========== 测试场景 2: CompleteUpload (状态必须是 IMPORTING) ==========
+            print("\n" + "="*60)
+            print("Test Scenario 2: CompleteUpload (requires IMPORTING state)")
+            print("="*60)
+
+            # 构建 CompleteUpload 请求（使用 admin header）
+            complete_upload_request = modelrepo_pb2.CompleteUploadRequest(
+                header=admin_header,
+                model_id=test_model_id,
+                revision_id=test_revision_id,
+                readme_filename="README.md"  # 可选参数
+            )
+
+            print(f"\n=== Calling CompleteUpload ===")
+            print(f"Model ID: {test_model_id}")
+            print(f"Revision ID: {test_revision_id}")
+            print(f"Readme Filename: README.md")
+            print(f"Expected state: IMPORTING (after RemanualUpload)")
+
+            # 调用 gRPC 接口
+            complete_upload_response = grpc_client.CompleteUpload(complete_upload_request)
+
+            print(f"CompleteUpload Response: {complete_upload_response}")
+
+            # 验证响应
+            assert complete_upload_response is not None, "CompleteUpload response should not be None"
+            assert hasattr(complete_upload_response, 'model_id'), "Response should have model_id field"
+            assert hasattr(complete_upload_response, 'revision_id'), "Response should have revision_id field"
+            assert hasattr(complete_upload_response, 'source_id'), "Response should have source_id field"
+            assert hasattr(complete_upload_response, 'file_count'), "Response should have file_count field"
+            assert hasattr(complete_upload_response, 'total_size'), "Response should have total_size field"
+            assert hasattr(complete_upload_response, 'storage_path'), "Response should have storage_path field"
+
+            # 验证关键字段不为空
+            assert complete_upload_response.model_id != "", "model_id should not be empty"
+            assert complete_upload_response.revision_id != "", "revision_id should not be empty"
+            assert complete_upload_response.source_id != "", "source_id should not be empty"
+
+            print(f"✓ CompleteUpload succeeded:")
+            print(f"  Model ID: {complete_upload_response.model_id}")
+            print(f"  Revision ID: {complete_upload_response.revision_id}")
+            print(f"  Source ID: {complete_upload_response.source_id}")
+            print(f"  File Count: {complete_upload_response.file_count}")
+            print(f"  Total Size: {complete_upload_response.total_size} bytes")
+            print(f"  Storage Path: {complete_upload_response.storage_path}")
+
+            # 验证状态转换：IMPORTING -> IMPORT_COMMITTING -> IMPORTED
+            print("\n=== Verifying State Transition After CompleteUpload ===")
+            time.sleep(1)  # 等待状态更新
+            
+            # 获取 HTTP 客户端用于验证状态
+            client = platform_server.client(endpoint="restful")
+            basic_auth_header = header.get_basic_auth_header("testuser-3", "testuser-3")
+            org_id = "a1b2c3d4-e5f6-4890-abcd-ef1234567890"
+            project_id = "b2c3d4e5-f6a7-4891-bcde-f23456789012"
+            full_header = {
+                **basic_auth_header,
+                "X-Organization-Id": org_id,
+                "X-Project-Id": project_id
+            }
+            
+            status_rev, _, body_rev = client.get(
+                f"/api/v2/models/{test_model_id}/revisions/{test_revision_id}",
+                headers=full_header
+            )
+            
+            if status_rev == 200 and hasattr(body_rev, 'revision'):
+                revision = body_rev.revision
+                revision_state = getattr(revision, 'state', None)
+                normalized_state = revision_state.replace("REVISION_", "") if revision_state else None
+                
+                # 验证状态应该是 IMPORTED（经过 IMPORT_COMMITTING）
+                assert normalized_state == "IMPORTED", (
+                    f"Expected IMPORTED state after CompleteUpload, got {revision_state} (normalized: {normalized_state})"
+                )
+                print(f"✓ Revision state is IMPORTED (after IMPORT_COMMITTING transition)")
+                print(f"  State transition: IMPORTING -> IMPORT_COMMITTING -> IMPORTED")
+                print(f"  Quota was deducted during CompleteUpload (based on actual size)")
+            else:
+                print(f"⚠️  Failed to get revision state: {status_rev}. Skipping state verification.")
+
+            print("\n✓ Test Scenario 2 (CompleteUpload) passed!")
 
             # ========== 测试场景 3: RemanualUpload 在 IMPORTING 状态下 ==========
             print("\n" + "="*60)
@@ -10578,7 +10678,7 @@ WHERE id = '{shared_revision_id}';
         1. 创建 IMPORTED 状态的模型和版本
         2. 使用 service token 调用 AcceptRevision API
         3. 验证版本状态变为 AVAILABLE
-        4. 验证配额被扣减（通过检查响应中的 quota_size）
+        4. 验证 quota_size 字段（配额已在 CompleteUpload 时扣减，此字段保留用于兼容性）
         """
         import os
         import time
@@ -10665,7 +10765,7 @@ WHERE id = '{shared_revision_id}';
             print(f"✓ Created model: {model_id}")
             
             # 插入版本 (IMPORTED state = 4)
-            # 注意：total_size 是必填字段，AcceptRevision 需要基于实际大小扣减配额
+            # 注意：total_size 是必填字段，用于返回 quota_size（配额已在 CompleteUpload 时扣减）
             db.execute(
                 f"""
                 INSERT INTO model_revisions (id, model_id, name, state, import_method, created_at, updated_at, extra_info, files, readme, total_size)
@@ -10716,6 +10816,7 @@ WHERE id = '{shared_revision_id}';
             # 状态值应该是 "IMPORTED" 和 "AVAILABLE"
             assert response_body.old_state == "IMPORTED", f"Old state should be IMPORTED, got {response_body.old_state}"
             assert response_body.new_state == "AVAILABLE", f"New state should be AVAILABLE, got {response_body.new_state}"
+            # 验证 quota_size 字段（保留用于兼容性，实际配额已在 CompleteUpload 时扣减）
             quota_size_val = int(response_body.quota_size)
             assert quota_size_val == total_size, f"Quota size mismatch: expected {total_size}, got {response_body.quota_size}"
             
@@ -10724,7 +10825,7 @@ WHERE id = '{shared_revision_id}';
             print(f"  - Model ID: {response_body.model_id}")
             print(f"  - Old State: {response_body.old_state}")
             print(f"  - New State: {response_body.new_state}")
-            print(f"  - Quota Size: {quota_size_val} bytes ({quota_size_val / (1024*1024):.2f} MB)")
+            print(f"  - Quota Size: {quota_size_val} bytes ({quota_size_val / (1024*1024):.2f} MB) [Note: Quota was deducted in CompleteUpload]")
             
             # 步骤5: 验证版本状态已更新（REST 方式）
             print("\n=== Step 5: Verify Revision State (REST) ===")
@@ -10749,42 +10850,12 @@ WHERE id = '{shared_revision_id}';
 
             print(f"✓ Revision state verified (REST): {revision_detail.revision.state}")
             
-            # 步骤6: 测试配额不足的场景（可选）
-            print("\n=== Step 6: Test Insufficient Quota Scenario (Optional) ===")
-            # 创建一个超大版本的模型用于测试配额不足
-            model_id_2 = str(uuid.uuid4())
-            revision_id_2 = str(uuid.uuid4())
-            huge_size = 1024 * 1024 * 1024 * 1024  # 1TB，应该超过配额限制
-            
-            # 插入模型
-            db.execute(
-                f"""
-                INSERT INTO models (id, name, type, usage, language, creator_id, owner_id, owner_type, state, created_at, updated_at, extra_info, frameworks, tags, cluster_id, readme, project_id, organization_id)
-                VALUES ('{model_id_2}', 'test-model-insufficient-quota', 'LLM', 'CHAT', 'EN', {creator_id}, {creator_id}, 1, 'IMPORTED', NOW(), NOW(), '{{}}', '[]', '[]', '{cluster_id}', '# Test Model', '{project_id}', '{org_id}')
-            """,
-                fetch=False,
-            )
-            
-            # 插入版本
-            db.execute(
-                f"""
-                INSERT INTO model_revisions (id, model_id, name, state, import_method, created_at, updated_at, extra_info, files, readme, total_size)
-                VALUES ('{revision_id_2}', '{model_id_2}', 'v1.0', 'IMPORTED', 'MANUAL_UPLOAD', NOW(), NOW(), '{{}}', '{{}}', '# Test Revision', {huge_size})
-            """,
-                fetch=False,
-            )
-            
-            # 尝试调用 AcceptRevision，应该因为配额不足而失败
-            try:
-                grpc_client.AcceptRevision(
-                    modelrepo_pb2.AcceptRevisionRequest(
-                        header=grpc_header,
-                        revision_id=revision_id_2,
-                    )
-                )
-                print("⚠️  Insufficient quota scenario unexpectedly succeeded (check quota setup)")
-            except Exception as e:
-                print(f"✓ Insufficient quota scenario handled correctly: {e}")
+            # 步骤6: 配额不足场景测试（已移除）
+            # 注意：AcceptRevision 不再扣减配额，配额扣减已在 CompleteUpload 时完成
+            # 配额不足的测试应该移到 CompleteUpload 的测试中
+            print("\n=== Step 6: Quota Insufficient Test (Removed) ===")
+            print("Note: AcceptRevision no longer deducts quota. Quota deduction happens in CompleteUpload.")
+            print("Quota insufficient tests should be in CompleteUpload test cases.")
             
             print("\n" + "=" * 80)
             print("AcceptRevision Test Completed Successfully")

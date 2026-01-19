@@ -4,7 +4,7 @@ package business
 
 import (
 	"context"
-	"errors"
+	stderrors "errors"
 	"fmt"
 	"time"
 
@@ -18,6 +18,35 @@ import (
 	"gorm.io/gorm"
 )
 
+// failoverWorkerClient Worker 客户端接口（用于重新触发创建流程）
+// 注意：SHARE 方式在 failover 中直接标记为 UNAVAILABLE，不重新调用 worker ShareModel
+// 原因：
+// 1. SHARE 操作失败可能已经部分完成，重新调用可能导致状态不一致
+// 2. 如果 API server 或 worker 重启导致停留在 ALLOCATED，标记为 UNAVAILABLE 更安全
+// 3. 用户可以后续手动重试 SHARE 操作
+type failoverWorkerClient interface {
+	DownloadModel(
+		ctx context.Context,
+		header *common.Header,
+		modelID, revisionID *types.UUID,
+		sourceInfo map[string]interface{},
+	) error
+	CopyModel(ctx context.Context, header *common.Header, modelID, revisionID *types.UUID, sourcePath string) error
+	// ShareModel 方法不在接口中，因为 SHARE 方式在 failover 中直接标记为 UNAVAILABLE
+}
+
+// failoverTicketClient Ticket 客户端接口（用于重新触发创建流程）
+type failoverTicketClient interface {
+	CreateModelImportTicket(
+		ctx context.Context,
+		header *common.Header,
+		modelID, revisionID types.UUID,
+		filePath string,
+		modelSize int64,
+		title, description, comment string,
+	) (string, error)
+}
+
 // FailoverBusiness failover 业务逻辑
 type FailoverBusiness struct {
 	revisionRepo repo.ModelRevisionRepo
@@ -26,28 +55,11 @@ type FailoverBusiness struct {
 	// 需要从 revisionBusiness 获取的方法
 	deleteRevisionWithRetry func(ctx context.Context, modelID, revisionID *types.UUID) error
 	releaseQuotaForRevision func(ctx context.Context, revisionID types.UUID, modelEntity *domain.ModelEntity) error
+	deductQuotaForRevision  func(ctx context.Context, revisionID types.UUID, size int64, modelEntity *domain.ModelEntity, force ...bool) error
 	updateRevisionStateInTx func(ctx context.Context, tx *gorm.DB, revisionID types.UUID, newState types.RevisionState, modelID types.UUID, allowFromUnavailable bool) error
 	// Worker 和 Ticket 客户端（用于重新触发创建流程）
-	// 注意：SHARE 方式在 failover 中直接标记为 UNAVAILABLE，不重新调用 worker ShareModel
-	// 原因：
-	// 1. SHARE 操作失败可能已经部分完成，重新调用可能导致状态不一致
-	// 2. 如果 API server 或 worker 重启导致停留在 ALLOCATED，标记为 UNAVAILABLE 更安全
-	// 3. 用户可以后续手动重试 SHARE 操作
-	workerClient interface {
-		DownloadModel(ctx context.Context, header *common.Header, modelID, revisionID *types.UUID, sourceInfo map[string]interface{}) error
-		CopyModel(ctx context.Context, header *common.Header, modelID, revisionID *types.UUID, sourcePath string) error
-		// ShareModel 方法不在接口中，因为 SHARE 方式在 failover 中直接标记为 UNAVAILABLE
-	}
-	ticketClient interface {
-		CreateModelImportTicket(
-			ctx context.Context,
-			header *common.Header,
-			modelID, revisionID types.UUID,
-			filePath string,
-			modelSize int64,
-			title, description, comment string,
-		) (string, error)
-	}
+	workerClient failoverWorkerClient
+	ticketClient failoverTicketClient
 }
 
 // NewFailoverBusiness 创建 failover 业务逻辑实例
@@ -57,21 +69,10 @@ func NewFailoverBusiness(
 	db *gorm.DB,
 	deleteRevisionWithRetry func(ctx context.Context, modelID, revisionID *types.UUID) error,
 	releaseQuotaForRevision func(ctx context.Context, revisionID types.UUID, modelEntity *domain.ModelEntity) error,
+	deductQuotaForRevision func(ctx context.Context, revisionID types.UUID, size int64, modelEntity *domain.ModelEntity, force ...bool) error,
 	updateRevisionStateInTx func(ctx context.Context, tx *gorm.DB, revisionID types.UUID, newState types.RevisionState, modelID types.UUID, allowFromUnavailable bool) error,
-	workerClient interface {
-		DownloadModel(ctx context.Context, header *common.Header, modelID, revisionID *types.UUID, sourceInfo map[string]interface{}) error
-		CopyModel(ctx context.Context, header *common.Header, modelID, revisionID *types.UUID, sourcePath string) error
-	},
-	ticketClient interface {
-		CreateModelImportTicket(
-			ctx context.Context,
-			header *common.Header,
-			modelID, revisionID types.UUID,
-			filePath string,
-			modelSize int64,
-			title, description, comment string,
-		) (string, error)
-	},
+	workerClient failoverWorkerClient,
+	ticketClient failoverTicketClient,
 ) *FailoverBusiness {
 	return &FailoverBusiness{
 		revisionRepo:            revisionRepo,
@@ -79,6 +80,7 @@ func NewFailoverBusiness(
 		db:                      db,
 		deleteRevisionWithRetry: deleteRevisionWithRetry,
 		releaseQuotaForRevision: releaseQuotaForRevision,
+		deductQuotaForRevision:  deductQuotaForRevision,
 		updateRevisionStateInTx: updateRevisionStateInTx,
 		workerClient:            workerClient,
 		ticketClient:            ticketClient,
@@ -132,6 +134,8 @@ func (b *FailoverBusiness) RecoverAllocatingRevisions(ctx context.Context) error
 
 // recoverSingleAllocatingRevision 恢复单个 ALLOCATING 状态的 revision
 // 逻辑: 释放配额(补偿) -> 删除 revision
+//
+//nolint:gocyclo // 函数包含复杂的清理逻辑（配额释放、数据库删除），需要按顺序执行多个步骤，拆分会影响可读性和错误处理
 func (b *FailoverBusiness) recoverSingleAllocatingRevision(
 	ctx context.Context,
 	revision *domain.ModelRevisionEntity,
@@ -145,7 +149,7 @@ func (b *FailoverBusiness) recoverSingleAllocatingRevision(
 	model, err := b.modelRepo.GetModelByID(ctx, b.db, &revision.ModelID)
 	if err != nil {
 		// 如果 model 找不到了，说明也被删了，直接尝试删除 revision
-		if errors.Is(err, domain.ErrEntityNotFound) {
+		if stderrors.Is(err, domain.ErrEntityNotFound) {
 			logger.Warnw("Model not found for allocating revision, proceeding to delete revision",
 				"revision_id", revision.ID.String())
 		} else {
@@ -208,8 +212,11 @@ func (b *FailoverBusiness) recoverSingleAllocatingRevision(
 
 		// 3.4 删除 Model (if last)
 		if shouldDeleteModel && model != nil {
-			// Double check
-			remaining, _ := b.countRemainingRevisions(ctx, tx, &revision.ModelID, &revision.ID)
+			// Double check：再次检查是否真的是最后一个 revision（防止竞态条件）
+			remaining, recheckErr := b.countRemainingRevisions(ctx, tx, &revision.ModelID, &revision.ID)
+			if recheckErr != nil {
+				return fmt.Errorf("failed to recheck remaining revisions: %w", recheckErr)
+			}
 			if remaining == 0 && !model.Builtin {
 				if err := b.modelRepo.DeleteModel(ctx, tx, &revision.ModelID); err != nil {
 					return fmt.Errorf("failed to delete model: %w", err)
@@ -612,6 +619,119 @@ func (b *FailoverBusiness) RecoverStuckAllocatedRevisions(ctx context.Context) e
 	logger.Infow("Completed recovering allocated revisions",
 		"count", len(revisions))
 	return nil
+}
+
+// RecoverImportCommittingRevisions 处理长时间 IMPORT_COMMITTING 状态
+// 处理逻辑:
+// 1. 查询 stuck in IMPORT_COMMITTING > 10m (ImportCommittingStuckTimeout) 的 revisions
+// 2. 尝试重新扣减配额（基于 revision.total_size）
+// 3. 如果成功，更新状态为 IMPORTED
+// 4. 如果失败（服务异常），保持 IMPORT_COMMITTING（等待重试）
+func (b *FailoverBusiness) RecoverImportCommittingRevisions(ctx context.Context) error {
+	logger := trace.GetLogger(ctx)
+	logger.Debug("Starting to recover import committing revisions")
+
+	timeout := constants.ImportCommittingStuckTimeout()
+	beforeTime := time.Now().Add(-timeout)
+
+	// 查询长时间停留在 IMPORT_COMMITTING 状态的 revision
+	revisions, err := b.revisionRepo.ListRevisionsByStateAndTime(
+		ctx,
+		b.db,
+		types.RevisionStateImportCommitting,
+		beforeTime,
+	)
+	if err != nil {
+		return fmt.Errorf("failed to list import committing revisions: %w", err)
+	}
+
+	if len(revisions) == 0 {
+		logger.Debug("No stuck import committing revisions found")
+		return nil
+	}
+
+	logger.Infof("Found %d stuck import committing revisions to recover", len(revisions))
+
+	// 对每个 revision 处理
+	for _, revision := range revisions {
+		if err := b.recoverSingleImportCommittingRevision(ctx, revision); err != nil {
+			logger.Errorw("Failed to recover import committing revision",
+				"revision_id", revision.ID.String(),
+				"error", err)
+			// 继续处理下一个，不中断整个流程
+			continue
+		}
+	}
+
+	logger.Infow("Completed recovering import committing revisions",
+		"count", len(revisions))
+	return nil
+}
+
+// recoverSingleImportCommittingRevision 恢复单个 IMPORT_COMMITTING 状态的 revision
+// 尝试扣减配额（幂等操作），如果成功则更新状态为 IMPORTED
+// 注意：
+//   - 配额扣减是幂等的，如果配额已扣减则幂等返回成功，无需先检查配额是否已扣减
+//   - 使用 force=true 强制扣减配额，因为文件已经上传完成并占用存储空间，必须扣减配额以避免数据不一致
+//   - 这与 CompleteUpload 的场景一致：修正行为为强行扣减（允许超额使用）
+func (b *FailoverBusiness) recoverSingleImportCommittingRevision(
+	ctx context.Context,
+	revision *domain.ModelRevisionEntity,
+) error {
+	logger := trace.GetLogger(ctx)
+	logger.Infow("Recovering import committing revision",
+		"revision_id", revision.ID.String(),
+		"model_id", revision.ModelID.String())
+
+	// 1. 获取 model 实体（用于配额扣减）
+	model, err := b.modelRepo.GetModelByID(ctx, b.db, &revision.ModelID)
+	if err != nil {
+		if stderrors.Is(err, domain.ErrEntityNotFound) {
+			logger.Warnw("Model not found for import committing revision, skipping",
+				"revision_id", revision.ID.String())
+			return nil
+		}
+		return fmt.Errorf("failed to get model: %w", err)
+	}
+
+	// 2. 检查 revision 是否有 total_size
+	if revision.TotalSize <= 0 {
+		logger.Warnw("Revision has no valid total_size, marking as UNAVAILABLE",
+			"revision_id", revision.ID.String())
+		return b.fixRevisionState(ctx, revision, types.RevisionStateUnavailable)
+	}
+
+	// 3. 直接扣减配额（基于实际大小）
+	// 注意：配额扣减是幂等的，如果配额已扣减则幂等返回成功，无需先检查
+	// 预估配额在创建 revision 时已扣减，这里基于实际大小扣减（幂等操作）
+	quotaSize := revision.TotalSize
+
+	// 4. 扣减配额（通过传入的 deductQuotaForRevision 函数）
+	if b.deductQuotaForRevision == nil {
+		logger.Warnw("deductQuotaForRevision function is not set, marking as UNAVAILABLE",
+			"revision_id", revision.ID.String())
+		return b.fixRevisionState(ctx, revision, types.RevisionStateUnavailable)
+	}
+
+	// 使用 force=true 强制扣除配额（修正行为，允许超额使用）
+	// IMPORT_COMMITTING 状态表示文件已经上传完成并占用存储空间，必须扣减配额，避免数据不一致
+	// 这与 CompleteUpload 的场景一致：文件已占用空间，必须扣减配额
+	quotaErr := b.deductQuotaForRevision(ctx, revision.ID, quotaSize, model, true)
+	if quotaErr != nil {
+		// 使用 force=true 后，配额扣减应该总是成功（除非服务异常）
+		// 如果仍然失败，说明是服务异常（网络问题、服务不可用等），保持 IMPORT_COMMITTING 状态，等待下次重试
+		logger.Warnw("Quota deduction failed (service error, force=true should always succeed), will retry later",
+			"revision_id", revision.ID.String(),
+			"quota_size", quotaSize,
+			"error", quotaErr)
+		return nil
+	}
+
+	// 5. 配额扣减成功（幂等操作，如果已扣减则返回成功），更新状态为 IMPORTED
+	logger.Infow("Quota deducted successfully (idempotent operation), updating state to IMPORTED",
+		"revision_id", revision.ID.String(),
+		"quota_size", quotaSize)
+	return b.fixRevisionState(ctx, revision, types.RevisionStateImported)
 }
 
 // recoverSingleAllocatedRevision 恢复单个 ALLOCATED 状态的 revision

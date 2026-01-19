@@ -40,6 +40,7 @@ func newTestFailoverBusiness(t *testing.T) (*FailoverBusiness, *gorm.DB) {
 		db,
 		nil, // deleteRevisionWithRetry
 		nil, // releaseQuotaForRevision
+		nil, // deductQuotaForRevision
 		nil, // updateRevisionStateInTx
 		nil, // workerClient
 		nil, // ticketClient

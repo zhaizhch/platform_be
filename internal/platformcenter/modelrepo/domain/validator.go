@@ -37,6 +37,7 @@ func ValidateRevisionState(state types.RevisionState) bool {
 		types.RevisionStateAllocating,
 		types.RevisionStateAllocated,
 		types.RevisionStateImporting,
+		types.RevisionStateImportCommitting,
 		types.RevisionStateImported,
 		types.RevisionStateAvailable,
 		types.RevisionStateUnavailable,
