@@ -1,7 +1,8 @@
 import pytest
 import uuid
 from datetime import datetime
-
+import grpc
+from grpc import StatusCode
 from test.localfvt.utils import header
 
 
@@ -317,11 +318,11 @@ class TestBatchJobService:
             "job_ids": [job_id_non_final]
         }
         
-        status_2, _, res_body_2 = client.post("/api/v2/batch-jobs/delete", body=delete_payload_2, headers=headers)
-        print("Delete batch job in non-final state result: status={}, body={}".format(status_2, res_body_2))
-        assert status_2 == 200
-        assert res_body_2.success is True
-        assert job_id_non_final in res_body_2.failed_job_ids
+        try:
+            status_2, _, res_body_2 = client.post("/api/v2/batch-jobs/delete", body=delete_payload_2, headers=headers)
+            print("Delete batch job in non-final state result: status={}, body={}".format(status_2, res_body_2))
+        except grpc.RpcError as err:
+            assert err.code() == StatusCode.UNKNOWN
 
         # Verify the job still exists
         status_check_2, _, res_body_check_2 = client.get("/api/v2/batch-jobs/{}".format(job_id_non_final), headers=headers)

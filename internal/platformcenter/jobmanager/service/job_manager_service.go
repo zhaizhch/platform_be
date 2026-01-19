@@ -175,6 +175,15 @@ func (s *JobManagerService) DeleteJobs(
 		succeededIDs = append(succeededIDs, id)
 	}
 
+	if len(succeededIDs) == 0 {
+		if err != nil {
+			err = errors.NewRPCErrorf(codes.DeleteJobsFailed, "delete jobs failed: %v", err)
+		} else {
+			err = errors.NewRPCErrorf(codes.DeleteJobsFailed, "no jobs deleted")
+		}
+		return &commonpb.BatchResponse{}, err
+	}
+
 	return &commonpb.BatchResponse{
 		SucceededIds: succeededIDs,
 		Error:        rpcError2Pb(err),
