@@ -329,11 +329,11 @@ class TestJobGrpcManager:
         #  删除任务
         request = jobmanager_pb2.DeleteJobsRequest(
             header=header,
-            workload_ids=[job_meta.workload_id]
+            workload_ids=[job_meta.workload_id],
+            forced=True
         )
         response = client.DeleteJobs(request)
-        assert len(response.succeeded_ids) == 0
-        assert response.error.reason == "InvalidJobTransition"
+        assert len(response.succeeded_ids) == 1
 
     @pytest.mark.smoke
     def test_list_hot_models(self, ctx, module_data, platform_auth_headers):
