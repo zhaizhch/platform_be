@@ -359,7 +359,7 @@ func buildDLJobParamsWithBase64(
 	}
 	// 2025-12-08 处理optimization_method
 	if req.GetHyperParameters().GetOptimizationMethod() == types.OptimizationMethodFA {
-		hyperParams[types.OptimizationMethodFA] = "fa2"
+		hyperParams[types.OptimizationMethodFA] = types.OptimizationMethodAuto
 	} else if req.GetHyperParameters().GetOptimizationMethod() == types.OptimizationMethodUnSloth {
 		hyperParams[types.OptimizationMethodUnSlothKey] = true
 	} else if req.GetHyperParameters().GetOptimizationMethod() == types.OptimizationMethodLigerKernel {
