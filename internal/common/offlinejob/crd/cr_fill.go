@@ -422,9 +422,7 @@ func generateSubPath(
 
 	// 处理用户输出路径
 	if conf.directoryType == hierarchy.UserResult {
-		return filepath.Join(Sep, commonConfig.SharefsRoot, hierarchy.DEVELOPMENT,
-			hierarchy.GenerateDirectoryPath(conf.quotaType, orgID, projectID, userID), workloadType, trainID,
-			hierarchy.JobResultPath)
+		return buildUserResultPath(commonConfig, orgID, projectID, userID, workloadType, trainID)
 	} else if conf.directoryType == hierarchy.User {
 		return filepath.Join(Sep, commonConfig.SharefsRoot, hierarchy.DEVELOPMENT,
 			hierarchy.GenerateDirectoryPath(conf.quotaType, orgID, projectID, userID), workloadType, trainID)
@@ -436,19 +434,30 @@ func generateSubPath(
 		hierarchy.GenerateDirectoryPath(conf.quotaType, orgID, projectID, userID))
 }
 
+// buildUserResultPath 构建用户结果路径
+func buildUserResultPath(
+	commonConfig *config.CommonConfig,
+	orgID, projectID string,
+	userID int64,
+	workloadType, workloadID string,
+) string {
+	return filepath.Join(Sep, commonConfig.SharefsRoot, hierarchy.DEVELOPMENT,
+		hierarchy.GenerateDirectoryPath(quotaapi.StorageQuotaTypeDevelopment, orgID, projectID, userID),
+		workloadType, workloadID, hierarchy.JobResultPath)
+}
+
 // BuildOutputLocation 构建volume输出路径
 func BuildOutputLocation(header *pbcommon.Header,
-	workloadID string,
+	workloadType, workloadID string,
 ) string {
 	commonConfig := config.GetConfig().Common
 	path := fmt.Sprintf("%s://", commonConfig.SharefsMethod) +
-		filepath.Join(Sep,
-			commonConfig.SharefsRoot, hierarchy.DEVELOPMENT,
-			hierarchy.GenerateDirectoryPath(quotaapi.StorageQuotaTypeDevelopment,
-				header.GetContext().GetOrganizationId(),
-				header.GetContext().GetProjectId(),
-				header.GetUser().GetId()),
-			workloadID, hierarchy.JobResultPath)
+		buildUserResultPath(&commonConfig,
+			header.GetContext().GetOrganizationId(),
+			header.GetContext().GetProjectId(),
+			header.GetUser().GetId(),
+			workloadType,
+			workloadID)
 
 	return path
 }

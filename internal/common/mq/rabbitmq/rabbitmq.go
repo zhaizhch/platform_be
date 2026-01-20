@@ -73,6 +73,7 @@ func monitorConnection(rmq *RabbitMQ) {
 	defer healthCheckTicker.Stop()
 
 	for {
+		zap.S().Info("Starting RabbitMQ connection monitoring")
 		// 直接检查连接状态，不依赖 NotifyClose
 		rmq.mu.Lock()
 		conn := rmq.conn
@@ -83,7 +84,7 @@ func monitorConnection(rmq *RabbitMQ) {
 			if err := rmq.reconnectWithConsumerRecovery(); err != nil {
 				zap.S().Errorf("Failed to reconnect: %v", err)
 			}
-			time.Sleep(retryInterval * time.Second)
+			time.Sleep(time.Minute)
 			continue
 		}
 
@@ -95,7 +96,7 @@ func monitorConnection(rmq *RabbitMQ) {
 					zap.S().Errorf("Failed to reconnect: %v", err)
 				}
 			}
-		case <-time.After(retryInterval * time.Second):
+		case <-time.After(time.Minute):
 			// 简单的保活检查
 			if conn.IsClosed() {
 				zap.S().Warn("Connection closed detected by IsClosed()")

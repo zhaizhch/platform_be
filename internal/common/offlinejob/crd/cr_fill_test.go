@@ -428,16 +428,18 @@ func TestBuildOutputLocation(t *testing.T) {
 		}
 
 		workloadID := "test-workload-id"
+		workloadType := "train"
 		// 调用BuildOutputLocation函数
-		result := BuildOutputLocation(header, workloadID)
+		result := BuildOutputLocation(header, workloadType, workloadID)
 		// 验证结果
-		expectedPath := fmt.Sprintf("%s:///%s%s%s/%s/%d/%s/%s",
+		expectedPath := fmt.Sprintf("%s:///%s%s%s/%s/%d/%s/%s/%s",
 			config.GetConfig().Common.SharefsMethod,
 			config.GetConfig().Common.SharefsRoot,
 			"development/",
 			header.GetContext().GetOrganizationId(),
 			header.GetContext().GetProjectId(),
 			header.GetUser().GetId(),
+			workloadType,
 			workloadID,
 			"result")
 		assert.Equal(t, expectedPath, result)

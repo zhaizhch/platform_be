@@ -22,7 +22,7 @@ func TestExtractHyperParamsFromRequest(t *testing.T) {
 		WarmupSteps:               1000,
 		MaxSeqLength:              512,
 		GradientAccumulationSteps: 1,
-		OptimizationMethod:        "auto",
+		OptimizationMethod:        "None",
 		LoggingSteps:              10,
 		SaveSteps:                 1000,
 		Template:                  "none",
