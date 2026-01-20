@@ -106,12 +106,14 @@ workspace/
 │  ├─ project/          //开发存储项目共享目录
 │  ├─ organization/     //开发存储组织共享目录
 │  ├─ platform/         //开发存储平台共享目录
-├─ username/            //个人开发存储目录
+├─ username/            //个人项目共享目录
+├─ jobID/				//开发路径
+├─ jobID/result         //结果保存路径
 ├─ personal             // 个人专属文件夹
 ├─ datasets/            //数据集目录
 ├─ model/               //模型目录
 */
-func GenerateContainerPath(directoryType DirectoryType, userName string) string {
+func GenerateContainerPath(directoryType DirectoryType, userName, jobID string) string {
 	sep := string(filepath.Separator)
 	switch directoryType {
 	case PlatformShare:
@@ -121,11 +123,11 @@ func GenerateContainerPath(directoryType DirectoryType, userName string) string 
 	case ProjectShare:
 		return filepath.Join(sep, WORKSPACE, SHARE, api2.ProjectLevel)
 	case User:
-		return filepath.Join(sep, WORKSPACE, userName)
+		return filepath.Join(sep, WORKSPACE, jobID)
 	case UserResult:
-		return filepath.Join(sep, WORKSPACE, userName, JobResultPath)
+		return filepath.Join(sep, WORKSPACE, jobID, JobResultPath)
 	case UserShare:
-		return filepath.Join(sep, WORKSPACE, userName, SHARE)
+		return filepath.Join(sep, WORKSPACE, userName)
 	}
 	return ""
 }

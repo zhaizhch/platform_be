@@ -55,27 +55,39 @@ func (suite *HierarchySuite) TestGenerateDirectoryPath() {
 }
 
 func (suite *HierarchySuite) TestGenerateContainerPath() {
+	jobID := "test-job-id"
+
 	// 平台共享目录
-	path := GenerateContainerPath(PlatformShare, "alice")
+	path := GenerateContainerPath(PlatformShare, "alice", jobID)
 	expected := filepath.Join(string(filepath.Separator), WORKSPACE, SHARE, types.PlatformLevel)
 	suite.Equal(expected, path)
 
 	// 组织共享目录
-	path = GenerateContainerPath(OrganizationShare, "bob")
+	path = GenerateContainerPath(OrganizationShare, "bob", jobID)
 	expected = filepath.Join(string(filepath.Separator), WORKSPACE, SHARE, types.OrganizationLevel)
 	suite.Equal(expected, path)
 
 	// 项目共享目录
-	path = GenerateContainerPath(ProjectShare, "carol")
+	path = GenerateContainerPath(ProjectShare, "carol", jobID)
 	expected = filepath.Join(string(filepath.Separator), WORKSPACE, SHARE, types.ProjectLevel)
 	suite.Equal(expected, path)
 
 	// 用户目录
-	path = GenerateContainerPath(User, "dave")
-	expected = filepath.Join(string(filepath.Separator), WORKSPACE, "dave")
+	path = GenerateContainerPath(User, "dave", jobID)
+	expected = filepath.Join(string(filepath.Separator), WORKSPACE, jobID)
+	suite.Equal(expected, path)
+
+	// 用户结果目录
+	path = GenerateContainerPath(UserResult, "eve", jobID)
+	expected = filepath.Join(string(filepath.Separator), WORKSPACE, jobID, JobResultPath)
+	suite.Equal(expected, path)
+
+	// 用户共享目录
+	path = GenerateContainerPath(UserShare, "frank", jobID)
+	expected = filepath.Join(string(filepath.Separator), WORKSPACE, "frank")
 	suite.Equal(expected, path)
 
 	// 未知类型
-	path = GenerateContainerPath("unknown", "eve")
+	path = GenerateContainerPath("unknown", "grace", jobID)
 	suite.Equal("", path)
 }

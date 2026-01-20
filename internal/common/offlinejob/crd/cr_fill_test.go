@@ -404,12 +404,12 @@ func TestAddSharedVolumesAndMounts(t *testing.T) {
 		// Check user volume
 		assert.Equal(t, "user", volumes[3].Name)
 		assert.Equal(t, "test-pvc", volumes[3].VolumeSource.PersistentVolumeClaim.ClaimName)
-		assert.Equal(t, "/workspace/testuser", mounts[3].MountPath)
+		assert.Equal(t, "/workspace/test-train-id", mounts[3].MountPath)
 
 		// Check user result volume
 		assert.Equal(t, "user-result", volumes[4].Name)
 		assert.Equal(t, "test-pvc", volumes[4].VolumeSource.PersistentVolumeClaim.ClaimName)
-		assert.Equal(t, "/workspace/testuser/result", mounts[4].MountPath)
+		assert.Equal(t, "/workspace/test-train-id/result", mounts[4].MountPath)
 	})
 }
 

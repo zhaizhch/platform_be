@@ -85,7 +85,7 @@ func buildEnv(
 	}
 
 	// 添加任务参数环境变量
-	jobParamsEnvVars, err := buildJobParamsEnvVars(req, role)
+	jobParamsEnvVars, err := buildJobParamsEnvVars(req, role, jobID)
 	if err != nil {
 		return err
 	}
@@ -115,7 +115,7 @@ func buildEnv(
 // buildJobParamsEnvVars builds job parameters environment variables for batch jobs
 func buildJobParamsEnvVars(
 	req *pb.CreateBatchJobRequest,
-	role string,
+	role, jobID string,
 ) ([]corev1.EnvVar, error) {
 	var envVars []corev1.EnvVar
 
@@ -139,7 +139,7 @@ func buildJobParamsEnvVars(
 
 	// 低代码模式
 	if !req.GetIsExpertMode() {
-		base64Str, err := buildDLJobParamsWithBase64(req)
+		base64Str, err := buildDLJobParamsWithBase64(req, jobID)
 		if err != nil {
 			zap.S().Error("[Kubeflow Template] Failed to build DL_JOB_PARAMS", zap.Error(err))
 			return nil, fmt.Errorf("failed to build DL_JOB_PARAMS: %w", err)
@@ -170,12 +170,13 @@ func buildJobParamsEnvVars(
 
 // buildDLJobParamsWithBase64 构建DL_JOB_PARAMS
 func buildDLJobParamsWithBase64(
-	req *pb.CreateBatchJobRequest,
+	req *pb.CreateBatchJobRequest, jobID string,
 ) (string, error) {
 	// 构建JSON结构
 	inputPath := filepath.Join(crdCommnon.Sep, hierarchy.WORKSPACE,
 		hierarchy.JobDatasetsPath, req.GetDatasetsConfig()[0].GetId())
-	outputPath := hierarchy.GenerateContainerPath(hierarchy.UserResult, req.GetHeader().GetUser().GetUsername())
+	outputPath := hierarchy.GenerateContainerPath(hierarchy.UserResult, req.GetHeader().GetUser().GetUsername(),
+		jobID)
 	params := map[string]any{
 		types.ParamInputPath:  inputPath,
 		types.ParamOutputPath: outputPath,
