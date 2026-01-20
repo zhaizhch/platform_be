@@ -378,7 +378,7 @@ func addSharedVolumesAndMounts(volumes *[]corev1.Volume,
 	commonConfig := config.GetConfig().Common
 
 	for _, conf := range sharedConfigs {
-		mountPath := hierarchy.GenerateContainerPath(conf.directoryType, username)
+		mountPath := hierarchy.GenerateContainerPath(conf.directoryType, username, trainID)
 		subPath := generateSubPath(&commonConfig, conf, header, trainID, workloadType)
 
 		volume, mount := addVolumeAndMount(&volumeMountConfig{
