@@ -2281,17 +2281,10 @@ class TestDatasetManager:
     ):
         """Test GetVersionsByStatus internal API - retrieves versions by status and import method"""
 
-        platformcenter = ctx.grpc_server("PlatformCenter")
-        platformcenter.start()
-
         # Get database connection for test data setup
         db = ctx.pgsql_database("PlatformPgsqlDB")
 
         # Insert test data with PREPROCESS_FAILED and CALCULATING statuses
-        from datetime import datetime, timezone
-
-        current_time = datetime.now(timezone.utc)
-
         # Create a test dataset first
         dataset_id = str(uuid.uuid4())
         db.execute(
@@ -2325,6 +2318,21 @@ class TestDatasetManager:
             source_id = str(uuid.uuid4())
             calculating_ids.append(version_id)
 
+            # Insert ticket for the calculating version
+            ticket_id = str(uuid.uuid4())
+            extra_info = json.dumps({
+                "dataset_id": dataset_id,
+                "version_id": version_id,
+                "dataset_name": "test-get-versions",
+                "version_name": f"v-calculating-{i}"
+            })
+            
+            db.execute(
+                f"INSERT INTO ticket (id, title, status, type, creator_id, organization_id, project_id, extra_info, created_at, updated_at) "
+                f"VALUES ('{ticket_id}', 'Manual Upload Ticket {i}', 'PROCESSING', 'DATA_IMPORT', 5, 'a1b2c3d4-e5f6-4890-abcd-ef1234567890', 'b2c3d4e5-f6a7-4891-bcde-f23456789012', '{extra_info}'::jsonb, NOW(), NOW())",
+                False,
+            )
+
             db.execute(
                 f"INSERT INTO dataset_version (id, dataset_id, name, description, status, import_method, source_id) "
                 f"VALUES ('{version_id}', '{dataset_id}', 'v-calculating-{i}', 'MANUAL_UPLOAD calculating version {i}', 'CALCULATING', 'MANUAL_UPLOAD', '{source_id}')",
@@ -2336,8 +2344,11 @@ class TestDatasetManager:
                 False,
             )
 
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+        wait_for_services(platformcenter)
+
         client = platformcenter.client(endpoint="grpc", service="DatasetManagerService")
-        rest_client = platformcenter.client(endpoint="restful")
 
         import aipilot.v2.common.header_pb2 as header_pb2
         import aipilot.v2.platformcenter.datasetmanager.dataset_message_pb2 as dataset_message_pb2
@@ -3778,6 +3789,25 @@ class TestDatasetManager:
         """测试数据集故障恢复功能"""
         print("\n🚀 Starting dataset failover test...\n")
 
+        # Start PlatformCenter, QuotaManagerServer, JobManagerServer
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+        quotamanager = ctx.grpc_server("QuotaManagerServer")
+        quotamanager.start()
+        jobmanager = ctx.grpc_server("JobManagerServer")
+        jobmanager.start()
+
+        # Wait for services to be ready
+        wait_for_services(platformcenter, quotamanager, jobmanager)
+
+        # Stop PlatformCenter
+        platformcenter.stop()
+
+        # Remove redis global variable
+        redis_server = ctx.redis_server("AirsRedis")
+        redis_client = redis_server.client()
+        redis_client._redis.delete("dataset_service_failover_lock")
+
         # 获取数据库连接
         db = ctx.pgsql_database("PlatformPgsqlDB")
         print("✓ Database connection ready")
@@ -4308,9 +4338,6 @@ class TestDatasetManager:
         print("\n🚀 Starting PlatformCenter service to trigger failover...")
         platformcenter = ctx.grpc_server("PlatformCenter")
         platformcenter.start()
-
-        quotamanager = ctx.grpc_server("QuotaManagerServer")
-        quotamanager.start(timeout=60)
 
         print("✓ PlatformCenter service started and failover triggered")
 
