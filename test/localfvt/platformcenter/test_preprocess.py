@@ -552,6 +552,25 @@ class TestPreprocessManager:
 
     def test_preprocess_job_failover(self, ctx, platform_auth_headers):
         """Test preprocess job failover logic"""
+        # Start PlatformCenter, QuotaManagerServer, JobManagerServer
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+        quotamanager = ctx.grpc_server("QuotaManagerServer")
+        quotamanager.start()
+        jobmanager = ctx.grpc_server("JobManagerServer")
+        jobmanager.start()
+
+        # Wait for services to be ready
+        wait_for_services(platformcenter, quotamanager, jobmanager)
+
+        # Stop PlatformCenter
+        platformcenter.stop()
+
+        # Remove redis global variable
+        redis_server = ctx.redis_server("AirsRedis")
+        redis_client = redis_server.client()
+        redis_client._redis.delete("dataset_service_failover_lock")
+
         auth_headers = platform_auth_headers["testuser-7"]
         headers = {
             **auth_headers,
@@ -953,13 +972,9 @@ class TestPreprocessManager:
         print("Restarting PlatformCenter to trigger failover...")
         platformcenter = ctx.grpc_server("PlatformCenter")
         platformcenter.start()
-        quotamanager = ctx.grpc_server("QuotaManagerServer")
-        quotamanager.start()
-        jobmanager = ctx.grpc_server("JobManagerServer")
-        jobmanager.start()
 
         # Wait for services to be ready
-        wait_for_services(platformcenter, quotamanager, jobmanager)
+        wait_for_services(platformcenter)
 
         client = platformcenter.client(endpoint="restful")
 
