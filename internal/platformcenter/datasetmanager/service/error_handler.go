@@ -52,6 +52,9 @@ func handleError(ctx context.Context, err error, resourceType string) error {
 	case errors.Is(err, business.ErrVersionInUse):
 		logger.Infof("%s in use error: %v", resourceType, err)
 		return commonerrors.NewRPCErrorf(codes.VersionInUse, "%s", err.Error())
+	case errors.Is(err, api.ErrQuotaNotEnough):
+		logger.Infof("Quota not enough error: %v", err)
+		return commonerrors.NewRPCErrorf(codes.QuotaNotEnough, "%s", err.Error())
 	case errors.Is(err, api.ErrInternal):
 		logger.Errorf("Internal error: %v", err)
 		// Log full error details for debugging while returning generic message to frontend

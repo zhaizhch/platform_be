@@ -2229,6 +2229,51 @@ class TestDatasetManager:
             f"验证工单存在成功: ticket_id={ticket_id}, status={ticket_res_body.status}"
         )
 
+        # 创建数据集请求 - 设置巨大的size以触发配额不足 
+        huge_size = 4096000000000000
+        create_dataset_request = {
+            "dataset": {
+                "name": "TestDatasetQuotaExceeded",
+                "source_name": "test_source_quota_exceeded",
+                "description": "This is a test dataset for quota exceeded",
+                "category": "LLM_FT",
+                "format": "ALPACA_FT",
+                "purpose": "TRAINING",
+                "tags": {"environment": "test", "project": "quota_test"},
+            },
+            "version": {
+                "name": "v1.0",
+                "description": "Initial version with huge size",
+                "import_method": "MANUAL_UPLOAD",
+                "size": huge_size,
+                "comment": "Manual upload test comment",
+            },
+        }
+
+        # 准备请求头
+        auth_headers = platform_auth_headers["testuser-7"]
+        headers = {
+            **auth_headers,
+            "Content-Type": "application/json",
+            "Organization-ID": ORG_ID,
+            "Project-ID": PROJECT_ID,
+        }
+
+        # 创建数据集
+        status, resp_headers, res_body = client.post(
+            "/api/v2/datasets", body=create_dataset_request, headers=headers
+        )
+
+        # 验证失败，返回400
+        print(f"创建超大配额数据集响应: status={status}, body={res_body}")
+        assert status == 400, f"Expected status 400, got {status}"
+
+        # 验证错误消息包含 "quota"
+        # 可能是 "quota not enough" 或 "insufficient storage quota"
+        error_msg = str(res_body)
+        assert "quota" in error_msg.lower() or "insufficient" in error_msg.lower(), \
+            f"Expected error message to contain 'quota' or 'insufficient', got {error_msg}"
+
     @pytest.mark.smoke
     @pytest.mark.regression
     def test_get_versions_by_status(
