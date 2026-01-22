@@ -79,15 +79,6 @@ func (c *realTicketManagerClient) CreateModelImportTicket(
 		return "", fmt.Errorf("failed to create model import ticket: %w", err)
 	}
 
-	// 检查响应结果
-	if response.Id == "" {
-		logger.Warnf("No ticket ID returned from ticket manager, generating fake ticket ID")
-		// TODO: 目前工单系统没有返回ticket ID，临时生成一个fake的ticket ID（UUID格式），后续修改
-		fakeTicketID := types.NewUUID().String()
-		logger.Infof("Generated fake ticket ID: %s", fakeTicketID)
-		return fakeTicketID, nil
-	}
-
 	logger.Infof("Model import ticket created successfully: ticketID=%s", response.Id)
 	return response.Id, nil
 }

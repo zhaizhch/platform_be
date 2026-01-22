@@ -908,7 +908,7 @@ func (b *modelRevisionBusiness) GetModelRevision(
 	}
 	userID, currentOrgUUID, currentProjectUUID, _ := types.GetHeaderInfo(header)
 	inManagementMode := false
-	if header.Context != nil { // TODO: 这里需要修改为从header中获取inManagementMode
+	if header.Context != nil {
 		inManagementMode = header.Context.GetInManagementMode()
 	}
 
@@ -1123,7 +1123,7 @@ func (b *modelRevisionBusiness) DeleteModelRevision(ctx context.Context, id stri
 	}
 	userID, currentOrgUUID, currentProjectUUID, _ := types.GetHeaderInfo(header)
 	inManagementMode := false
-	if header.Context != nil { // TODO: 这里需要修改为从header中获取inManagementMode
+	if header.Context != nil {
 		inManagementMode = header.Context.GetInManagementMode()
 	}
 
@@ -1655,7 +1655,7 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 	}
 	userID, currentOrgUUID, currentProjectUUID, _ := types.GetHeaderInfo(header)
 	inManagementMode := false
-	if header.Context != nil { // TODO: 这里需要修改为从header中获取inManagementMode
+	if header.Context != nil {
 		inManagementMode = header.Context.GetInManagementMode()
 	}
 
