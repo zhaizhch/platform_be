@@ -152,7 +152,8 @@ func (f *DependencyFactory) CreateClients() (*Clients, error) {
 	var workerClient clients.WorkerClient
 	if f.config.FakeModelWorkerClient {
 		zap.S().Info("Using fake model worker client for testing")
-		workerClient = clients.NewFakeWorkerClient()
+		// 传入数据库连接，使 fake worker 能够更新数据库状态
+		workerClient = clients.NewFakeWorkerClient(f.config.DB)
 	} else {
 		// 使用真实 worker client，从环境变量 WORKER_SERVICE_URL 读取，默认值为 http://localhost:8081
 		workerClient = clients.NewWorkerClient()
