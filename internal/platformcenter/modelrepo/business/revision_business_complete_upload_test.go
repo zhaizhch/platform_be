@@ -152,15 +152,6 @@ func (m *mockWorkerClientForCompleteUpload) DeleteRevision(
 	return nil
 }
 
-func (m *mockWorkerClientForCompleteUpload) DeleteSourceFiles(
-	_ context.Context,
-	_ *common.Header,
-	_ *types.UUID,
-	_ string,
-) error {
-	return nil
-}
-
 func (m *mockWorkerClientForCompleteUpload) RedownloadModel(
 	_ context.Context,
 	_ *common.Header,

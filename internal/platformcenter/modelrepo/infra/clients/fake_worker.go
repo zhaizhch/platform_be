@@ -124,19 +124,6 @@ func (f *fakeWorkerClient) DeleteRevision(
 	return nil
 }
 
-// DeleteSourceFiles 在测试环境中模拟删除源文件
-func (f *fakeWorkerClient) DeleteSourceFiles(
-	ctx context.Context,
-	_ *common.Header,
-	sourceID *types.UUID,
-	storagePath string,
-) error {
-	logger := trace.GetLogger(ctx)
-	logger.Debugf("[FAKE] DeleteSourceFiles called: sourceID=%s, storagePath=%s",
-		sourceID.String(), storagePath)
-	return nil
-}
-
 // RedownloadModel 在测试环境中模拟重新下载模型
 func (f *fakeWorkerClient) RedownloadModel(
 	ctx context.Context,
