@@ -1502,50 +1502,6 @@ func (b *modelRevisionBusiness) deleteRevisionInTransaction(
 	return nil
 }
 
-// GetFileStoragePathByModelAndRevision 根据模型ID和版本ID获取文件存储路径
-func (b *modelRevisionBusiness) GetFileStoragePathByModelAndRevision(
-	ctx context.Context,
-	modelID, revisionID string,
-) (string, error) {
-	// 参数验证
-	if modelID == "" {
-		return "", errors.NewRPCErrorf(codes.InvalidArguments, "model ID is required")
-	}
-	if revisionID == "" {
-		return "", errors.NewRPCErrorf(codes.InvalidArguments, "revision ID is required")
-	}
-
-	// 转换字符串ID为UUID
-	modelUUID, parseModelUUIDErr := types.ParseUUID(modelID)
-	if parseModelUUIDErr != nil {
-		return "", errors.NewRPCErrorf(codes.InvalidArguments, "invalid model ID format: %v", parseModelUUIDErr)
-	}
-
-	revisionUUID, parseRevisionUUIDErr := types.ParseUUID(revisionID)
-	if parseRevisionUUIDErr != nil {
-		return "", errors.NewRPCErrorf(codes.InvalidArguments, "invalid revision ID format: %v", parseRevisionUUIDErr)
-	}
-
-	// TODO: 验证模型属于当前组织或项目
-
-	// 调用Repository层获取文件存储路径， TODO 先获取完整revision，判断模型是否属于当前组织或项目
-	fileStoragePath, getStoragePathErr := b.revisionRepo.GetFileStoragePathByModelAndRevision(
-		ctx,
-		b.db,
-		modelUUID,
-		revisionUUID,
-	)
-	if getStoragePathErr != nil {
-		return "", errors.NewRPCErrorf(
-			codes.ModelRepoFailOnDBOperations,
-			"failed to get file storage path: %v",
-			getStoragePathErr,
-		)
-	}
-
-	return fileStoragePath, nil
-}
-
 // BatchDeleteModelRevisions 批量删除模型版本
 func (b *modelRevisionBusiness) BatchDeleteModelRevisions(
 	ctx context.Context,

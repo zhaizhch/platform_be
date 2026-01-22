@@ -307,38 +307,6 @@ func (r *modelRevisionRepoImpl) UpdateRevisionStateIfNotTerminal(
 	return r.UpdateRevisionStateIfNotIn(ctx, tx, revisionID, newState, terminalStates)
 }
 
-// GetFileStoragePathByModelAndRevision 根据模型ID和版本ID获取文件存储路径
-func (r *modelRevisionRepoImpl) GetFileStoragePathByModelAndRevision(
-	ctx context.Context,
-	tx *gorm.DB,
-	modelID, revisionID types.UUID,
-) (string, error) {
-	db := tx
-	if db == nil {
-		db = r.db
-	}
-
-	// 首先查询ModelRevisionEntity获取SourceID
-	var revision domain.ModelRevisionEntity
-	if err := db.WithContext(ctx).Where("model_id = ? AND id = ?", modelID, revisionID).First(&revision).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return "", fmt.Errorf("%w: model revision not found", domain.ErrEntityNotFound)
-		}
-		return "", fmt.Errorf("failed to get model revision: %w", err)
-	}
-
-	// 然后根据SourceID查询ModelRevisionSourceEntity获取FileStoragePath
-	var source domain.ModelRevisionSourceEntity
-	if err := db.WithContext(ctx).Where("id = ?", revision.SourceID).First(&source).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return "", fmt.Errorf("%w: model revision source not found", domain.ErrEntityNotFound)
-		}
-		return "", fmt.Errorf("failed to get model revision source: %w", err)
-	}
-
-	return source.FileStoragePath, nil
-}
-
 // UpdateModelRevision 更新模型版本
 func (r *modelRevisionRepoImpl) UpdateModelRevision(
 	ctx context.Context,
