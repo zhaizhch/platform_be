@@ -7,7 +7,10 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+
+	"gorm.io/gorm"
 )
 
 const (
@@ -19,11 +22,18 @@ const (
 
 // fakeWorkerClient 是 WorkerClient 的测试替代实现，供测试使用
 // 与生产实现不同，它不会连接真实的 worker 服务
-type fakeWorkerClient struct{}
+type fakeWorkerClient struct {
+	db *gorm.DB // 可选的数据库连接，用于更新数据库状态
+}
 
 // NewFakeWorkerClient 创建一个新的 fake worker client 实例
-func NewFakeWorkerClient() WorkerClient {
-	return &fakeWorkerClient{}
+// 如果提供了数据库连接，CompleteUpload 会更新数据库状态（模拟真实 worker 的行为）
+func NewFakeWorkerClient(db ...*gorm.DB) WorkerClient {
+	fwc := &fakeWorkerClient{}
+	if len(db) > 0 && db[0] != nil {
+		fwc.db = db[0]
+	}
+	return fwc
 }
 
 // DownloadModel 在测试环境中模拟模型下载
@@ -153,6 +163,7 @@ func (f *fakeWorkerClient) StopModel(
 }
 
 // CompleteUpload 在测试环境中模拟完成上传
+// 如果提供了数据库连接，会更新数据库状态为 IMPORT_COMMITTING（模拟真实 worker 的行为）
 func (f *fakeWorkerClient) CompleteUpload(
 	ctx context.Context,
 	_ *common.Header,
@@ -179,6 +190,114 @@ func (f *fakeWorkerClient) CompleteUpload(
 	responseBody, err := json.Marshal(mockResponse)
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal mock response: %w", err)
+	}
+
+	// 如果提供了数据库连接，模拟 worker 更新数据库（更新 revision 状态为 IMPORT_COMMITTING）
+	//nolint:nestif // 模拟worker的响应体，需要嵌套if来更新数据库状态
+	if f.db != nil && revisionID != nil && len(responseBody) > 0 {
+		var workerResp map[string]interface{}
+		if err := json.Unmarshal(responseBody, &workerResp); err == nil {
+			// 安全地获取 total_size
+			var totalSize int64
+			if ts, ok := workerResp["total_size"]; ok {
+				switch v := ts.(type) {
+				case float64:
+					totalSize = int64(v)
+				case int64:
+					totalSize = v
+				case int:
+					totalSize = int64(v)
+				}
+			}
+
+			// 更新 revision 状态为 IMPORT_COMMITTING（模拟 worker 的行为）
+			// 使用事务确保更新立即提交并可见
+			updateErr := f.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+				updateResult := tx.Model(&domain.ModelRevisionEntity{}).
+					Where("id = ?", revisionID).
+					Updates(map[string]interface{}{
+						"state":      string(types.RevisionStateImportCommitting),
+						"total_size": totalSize,
+					})
+				if updateResult.Error != nil {
+					return updateResult.Error
+				}
+				if updateResult.RowsAffected == 0 {
+					logger.Warnf("[FAKE] No rows affected when updating revision state: revisionID=%s",
+						revisionID.String())
+				}
+				return nil
+			})
+			if updateErr != nil {
+				logger.Warnf("[FAKE] Failed to update revision state: %v", updateErr)
+			} else {
+				logger.Infof("[FAKE] Updated revision state to IMPORT_COMMITTING: revisionID=%s, totalSize=%d",
+					revisionID.String(), totalSize)
+			}
+
+			// 更新 source（如果提供了 source_id）
+			if sourceIDStr, ok := workerResp["source_id"].(string); ok {
+				if sourceID, err := types.ParseUUID(sourceIDStr); err == nil {
+					storagePath := ""
+					if sp, ok := workerResp["storage_path"].(string); ok {
+						storagePath = sp
+					}
+
+					sourceUpdateErr := f.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+						sourceUpdateResult := tx.Model(&domain.ModelRevisionSourceEntity{}).
+							Where("id = ?", sourceID).
+							Updates(map[string]interface{}{
+								"file_storage_path": storagePath,
+								"total_size":        totalSize,
+							})
+						if sourceUpdateResult.Error != nil {
+							return sourceUpdateResult.Error
+						}
+						if sourceUpdateResult.RowsAffected == 0 {
+							logger.Warnf("[FAKE] No rows affected when updating source: sourceID=%s",
+								sourceID.String())
+						}
+						return nil
+					})
+					if sourceUpdateErr != nil {
+						logger.Warnf("[FAKE] Failed to update source: %v", sourceUpdateErr)
+					} else {
+						logger.Debugf("[FAKE] Updated source: sourceID=%s, storagePath=%s, totalSize=%d",
+							sourceID.String(), storagePath, totalSize)
+					}
+
+					// 更新 revision 的 Files 字段（用于 FileCount 计算）
+					var fileCount int32
+					if fc, ok := workerResp["file_count"]; ok {
+						switch v := fc.(type) {
+						case float64:
+							fileCount = int32(v)
+						case int32:
+							fileCount = v
+						case int:
+							fileCount = int32(v)
+						}
+					}
+					if fileCount > 0 {
+						filesMap := make(map[string]interface{})
+						for i := int32(0); i < fileCount; i++ {
+							filesMap[fmt.Sprintf("file%d.txt", i+1)] = map[string]interface{}{}
+						}
+						if filesBytes, err := json.Marshal(filesMap); err == nil {
+							filesUpdateErr := f.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+								filesUpdateResult := tx.Model(&domain.ModelRevisionEntity{}).
+									Where("id = ?", revisionID).
+									Update("files", filesBytes)
+								return filesUpdateResult.Error
+							})
+							if filesUpdateErr != nil {
+								logger.Warnf("[FAKE] Failed to update revision files: %v", filesUpdateErr)
+							}
+						}
+					}
+				}
+			}
+		}
 	}
 
 	return responseBody, nil

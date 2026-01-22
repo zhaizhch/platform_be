@@ -1387,6 +1387,7 @@ func (s *ModelRepoService) CompleteUpload(
 	// 调用业务逻辑层完成上传
 	apiResp, err := s.revisionBusiness.CompleteUpload(ctx, apiReq)
 	if err != nil {
+		logger.Errorf("CompleteUpload failed: modelID=%s, revisionID=%s, err=%v", req.ModelId, req.RevisionId, err)
 		// 检查是否已经是RPC Error
 		if errors.IsRPCError(err) {
 			return nil, err

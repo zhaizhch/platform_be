@@ -170,7 +170,15 @@ func (b *modelRevisionBusiness) validateModelForRevisionCreation(
 
 	// 检查模型是否属于当前组织或项目
 	// CreateModelRevision failOnNonActive 设置为 true
-	if err := CheckModelBelongsTo(modelEntity, userID, currentOrgUUID, currentProjectUUID, inManagementMode, b.externalClient, true); err != nil {
+	if err := CheckModelBelongsTo(
+		modelEntity,
+		userID,
+		currentOrgUUID,
+		currentProjectUUID,
+		inManagementMode,
+		b.externalClient,
+		true,
+	); err != nil {
 		// 保留原始错误消息，因为不同的错误原因有不同的消息：
 		// - "model does not belong to you" (个人模型，用户不是所有者)
 		// - "model does not belong to your project" (项目不匹配)
@@ -949,7 +957,15 @@ func (b *modelRevisionBusiness) GetModelRevision(
 
 	// 检查模型是否属于当前组织或项目
 	// CreateModelRevision failOnNonActive 设置为 true
-	if err := CheckModelBelongsTo(modelEntity, userID, currentOrgUUID, currentProjectUUID, inManagementMode, b.externalClient, true); err != nil {
+	if err := CheckModelBelongsTo(
+		modelEntity,
+		userID,
+		currentOrgUUID,
+		currentProjectUUID,
+		inManagementMode,
+		b.externalClient,
+		true,
+	); err != nil {
 		// 保留原始错误消息，因为不同的错误原因有不同的消息：
 		// - "model does not belong to you" (个人模型，用户不是所有者)
 		// - "model does not belong to your project" (项目不匹配)
@@ -958,7 +974,15 @@ func (b *modelRevisionBusiness) GetModelRevision(
 	}
 
 	// 检查权限
-	if err := checkModelAccessPermission(ctx, modelEntity, userID, currentOrgUUID, currentProjectUUID, inManagementMode, b.externalClient); err != nil {
+	if err := checkModelAccessPermission(
+		ctx,
+		modelEntity,
+		userID,
+		currentOrgUUID,
+		currentProjectUUID,
+		inManagementMode,
+		b.externalClient,
+	); err != nil {
 		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "model does not have permission to access")
 	}
 
@@ -2814,40 +2838,59 @@ func (b *modelRevisionBusiness) CompleteUpload(
 	logger.Infof("CompleteUpload: modelID=%s, revisionID=%s",
 		modelUUID.String(), revisionUUID.String())
 
-	// 处理 readme_filename（可选）
-	readmeFilename := "README.md"
-	if req.ReadmeFilename != nil && *req.ReadmeFilename != "" {
-		readmeFilename = *req.ReadmeFilename
-	}
+	var err error // 声明 err 变量，用于后续事务操作
 
-	// 转发请求到 worker
-	serviceHeader := createServiceHeaderForWorker(header)
-	responseBody, err := b.workerClient.CompleteUpload(
-		ctx,
-		serviceHeader,
-		&modelUUID,
-		&revisionUUID,
-		readmeFilename,
-	)
-	if err != nil {
-		logger.Errorf("CompleteUpload failed: %v", err)
+	// ========================================================================
+	// 步骤0：检查 revision 状态，支持幂等操作
+	// ========================================================================
+	// CompleteUpload 应该是幂等的，可以在不同阶段重新执行：
+	// - IMPORTING: 正常流程，调用 worker
+	// - IMPORT_COMMITTING: worker 已完成，跳过 worker 调用，继续后续步骤
+	// - IMPORTED: 已经完成，直接返回成功（幂等）
+	revisionEntity, getRevisionErr := b.revisionRepo.GetModelRevisionByID(ctx, b.db, &revisionUUID)
+	if getRevisionErr != nil {
+		if stderrors.Is(getRevisionErr, domain.ErrEntityNotFound) {
+			return nil, errors.NewRPCErrorf(
+				codes.ModelRepoRevisionNotFound,
+				"revision not found: %s",
+				revisionUUID.String(),
+			)
+		}
 		return nil, errors.NewRPCErrorf(
-			codes.ModelRepoRevisionUploadFailed,
-			"failed to complete upload: %v",
-			err,
+			codes.ModelRepoFailOnDBOperations,
+			"failed to get revision: %v",
+			getRevisionErr,
 		)
 	}
 
-	// 检查响应体是否为空
-	if len(responseBody) == 0 {
-		logger.Error("Worker returned empty response body")
+	currentState := types.RevisionState(revisionEntity.State)
+
+	// 状态机校验（包含幂等场景）
+	// CompleteUpload 应该是幂等的，可以在不同阶段重新执行：
+	// - IMPORTING: 正常流程，调用 worker
+	// - IMPORT_COMMITTING: worker 已完成，跳过 worker 调用，继续后续步骤
+	// - IMPORTED: 已经完成，直接返回成功（幂等）
+	switch currentState {
+	case types.RevisionStateImported:
+		return b.buildCompleteUploadResponseFromRevision(
+			ctx,
+			revisionEntity,
+			modelUUID,
+			revisionUUID,
+			"Upload already completed",
+		)
+	case types.RevisionStateImporting, types.RevisionStateImportCommitting:
+		// allowed, continue
+	default:
 		return nil, errors.NewRPCErrorf(
-			codes.ModelRepoRevisionUploadFailed,
-			"worker returned empty response body",
+			codes.ModelRepoRevisionStateInvalid,
+			"revision state must be IMPORTING or IMPORT_COMMITTING to complete upload, current state: %s, revisionID=%s",
+			currentState,
+			revisionUUID.String(),
 		)
 	}
 
-	// 解析 worker 响应
+	// 定义 worker 响应结构
 	var workerResponse struct {
 		Message     string `json:"message"`
 		ModelID     string `json:"model_id"`
@@ -2857,145 +2900,51 @@ func (b *modelRevisionBusiness) CompleteUpload(
 		TotalSize   int64  `json:"total_size"`
 		StoragePath string `json:"storage_path"`
 	}
-	if err := json.Unmarshal(responseBody, &workerResponse); err != nil {
-		logger.Errorf("Failed to unmarshal worker response: %v, response body: %s", err, string(responseBody))
-		return nil, errors.NewRPCErrorf(
-			codes.ModelRepoRevisionUploadFailed,
-			"failed to parse worker response: %v, response body: %s",
-			err, string(responseBody),
+
+	// ========================================================================
+	// 步骤1：根据状态决定是否调用 worker
+	// ========================================================================
+	if currentState == types.RevisionStateImporting {
+		// 状态是 IMPORTING，需要调用 worker
+		var callErr error
+		workerResponse, callErr = b.callWorkerCompleteUpload(ctx, header, req, modelUUID, revisionUUID)
+		if callErr != nil {
+			return nil, callErr
+		}
+		logger.Infof(
+			"Worker completed upload and updated revision to IMPORT_COMMITTING: revisionID=%s, totalSize=%d bytes",
+			revisionUUID.String(),
+			workerResponse.TotalSize,
 		)
+		// 注意：worker 返回 response 时，revision 状态已同步更新为 IMPORT_COMMITTING，事务已提交
+		// 可以假设状态是 IMPORT_COMMITTING，不需要重新获取状态
+	} else {
+		// 状态是 IMPORT_COMMITTING，worker 已完成，从数据库读取数据
+		logger.Infof("Revision is already in IMPORT_COMMITTING state, skipping worker call (idempotent): revisionID=%s",
+			revisionUUID.String())
+
+		// 从数据库构建 worker 响应结构
+		var buildErr error
+		workerResponse, buildErr = b.buildWorkerResponseFromRevision(ctx, revisionEntity, modelUUID, revisionUUID)
+		if buildErr != nil {
+			return nil, buildErr
+		}
 	}
 
-	// 验证响应字段的完整性（检查关键字段是否为空）
-	if workerResponse.ModelID == "" {
+	// ========================================================================
+	// 步骤2：获取 model 实体（用于后续配额扣减）
+	// ========================================================================
+	modelEntity, getModelErr := b.modelRepo.GetModelByID(ctx, b.db, &modelUUID)
+	if getModelErr != nil {
 		return nil, errors.NewRPCErrorf(
-			codes.ModelRepoRevisionUploadFailed,
-			"worker response missing model_id field",
-		)
-	}
-	if workerResponse.RevisionID == "" {
-		return nil, errors.NewRPCErrorf(
-			codes.ModelRepoRevisionUploadFailed,
-			"worker response missing revision_id field",
-		)
-	}
-	if workerResponse.SourceID == "" {
-		return nil, errors.NewRPCErrorf(
-			codes.ModelRepoRevisionUploadFailed,
-			"worker response missing source_id field",
-		)
-	}
-
-	// 解析 SourceID
-	sourceUUID, parseSourceUUIDErr := types.ParseUUID(workerResponse.SourceID)
-	if parseSourceUUIDErr != nil {
-		return nil, errors.NewRPCErrorf(
-			codes.ModelRepoRevisionUploadFailed,
-			"invalid source id in worker response: %v",
-			parseSourceUUIDErr,
+			codes.ModelRepoFailOnDBOperations,
+			"failed to get model: %v",
+			getModelErr,
 		)
 	}
 
 	// ========================================================================
-	// 步骤1：在事务内更新 revision 和 source 信息，并更新状态为 IMPORT_COMMITTING
-	// ========================================================================
-	var modelEntity *domain.ModelEntity
-	err = b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// 1.1 获取 revision 并验证状态为 IMPORTING
-		revisionEntity, getRevisionErr := b.revisionRepo.GetModelRevisionByID(ctx, tx, &revisionUUID)
-		if getRevisionErr != nil {
-			if stderrors.Is(getRevisionErr, domain.ErrEntityNotFound) {
-				return errors.NewRPCErrorf(
-					codes.ModelRepoRevisionNotFound,
-					"revision not found: %s",
-					revisionUUID.String(),
-				)
-			}
-			return errors.NewRPCErrorf(
-				codes.ModelRepoFailOnDBOperations,
-				"failed to get revision: %v",
-				getRevisionErr,
-			)
-		}
-
-		// 验证当前状态为 IMPORTING
-		currentState := types.RevisionState(revisionEntity.State)
-		if currentState != types.RevisionStateImporting {
-			return errors.NewRPCErrorf(
-				codes.ModelRepoRevisionStateInvalid,
-				"revision state must be IMPORTING to complete upload, current state: %s, revisionID=%s",
-				currentState,
-				revisionUUID.String(),
-			)
-		}
-
-		// 1.2 获取 model 实体（用于后续配额扣减）
-		var getModelErr error
-		modelEntity, getModelErr = b.modelRepo.GetModelByID(ctx, tx, &modelUUID)
-		if getModelErr != nil {
-			return errors.NewRPCErrorf(
-				codes.ModelRepoFailOnDBOperations,
-				"failed to get model: %v",
-				getModelErr,
-			)
-		}
-
-		// 1.3 更新 revision 的 total_size
-		revisionEntity.TotalSize = workerResponse.TotalSize
-		_, updateRevisionErr := b.revisionRepo.UpdateModelRevision(ctx, tx, revisionEntity)
-		if updateRevisionErr != nil {
-			return errors.NewRPCErrorf(
-				codes.ModelRepoFailOnDBOperations,
-				"failed to update revision total_size: %v",
-				updateRevisionErr,
-			)
-		}
-
-		// 1.4 更新 source 的 file_storage_path 和 total_size
-		var sourceEntity domain.ModelRevisionSourceEntity
-		if getSourceErr := tx.WithContext(ctx).Where("id = ?", sourceUUID).First(&sourceEntity).Error; getSourceErr != nil {
-			return errors.NewRPCErrorf(
-				codes.ModelRepoFailOnDBOperations,
-				"failed to get revision source: %v",
-				getSourceErr,
-			)
-		}
-		sourceEntity.FileStoragePath = workerResponse.StoragePath
-		sourceEntity.TotalSize = workerResponse.TotalSize
-		if updateSourceErr := tx.WithContext(ctx).Model(&sourceEntity).Updates(map[string]interface{}{
-			"file_storage_path": workerResponse.StoragePath,
-			"total_size":        workerResponse.TotalSize,
-		}).Error; updateSourceErr != nil {
-			return errors.NewRPCErrorf(
-				codes.ModelRepoFailOnDBOperations,
-				"failed to update source file_storage_path: %v",
-				updateSourceErr,
-			)
-		}
-
-		// 1.5 更新状态为 IMPORT_COMMITTING
-		if updateStateErr := b.UpdateRevisionStateInTx(
-			ctx,
-			tx,
-			revisionUUID,
-			types.RevisionStateImportCommitting,
-			modelUUID,
-			false,
-		); updateStateErr != nil {
-			return updateStateErr
-		}
-
-		logger.Infof("Updated revision to IMPORT_COMMITTING: revisionID=%s, totalSize=%d bytes",
-			revisionUUID.String(), workerResponse.TotalSize)
-		return nil
-	})
-	if err != nil {
-		logger.Errorf("Failed to update revision to IMPORT_COMMITTING: %v", err)
-		return nil, err
-	}
-
-	// ========================================================================
-	// 步骤2：事务外扣减配额（基于实际大小）
+	// 步骤3：事务外扣减配额（基于实际大小）
 	// ========================================================================
 	if b.quotaClient == nil {
 		return nil, errors.NewRPCErrorf(
@@ -3019,19 +2968,26 @@ func (b *modelRevisionBusiness) CompleteUpload(
 		revisionUUID.String(), workerResponse.TotalSize, float64(workerResponse.TotalSize)/(1024*1024))
 
 	// ========================================================================
-	// 步骤3：在事务内更新状态为 IMPORTED
+	// 步骤4：在事务内更新状态为 IMPORTED
 	// ========================================================================
 	err = b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// 3.1 使用原子更新：只有当状态是 IMPORT_COMMITTING 时才更新为 IMPORTED
-		// 这样可以避免先读取再更新的竞态条件，提高并发安全性
+		// 3.1 使用原子更新：将状态从 IMPORT_COMMITTING更新为 IMPORTED（或如果已是 IMPORTED 则幂等）
+		// 注意：worker 返回 response 时，revision 状态已同步更新为 IMPORT_COMMITTING，事务已提交
+		// 因此正常情况下当前状态是 IMPORT_COMMITTING，需要更新为 IMPORTED。
+		//
+		// 状态处理说明：
+		// - IMPORT_COMMITTING：正常情况，更新为 IMPORTED
+		// - IMPORTED：并发/重试场景，已是目标状态，更新变为 no-op（updated=true），幂等返回成功
+		// - IMPORTED 不在 excludeStates 中：允许上述幂等行为，避免走 !updated 的错误分支
+		// - 其他状态（AVAILABLE/DELETING/UNAVAILABLE 等）在 excludeStates 中：不允许被 CompleteUpload 推进为 IMPORTED
 		excludeStates := []types.RevisionState{
 			types.RevisionStateCreated,
 			types.RevisionStateAllocating,
 			types.RevisionStateAllocated,
-			types.RevisionStateImporting,
+			types.RevisionStateImporting, // 排除 IMPORTING（如果状态仍然是 IMPORTING，说明 worker 没有正确更新状态）
 			// 不排除 IMPORT_COMMITTING，允许从 IMPORT_COMMITTING 更新为 IMPORTED
-			types.RevisionStateImported,  // 如果已经是 IMPORTED，跳过更新（幂等）
-			types.RevisionStateAvailable, // 如果已经是 AVAILABLE，跳过更新（幂等）
+			// 不排除 IMPORTED，允许幂等更新（如果已是 IMPORTED，更新变为 no-op）
+			types.RevisionStateAvailable, // 排除 AVAILABLE（不应被 CompleteUpload 推进）
 			types.RevisionStateUnavailable,
 			types.RevisionStateDeleting,
 		}
@@ -3051,33 +3007,16 @@ func (b *modelRevisionBusiness) CompleteUpload(
 		}
 
 		if !updated {
-			// 状态不在 IMPORT_COMMITTING，可能是其他进程已处理
-			// 读取当前状态以确定是正常情况还是异常
-			currentRevision, getRevisionErr := b.revisionRepo.GetModelRevisionByID(ctx, tx, &revisionUUID)
-			if getRevisionErr != nil {
-				return errors.NewRPCErrorf(
-					codes.ModelRepoFailOnDBOperations,
-					"failed to get revision after atomic update failed: %v",
-					getRevisionErr,
-				)
-			}
-			currentState := types.RevisionState(currentRevision.State)
-			// 如果状态已经是 IMPORTED 或 AVAILABLE，说明其他进程已处理，正常返回（幂等）
-			if currentState == types.RevisionStateImported || currentState == types.RevisionStateAvailable {
-				logger.Infof(
-					"Revision state already updated to %s by another process (atomic update skipped), skipping: revisionID=%s",
-					currentState,
-					revisionUUID.String(),
-				)
-				return nil
-			}
-			// 其他状态不应该出现，记录错误
-			logger.Errorf("Unexpected revision state %s after quota deduction (atomic update skipped), revisionID=%s",
-				currentState, revisionUUID.String())
+			// 更新被跳过意味着当前状态落入 excludeStates（或并发事务已变更为不允许的状态）
+			// 这里不再额外读取 DB（避免无意义的二次查询），直接返回错误交由调用方重试或由 failover 修复。
+			logger.Warnf(
+				"Atomic update to IMPORTED was skipped after quota deduction; revision state is not in an updatable set (likely excluded state). revisionID=%s",
+				revisionUUID.String(),
+			)
 			return errors.NewRPCErrorf(
 				codes.ModelRepoRevisionStateInvalid,
-				"unexpected revision state %s after quota deduction: revisionID=%s",
-				currentState, revisionUUID.String(),
+				"revision state is not IMPORT_COMMITTING, cannot update to IMPORTED after quota deduction, please retry: revisionID=%s",
+				revisionUUID.String(),
 			)
 		}
 
@@ -3111,6 +3050,241 @@ func (b *modelRevisionBusiness) CompleteUpload(
 		TotalSize:   workerResponse.TotalSize,
 		StoragePath: workerResponse.StoragePath,
 	}, nil
+}
+
+// buildCompleteUploadResponseFromRevision 从 revision 实体构建 CompleteUploadResponse
+// 用于 IMPORTED 状态的幂等返回
+func (b *modelRevisionBusiness) buildCompleteUploadResponseFromRevision(
+	ctx context.Context,
+	revisionEntity *domain.ModelRevisionEntity,
+	modelUUID, revisionUUID types.UUID,
+	message string,
+) (*api.CompleteUploadResponse, error) {
+	logger := trace.GetLogger(ctx)
+	logger.Infof("Revision already completed (state=IMPORTED), returning success (idempotent): revisionID=%s",
+		revisionUUID.String())
+
+	// 从数据库读取数据构建响应
+	var sourceEntity domain.ModelRevisionSourceEntity
+	sourceID := ""
+	storagePath := ""
+	if revisionEntity.SourceID != nil {
+		if err := b.db.WithContext(ctx).Where("id = ?", revisionEntity.SourceID).First(&sourceEntity).Error; err != nil {
+			logger.Warnf("Failed to get source for completed revision: %v", err)
+			// 即使获取 source 失败，也返回成功（幂等），使用 revision 的 SourceID
+			sourceID = revisionEntity.SourceID.String()
+		} else {
+			sourceID = sourceEntity.ID.String()
+			storagePath = sourceEntity.FileStoragePath
+		}
+	}
+
+	fileCount := b.getFileCountFromRevision(revisionEntity)
+
+	return &api.CompleteUploadResponse{
+		Message:     message,
+		ModelID:     modelUUID.String(),
+		RevisionID:  revisionUUID.String(),
+		SourceID:    sourceID,
+		FileCount:   fileCount,
+		TotalSize:   revisionEntity.TotalSize,
+		StoragePath: storagePath,
+	}, nil
+}
+
+// callWorkerCompleteUpload 调用 worker 的 CompleteUpload 接口并验证响应
+// 返回解析后的 worker 响应结构
+func (b *modelRevisionBusiness) callWorkerCompleteUpload(
+	ctx context.Context,
+	header *common.Header,
+	req *api.CompleteUploadRequest,
+	modelUUID, revisionUUID types.UUID,
+) (struct {
+	Message     string `json:"message"`
+	ModelID     string `json:"model_id"`
+	RevisionID  string `json:"revision_id"`
+	SourceID    string `json:"source_id"`
+	FileCount   int32  `json:"file_count"`
+	TotalSize   int64  `json:"total_size"`
+	StoragePath string `json:"storage_path"`
+}, error,
+) {
+	logger := trace.GetLogger(ctx)
+
+	var workerResponse struct {
+		Message     string `json:"message"`
+		ModelID     string `json:"model_id"`
+		RevisionID  string `json:"revision_id"`
+		SourceID    string `json:"source_id"`
+		FileCount   int32  `json:"file_count"`
+		TotalSize   int64  `json:"total_size"`
+		StoragePath string `json:"storage_path"`
+	}
+
+	// 处理 readme_filename（可选）
+	readmeFilename := "README.md"
+	if req.ReadmeFilename != nil && *req.ReadmeFilename != "" {
+		readmeFilename = *req.ReadmeFilename
+	}
+
+	// 转发请求到 worker（worker 会更新 revision、source 和状态为 IMPORT_COMMITTING）
+	serviceHeader := createServiceHeaderForWorker(header)
+	responseBody, err := b.workerClient.CompleteUpload(
+		ctx,
+		serviceHeader,
+		&modelUUID,
+		&revisionUUID,
+		readmeFilename,
+	)
+	if err != nil {
+		logger.Errorf("CompleteUpload failed: %v", err)
+		return workerResponse, errors.NewRPCErrorf(
+			codes.ModelRepoRevisionUploadFailed,
+			"failed to complete upload: %v",
+			err,
+		)
+	}
+
+	// 检查响应体是否为空
+	if len(responseBody) == 0 {
+		logger.Error("Worker returned empty response body")
+		return workerResponse, errors.NewRPCErrorf(
+			codes.ModelRepoRevisionUploadFailed,
+			"worker returned empty response body",
+		)
+	}
+
+	// 解析 worker 响应
+	if err := json.Unmarshal(responseBody, &workerResponse); err != nil {
+		logger.Errorf("Failed to unmarshal worker response: %v, response body: %s", err, string(responseBody))
+		return workerResponse, errors.NewRPCErrorf(
+			codes.ModelRepoRevisionUploadFailed,
+			"failed to parse worker response: %v, response body: %s",
+			err, string(responseBody),
+		)
+	}
+
+	// 验证响应字段的完整性（检查关键字段是否为空）
+	if workerResponse.ModelID == "" {
+		return workerResponse, errors.NewRPCErrorf(
+			codes.ModelRepoRevisionUploadFailed,
+			"worker response missing model_id field",
+		)
+	}
+	if workerResponse.RevisionID == "" {
+		return workerResponse, errors.NewRPCErrorf(
+			codes.ModelRepoRevisionUploadFailed,
+			"worker response missing revision_id field",
+		)
+	}
+	if workerResponse.SourceID == "" {
+		return workerResponse, errors.NewRPCErrorf(
+			codes.ModelRepoRevisionUploadFailed,
+			"worker response missing source_id field",
+		)
+	}
+
+	// 验证 SourceID 格式
+	if _, parseSourceUUIDErr := types.ParseUUID(workerResponse.SourceID); parseSourceUUIDErr != nil {
+		return workerResponse, errors.NewRPCErrorf(
+			codes.ModelRepoRevisionUploadFailed,
+			"invalid source id in worker response: %v",
+			parseSourceUUIDErr,
+		)
+	}
+
+	return workerResponse, nil
+}
+
+// buildWorkerResponseFromRevision 从 revision 实体构建 worker 响应结构
+// 用于 IMPORT_COMMITTING 状态，从数据库读取数据
+func (b *modelRevisionBusiness) buildWorkerResponseFromRevision(
+	ctx context.Context,
+	revisionEntity *domain.ModelRevisionEntity,
+	modelUUID, revisionUUID types.UUID,
+) (struct {
+	Message     string `json:"message"`
+	ModelID     string `json:"model_id"`
+	RevisionID  string `json:"revision_id"`
+	SourceID    string `json:"source_id"`
+	FileCount   int32  `json:"file_count"`
+	TotalSize   int64  `json:"total_size"`
+	StoragePath string `json:"storage_path"`
+}, error,
+) {
+	var workerResponse struct {
+		Message     string `json:"message"`
+		ModelID     string `json:"model_id"`
+		RevisionID  string `json:"revision_id"`
+		SourceID    string `json:"source_id"`
+		FileCount   int32  `json:"file_count"`
+		TotalSize   int64  `json:"total_size"`
+		StoragePath string `json:"storage_path"`
+	}
+
+	// 获取 source 信息
+	var sourceEntity domain.ModelRevisionSourceEntity
+	if revisionEntity.SourceID != nil {
+		if err := b.db.WithContext(ctx).Where("id = ?", revisionEntity.SourceID).First(&sourceEntity).Error; err != nil {
+			return workerResponse, errors.NewRPCErrorf(
+				codes.ModelRepoFailOnDBOperations,
+				"failed to get revision source: %v",
+				err,
+			)
+		}
+	} else {
+		return workerResponse, errors.NewRPCErrorf(
+			codes.ModelRepoRevisionUploadFailed,
+			"revision source_id is nil in IMPORT_COMMITTING state: revisionID=%s",
+			revisionUUID.String(),
+		)
+	}
+
+	fileCount := b.getFileCountFromRevision(revisionEntity)
+
+	// 构建 worker 响应结构（用于后续步骤）
+	workerResponse = struct {
+		Message     string `json:"message"`
+		ModelID     string `json:"model_id"`
+		RevisionID  string `json:"revision_id"`
+		SourceID    string `json:"source_id"`
+		FileCount   int32  `json:"file_count"`
+		TotalSize   int64  `json:"total_size"`
+		StoragePath string `json:"storage_path"`
+	}{
+		Message:     "Upload completed",
+		ModelID:     modelUUID.String(),
+		RevisionID:  revisionUUID.String(),
+		SourceID:    sourceEntity.ID.String(),
+		FileCount:   fileCount,
+		TotalSize:   revisionEntity.TotalSize,
+		StoragePath: sourceEntity.FileStoragePath,
+	}
+
+	return workerResponse, nil
+}
+
+// getFileCountFromRevision 从 revision 的 files 字段计算文件数量
+// 处理 integer overflow：文件数量不太可能超过 int32 最大值，但为了安全添加检查
+func (b *modelRevisionBusiness) getFileCountFromRevision(revisionEntity *domain.ModelRevisionEntity) int32 {
+	if len(revisionEntity.Files) == 0 {
+		return 0
+	}
+
+	var filesMap map[string]interface{}
+	if err := json.Unmarshal(revisionEntity.Files, &filesMap); err != nil {
+		return 0
+	}
+
+	fileCount := len(filesMap)
+	// 检查 integer overflow：int32 最大值是 2147483647
+	// 文件数量不太可能超过这个值，但如果超过则截断为最大值
+	const maxInt32 = int32(^uint32(0) >> 1)
+	if fileCount > int(maxInt32) {
+		return maxInt32
+	}
+
+	return int32(fileCount)
 }
 
 // getSourceVersionFromEntity 从版本实体中获取 source_version
