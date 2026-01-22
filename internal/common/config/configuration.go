@@ -1,9 +1,7 @@
 package config
 
 import (
-	"bytes"
 	"encoding/json"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -38,71 +36,56 @@ func ParseConfigs(pathPattern string) {
 	matches, err := filepath.Glob(pathPattern)
 	zap.S().Infof("%s", pathPattern)
 	if err != nil {
-		zap.S().Panicf("list the config files(%v) failed. error: %v", pathPattern, err)
+		zap.S().Panicf("ParseConfigs - failed to get config files(%v) with error: %v", pathPattern, err)
 	}
 
-	var mergedBuf bytes.Buffer
+	// Use a fresh viper instance to merge multiple YAML files properly.
+	v := viper.New()
+	v.SetConfigType("yaml")
+
+	// Accept environment variables overriding.
+	v.AutomaticEnv()
+	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
+	v.SetEnvPrefix("CONFIG")
+
 	for _, configFile := range matches {
 		if strings.HasPrefix(configFile, ".") {
-			zap.S().Infof("ignore %s", configFile)
+			zap.S().Infof("ParseConfigs - ignored %s", configFile)
 			continue
 		}
-		zap.S().Infof("AAAAAAAAA: %s", configFile)
-		reader, newErr := os.Open(configFile) // #nosec G304 -- config file path is validated
+
+		zap.S().Infof("ParseConfigs - loading config file %s", configFile)
+
+		f, newErr := os.Open(configFile) // #nosec G304 -- config file path is validated
 		if newErr != nil {
-			zap.S().Panicf("open config file(%s) failed. error: %v", configFile, newErr)
+			zap.S().Panicf("ParseConfigs - open config file(%s) failed with error: %v", configFile, newErr)
 		}
 
-		nBytes, copyErr := io.Copy(&mergedBuf, reader)
-		if copyErr != nil {
-			zap.S().Panicf("read config file(%s) failed. error: %v", configFile, copyErr)
+		if err := v.MergeConfig(f); err != nil {
+			_ = f.Close()
+			zap.S().Panicf("ParseConfigs - merge config file(%s) failed with error: %v", configFile, err)
 		}
+		_ = f.Close()
 
-		mergedBuf.WriteString("\n")
-
-		zap.S().Infof("config file %v detected, %d bytes read", configFile, nBytes)
+		zap.S().Infof("ParseConfigs - config file %v merged", configFile)
 	}
 
-	config, err := parseConfigFromBytes(&mergedBuf)
-	if err != nil {
-		zap.S().Panicf("parse merged config file failed. error: %v", err)
+	config := &Configuration{}
+	if err := v.Unmarshal(config); err != nil {
+		zap.S().Panicf("ParseConfigs - parse merged config failed with error: %v", err)
 	}
+
+	if err := config.Validate(); err != nil {
+		zap.S().Panicf("ParseConfigs - config validate failed with error: %v", err)
+	}
+
 	configInstance.Lock()
 	err = copier.CopyWithOption(configInstance.configuration, config, copier.Option{DeepCopy: true})
 	if err != nil {
-		panic("copy config failed. error: " + err.Error())
+		configInstance.Unlock()
+		panic("ParseConfigs - copy config failed with error: " + err.Error())
 	}
 	configInstance.Unlock()
-}
-
-// ParseConfigFromBytes parse config from bytes input.
-func parseConfigFromBytes(content *bytes.Buffer) (*Configuration, error) {
-	var err error
-	config := &Configuration{}
-
-	viper.SetConfigType("yaml")
-
-	// Accept environment variables overridding, e.g. CONFIG_DB_MASTER_USER for master database user.
-	viper.AutomaticEnv()
-	viper.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
-	viper.SetEnvPrefix("CONFIG")
-
-	err = viper.ReadConfig(content)
-	if err != nil {
-		return nil, err
-	}
-
-	err = viper.Unmarshal(config)
-	if err != nil {
-		return nil, err
-	}
-
-	err = config.Validate()
-	if err != nil {
-		return nil, err
-	}
-
-	return config, nil
 }
 
 var configInstance = Config{
