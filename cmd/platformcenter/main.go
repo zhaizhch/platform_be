@@ -18,7 +18,7 @@ func main() {
 		ServicePort:                21111,
 		MonitorPort:                21112,
 		GatewayPort:                21113,
-		ConfigPath:                 filepath.Join("configs", "*", "*", "*.yaml"),
+		ConfigPath:                 filepath.Join("configs", "*", "*.yaml"),
 		TemplatePath:               "template",
 		QuotaManagerEndpoint:       "localhost:31111",
 		InternalJobManagerEndpoint: "localhost:21111",

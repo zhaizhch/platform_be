@@ -219,7 +219,7 @@ func main() {
 		ServicePort:    22111,
 		MonitorPort:    22112,
 		GatewayPort:    22113,
-		ConfigPath:     filepath.Join("configs", "*", "*", "*.yaml"),
+		ConfigPath:     filepath.Join("configs", "*", "*.yaml"),
 		TemplatePath:   "template",
 		LogLevel:       0,
 		CenterEndpoint: "localhost:21111",

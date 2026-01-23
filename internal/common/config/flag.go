@@ -44,7 +44,7 @@ func Flags() *Arguments {
 		return arguments
 	}
 	return (&Arguments{
-		ConfigPath: filepath.Join("configs", "*", "*", "*.yaml"),
+		ConfigPath: filepath.Join("configs", "*", "*.yaml"),
 	}).Parse()
 }
 

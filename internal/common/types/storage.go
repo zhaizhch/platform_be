@@ -19,13 +19,13 @@ const (
 )
 
 // GetSharefsRoot 获取共享文件系统根目录
-// 从 configs/platform/common/common.yaml 的 common.sharefs_root 配置项读取
+// 从 configs/common/common.yaml 的 common.sharefs_root 配置项读取
 func GetSharefsRoot() string {
 	return config.GetConfig().Common.SharefsRoot
 }
 
 // GetSharefsMethod 获取共享文件系统方法（路径类型）
-// 从 configs/platform/common/common.yaml 的 common.sharefs_method 配置项读取
+// 从 configs/common/common.yaml 的 common.sharefs_method 配置项读取
 // 支持的值: hostpath, pvc, local
 func GetSharefsMethod() string {
 	return config.GetConfig().Common.SharefsMethod
@@ -38,7 +38,7 @@ func GetSharefsMethod() string {
 func GetAssetsMountPoint() string {
 	sharefsRoot := GetSharefsRoot()
 	if sharefsRoot == "" {
-		panic("sharefs_root configuration is required but not set in configs/platform/common/common.yaml")
+		panic("sharefs_root configuration is required but not set in configs/common/common.yaml")
 	}
 	// 确保 sharefsRoot 以 / 结尾，PlatformAssetsDir 不以 / 开头
 	if sharefsRoot[len(sharefsRoot)-1] == '/' {
@@ -53,7 +53,7 @@ func GetAssetsMountPoint() string {
 func GetPlatformDevelopmentMountPoint() string {
 	sharefsRoot := GetSharefsRoot()
 	if sharefsRoot == "" {
-		panic("sharefs_root configuration is required but not set in configs/platform/common/common.yaml")
+		panic("sharefs_root configuration is required but not set in configs/common/common.yaml")
 	}
 	// 确保 sharefsRoot 以 / 结尾，PlatformDevelopmentDir 不以 / 开头
 	if sharefsRoot[len(sharefsRoot)-1] == '/' {

@@ -99,13 +99,13 @@ quick: ## Quick build without lint, ut and localfvt (for development)
 	@echo -e "${INFO}quick building...${EINFO}"
 	@mkdir -p ${PLATFORM_DIST_DIR}/bin ${PLATFORM_DIST_DIR}/secrets
 	${GOBUILD} -o ${PLATFORM_DIST_DIR}/bin/ $(PLATFORM_BINARIES_SRCS)
-	@mkdir -p ${PLATFORM_DIST_DIR}/configs ${PLATFORM_DIST_DIR}/template ${PLATFORM_DIST_DIR}/database  \
+	@mkdir - ${PLATFORM_DIST_DIR}/template ${PLATFORM_DIST_DIR}/database  \
 	${PLATFORM_DIST_DIR}/meta ${PLATFORM_DIST_DIR}/locales
-	@cp -r ./configs/platform/* ${PLATFORM_DIST_DIR}/configs
+	@cp -r ./configs ${PLATFORM_DIST_DIR}
 	@cp -r ./template/* ${PLATFORM_DIST_DIR}/template
 	@cp -r ./deploy/* ${PLATFORM_DIST_DIR}/database/
 	@cp -r ./build/package/platform/* ./build/package/*.yaml ${PLATFORM_DIST_DIR}/meta/
-	@cp ./configs/platform/auth/key.sample ${PLATFORM_DIST_DIR}/secrets/encryption.key
+	@cp ./configs/auth/key.sample ${PLATFORM_DIST_DIR}/secrets/encryption.key
 	@cp ./internal/i18n/locales/active.*.json ${PLATFORM_DIST_DIR}/locales
 	tar -cf ${OUTDIR}/bins.tar -C ${PLATFORM_DIST_DIR} .
 
@@ -183,14 +183,14 @@ cmd: pbgen deps ut ## Build platform binaries
 
 pack_bins: cmd ## Packing all platform binaries
 	@echo -e "${INFO}packaging $@ file...${EINFO}"
-	@mkdir -p ${PLATFORM_DIST_DIR}/configs ${PLATFORM_DIST_DIR}/template ${PLATFORM_DIST_DIR}/database \
+	@mkdir -p ${PLATFORM_DIST_DIR}/template ${PLATFORM_DIST_DIR}/database \
 	${PLATFORM_DIST_DIR}/meta ${PLATFORM_DIST_DIR}/secrets ${PLATFORM_DIST_DIR}/locales
 
-	@cp -r ./configs/platform/* ${PLATFORM_DIST_DIR}/configs
+	@cp -r ./configs ${PLATFORM_DIST_DIR}
 	@cp -r ./template/* ${PLATFORM_DIST_DIR}/template
 	@cp -r ./deploy/* ${PLATFORM_DIST_DIR}/database/
 	@cp -r ./build/package/platform/* ./build/package/*.yaml ${PLATFORM_DIST_DIR}/meta/
-	@cp ./configs/platform/auth/key.sample ${PLATFORM_DIST_DIR}/secrets/encryption.key
+	@cp ./configs/auth/key.sample ${PLATFORM_DIST_DIR}/secrets/encryption.key
 	@cp ./internal/i18n/locales/active.*.json ${PLATFORM_DIST_DIR}/locales
 
 	tar -cf ${OUTDIR}/bins.tar -C ${PLATFORM_DIST_DIR} .

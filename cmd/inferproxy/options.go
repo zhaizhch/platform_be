@@ -25,7 +25,7 @@ type Arguments struct {
 func NewServerOptions() *Arguments {
 	return &Arguments{
 		BindingHost:         "",
-		ConfigPath:          "./configs/*/*/*.yaml",
+		ConfigPath:          "./configs/*/*.yaml",
 		InfercenterEndpoint: "localhost:22111",
 		ServicePort:         22121,
 		MonitorPort:         22122,
@@ -35,7 +35,7 @@ func NewServerOptions() *Arguments {
 // AddFlags adds flags to the provided flag set
 func (args *Arguments) AddFlags(fs *pflag.FlagSet) {
 	fs.StringVar(&args.BindingHost, "binding-host", "", "Bind servers to the specified IP.")
-	fs.StringVar(&args.ConfigPath, "config-path", "./configs/*/*/*.yaml", "Path to configuration file.")
+	fs.StringVar(&args.ConfigPath, "config-path", "./configs/*/*.yaml", "Path to configuration file.")
 
 	fs.StringVar(&args.InfercenterEndpoint, "infercenter-endpoint", "localhost:22111", "gRPC endpoint of Infercenter")
 

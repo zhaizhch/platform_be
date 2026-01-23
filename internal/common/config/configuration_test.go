@@ -47,7 +47,7 @@ func Test_ParseConfigs(t *testing.T) {
 	ast.Equal(2, cfg.Databases.Master.MaxIdleConns)
 	ast.Equal(time.Minute*10, cfg.Databases.Master.ConnMaxLifetime)
 
-	path := "../../../configs/*/*/*.yaml"
+	path := "../../../configs/*/*.yaml"
 	ParseConfigs(path)
 	ast.NotNil(GetConfig())
 	stopChannel := make(chan os.Signal, 1)
