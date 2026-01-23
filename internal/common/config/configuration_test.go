@@ -1,7 +1,6 @@
 package config
 
 import (
-	"bytes"
 	"os"
 	"os/signal"
 	"syscall"
@@ -12,28 +11,27 @@ import (
 	"go.uber.org/zap"
 )
 
-func Test_ParseConfigFromBytes(t *testing.T) {
-	var content bytes.Buffer
-	content.WriteString(`
-db:
-  master:
-    host: 127.0.0.1
-    port: 3306
-    user: root
-    password: root
-    dbname: test
-    maxOpenConns: 20
-    maxIdleConns: 2
-    connMaxLifetime: 10m
-    debug: true
-    logSql: true
-`)
+func Test_ParseConfigs(t *testing.T) {
+	content := "db:\n  master:\n    host: 127.0.0.1\n    port: 3306\n    user: root\n    password: root\n    dbname: test\n    maxOpenConns: 20\n    maxIdleConns: 2\n    connMaxLifetime: 10m\n    debug: true\n    logSql: true\n"
 
 	ast := assert.New(t)
 
-	cfg, err := parseConfigFromBytes(&content)
-
+	tmpFile, err := os.CreateTemp("", "config-*.yaml")
 	ast.Nil(err)
+	defer os.Remove(tmpFile.Name())
+	_, err = tmpFile.WriteString(content)
+	ast.Nil(err)
+	_ = tmpFile.Close()
+
+	// Debug: read back the temp file to ensure content is correct
+	if data, rerr := os.ReadFile(tmpFile.Name()); rerr == nil {
+		t.Logf("temp file content:\n%s", string(data))
+	}
+
+	// Parse the temp config file
+	ParseConfigs(tmpFile.Name())
+
+	cfg := GetConfig()
 	ast.NotNil(cfg)
 	ast.NotNil(cfg.Databases)
 	ast.NotNil(cfg.Databases.Master)
@@ -60,19 +58,20 @@ db:
 	zap.S().Infof("config: %v", GetConfig().String())
 }
 
-func Test_ParseCommonFromBytes(t *testing.T) {
-	var content bytes.Buffer
-	content.WriteString("common:\n  sharefs_root: /public\n  sharefs_method: hostpath\n")
+func Test_ParseCommon(t *testing.T) {
+	content := "common:\n  sharefs_root: /public\n  sharefs_method: hostpath\n"
 
 	ast := assert.New(t)
 
-	cfg, err := parseConfigFromBytes(&content)
-	if err != nil {
-		t.Logf("parse error: %v", err)
-		t.FailNow()
-	}
-
+	tmpFile, err := os.CreateTemp("", "config-common-*.yaml")
 	ast.Nil(err)
+	defer os.Remove(tmpFile.Name())
+	_, err = tmpFile.WriteString(content)
+	ast.Nil(err)
+	_ = tmpFile.Close()
+
+	ParseConfigs(tmpFile.Name())
+	cfg := GetConfig()
 	ast.NotNil(cfg)
 	ast.Equal("/public", cfg.Common.SharefsRoot)
 	ast.Equal("hostpath", cfg.Common.SharefsMethod)
