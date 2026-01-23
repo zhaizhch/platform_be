@@ -16,6 +16,7 @@ import (
 	"k8s.io/apimachinery/pkg/selection"
 	"k8s.io/client-go/informers"
 	"k8s.io/client-go/tools/cache"
+	gateway "sigs.k8s.io/gateway-api/pkg/client/informers/externalversions"
 )
 
 type (
@@ -23,10 +24,10 @@ type (
 	InformerFactories struct {
 		kubernetes informers.SharedInformerFactory
 		kubeflow   kubeflowfactory.SharedInformerFactory
+		aiBrix     aibrix.SharedInformerFactory
+		gateway    gateway.SharedInformerFactory
 
 		allSyncedFunc []cache.InformerSynced
-
-		aiBrix aibrix.SharedInformerFactory
 	}
 )
 
@@ -67,10 +68,17 @@ func doInit(opt *framework.ControllerOption) {
 			options.LabelSelector = selector
 		}))
 
+	gatewayFactory := gateway.NewSharedInformerFactoryWithOptions(opt.ResourceClient.GetGatewayClient(), 0,
+		gateway.WithNamespace(env.GetNamespace()),
+		gateway.WithTweakListOptions(func(options *metav1.ListOptions) {
+			options.LabelSelector = selector
+		}))
+
 	informerFactories0 = &InformerFactories{
 		kubernetes: k8sFactory,
 		kubeflow:   kubeflowFactory,
 		aiBrix:     aiBrixFactory,
+		gateway:    gatewayFactory,
 	}
 }
 
@@ -92,6 +100,11 @@ func (i *InformerFactories) Kubernetes() informers.SharedInformerFactory {
 // AIBrix 返回AIBrix informer工厂
 func (i *InformerFactories) AIBrix() aibrix.SharedInformerFactory {
 	return i.aiBrix
+}
+
+// Gateway 返回gateway-api informer工厂
+func (i *InformerFactories) Gateway() gateway.SharedInformerFactory {
+	return i.gateway
 }
 
 // AddCacheSyncFunc add syncFuncs

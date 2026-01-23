@@ -9,12 +9,14 @@ import (
 
 	kubeflow "github.com/kubeflow/training-operator/pkg/apis/kubeflow.org/v1"
 	"github.com/pkg/errors"
+	autoscaling "github.com/vllm-project/aibrix/api/autoscaling/v1alpha1"
 	orchest "github.com/vllm-project/aibrix/api/orchestration/v1alpha1"
 	"go.uber.org/zap"
 	k8sapps "k8s.io/api/apps/v1"
 	k8sbatch "k8s.io/api/batch/v1"
 	k8score "k8s.io/api/core/v1"
 	k8smeta "k8s.io/apimachinery/pkg/apis/meta/v1"
+	gateway "sigs.k8s.io/gateway-api/apis/v1"
 )
 
 type (
@@ -53,7 +55,7 @@ const (
 	JobK8sObjectTypeRayClusterFleet = "RAY_CLUSTER_FLEET"
 	JobK8sObjectTypePodAutoScaler   = "POD_AUTOSCALER"
 	JobK8sObjectTypeStormService    = "STORM_SERVICE"
-	JobK8sObjectTypeHTTPRouter      = "HTTP_ROUTER"
+	JobK8sObjectTypeHTTPRoute       = "HTTP_ROUTE"
 )
 
 // StatefulJobK8sObjectTypes 有状态的k8s对象类型集合
@@ -90,12 +92,12 @@ func newJobK8sObjectTemplate(objType JobK8sObjectType) (k8smeta.Object, error) {
 		template = &kubeflow.MPIJob{}
 	case JobK8sObjectTypeRayClusterFleet:
 		template = &orchest.RayClusterFleet{}
-	// case JobK8sObjectTypePodAutoScaler:
-	// 	template = &autoscaling.PodAutoscaler{} // autoscaling "github.com/vllm-project/aibrix/api/autoscaling/v1alpha1"
+	case JobK8sObjectTypePodAutoScaler:
+		template = &autoscaling.PodAutoscaler{} // autoscaling "github.com/vllm-project/aibrix/api/autoscaling/v1alpha1"
 	case JobK8sObjectTypeStormService:
 		template = &orchest.StormService{}
-	// case JobK8sObjectTypeHttpRouter:
-	// 	// todo
+	case JobK8sObjectTypeHTTPRoute:
+		template = &gateway.HTTPRoute{}
 	default:
 		return nil, errors.Errorf("unsupported JobK8sObjectType:%v", objType)
 	}

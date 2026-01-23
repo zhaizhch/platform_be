@@ -14,6 +14,7 @@ import (
 	"google.golang.org/grpc"
 	v1 "k8s.io/api/scheduling/v1"
 	"k8s.io/client-go/kubernetes"
+	gateway "sigs.k8s.io/gateway-api/pkg/client/clientset/versioned"
 	"volcano.sh/apis/pkg/apis/scheduling/v1beta1"
 	vcclientset "volcano.sh/apis/pkg/client/clientset/versioned"
 )
@@ -31,6 +32,7 @@ type ResourceClientOperation interface {
 	// GetVolcanoClient get volcano client
 	GetVolcanoClient() vcclientset.Interface
 	GetAIBrixClient() aibrix.Interface
+	GetGatewayClient() gateway.Interface
 	// CreateQueue create volcano queue
 	CreateQueue(ctx context.Context, queueSpec *VolcanoQueueSpec) error
 	UpdateQueueResources(
@@ -80,6 +82,7 @@ func NewResourceClientOrDie(clientOpt *ResourceClientOptions) ResourceClientOper
 			kubeflowClient:     kfclientset.NewForConfigOrDie(cfg),
 			quotaManagerClient: qmClient,
 			aiBrixClient:       aibrix.NewForConfigOrDie(cfg),
+			gatewayClient:      gateway.NewForConfigOrDie(cfg),
 			CenterEndpoint:     clientOpt.CenterEndpoint,
 		}
 	}

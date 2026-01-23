@@ -52,6 +52,7 @@ func (p *pruner) Initialize(opt *framework.ControllerOption) error {
 		controller.GetInformerFactories().Kubeflow(),
 		controller.GetInformerFactories().Kubernetes(),
 		controller.GetInformerFactories().AIBrix(),
+		controller.GetInformerFactories().Gateway(),
 		env.GetNamespace())
 
 	return nil
