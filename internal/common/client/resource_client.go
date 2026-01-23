@@ -6,6 +6,7 @@ import (
 	kfclientset "github.com/kubeflow/training-operator/pkg/client/clientset/versioned"
 	aibrix "github.com/vllm-project/aibrix/pkg/client/clientset/versioned"
 	"k8s.io/client-go/kubernetes"
+	gateway "sigs.k8s.io/gateway-api/pkg/client/clientset/versioned"
 	vcclientset "volcano.sh/apis/pkg/client/clientset/versioned"
 )
 
@@ -14,6 +15,7 @@ type resourceClient struct {
 	volcanoClient      vcclientset.Interface
 	kubeflowClient     kfclientset.Interface
 	aiBrixClient       aibrix.Interface
+	gatewayClient      gateway.Interface
 	quotaManagerClient qmpb.QuotaManagerServiceClient
 	CenterEndpoint     string
 }
@@ -45,4 +47,8 @@ func (rc *resourceClient) GetVolcanoClient() vcclientset.Interface {
 
 func (rc *resourceClient) GetAIBrixClient() aibrix.Interface {
 	return rc.aiBrixClient
+}
+
+func (rc *resourceClient) GetGatewayClient() gateway.Interface {
+	return rc.gatewayClient
 }

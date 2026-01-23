@@ -19,6 +19,7 @@ import (
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/selection"
 	"k8s.io/client-go/informers"
+	gateway "sigs.k8s.io/gateway-api/pkg/client/informers/externalversions"
 )
 
 type (
@@ -348,10 +349,11 @@ func InitRepo(resourceClients client.ResourceClientOperation,
 	kubeflowfactory kubeflowfactory.SharedInformerFactory,
 	k8sfactory informers.SharedInformerFactory,
 	aiBrixFactory aibrix.SharedInformerFactory,
+	gatewayFactory gateway.SharedInformerFactory,
 	namespace0 string,
 ) {
 	once.Do(func() {
-		doInitRepo(resourceClients, kubeflowfactory, k8sfactory, aiBrixFactory, namespace0)
+		doInitRepo(resourceClients, kubeflowfactory, k8sfactory, aiBrixFactory, gatewayFactory, namespace0)
 	})
 }
 
@@ -359,6 +361,7 @@ func doInitRepo(resourceClients client.ResourceClientOperation,
 	kubeflowfactory kubeflowfactory.SharedInformerFactory,
 	k8sfactory informers.SharedInformerFactory,
 	aibrixFactory aibrix.SharedInformerFactory,
+	gatewayFactory gateway.SharedInformerFactory,
 	namespace0 string,
 ) {
 	namespace = namespace0
@@ -383,6 +386,15 @@ func doInitRepo(resourceClients client.ResourceClientOperation,
 			types.JobK8sObjectTypeStormService: newStormServiceRepo(
 				resourceClients.GetAIBrixClient(),
 				aibrixFactory,
+			),
+			types.JobK8sObjectTypePodAutoScaler: newAutoscalerRepo(
+				resourceClients.GetAIBrixClient(),
+				aibrixFactory,
+			),
+			// gateway
+			types.JobK8sObjectTypeHTTPRoute: newHTTPRouteRepo(
+				resourceClients.GetGatewayClient(),
+				gatewayFactory,
 			),
 		},
 	}

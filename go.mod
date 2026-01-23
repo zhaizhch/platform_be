@@ -58,6 +58,7 @@ require (
 	k8s.io/apimachinery v0.34.0
 	k8s.io/client-go v0.34.0
 	sigs.k8s.io/controller-runtime v0.19.2
+	sigs.k8s.io/gateway-api v1.0.0
 	sigs.k8s.io/yaml v1.6.0
 	volcano.sh/apis v1.12.0
 )

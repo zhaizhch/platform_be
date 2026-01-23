@@ -70,6 +70,7 @@ func (rc *opController) Initialize(opt *framework.ControllerOption) error {
 		controller.GetInformerFactories().Kubeflow(),
 		controller.GetInformerFactories().Kubernetes(),
 		controller.GetInformerFactories().AIBrix(),
+		controller.GetInformerFactories().Gateway(),
 		env.GetNamespace())
 
 	rc.resourceClient = opt.ResourceClient

@@ -9,6 +9,7 @@ import (
 	aibrix "github.com/vllm-project/aibrix/pkg/client/clientset/versioned"
 	v1 "k8s.io/api/scheduling/v1"
 	"k8s.io/client-go/kubernetes"
+	"sigs.k8s.io/gateway-api/pkg/client/clientset/versioned"
 	"volcano.sh/apis/pkg/apis/scheduling/v1beta1"
 	vcclientset "volcano.sh/apis/pkg/client/clientset/versioned"
 )
@@ -52,6 +53,11 @@ func (frc *FakeResourceClient) CreateQueue(ctx context.Context, queueSpec *Volca
 
 // GetAIBrixClient get AIBrix client
 func (frc *FakeResourceClient) GetAIBrixClient() aibrix.Interface {
+	return nil
+}
+
+// GetGatewayClient implements ResourceClientOperation.
+func (frc *FakeResourceClient) GetGatewayClient() versioned.Interface {
 	return nil
 }
 
