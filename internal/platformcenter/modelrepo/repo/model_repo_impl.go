@@ -674,7 +674,6 @@ func (r *modelRepoImpl) ListModels(
 	// 构建基础查询对象
 	query := db.WithContext(ctx).Model(&domain.ModelEntity{})
 
-	// TODO: 临时禁用所有过滤条件，等权限API实现后再恢复
 	// 先应用scope conditions（权限范围条件）
 	query = r.applyScopeConditions(ctx, query, scopeConditions)
 

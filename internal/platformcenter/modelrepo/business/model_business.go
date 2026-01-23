@@ -1249,13 +1249,6 @@ func (b *modelBusiness) ListModels(ctx context.Context, req *api.ListModelsReque
 		Paging: pagingInfo,
 	}
 
-	// // 如果有警告信息，添加到响应中
-	// if len(warnings) > 0 {
-	// 	// TODO: 将警告信息添加到响应中，需要在API响应结构中添加warnings字段
-	// 	// response.Warnings = warnings
-	// 	zap.S().Warnf("ListModels warnings: %v", warnings)
-	// }
-
 	return response, nil
 }
 

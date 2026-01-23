@@ -422,29 +422,6 @@ func (c *workerClient) DeleteRevision(
 	return err
 }
 
-// DeleteSourceFiles 删除源文件存储路径
-// 调用worker服务删除指定源的文件存储路径
-// 注意：此方法在 worker_api.md 中没有对应的接口，保留为占位符
-func (c *workerClient) DeleteSourceFiles(
-	ctx context.Context,
-	header *common.Header,
-	sourceID *types.UUID,
-	storagePath string,
-) error {
-	_ = header // 保留参数以保持接口一致性，未来实现时可能需要用于认证
-	logger := trace.GetLogger(ctx)
-	logger.Infof("Calling worker service to delete source files: sourceID=%s, storagePath=%s",
-		sourceID.String(), storagePath)
-
-	// TODO: 实现实际的HTTP调用
-	// 目前先记录日志，等待worker服务的具体实现
-
-	logger.Infof("Worker service delete source files call completed (mock): sourceID=%s, storagePath=%s",
-		sourceID.String(), storagePath)
-
-	return nil
-}
-
 // RedownloadModel 重新下载已存在的模型版本
 func (c *workerClient) RedownloadModel(
 	ctx context.Context,

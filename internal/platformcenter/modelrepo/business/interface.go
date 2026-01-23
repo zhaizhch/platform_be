@@ -114,9 +114,6 @@ type ModelRevisionBusiness interface {
 	// 转发请求到 worker 的 complete 接口，完成手动上传流程
 	CompleteUpload(ctx context.Context, req *api.CompleteUploadRequest) (*api.CompleteUploadResponse, error)
 
-	// GetFileStoragePathByModelAndRevision 根据模型ID和版本ID获取文件存储路径
-	GetFileStoragePathByModelAndRevision(ctx context.Context, modelID, revisionID string) (string, error)
-
 	// BatchGetModelRevisionQuotaUsages 获取全量模型版本配额占用情况
 	BatchGetModelRevisionQuotaUsages(ctx context.Context) (*api.BatchGetModelRevisionQuotaUsagesResponse, error)
 

@@ -156,22 +156,6 @@ type ModelRevisionRepo interface {
 	//   - error: 查询失败时的错误信息
 	GetLatestModelRevision(ctx context.Context, tx *gorm.DB, modelID *types.UUID) (*domain.ModelRevisionEntity, error)
 
-	// GetFileStoragePathByModelAndRevision 根据模型ID和版本ID获取文件存储路径
-	// 通过模型ID和版本ID查询对应的FileStoragePath
-	// 参数:
-	//   - ctx: 上下文
-	//   - tx: 数据库连接或事务实例
-	//   - modelID: 模型的UUID
-	//   - revisionID: 版本的UUID
-	// 返回:
-	//   - string: 文件存储路径
-	//   - error: 查询失败时的错误信息
-	GetFileStoragePathByModelAndRevision(
-		ctx context.Context,
-		tx *gorm.DB,
-		modelID, revisionID types.UUID,
-	) (string, error)
-
 	// UpdateRevisionState 更新模型版本状态
 	// 直接更新数据库中版本记录的状态字段
 	// 参数:

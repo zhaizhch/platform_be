@@ -140,16 +140,6 @@ type WorkerClient interface {
 	//   - error: 错误信息，如果成功则为nil
 	DeleteRevision(ctx context.Context, header *common.Header, modelID, revisionID *types.UUID) error
 
-	// DeleteSourceFiles 调用worker服务删除源文件存储路径
-	// 参数:
-	//   - ctx: 上下文
-	//   - header: 请求头信息
-	//   - sourceID: 源ID
-	//   - storagePath: 存储路径
-	// 返回:
-	//   - error: 错误信息，如果成功则为nil
-	DeleteSourceFiles(ctx context.Context, header *common.Header, sourceID *types.UUID, storagePath string) error
-
 	// RedownloadModel 重新下载已存在的模型版本
 	// 参数:
 	//   - ctx: 上下文
