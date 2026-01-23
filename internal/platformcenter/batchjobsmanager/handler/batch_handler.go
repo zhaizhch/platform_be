@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	stderrors "errors"
+	"strings"
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/api"
@@ -580,7 +581,9 @@ func (h *BatchHandler) CreateBatchJob(
 		zap.S().Errorf("check train resource failed: %v", err)
 		return nil, err
 	}
-	batchJobEntity.RunResult.Location = offlinejob.BuildOutputLocation(req.GetHeader(), batchJobEntity.JobID.String())
+	batchJobEntity.RunResult.Location = offlinejob.BuildOutputLocation(req.GetHeader(),
+		strings.ToLower(string(types.WorkloadTypeBatchInfer)),
+		batchJobEntity.JobID.String())
 	// 3.1.2 生成存储token
 	if req.GetTrainCodeConfig().GetCodeSource() == types.CodeSourceList[1] {
 		resp, err := h.storageClient.GetToken(ctx,

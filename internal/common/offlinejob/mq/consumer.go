@@ -3,10 +3,15 @@ package mq
 
 import (
 	"context"
+	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/mq"
 
 	"go.uber.org/zap"
+)
+
+const (
+	retryInternal = 10
 )
 
 // TaskMsgHandler 定义处理消息的接口
@@ -68,5 +73,9 @@ func (c *Consumer) Stop() error {
 
 // messageHandler 内部消息处理函数
 func (c *Consumer) messageHandler(msg []byte, _ map[string]interface{}) error {
-	return c.handler.HandleJobManagerMessage(context.Background(), msg)
+	// 创建带超时的context，避免消息处理时间过长导致RabbitMQ ACK超时
+	ctx, cancel := context.WithTimeout(context.Background(), retryInternal*time.Minute) // 设置10分钟超时
+	defer cancel()
+
+	return c.handler.HandleJobManagerMessage(ctx, msg)
 }

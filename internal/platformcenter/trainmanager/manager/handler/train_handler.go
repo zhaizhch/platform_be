@@ -4,6 +4,7 @@ package handler
 import (
 	"context"
 	"encoding/base64"
+	"strings"
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/api"
@@ -616,7 +617,7 @@ func (h *TrainHandler) CreateFineTuneTask(
 		CondaHome: runtimeResp.GetDefinition().GetCondaHome(),
 	}
 	trainEntity.TrainResults.Location = crd.BuildOutputLocation(req.GetHeader(),
-		trainID.String()) + crd.Sep + types.ParamOutputSuffix
+		strings.ToLower(string(types.WorkloadTypeTrainingFT)), trainID.String()) + crd.Sep + types.ParamOutputSuffix
 
 	// 4 构建实体 落盘Pending状态
 	// 4.1 组装yaml
@@ -687,7 +688,7 @@ func (h *TrainHandler) CreateTrainTask(
 		return nil, err
 	}
 	trainEntity.TrainResults.Location = crd.BuildOutputLocation(req.GetHeader(),
-		trainID.String()) + crd.Sep + types.ParamOutputSuffix
+		strings.ToLower(string(types.WorkloadTypeTraining)), trainID.String()) + crd.Sep + types.ParamOutputSuffix
 
 	// 3.1.1 生成secret
 	resp, err := internalapi.GenerateSecret(ctx, trainID.String(), h.authClient)

@@ -244,7 +244,7 @@ func buildJobParamsEnvVars(
 		},
 		{
 			Name: "DL_WORK_DIR",
-			Value: filepath.Join(crd.Sep, hierarchy.WORKSPACE, req.GetHeader().GetUser().Username,
+			Value: filepath.Join(crd.Sep, hierarchy.WORKSPACE, trainDetail.TrainID.String(),
 				hierarchy.JobResultPath),
 		},
 	}...)
@@ -482,7 +482,7 @@ func processRegularField(jsonKey, distributeMode string,
 		}
 	}
 	// 对distribution_mode字段做特殊处理，不加入字段
-	if jsonKey == "distribution_mode" {
+	if jsonKey == "distribution_mode" || jsonKey == "optimization_method" {
 		return
 	}
 

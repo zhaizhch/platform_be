@@ -40,10 +40,6 @@ func buildModelAndDatasets(jobVolumes *[]corev1.Volume, jobVolumesMounts *[]core
 		zap.S().Error("[Kubeflow Template] req is nil")
 		return fmt.Errorf("req is nil")
 	}
-	if len(req.GetTrainDatasets().GetDatasets()) == 0 {
-		zap.S().Error("[Kubeflow Template] req.DatasetPVC is empty")
-		return fmt.Errorf("req.DatasetPVC is empty")
-	}
 
 	// Add model/dataset/share
 	trainConfig := trainutils.GetTrainConfig()

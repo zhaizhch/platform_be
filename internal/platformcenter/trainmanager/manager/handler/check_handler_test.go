@@ -766,7 +766,7 @@ func TestCheckHyperParameters(t *testing.T) {
 		GradientAccumulationSteps: 1,
 		LoggingSteps:              100,
 		SaveSteps:                 500,
-		OptimizationMethod:        "auto",
+		OptimizationMethod:        "None",
 		SftParams: &pb.SFTParameters{
 			MaxGradNorm: 1.0,
 		},
