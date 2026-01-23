@@ -129,16 +129,38 @@ func (fm *FailoverManager) processVersion(
 	zap.S().Infof("Processing version %s with import_method=%s, status=%s",
 		versionInfo.VersionID, version.ImportMethod, version.Status)
 
-	// 根据 import_method 和 status 路由到不同的处理逻辑
-	switch version.ImportMethod {
-	case types.DatasetImportMethodSaveAs:
-		return fm.handleSaveAsVersion(ctx, version, versionInfo)
-	case types.DatasetImportMethodManualUpload:
-		return fm.handleManualUploadVersion(ctx, version, versionInfo)
-	default:
-		// 对于其他 import_method，根据 status 处理
-		return fm.handleOtherVersion(ctx, version, versionInfo)
+	// 优先处理 DELETING 状态
+	if version.Status == types.DatasetVersionStateDeleting {
+		if err := fm.handleDeletingVersion(ctx, version, versionInfo); err != nil {
+			return err
+		}
+		return nil
 	}
+
+	// 判断是否为私有数据（OwnerTypeUser）
+	if versionInfo.OwnerType == types.OwnerTypeUser {
+		// 私有数据，走原有逻辑
+		switch version.ImportMethod {
+		case types.DatasetImportMethodSaveAs:
+			return fm.handleSaveAsVersion(ctx, version, versionInfo)
+		case types.DatasetImportMethodManualUpload:
+			return fm.handleManualUploadVersion(ctx, version, versionInfo)
+		case types.DatasetImportMethodUpload:
+			return fm.handleQuotaPendingUploadVersion(ctx, version)
+		default:
+			zap.S().Debugf("Version %s with import_method=%s, status=%s, owner_type=%s has no specific failover action",
+				versionInfo.VersionID, version.ImportMethod, version.Status, versionInfo.OwnerType)
+		}
+	} else {
+		// 非私有数据，且不是 DELETING 状态，直接走 handleSharedVersion 逻辑（处理 QuotaPending状态）
+		if version.Status == types.DatasetVersionStateQuotaPending {
+			return fm.handleSharedVersion(ctx, version, versionInfo)
+		}
+		// 其他状态无特殊处理
+		zap.S().Debugf("Version %s with import_method=%s, status=%s, owner_type=%s has no specific failover action", versionInfo.VersionID, version.ImportMethod, version.Status, versionInfo.OwnerType)
+	}
+
+	return nil
 }
 
 // handleSaveAsVersion 处理SAVE_AS方式的版本
@@ -189,32 +211,6 @@ func (fm *FailoverManager) handleManualUploadVersion(
 	default:
 		zap.S().Debugf("Version %s is in state %s, no specific failover action defined",
 			versionInfo.VersionID, version.Status)
-	}
-	return nil
-}
-
-// handleOtherVersion 处理其他方式的版本（主要根据status处理）
-func (fm *FailoverManager) handleOtherVersion(
-	ctx context.Context,
-	version *api.DatasetVersion,
-	versionInfo *api.VersionWithDatasetInfo,
-) error {
-	// 根据 status 处理
-	switch version.Status {
-	case types.DatasetVersionStateDeleting:
-		return fm.handleDeletingVersion(ctx, version, versionInfo)
-	case types.DatasetVersionStateQuotaPending:
-		// 分享版本的处理（非个人所有权）
-		if versionInfo.OwnerType != types.OwnerTypeUser {
-			return fm.handleSharedVersion(ctx, version, versionInfo)
-		}
-		// Handle normal upload version (UPLOAD)
-		if version.ImportMethod == types.DatasetImportMethodUpload {
-			return fm.handleQuotaPendingUploadVersion(ctx, version)
-		}
-	default:
-		zap.S().Debugf("Version %s with import_method=%s, status=%s has no specific failover action",
-			versionInfo.VersionID, version.ImportMethod, version.Status)
 	}
 	return nil
 }
