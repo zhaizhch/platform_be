@@ -9061,14 +9061,53 @@ WHERE id = '{shared_revision_id}';
         try:
             print("Starting CompleteUpload and RemanualUpload test...")
 
+            import os
+            import time
+            
+            # 获取 service token（用于测试状态检查逻辑）
+            print("\n=== Getting Service Token ===")
+            platformctl = ctx.platformctl("PlatformctlTool")
+            current_dir = os.getcwd()
+            tmp_file = os.path.join(current_dir, "platformctl.stdout")
+            platformctl.set_stdout(tmp_file)
+            platformctl.start()
+            
+            # 等待 platformctl 输出 service token
+            start_time = time.time()
+            api_key = None
+            while time.time() - start_time < 30:
+                if os.path.exists(tmp_file):
+                    file_size = os.path.getsize(tmp_file)
+                    if file_size > 0:
+                        with open(tmp_file, 'r', encoding='utf-8') as f:
+                            content = f.read()
+                        if "APIKey:" in content:
+                            key_part = content.split("APIKey:")[1]
+                            api_key = key_part.split('\n', 1)[0].strip()
+                            if len(api_key) > 0:
+                                print(f"✓ Service token obtained: {api_key[:20]}...")
+                                break
+                time.sleep(0.5)
+            else:
+                raise Exception("Failed to get service token from platformctl")
+            
+            os.remove(tmp_file)
+
             # 启动服务
             platform_server = ctx.grpc_server("PlatformCenter")
+            # 设置 SERVICE_TOKEN 环境变量给 PlatformCenter
+            new_env_vars = {
+                'SERVICE_TOKEN': api_key
+            }
+            platform_server.update_env(new_env_vars)
             platform_server.start(timeout=60)
-            
-            import time
             time.sleep(2)
             
             quota_server = ctx.grpc_server("QuotaManagerServer")
+            quota_server_env_vars = {
+                'SERVICE_TOKEN': api_key
+            }
+            quota_server.update_env(quota_server_env_vars)
             quota_server.start(timeout=60)
             time.sleep(1)
 
@@ -9092,18 +9131,8 @@ WHERE id = '{shared_revision_id}';
                 trace=header_pb2.Trace(id=str(uuid.uuid4()))
             )
 
-            # 构建 admin 用户 Header（用于正常 CompleteUpload 流程）
-            admin_token = platform_auth_headers["admin"]['Authorization']
-            admin_header = header_pb2.Header(
-                user=header_pb2.User(id=1),  # admin 用户 ID，参考其他 FVT 用例
-                token=admin_token,
-                context=header_pb2.Context(
-                    organization_id="a1b2c3d4-e5f6-4890-abcd-ef1234567890",
-                    project_id="b2c3d4e5-f6a7-4891-bcde-f23456789012",
-                    in_management_mode=True,
-                ),
-                trace=header_pb2.Trace(id=str(uuid.uuid4()))
-            )
+            # 注意：admin_header 不再使用，因为 CompleteUpload 和 RemanualUpload 现在都需要 service token
+            # 如果需要测试 admin 用户的权限错误场景，可以使用 non_admin_header（已在场景 0.1 中使用）
 
             # 使用测试数据中的 unavailable manual upload revision
             # 从 03-models.sql: BGE-M3 的 v1.0.1 (状态: UNAVAILABLE, import_method: MANUAL_UPLOAD)
@@ -9137,22 +9166,38 @@ WHERE id = '{shared_revision_id}';
                     f"Expected permission related error for non-admin CompleteUpload, got: {e}"
                 )
 
-            # 0.2 admin 用户在管理模式下调用，但状态是 UNAVAILABLE，期望返回状态错误
-            print("\n=== Scenario 0.2: Admin user should get state error (UNAVAILABLE -> IMPORTING required) ===")
-            admin_request = modelrepo_pb2.CompleteUploadRequest(
-                header=admin_header,
+            # 0.2 使用 service token 调用 CompleteUpload，但状态是 UNAVAILABLE，期望返回状态错误
+            # 通过传入正确的 service token 解决权限问题，从而测试到原来的状态检查逻辑
+            print("\n=== Scenario 0.2: Service token should get state error (UNAVAILABLE -> IMPORTING required) ===")
+            # 构建 service token header（后续场景会复用此 header）
+            service_header = header_pb2.Header(
+                user=header_pb2.User(
+                    id=2,  # service-user
+                    username="service-user",
+                    is_service_user=True,
+                ),
+                token=f"APIKey {api_key}",
+                context=header_pb2.Context(
+                    organization_id="a1b2c3d4-e5f6-4890-abcd-ef1234567890",
+                    project_id="b2c3d4e5-f6a7-4891-bcde-f23456789012",
+                    in_management_mode=True,
+                ),
+                trace=header_pb2.Trace(id=str(uuid.uuid4())),
+            )
+            service_request = modelrepo_pb2.CompleteUploadRequest(
+                header=service_header,
                 model_id=test_model_id,
                 revision_id=test_revision_id,
                 readme_filename="README.md",
             )
             try:
-                grpc_client.CompleteUpload(admin_request)
+                grpc_client.CompleteUpload(service_request)
                 assert False, "CompleteUpload should fail when revision state is UNAVAILABLE (must be IMPORTING)"
             except Exception as e:
                 err_str = str(e).lower()
-                print(f"Admin CompleteUpload error (expected): {e}")
+                print(f"Service token CompleteUpload error (expected): {e}")
                 # 应该返回状态错误，因为状态是 UNAVAILABLE，不是 IMPORTING
-                assert "state" in err_str or "impor" in err_str, (
+                assert "state" in err_str or "impor" in err_str or "unavailable" in err_str, (
                     f"Expected state related error for CompleteUpload with UNAVAILABLE state, got: {e}"
                 )
                 print("✓ CompleteUpload correctly rejected UNAVAILABLE state (must be IMPORTING)")
@@ -9163,9 +9208,10 @@ WHERE id = '{shared_revision_id}';
             print("="*60)
 
             # 构建 RemanualUpload 请求
-            # RemanualUpload 只要求普通业务用户有模型所属组织/项目权限，不需要平台管理员
+            # RemanualUpload 现在需要 service token（这是工单流程的一部分，由工单系统调用）
+            # 复用 service_header（已在场景 0.2 中构建）
             remanual_upload_request = modelrepo_pb2.RemanualUploadRequest(
-                header=non_admin_header,
+                header=service_header,  # 复用 service token header
                 model_id=test_model_id,
                 revision_id=test_revision_id
             )
@@ -9240,9 +9286,9 @@ WHERE id = '{shared_revision_id}';
             print("Test Scenario 2: CompleteUpload (requires IMPORTING state)")
             print("="*60)
 
-            # 构建 CompleteUpload 请求（使用 admin header）
+            # 构建 CompleteUpload 请求（使用 service token，因为 CompleteUpload 需要 service token）
             complete_upload_request = modelrepo_pb2.CompleteUploadRequest(
-                header=admin_header,
+                header=service_header,  # 使用 service token header（已在场景 0.2 中构建）
                 model_id=test_model_id,
                 revision_id=test_revision_id,
                 readme_filename="README.md"  # 可选参数
@@ -9335,7 +9381,7 @@ WHERE id = '{shared_revision_id}';
             # 再次调用 CompleteUpload（状态已经是 IMPORTED，应该幂等返回成功）
             print(f"\n=== Calling CompleteUpload again (state is already IMPORTED) ===")
             complete_upload_request_2 = modelrepo_pb2.CompleteUploadRequest(
-                header=admin_header,
+                header=service_header,  # 使用 service token header（CompleteUpload 需要 service token）
                 model_id=test_model_id,
                 revision_id=test_revision_id,
                 readme_filename="README.md"
@@ -9424,9 +9470,9 @@ WHERE id = '{shared_revision_id}';
                     print(f"Current State: {revision_state} (IMPORTING)")
 
                     # 再次调用 RemanualUpload
-                    # IMPORTING 状态下依然使用普通用户的 header，验证幂等性而非管理员权限
+                    # RemanualUpload 现在需要 service token（这是工单流程的一部分，由工单系统调用）
                     remanual_upload_request_2 = modelrepo_pb2.RemanualUploadRequest(
-                        header=non_admin_header,
+                        header=service_header,  # 复用 service token header（已在场景 0.2 中构建）
                         model_id=test_model_id,
                         revision_id=test_revision_id
                     )

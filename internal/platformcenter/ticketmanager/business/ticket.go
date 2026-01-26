@@ -135,6 +135,52 @@ func (b *ticketBusiness) isFinalStatus(status string) bool {
 	return ticketStatus.IsFinal()
 }
 
+// createServiceHeaderWithContext creates a service header with trace and context information from the original header
+// This is used when calling modelrepo/dataset services that require service token authentication
+// Parameters:
+//   - ctx: context for logging
+//   - header: original header containing trace and context information
+//   - operationName: name of the operation (e.g., "CompleteUpload", "AcceptRevision") for error messages
+//
+// Returns:
+//   - *pbcommon.Header: service header with trace and context information preserved
+//   - error: error if service token is not available
+//
+//nolint:nestif // complex nested blocks are necessary
+func (b *ticketBusiness) createServiceHeaderWithContext(
+	ctx context.Context,
+	header *pbcommon.Header,
+	operationName string,
+) (*pbcommon.Header, error) {
+	logger := trace.GetLogger(ctx)
+	// 创建 service header
+	serviceHeader := util.CreateServiceHeader()
+	// 检查 service token 是否存在
+	if serviceHeader.Token == "" {
+		logger.Errorf("SERVICE_TOKEN environment variable is not set, cannot call %s", operationName)
+		return nil, fmt.Errorf("SERVICE_TOKEN environment variable is required for %s", operationName)
+	}
+	// 保留原始 header 的 trace 和 context 信息以便链路追踪和配额管理
+	// 注意：不保留 User 信息，因为拦截器会根据 service token 设置 User 为 service user
+	if header != nil {
+		if header.Trace != nil {
+			serviceHeader.Trace = header.Trace
+		}
+		if header.Context != nil {
+			if serviceHeader.Context == nil {
+				serviceHeader.Context = &pbcommon.Context{}
+			}
+			if header.Context.OrganizationId != "" {
+				serviceHeader.Context.OrganizationId = header.Context.OrganizationId
+			}
+			if header.Context.ProjectId != "" {
+				serviceHeader.Context.ProjectId = header.Context.ProjectId
+			}
+		}
+	}
+	return serviceHeader, nil
+}
+
 // handleRestartOperation handles the restart operation logic
 func (b *ticketBusiness) handleRestartOperation(
 	ctx context.Context,
@@ -937,8 +983,14 @@ func (b *ticketBusiness) handleCompleteModelOperation(
 	}
 	modelUUID := types.MustParseUUID(extraInfo.ModelId)
 
+	// 创建 service header（CompleteUpload 需要 service token）
+	serviceHeader, err := b.createServiceHeaderWithContext(ctx, header, "CompleteUpload")
+	if err != nil {
+		return err
+	}
+
 	// Call the model manager service to complete upload
-	if _, err := modelclient.CompleteUpload(ctx, header, modelUUID, versionUUID, b.modelClient); err != nil {
+	if _, err := modelclient.CompleteUpload(ctx, serviceHeader, modelUUID, versionUUID, b.modelClient); err != nil {
 		logger.Errorf("Failed to trigger complete upload for ticket %s: %v", req.TicketID.String(), err)
 		return NewErrInternal(fmt.Errorf("failed to trigger complete upload: %w", err))
 	}
@@ -1325,26 +1377,9 @@ func (b *ticketBusiness) triggerSyncVersionComplete(
 		versionUUID := types.MustParseUUID(versionID)
 
 		// 创建 service header（AcceptRevision 需要 service token）
-		serviceHeader := util.CreateServiceHeader()
-		// 检查 service token 是否存在
-		if serviceHeader.Token == "" {
-			logger.Errorf("SERVICE_TOKEN environment variable is not set, cannot call AcceptRevision")
-			return fmt.Errorf("SERVICE_TOKEN environment variable is required for AcceptRevision")
-		}
-		// 保留原始 header 的 trace 和 context 信息以便链路追踪和配额管理
-		if header != nil && header.Trace != nil {
-			serviceHeader.Trace = header.Trace
-		}
-		if header != nil && header.Context != nil {
-			if serviceHeader.Context == nil {
-				serviceHeader.Context = &pbcommon.Context{}
-			}
-			if header.Context.OrganizationId != "" {
-				serviceHeader.Context.OrganizationId = header.Context.OrganizationId
-			}
-			if header.Context.ProjectId != "" {
-				serviceHeader.Context.ProjectId = header.Context.ProjectId
-			}
+		serviceHeader, err := b.createServiceHeaderWithContext(ctx, header, "AcceptRevision")
+		if err != nil {
+			return err
 		}
 
 		// 调用 modelrepo 的验收接口（imported -> available）

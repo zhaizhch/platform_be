@@ -10,6 +10,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/interceptor/timeout"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/common/util"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbqm "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
@@ -73,6 +74,14 @@ func NewQuotaManagerClientFromEndpoint(endpoint string) (QuotaManagerClient, err
 	return quotaClient, nil
 }
 
+// buildServiceHeaderForQuota 创建带有 service token 的 header，保留 trace 信息以便链路追踪
+// 这是一个辅助函数，用于统一 quota client 的 header 构建逻辑
+// 已废弃：请使用 util.CreateServiceHeaderWithTrace 替代
+// Deprecated: Use util.CreateServiceHeaderWithTrace instead
+func buildServiceHeaderForQuota(ctx context.Context) *pbcommon.Header {
+	return util.CreateServiceHeaderWithTrace(ctx, nil)
+}
+
 // DeductStorageQuota 扣除存储配额
 func (c *realQuotaManagerClient) DeductStorageQuota(
 	ctx context.Context,
@@ -98,41 +107,54 @@ func (c *realQuotaManagerClient) DeductStorageQuota(
 		return false, err
 	}
 
+	// 创建带有 service token 的 header，保留 trace 信息以便链路追踪
+	serviceHeader := buildServiceHeaderForQuota(ctx)
+
 	// 构造请求
 	request := &pbqm.StorageQuotaUsageRequest{
+		Header:                serviceHeader,
 		StorageQuotaUsageList: []*pbcommon.StorageQuotaUsage{storageQuotaUsage},
 	}
 
 	// 记录请求详情
-	trace.GetLogger(ctx).
-		Infof("[QUOTA_DEBUG] Deducting storage quota: ownerType=%v, ownerID=%s, projectID=%s, assetType=%s, assetID=%s, size=%d bytes (%.2f MB), force=%v",
-			ownerType, ownerID, projectID, assetType, assetID.String(), size, float64(size)/(1024*1024), force)
+	logger := trace.GetLogger(ctx)
+	logger.Infof(
+		"[QUOTA_DEBUG] Deducting storage quota: ownerType=%v, ownerID=%s, projectID=%s, assetType=%s, assetID=%s, size=%d bytes (%.2f MB), force=%v",
+		ownerType,
+		ownerID,
+		projectID,
+		assetType,
+		assetID.String(),
+		size,
+		float64(size)/(1024*1024),
+		force,
+	)
 
 	// 打印StorageQuotaUsage的详细信息
 	if storageQuotaUsage.EntityOrUserInfo != nil {
 		switch info := storageQuotaUsage.EntityOrUserInfo.(type) {
 		case *pbcommon.StorageQuotaUsage_EntityId:
-			trace.GetLogger(ctx).Infof("[QUOTA_DEBUG] Using EntityId: %s", info.EntityId)
+			logger.Infof("[QUOTA_DEBUG] Using EntityId: %s", info.EntityId)
 		case *pbcommon.StorageQuotaUsage_UserInfo:
-			trace.GetLogger(ctx).Infof("[QUOTA_DEBUG] Using UserInfo: UserId=%d, ProjectId=%s", info.UserInfo.UserId, info.UserInfo.ProjectId)
+			logger.Infof("[QUOTA_DEBUG] Using UserInfo: UserId=%d, ProjectId=%s", info.UserInfo.UserId, info.UserInfo.ProjectId)
 		}
 	}
 
 	// 调用配额管理服务
 	response, err := c.quotaManager.PutStorageQuotaUsage(ctx, request)
 	if err != nil {
-		trace.GetLogger(ctx).Errorf("[QUOTA_DEBUG] Quota manager call failed: %v", err)
+		logger.Errorf("[QUOTA_DEBUG] Quota manager call failed: %v", err)
 		return false, fmt.Errorf("failed to deduct storage quota: %w", err)
 	}
 
 	// 检查响应结果
 	if len(response.Items) == 0 {
-		trace.GetLogger(ctx).Errorf("[QUOTA_DEBUG] No response items from quota manager")
+		logger.Errorf("[QUOTA_DEBUG] No response items from quota manager")
 		return false, fmt.Errorf("no response items from quota manager")
 	}
 
 	item := response.Items[0]
-	trace.GetLogger(ctx).Infof("[QUOTA_DEBUG] Quota manager response: assetID=%s, pass=%v, message=%s",
+	logger.Infof("[QUOTA_DEBUG] Quota manager response: assetID=%s, pass=%v, message=%s",
 		item.AssetId, item.Pass, item.Message)
 
 	return item.Pass, nil
@@ -176,23 +198,43 @@ func (c *realQuotaManagerClient) CheckStorageQuota(
 		return false, err
 	}
 
+	// 创建带有 service token 的 header，保留 trace 信息以便链路追踪
+	serviceHeader := buildServiceHeaderForQuota(ctx)
+
 	// 构造请求
 	request := &pbqm.StorageQuotaUsageRequest{
+		Header:                serviceHeader,
 		StorageQuotaUsageList: []*pbcommon.StorageQuotaUsage{storageQuotaUsage},
 	}
+
+	logger := trace.GetLogger(ctx)
+	logger.Infof(
+		"[QUOTA_DEBUG] Checking storage quota: ownerType=%v, ownerID=%s, projectID=%s, assetType=%s, assetID=%s, size=%d bytes (%.2f MB)",
+		ownerType,
+		ownerID,
+		projectID,
+		assetType,
+		assetID.String(),
+		size,
+		float64(size)/(1024*1024),
+	)
 
 	// 调用配额管理服务
 	response, err := c.quotaManager.PutStorageQuotaUsage(ctx, request)
 	if err != nil {
+		logger.Errorf("[QUOTA_DEBUG] Quota manager call failed: %v", err)
 		return false, fmt.Errorf("failed to check storage quota: %w", err)
 	}
 
 	// 检查响应结果
 	if len(response.Items) == 0 {
+		logger.Errorf("[QUOTA_DEBUG] No response items from quota manager")
 		return false, fmt.Errorf("no response items from quota manager")
 	}
 
 	item := response.Items[0]
+	logger.Infof("[QUOTA_DEBUG] Quota check response: assetID=%s, pass=%v, message=%s",
+		item.AssetId, item.Pass, item.Message)
 	return item.Pass, nil
 }
 
