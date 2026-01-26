@@ -7,6 +7,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	commonerrors "gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
+	"gitlab.bjuci.io/platform-be/internal/common/util"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbjob "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
 )
@@ -51,6 +52,14 @@ func NewJobClient(jobManagerClient pbjob.JobManagerServiceClient) JobClient {
 	return &realJobClient{
 		jobManagerClient: jobManagerClient,
 	}
+}
+
+// buildServiceHeaderForJob 创建带有 service token 的 header，保留原始 header 的 trace 信息以便链路追踪
+// 这是一个辅助函数，用于统一 job client 的 header 构建逻辑
+// 已废弃：请使用 util.CreateServiceHeaderWithTrace 替代
+// Deprecated: Use util.CreateServiceHeaderWithTrace instead
+func buildServiceHeaderForJob(ctx context.Context, header *pbcommon.Header) *pbcommon.Header {
+	return util.CreateServiceHeaderWithTrace(ctx, header)
 }
 
 // CheckModelInUse 检查模型是否正在被任务使用
@@ -167,10 +176,13 @@ func (c *realJobClient) listJobs(
 		pbcommon.JobState_STOPPING,
 	}
 
+	// 创建带有 service token 的 header，保留原始 header 的 trace 信息以便链路追踪
+	serviceHeader := buildServiceHeaderForJob(ctx, header)
+
 	resp, err := c.jobManagerClient.ListJobs(
 		ctx,
 		&pbjob.ListJobsRequest{
-			Header:  header,
+			Header:  serviceHeader,
 			Paging:  paging,
 			Filters: filters,
 		},

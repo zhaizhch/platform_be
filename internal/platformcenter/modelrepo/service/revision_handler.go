@@ -1192,6 +1192,17 @@ func (s *ModelRepoService) checkRedownloadRevisionPermissions(
 	return s.checkUserMembership(userID, orgUUID, projectUUID, inManagementMode, true)
 }
 
+// checkRemanualUploadPermissions 检查 RemanualUpload 权限
+// RemanualUpload 需要 orgUUID 和 projectUUID 都不为空
+// 该接口需要组织/项目活跃，因此 failOnNonActive 设置为 true
+func (s *ModelRepoService) checkRemanualUploadPermissions(
+	userID int64,
+	orgUUID, projectUUID types.UUID,
+	inManagementMode bool,
+) error {
+	return s.checkUserMembership(userID, orgUUID, projectUUID, inManagementMode, true)
+}
+
 // checkGetModelRevisionPermissions 检查 GetModelRevision 权限
 // 非管理模式时允许 orgUUID 和 projectUUID 为空（可能是平台或组织级别）
 // 管理模式时跳过成员关系检查
@@ -1248,15 +1259,10 @@ func (s *ModelRepoService) checkUpdateModelRevisionReadmePermissions(
 }
 
 // checkBatchGetModelRevisionQuotaUsagesPermissions 检查 BatchGetModelRevisionQuotaUsages 权限
-// BatchGetModelRevisionQuotaUsages 通过 Service key 访问，不关心 orgUUID 和 projectUUID 是否为空
-//
-//nolint:unparam // TODO: 完成service key的权限校验
+// BatchGetModelRevisionQuotaUsages 允许 service token 或 global admin 访问
+// 用于配额管理和监控，管理员需要查看配额使用情况
 func (s *ModelRepoService) checkBatchGetModelRevisionQuotaUsagesPermissions(ctx context.Context) error {
-	_ = ctx // 暂时未使用，待实现权限校验逻辑
-	// TODO: 完成service key的权限校验
-	trace.GetLogger(ctx).
-		Infof("checkBatchGetModelRevisionQuotaUsagesPermissions: TODO - implement service key permission check")
-	return nil
+	return s.checkServiceTokenOrGlobalAdmin(ctx, "BatchGetModelRevisionQuotaUsages")
 }
 
 // checkBatchPreCheckRevisionInfoPermissions 检查 BatchPreCheckRevisionInfo 权限
@@ -1271,38 +1277,24 @@ func (s *ModelRepoService) checkBatchPreCheckRevisionInfoPermissions(
 }
 
 // checkCompleteUploadPermissions 检查 CompleteUpload 权限
-// 仅允许平台管理员在管理模式下触发完成上传
+// 仅允许 service token 调用，这是工单流程的一部分，不应绕过
+// 注意：此函数保留用于测试兼容性，实际调用应使用 checkServiceTokenOnly
 func (s *ModelRepoService) checkCompleteUploadPermissions(
 	ctx context.Context,
 	userID int64,
-	inManagementMode bool,
+	userName string,
 ) error {
+	_ = ctx // 保留 ctx 参数以保持接口一致性，当前未使用
 	// 检查 userID 不可为空
 	if userID <= 0 {
 		return errors.NewRPCErrorf(codes.InvalidArguments, "userID cannot be empty")
 	}
 
-	// 必须在管理模式下
-	if !inManagementMode {
+	// 仅允许 service token 调用
+	if !authinternalapi.IsServiceUser(userID, userName) {
 		return errors.NewRPCErrorf(
 			codes.PermissionDenied,
-			"complete upload can only be triggered in management mode",
-		)
-	}
-
-	// 检查是否为平台管理员
-	isAdminUser, err := s.authClient.IsPlatformAdmin(ctx, userID)
-	if err != nil {
-		return errors.NewRPCErrorf(
-			codes.UnknownInternalError,
-			"failed to check admin permission for complete upload: %v",
-			err,
-		)
-	}
-	if !isAdminUser {
-		return errors.NewRPCErrorf(
-			codes.PermissionDenied,
-			"only platform administrators can trigger complete upload",
+			"CompleteUpload requires service token",
 		)
 	}
 
@@ -1312,13 +1304,15 @@ func (s *ModelRepoService) checkCompleteUploadPermissions(
 // CompleteUpload 完成手动上传
 // 转发请求到 worker 的 complete 接口，完成手动上传流程
 //
-// TODO: 此接口未来需要使用 service token 鉴权，不需要检查用户权限和 org/project
+// 此接口使用 service token 鉴权，不需要检查用户权限和 org/project
+// 这是工单流程的一部分，应由工单系统调用
 //
 // 业务流程:
 // 1. 参数验证 - 验证请求参数的完整性和有效性
-// 2. 协议转换 - 将 gRPC protobuf 请求转换为业务层请求
-// 3. 业务处理 - 调用业务逻辑层完成上传
-// 4. 响应转换 - 将业务层响应转换为 gRPC protobuf 响应
+// 2. 权限检查 - 验证 service token
+// 3. 协议转换 - 将 gRPC protobuf 请求转换为业务层请求
+// 4. 业务处理 - 调用业务逻辑层完成上传
+// 5. 响应转换 - 将业务层响应转换为 gRPC protobuf 响应
 //
 // 参数:
 //   - ctx: 请求上下文，包含 service token 认证信息
@@ -1349,20 +1343,11 @@ func (s *ModelRepoService) CompleteUpload(
 		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
 	}
 
-	userID, orgUUID, projectUUID, traceID := types.GetHeaderInfo(header)
+	userID, _, _, traceID := types.GetHeaderInfo(header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	inManagementMode := false
-	if header.Context != nil {
-		inManagementMode = header.Context.GetInManagementMode()
-	}
 
-	// 仅允许平台管理员在管理模式下完成上传
-	if err := s.checkCompleteUploadPermissions(ctx, userID, inManagementMode); err != nil {
-		return nil, err
-	}
-
-	// 冻结态拦截：组织/项目需活跃
-	if err := s.checkUserMembership(userID, orgUUID, projectUUID, inManagementMode, true); err != nil {
+	// 仅允许 service token 调用
+	if err := s.checkServiceTokenOnly(ctx, "CompleteUpload"); err != nil {
 		return nil, err
 	}
 
@@ -1412,16 +1397,19 @@ func (s *ModelRepoService) CompleteUpload(
 // RemanualUpload 重新手动上传
 // 将 revision 的状态改为 IMPORTING，用于重新触发手动上传流程，同时创建工单
 //
-// TODO: 此接口未来需要使用 service token 鉴权，不需要检查用户权限和 org/project
+// 此接口使用用户 token 鉴权，需要检查用户权限和 org/project 成员关系
+// 需要 orgUUID 和 projectUUID 都不为空，与 RedownloadRevision 保持一致
+// 需要组织/项目活跃（failOnNonActive 设置为 true）
 //
 // 业务流程:
 // 1. 参数验证 - 验证请求参数的完整性和有效性
-// 2. 协议转换 - 将 gRPC protobuf 请求转换为业务层请求
-// 3. 业务处理 - 调用业务逻辑层重新手动上传
-// 4. 响应转换 - 将业务层响应转换为 gRPC protobuf 响应
+// 2. 权限检查 - 验证用户是否为组织/项目成员，并检查组织/项目是否活跃
+// 3. 协议转换 - 将 gRPC protobuf 请求转换为业务层请求
+// 4. 业务处理 - 调用业务逻辑层重新手动上传
+// 5. 响应转换 - 将业务层响应转换为 gRPC protobuf 响应
 //
 // 参数:
-//   - ctx: 请求上下文，包含 service token 认证信息
+//   - ctx: 请求上下文，包含用户认证信息
 //   - req: gRPC 重新手动上传请求，包含模型ID和版本ID
 //
 // 返回:
@@ -1449,10 +1437,21 @@ func (s *ModelRepoService) RemanualUpload(
 		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
 	}
 
-	// 设置 trace（如果有）
-	if header.User != nil {
-		_, _, _, traceID := types.GetHeaderInfo(header)
-		ctx = trace.SetTraceInfo(ctx, traceID, header.User.Id)
+	userID, orgUUID, projectUUID, traceID := types.GetHeaderInfo(header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+
+	// 获取管理模式
+	inManagementMode := false
+	if header.Context != nil {
+		inManagementMode = header.Context.GetInManagementMode()
+	}
+
+	// 检查用户权限（需要组织/项目活跃，因此 failOnNonActive 设置为 true）
+	// RemanualUpload 需要 orgUUID 和 projectUUID 都不为空，与 RedownloadRevision 保持一致
+	if err := s.checkRemanualUploadPermissions(userID, orgUUID, projectUUID, inManagementMode); err != nil {
+		logger := trace.GetLogger(ctx)
+		logger.Errorf("Permission check failed for RemanualUpload: %v", err)
+		return nil, err
 	}
 
 	logger := trace.GetLogger(ctx)
@@ -1509,12 +1508,8 @@ func (s *ModelRepoService) AcceptRevision(
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 
 	// 仅允许 service token 调用
-	userName := ""
-	if header.User != nil {
-		userName = header.User.GetUsername()
-	}
-	if !authinternalapi.IsServiceUser(userID, userName) {
-		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "AcceptRevision requires service token")
+	if err := s.checkServiceTokenOnly(ctx, "AcceptRevision"); err != nil {
+		return nil, err
 	}
 
 	// proto 校验已经保证了 UUID 的合法性，使用 MustParse

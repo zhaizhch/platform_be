@@ -2,6 +2,7 @@
 package util
 
 import (
+	"context"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
@@ -16,6 +17,7 @@ import (
 	"strings"
 
 	"gitlab.bjuci.io/platform-be/internal/common/env"
+	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
@@ -208,6 +210,37 @@ func CreateServiceHeader() *common.Header {
 			InManagementMode: true,
 		},
 	}
+}
+
+// CreateServiceHeaderWithTrace 创建一个带有 trace 信息的 service header
+// 优先从 header 参数获取 trace 信息（包括 Id 和 Debug），如果没有则从 context 获取 trace 信息
+// 这是一个通用函数，用于统一服务间调用的 header 构建逻辑，确保链路追踪信息正确传递
+//
+// 参数:
+//   - ctx: 上下文，用于从 context 获取 trace 信息
+//   - header: 可选的原始 header，如果提供且包含 trace 信息，则优先使用
+//
+// 返回:
+//   - *common.Header: 带有 service token 和 trace 信息的 header
+func CreateServiceHeaderWithTrace(ctx context.Context, header *common.Header) *common.Header {
+	serviceHeader := CreateServiceHeader()
+
+	// 优先从 header 参数获取 trace 信息（包括 Id 和 Debug）
+	if header != nil && header.Trace != nil {
+		if serviceHeader.Trace == nil {
+			serviceHeader.Trace = &common.Trace{}
+		}
+		serviceHeader.Trace.Id = header.Trace.Id
+		serviceHeader.Trace.Debug = header.Trace.Debug
+	} else if traceInfo, ok := trace.GetTraceInfo(ctx); ok {
+		// 如果 header 中没有 trace 信息，则从 context 获取
+		if serviceHeader.Trace == nil {
+			serviceHeader.Trace = &common.Trace{}
+		}
+		serviceHeader.Trace.Id = traceInfo.ID
+	}
+
+	return serviceHeader
 }
 
 // NormalizePath 规范化绝对路径

@@ -876,7 +876,14 @@ func (s *ModelRepoService) DeleteWithScope(
 		return nil, err
 	}
 
-	// 权限校验
+	// 将请求头写入上下文，供权限检查和业务层使用
+	if req.Header != nil {
+		ctx = types.WithHeader(ctx, req.Header)
+	} else {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "header is required")
+	}
+
+	// 权限校验（内部会从 context 读取 header 并验证）
 	if err := s.checkDeleteWithScopePermissions(ctx); err != nil {
 		return nil, err
 	}
@@ -1132,14 +1139,10 @@ func (s *ModelRepoService) checkBatchGetModelUnitWithIDsPermissions(
 }
 
 // checkDeleteWithScopePermissions 检查 DeleteWithScope 权限
-// DeleteWithScope 通过 Service key 访问，不关心 orgUUID 和 projectUUID 是否为空
-//
-//nolint:unparam // TODO: 完成service key的权限校验
+// DeleteWithScope 允许 service token 或 global admin 访问
+// 用于系统级资源清理操作，管理员也可能需要清理废弃的组织/项目
 func (s *ModelRepoService) checkDeleteWithScopePermissions(ctx context.Context) error {
-	_ = ctx // 暂时未使用，待实现权限校验逻辑ß
-	// TODO: 完成service key的权限校验
-	trace.GetLogger(ctx).Infof("checkDeleteWithScopePermissions: TODO - implement service key permission check")
-	return nil
+	return s.checkServiceTokenOrGlobalAdmin(ctx, "DeleteWithScope")
 }
 
 // CheckModelAccessPermission 检查用户是否有模型访问权限

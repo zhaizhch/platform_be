@@ -1,12 +1,14 @@
 package service
 
 import (
+	"context"
 	"fmt"
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/common/util"
+	authinternalapi "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/modelrepo"
@@ -687,6 +689,110 @@ func (s *ModelRepoService) checkUserMembership(
 				"user %d is not a member of project %s",
 				userID,
 				projectUUID.String(),
+			)
+		}
+	}
+
+	return nil
+}
+
+// ==================== Service Token 权限检查函数 ====================
+
+// extractUserInfoFromContext 从 context 中提取用户信息
+// 这是一个通用的辅助函数，用于从 context 中提取 userID 和 userName
+// 封装了 types.HeaderFromContext 和 types.GetHeaderInfo 的组合使用，并统一错误处理
+//
+// 注意：虽然 common 包中已有 types.HeaderFromContext 和 types.GetHeaderInfo，
+// 但此函数提供了更高层次的抽象：
+// 1. 统一错误处理（返回 RPC 错误而非 bool）
+// 2. 同时返回 userID 和 userName（GetHeaderInfo 不返回 userName）
+// 3. 简化调用方的代码
+//
+// 参数:
+//   - ctx: 请求上下文
+//
+// 返回:
+//   - userID: 用户ID
+//   - userName: 用户名
+//   - error: 如果提取失败，返回相应的错误；否则返回nil
+func (s *ModelRepoService) extractUserInfoFromContext(ctx context.Context) (userID int64, userName string, err error) {
+	header, ok := types.HeaderFromContext(ctx)
+	if !ok {
+		return 0, "", errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
+	}
+
+	// 使用 common 包中的 GetHeaderInfo 提取 userID
+	userID, _, _, _ = types.GetHeaderInfo(header)
+
+	// GetHeaderInfo 不返回 userName，需要单独提取
+	if header.User != nil {
+		userName = header.User.GetUsername()
+	}
+
+	return userID, userName, nil
+}
+
+// checkServiceTokenOnly 检查是否仅允许 service token 调用
+// 用于需要严格限制为系统内部调用的接口（如工单流程相关接口）
+//
+// 参数:
+//   - ctx: 请求上下文
+//   - operationName: 操作名称，用于错误消息（如 "CompleteUpload"）
+//
+// 返回:
+//   - error: 如果检查失败，返回相应的错误；否则返回nil
+func (s *ModelRepoService) checkServiceTokenOnly(ctx context.Context, operationName string) error {
+	userID, userName, err := s.extractUserInfoFromContext(ctx)
+	if err != nil {
+		return err
+	}
+
+	// 检查 userID 是否有效
+	if userID <= 0 {
+		return errors.NewRPCErrorf(codes.InvalidArguments, "userID is required")
+	}
+
+	// 仅允许 service token 调用
+	if !authinternalapi.IsServiceUser(userID, userName) {
+		return errors.NewRPCErrorf(
+			codes.PermissionDenied,
+			"%s requires service token",
+			operationName,
+		)
+	}
+
+	return nil
+}
+
+// checkServiceTokenOrGlobalAdmin 检查是否允许 service token 或 global admin 调用
+// 用于需要系统级权限但也要支持管理员操作的接口（如资源清理、监控查询等）
+//
+// 参数:
+//   - ctx: 请求上下文
+//   - operationName: 操作名称，用于错误消息（如 "DeleteWithScope"）
+//
+// 返回:
+//   - error: 如果检查失败，返回相应的错误；否则返回nil
+func (s *ModelRepoService) checkServiceTokenOrGlobalAdmin(ctx context.Context, operationName string) error {
+	userID, userName, err := s.extractUserInfoFromContext(ctx)
+	if err != nil {
+		return err
+	}
+
+	// 检查 userID 是否有效
+	if userID <= 0 {
+		return errors.NewRPCErrorf(codes.InvalidArguments, "userID is required")
+	}
+
+	// 允许 service token 或 global admin
+	if !authinternalapi.IsServiceUser(userID, userName) {
+		// 检查是否为 global admin
+		db := s.comp.GetDB()
+		if !authinternalapi.IsGlobalAdmin(db, userID) {
+			return errors.NewRPCErrorf(
+				codes.PermissionDenied,
+				"%s requires service token or global admin permission",
+				operationName,
 			)
 		}
 	}
