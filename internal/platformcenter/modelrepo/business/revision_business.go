@@ -2801,7 +2801,8 @@ func (b *modelRevisionBusiness) CompleteUpload(
 	// ========================================================================
 	// CompleteUpload 应该是幂等的，可以在不同阶段重新执行：
 	// - IMPORTING: 正常流程，调用 worker
-	// - IMPORT_COMMITTING: worker 已完成，跳过 worker 调用，继续后续步骤
+	// - IMPORT_COMMITTING: worker 已完成，但直接重新调用 worker 重新计算文件，
+	//   确保即使文件被修改也能获取最新信息（worker 调用是幂等的）
 	// - IMPORTED: 已经完成，直接返回成功（幂等）
 	revisionEntity, getRevisionErr := b.revisionRepo.GetModelRevisionByID(ctx, b.db, &revisionUUID)
 	if getRevisionErr != nil {
@@ -2824,7 +2825,8 @@ func (b *modelRevisionBusiness) CompleteUpload(
 	// 状态机校验（包含幂等场景）
 	// CompleteUpload 应该是幂等的，可以在不同阶段重新执行：
 	// - IMPORTING: 正常流程，调用 worker
-	// - IMPORT_COMMITTING: worker 已完成，跳过 worker 调用，继续后续步骤
+	// - IMPORT_COMMITTING: worker 已完成，但直接重新调用 worker 重新计算文件，
+	//   确保即使文件被修改也能获取最新信息（worker 调用是幂等的）
 	// - IMPORTED: 已经完成，直接返回成功（幂等）
 	switch currentState {
 	case types.RevisionStateImported:
@@ -2875,16 +2877,21 @@ func (b *modelRevisionBusiness) CompleteUpload(
 		// 注意：worker 返回 response 时，revision 状态已同步更新为 IMPORT_COMMITTING，事务已提交
 		// 可以假设状态是 IMPORT_COMMITTING，不需要重新获取状态
 	} else {
-		// 状态是 IMPORT_COMMITTING，worker 已完成，从数据库读取数据
-		logger.Infof("Revision is already in IMPORT_COMMITTING state, skipping worker call (idempotent): revisionID=%s",
+		// 状态是 IMPORT_COMMITTING，直接重新调用 worker 重新计算文件
+		// 这样可以确保即使文件被修改，也能获取最新的文件信息
+		// 注意：即使文件未被修改，worker 调用也是幂等的，不会造成问题
+		logger.Infof("Revision is in IMPORT_COMMITTING state, recalculating files to ensure data consistency: revisionID=%s",
 			revisionUUID.String())
-
-		// 从数据库构建 worker 响应结构
-		var buildErr error
-		workerResponse, buildErr = b.buildWorkerResponseFromRevision(ctx, revisionEntity, modelUUID, revisionUUID)
-		if buildErr != nil {
-			return nil, buildErr
+		var callErr error
+		workerResponse, callErr = b.callWorkerCompleteUpload(ctx, header, req, modelUUID, revisionUUID)
+		if callErr != nil {
+			return nil, callErr
 		}
+		logger.Infof(
+			"Worker recalculated files and updated revision to IMPORT_COMMITTING: revisionID=%s, totalSize=%d bytes",
+			revisionUUID.String(),
+			workerResponse.TotalSize,
+		)
 	}
 
 	// ========================================================================
@@ -3147,74 +3154,6 @@ func (b *modelRevisionBusiness) callWorkerCompleteUpload(
 			"invalid source id in worker response: %v",
 			parseSourceUUIDErr,
 		)
-	}
-
-	return workerResponse, nil
-}
-
-// buildWorkerResponseFromRevision 从 revision 实体构建 worker 响应结构
-// 用于 IMPORT_COMMITTING 状态，从数据库读取数据
-func (b *modelRevisionBusiness) buildWorkerResponseFromRevision(
-	ctx context.Context,
-	revisionEntity *domain.ModelRevisionEntity,
-	modelUUID, revisionUUID types.UUID,
-) (struct {
-	Message     string `json:"message"`
-	ModelID     string `json:"model_id"`
-	RevisionID  string `json:"revision_id"`
-	SourceID    string `json:"source_id"`
-	FileCount   int32  `json:"file_count"`
-	TotalSize   int64  `json:"total_size"`
-	StoragePath string `json:"storage_path"`
-}, error,
-) {
-	var workerResponse struct {
-		Message     string `json:"message"`
-		ModelID     string `json:"model_id"`
-		RevisionID  string `json:"revision_id"`
-		SourceID    string `json:"source_id"`
-		FileCount   int32  `json:"file_count"`
-		TotalSize   int64  `json:"total_size"`
-		StoragePath string `json:"storage_path"`
-	}
-
-	// 获取 source 信息
-	var sourceEntity domain.ModelRevisionSourceEntity
-	if revisionEntity.SourceID != nil {
-		if err := b.db.WithContext(ctx).Where("id = ?", revisionEntity.SourceID).First(&sourceEntity).Error; err != nil {
-			return workerResponse, errors.NewRPCErrorf(
-				codes.ModelRepoFailOnDBOperations,
-				"failed to get revision source: %v",
-				err,
-			)
-		}
-	} else {
-		return workerResponse, errors.NewRPCErrorf(
-			codes.ModelRepoRevisionUploadFailed,
-			"revision source_id is nil in IMPORT_COMMITTING state: revisionID=%s",
-			revisionUUID.String(),
-		)
-	}
-
-	fileCount := b.getFileCountFromRevision(revisionEntity)
-
-	// 构建 worker 响应结构（用于后续步骤）
-	workerResponse = struct {
-		Message     string `json:"message"`
-		ModelID     string `json:"model_id"`
-		RevisionID  string `json:"revision_id"`
-		SourceID    string `json:"source_id"`
-		FileCount   int32  `json:"file_count"`
-		TotalSize   int64  `json:"total_size"`
-		StoragePath string `json:"storage_path"`
-	}{
-		Message:     "Upload completed",
-		ModelID:     modelUUID.String(),
-		RevisionID:  revisionUUID.String(),
-		SourceID:    sourceEntity.ID.String(),
-		FileCount:   fileCount,
-		TotalSize:   revisionEntity.TotalSize,
-		StoragePath: sourceEntity.FileStoragePath,
 	}
 
 	return workerResponse, nil

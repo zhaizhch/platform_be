@@ -1060,7 +1060,7 @@ func TestCompleteUpload_StateUpdateAfterQuota(t *testing.T) {
 }
 
 // TestCompleteUpload_ImportCommittingState 测试 IMPORT_COMMITTING 状态的幂等场景
-// 当 revision 卡在 IMPORT_COMMITTING 状态时，可以重新调用 CompleteUpload 继续后续步骤
+// 当 revision 卡在 IMPORT_COMMITTING 状态时，会重新调用 worker 重新计算文件，然后继续后续步骤
 func TestCompleteUpload_ImportCommittingState(t *testing.T) {
 	ctx := createContextWithHeader(context.Background())
 
@@ -1070,9 +1070,23 @@ func TestCompleteUpload_ImportCommittingState(t *testing.T) {
 	orgID := types.NewUUID()
 	projectID := types.NewUUID()
 
-	// 创建 mock worker client（不会被调用，因为状态是 IMPORT_COMMITTING）
+	// 准备 worker 响应（模拟重新计算文件后的结果）
+	// 注意：文件可能被修改，所以重新计算后可能得到不同的结果
+	workerResponse := map[string]interface{}{
+		"message":      "Upload completed",
+		"model_id":     modelID.String(),
+		"revision_id":  revisionID.String(),
+		"source_id":    sourceID.String(),
+		"file_count":   3,               // 文件数量可能变化（从2个变成3个）
+		"total_size":   2 * 1024 * 1024, // 文件大小可能变化（从1MB变成2MB）
+		"storage_path": "/opt/platform-assets/model_storage/test_updated",
+	}
+	responseBody, err := json.Marshal(workerResponse)
+	require.NoError(t, err)
+
+	// 创建 mock worker client（会被调用，因为状态是 IMPORT_COMMITTING，需要重新计算文件）
 	mockWorkerClient := &mockWorkerClientForCompleteUpload{
-		responseBody: nil,
+		responseBody: responseBody,
 		err:          nil,
 	}
 
@@ -1084,11 +1098,15 @@ func TestCompleteUpload_ImportCommittingState(t *testing.T) {
 
 	biz, db := newTestRevisionBusinessWithWorker(t, mockWorkerClient, mockQuotaClient)
 
+	// 设置 mock worker client 的 db 引用，以便模拟 worker 更新数据库
+	mockWorkerClient.db = db
+
 	// 创建模型
 	modelEntity := createValidModelEntity(modelID, types.OwnerTypeProject, &orgID, &projectID)
 	require.NoError(t, db.Create(modelEntity).Error)
 
 	// 创建 revision（IMPORT_COMMITTING 状态，模拟 worker 已完成但后续步骤失败）
+	// 初始状态：1MB，2个文件
 	revisionEntity := createValidRevisionEntity(revisionID, modelID, types.RevisionStateImportCommitting, 1024*1024)
 	// 设置 Files 字段（用于 FileCount 计算）
 	filesMap := map[string]interface{}{
@@ -1100,7 +1118,7 @@ func TestCompleteUpload_ImportCommittingState(t *testing.T) {
 	revisionEntity.Files = filesBytes
 	require.NoError(t, db.Create(revisionEntity).Error)
 
-	// 创建 source（worker 已更新）
+	// 创建 source（初始状态）
 	sourceEntity := &domain.ModelRevisionSourceEntity{
 		BaseModel:       types.NewBaseModel(sourceID),
 		State:           types.RevisionSourceStateCreated,
@@ -1114,7 +1132,7 @@ func TestCompleteUpload_ImportCommittingState(t *testing.T) {
 	revisionEntity.SourceID = &sourceID
 	require.NoError(t, db.Save(revisionEntity).Error)
 
-	// 执行 CompleteUpload（应该跳过 worker 调用，继续后续步骤）
+	// 执行 CompleteUpload（应该重新调用 worker 重新计算文件，然后继续后续步骤）
 	req := &api.CompleteUploadRequest{
 		ModelRevisionIdentifier: api.ModelRevisionIdentifier{
 			ModelID:    modelID.String(),
@@ -1130,14 +1148,24 @@ func TestCompleteUpload_ImportCommittingState(t *testing.T) {
 	assert.Equal(t, modelID.String(), resp.ModelID)
 	assert.Equal(t, revisionID.String(), resp.RevisionID)
 	assert.Equal(t, sourceID.String(), resp.SourceID)
-	assert.Equal(t, int32(2), resp.FileCount)
-	assert.Equal(t, int64(1024*1024), resp.TotalSize)
-	assert.Equal(t, "/opt/platform-assets/model_storage/test", resp.StoragePath)
+	// 验证文件信息已更新（重新计算后的结果）
+	assert.Equal(t, int32(3), resp.FileCount)           // 从2个变成3个
+	assert.Equal(t, int64(2*1024*1024), resp.TotalSize) // 从1MB变成2MB
+	assert.Equal(t, "/opt/platform-assets/model_storage/test_updated", resp.StoragePath)
 
 	// 验证 revision 状态已更新为 IMPORTED
 	var updatedRevision domain.ModelRevisionEntity
 	require.NoError(t, db.Where("id = ?", revisionID).First(&updatedRevision).Error)
 	assert.Equal(t, string(types.RevisionStateImported), updatedRevision.State)
+
+	// 验证 revision 的文件信息已更新（worker 重新计算后的结果）
+	assert.Equal(t, int64(2*1024*1024), updatedRevision.TotalSize) // 已更新为2MB
+
+	// 验证 source 的文件信息已更新
+	var updatedSource domain.ModelRevisionSourceEntity
+	require.NoError(t, db.Where("id = ?", sourceID).First(&updatedSource).Error)
+	assert.Equal(t, int64(2*1024*1024), updatedSource.TotalSize) // 已更新为2MB
+	assert.Equal(t, "/opt/platform-assets/model_storage/test_updated", updatedSource.FileStoragePath)
 }
 
 // TestCompleteUpload_AvailableState 测试 AVAILABLE 状态应该返回错误
