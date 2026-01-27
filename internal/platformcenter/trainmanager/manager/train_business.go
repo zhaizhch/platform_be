@@ -724,11 +724,10 @@ func ConvertToPBTrainList(detailEntity *entity.TrainDetailEntity) (*pb.TrainList
 	if len(detailEntity.Model) > 0 {
 		// 处理模型字段: Model现在是一个数组
 		models := make([]*pbcommon.ResourceIdentifier, 0, len(detailEntity.Model))
-		for _, model := range detailEntity.Model {
+		for _, model := range detailEntity.TrainResults.ModelRevisions {
 			models = append(models, &pbcommon.ResourceIdentifier{
-				Id:   model.ID,
-				Name: model.Name,
-				Rev:  model.Rev,
+				Id:   model.ModelID,
+				Name: model.SourceName,
 			})
 		}
 		list.Model = models
