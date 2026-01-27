@@ -4,6 +4,8 @@ package i18n
 import (
 	"encoding/json"
 	"fmt"
+	"path/filepath"
+	"runtime"
 	"sync"
 
 	goi18n "github.com/nicksnyder/go-i18n/v2/i18n"
@@ -13,8 +15,10 @@ import (
 
 const (
 	// Root path for language files
-	Root            = "locales"
+	Root            = "internal/i18n/locales"
 	noLocaleFileErr = "Missing locale language file"
+	// DefaultLanguage the fallback language used when none provided
+	DefaultLanguage = "en"
 )
 
 // SupportedLocals supported local language
@@ -54,11 +58,22 @@ func getLocalizer(lang string) *goi18n.Localizer {
 
 // loadLocaleFiles load each local file
 func loadLocaleFiles() {
+	// Determine the directory of this source file so we can build an absolute
+	// path to the locales directory. This avoids issues when tests run from
+	// different working directories.
+	_, filename, _, ok := runtime.Caller(0)
+	if !ok {
+		zap.S().Warn("failed to determine caller for i18n locale path")
+		return
+	}
+	baseDir := filepath.Dir(filename)
+	localesDir := filepath.Join(baseDir, "locales")
+
 	for _, local := range SupportedLocals {
-		path := fmt.Sprintf("%s/active.%s.json", Root, local)
+		path := filepath.Join(localesDir, fmt.Sprintf("active.%s.json", local))
 		_, err := bundle.LoadMessageFile(path)
 		if err != nil {
-			zap.S().Warnw("failed to load active locale file", err)
+			zap.S().Warnw("failed to load active locale file", "path", path, "err", err)
 			return
 		}
 	}
