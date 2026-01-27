@@ -154,8 +154,8 @@ enum JobK8sObjectType {
   POD_AUTOSCALER = 16;
   // aibrix 0.4才有
   STORM_SERVICE = 17;
-  // todo: 待定
-  HTTP_ROUTER = 18;
+  // "sigs.k8s.io/gateway-api/apis/v1"
+  HTTP_ROUTE = 18;
 }
 
 
