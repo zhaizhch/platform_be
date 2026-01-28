@@ -15,10 +15,8 @@ import (
 
 const (
 	// Root path for language files
-	Root            = "internal/i18n/locales"
+	Root            = "locales"
 	noLocaleFileErr = "Missing locale language file"
-	// DefaultLanguage the fallback language used when none provided
-	DefaultLanguage = "en"
 )
 
 // SupportedLocals supported local language
@@ -67,14 +65,18 @@ func loadLocaleFiles() {
 		return
 	}
 	baseDir := filepath.Dir(filename)
-	localesDir := filepath.Join(baseDir, "locales")
+	localesDir := filepath.Join(baseDir, Root)
 
+	// load domain specific locale files
+	domains := []string{"project", "quota", "image"}
 	for _, local := range SupportedLocals {
-		path := filepath.Join(localesDir, fmt.Sprintf("active.%s.json", local))
-		_, err := bundle.LoadMessageFile(path)
-		if err != nil {
-			zap.S().Warnw("failed to load active locale file", "path", path, "err", err)
-			return
+		for _, d := range domains {
+			path := filepath.Join(localesDir, fmt.Sprintf("%s.%s.json", d, local))
+			if _, err := bundle.LoadMessageFile(path); err != nil {
+				zap.S().Warnw("failed to load locale file", "path", path, "err", err)
+				// continue loading other files instead of aborting
+				continue
+			}
 		}
 	}
 	zhLocalizer = goi18n.NewLocalizer(bundle, "zh")

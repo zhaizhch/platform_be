@@ -393,12 +393,12 @@ func (h *Service) ShareImage(
 	inManagementMode := isManagementMode(req.Header)
 
 	originID := types.MustParseUUID(req.Id)
-	originImage, originLabels, err := h.loadShareOrigin(ctx, originID, req.Id, req.Header.Language)
+	originImage, originLabels, err := h.loadShareOrigin(ctx, originID, req.Id, header.Language)
 	if err != nil {
 		return nil, err
 	}
 
-	targetOwnerType, err := validateShareTarget(originImage, req, req.Header.Language)
+	targetOwnerType, err := validateShareTarget(originImage, req, header.Language)
 	if err != nil {
 		return nil, err
 	}
@@ -859,8 +859,24 @@ func (h *Service) resolveOrgScope(
 	return orgUnitIDNameMap, adminScope, nil
 }
 
-// validateImageAccessForFQIN performs ownership, visibility and status checks
-// for GetImageFQIN and returns a localized RPC error when a check fails.
+// validateImageAccessForFQIN 校验 FQIN 访问权限
+// 对镜像的归属、可见性和状态进行校验，若校验失败返回本地化的 RPC 错误
+//
+// 参数:
+// - ctx: 请求上下文，用于日志与链路追踪
+// - image: 镜像模型实体
+// - header: 请求头快照，包含用户、项目与组织信息
+// - inManagementMode: 是否处于管理模式
+// - lang: 语言代码，用于本地化错误信息
+//
+// 返回值:
+// - error: 校验失败时返回本地化的 RPC 错误，成功时为 nil
+//
+// 处理流程:
+// 1. 确保镜像不能跨项目/组织访问
+// 2. 调用 ensureVisibility 校验可见性
+// 3. 校验镜像状态为 active
+// 4. 返回校验结果或本地化错误
 func (h *Service) validateImageAccessForFQIN(
 	ctx context.Context,
 	image *models.Image,

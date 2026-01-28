@@ -1,6 +1,4 @@
 {
-  "project.status.inactive": "failed to create queue because the project {{.id}} (or any of its ancestors) is inactive",
-  "quota.list.permission": "user does not have permission to list quota",
   "image.not.found": "image not found: {{.id}}",
   "image.get.failed": "failed to get image details: {{.err}}",
   "image.permission.denied": "permission denied to access image",
