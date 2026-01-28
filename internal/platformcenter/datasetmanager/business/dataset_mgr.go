@@ -1209,7 +1209,6 @@ func (dm *datasetManager) deleteDatasetVersionsAsync(
 	}
 
 	// Create the async delete request
-	// TODO: wy 修改成worker的grpc调用
 	asyncDeleteRequest := &workerclient.AsyncDeleteRequest{
 		DeleteParams: asyncDeleteParams,
 		CallbackPath: "/api/v2/dataset/delete/callback", // Standard callback path
@@ -1859,9 +1858,9 @@ func (dm *datasetManager) DeleteScopedDataset(
 
 		// Asynchronously delete dataset versions
 		// Call the common function to handle async deletion
-		// TODO: wy add api key
+		header := util.CreateServiceHeaderWithTrace(ctx, nil)
 		if err := dm.versionManager.HandleAsyncDeletion(
-			ctx, &pbcommon.Header{}, versionsToDeleteFiles, versionsToDeleteLinks,
+			ctx, header, versionsToDeleteFiles, versionsToDeleteLinks,
 		); err != nil {
 			return err
 		}
@@ -1937,7 +1936,7 @@ func (dm *datasetManager) DeleteDatasetCallback(ctx context.Context, datasetID t
 	if err != nil {
 		return fmt.Errorf("failed to get dataset: %w", err)
 	}
-	// TODO: wy 调用qm释放存储quota，失败重试，直到成功
+
 	if err := qmclient.DeductStorageQuota(ctx, dataset, version, 0, dm.quotaClient, true, false); err != nil {
 		logger.Errorf("Failed to release storage quota for version %s: %v", versionID, err)
 		return NewErrInternal(fmt.Errorf("failed to release storage quota: %w", err))

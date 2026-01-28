@@ -622,8 +622,6 @@ func (s *DatasetManagerService) ListVersionFiles(
 	logger.Infof("ListVersionFiles request received for user %d, dataset_id=%s, version_id=%s, path=%s",
 		userID, request.DatasetId, request.VersionId, request.Path)
 
-	// TODO: Add permission check
-
 	// Call business layer to list version files
 	pagingRequest := types.NewPagingFromRequest(request.Paging)
 	files, total, err := s.versionManager.ListVersionFiles(
@@ -785,6 +783,16 @@ func (s *DatasetManagerService) FileSizeCallback(
 	request *pb.FileSizeCallbackRequest,
 ) (*pbcommon.SuccessResponse, error) {
 	logger := trace.GetLogger(ctx)
+	userID, _, _, _ := types.GetHeaderInfo(request.Header)
+
+	logger.Infof("FileSizeCallback request received for user %d", userID)
+	// Permission check
+	if !internalapi.IsServiceUser(userID, "") {
+		return nil, commonerrors.NewRPCError(
+			codes.PermissionDenied,
+			"only service token can call this method",
+		)
+	}
 
 	// Convert protobuf request to api request
 	fileSizeRequest := &business.FileSizeCallbackRequest{
@@ -800,8 +808,6 @@ func (s *DatasetManagerService) FileSizeCallback(
 
 	logger.Infof("Handling file size callback for dataset: %s, version: %s, type: %s",
 		request.DatasetId, request.VersionId, request.Type.String())
-
-	// TODO: wy add service token
 
 	// Call business layer to handle the file size callback
 	if err := s.versionManager.FileSizeCallback(ctx, fileSizeRequest); err != nil {

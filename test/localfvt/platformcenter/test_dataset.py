@@ -1,3 +1,4 @@
+import os
 import pytest
 import json
 import uuid
@@ -1899,7 +1900,7 @@ class TestDatasetManager:
         import aipilot.v2.common.header_pb2 as header_pb2
         import aipilot.v2.common.pm_delete_pb2 as pm_delete_pb2
 
-        service_token = platform_auth_headers["testuser-7"]["Authorization"]
+        service_token = platform_auth_headers["admin"]['Authorization']
 
         # 项目删除用户成员
         request = pm_delete_pb2.DeleteWithScopeRequest(
@@ -2070,11 +2071,40 @@ class TestDatasetManager:
         version_id = res_body.version_id
         print(f"Created dataset for callback testing: {res_body}")
 
+        # 获取 service token 通过调用 platformctl
+        import os
+        import time
+        platformctl = ctx.platformctl("PlatformctlTool")
+        current_dir = os.getcwd()
+        tmp_file = os.path.join(current_dir, "platformctl.stdout")
+        platformctl.set_stdout(tmp_file)
+        platformctl.start()
+        
+        # 等待 platformctl 输出 service token
+        start_time = time.time()
+        api_key = None
+        while time.time() - start_time < 30:
+            if os.path.exists(tmp_file):
+                file_size = os.path.getsize(tmp_file)
+                if file_size > 0:
+                    with open(tmp_file, 'r', encoding='utf-8') as f:
+                        content = f.read()
+                    if "APIKey:" in content:
+                        key_part = content.split("APIKey:")[1]
+                        api_key = key_part.split('\n', 1)[0].strip()
+                        if len(api_key) > 0:
+                            break
+            time.sleep(0.5)
+        else:
+            raise Exception("Failed to get service token from platformctl")
+        
+        os.remove(tmp_file)
+
         # Test FileSizeCallback with real dataset IDs
         file_size_callback_request = dataset_message_pb2.FileSizeCallbackRequest(
             header=header_pb2.Header(
-                user=header_pb2.User(id=1),
-                token=service_token,
+                user=header_pb2.User(id=2),  # Using service user ID as required by IsServiceUser check
+                token=f"APIKey {api_key}",   # Using proper Bearer prefix for service-to-service calls
             ),
             dataset_id=dataset_id,  # Using real dataset ID
             version_id=version_id,  # Using real version ID
@@ -2095,11 +2125,10 @@ class TestDatasetManager:
         print(f"FileSizeCallback response: {file_size_callback_response}")
 
         # Test VersionUpdateStatus with real dataset IDs
-        service_token_user1 = platform_auth_headers["admin"]["Authorization"]
         version_update_request = dataset_message_pb2.VersionCompleteRequest(
             header=header_pb2.Header(
-                user=header_pb2.User(id=1),
-                token=service_token_user1,
+                user=header_pb2.User(id=2),  # Using service user ID as required by IsServiceUser check
+                token=f"APIKey {api_key}",   # Using proper Bearer prefix for service-to-service calls
             ),
             dataset_id=dataset_id,  # Using real dataset ID
             version_id=version_id,  # Using real version ID

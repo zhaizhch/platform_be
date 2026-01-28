@@ -93,7 +93,6 @@ func (vm *versionManager) UploadVersionFile(
 			"version status must be EMPTY or UPLOADING, current status: "+string(version.Status))
 	}
 
-	// TODO: wy nginx的服务需要mount pvc路径，保证nginx上传路径与worker移动路径在同一文件系统
 	// Prepare the request for the worker client with all required parameters
 	workerReq := workerclient.UploadFilesRequest{
 		SourceID:         version.SourceID,           // 最终存储路径ID
@@ -1936,7 +1935,6 @@ func (vm *versionManager) UpdateToAvailableState(
 	newVersion *api.DatasetVersion,
 ) error {
 	log := trace.GetLogger(ctx)
-	// TODO: wy add retry
 	// Update dataset and version to available state after successful quota deduction in a transaction
 	err := vm.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// Update version status with lock checking for QuotaPending
@@ -3101,7 +3099,6 @@ func (vm *versionManager) HandleManualCopyTicket(
 		req,
 		vm.ticketClient,
 	)
-	// TODO: wy add retry for create ticket
 	if err != nil {
 		log.Errorf("Ticket processing failed for version %s: %v", version.ID.String(), err)
 		// Update status to COMPLETE_FAILED
