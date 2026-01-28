@@ -77,6 +77,9 @@ func (initializer *eventHandlerInitializer) init() {
 	initializer.forJobResource(controller.GetInformerFactories().Kubernetes().Core().V1().Services().Informer())
 	initializer.forJobResource(controller.GetInformerFactories().Kubernetes().Batch().V1().Jobs().Informer())
 
+	// gateway
+	initializer.forJobResource(controller.GetInformerFactories().Gateway().Gateway().V1().HTTPRoutes().Informer())
+
 	// pod
 	initializer.forPod(controller.GetInformerFactories().Kubernetes().Core().V1().Pods().Informer())
 }
