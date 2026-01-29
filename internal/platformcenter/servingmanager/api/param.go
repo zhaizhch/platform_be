@@ -109,6 +109,7 @@ type InferServiceQueryParams struct {
 	// 下面是根据当前查询范围，并通过项目管理获取的实际有访问权限的组织和项目
 	VisibleOrgs     []types.UUID
 	VisibleProjects []types.UUID
+	Protocol        string // 协议类型: "openai" | "custom"
 }
 
 // DebugString returns a human-readable string for logging. Only non-empty fields are included.
@@ -156,6 +157,10 @@ func (p *InferServiceQueryParams) DebugString() string {
 
 	if len(p.VisibleOrgs) > 0 {
 		fmt.Fprintf(&b, "  - visibleOrgs: %v\n", p.VisibleOrgs)
+	}
+
+	if p.Protocol != "" {
+		fmt.Fprintf(&b, "  - protocol: %s\n", p.Protocol)
 	}
 
 	if len(p.VisibleProjects) > 0 {

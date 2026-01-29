@@ -686,6 +686,7 @@ func buildInferenceServiceByOpenaiQueryParams(
 	params.OrganizationID = orgID
 	params.ProjectID = projID
 	params.States = []api.InferServiceState{api.InferServiceStateOn}
+	params.Protocol = "openai"
 
 	if !req.Header.Context.InManagementMode {
 		params.CreatorID = req.Header.User.Id
