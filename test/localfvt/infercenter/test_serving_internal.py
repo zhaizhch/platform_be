@@ -411,6 +411,55 @@ class TestServingInternalManager:
         assert type(response).__name__ == 'ListInferenceServiceByOpenaiResponse', str(response)
         assert len(response.data) == 0, f"查询推理服务列表失败: {request}\n{response}"
 
+        # --- 协议过滤专项测试 ---
+        print("\n--- 开始协议过滤专项测试 ---")
+        
+        # 1. 创建另外一个在线推理任务，并手动注入为 custom 协议
+        custom_serving_id = _help_creating_task_with_instance(ctx, client, headers, queue_id, serving_test_task_template)
+        custom_publish_data = {
+            "name": "custom-protocol-service",
+            "description": "自定义协议服务（应被过滤）",
+            "scope_type": 4,  # PLATFORM scope
+        }
+        status, _, res_body = client.post(f"/api/v2/onlineinference/{custom_serving_id}/publish", body=custom_publish_data, headers=headers)
+        assert status == 200
+
+        # 手动更新该实例的 runtime_info，添加 protocol: custom
+        db = ctx.pgsql_database("PlatformPgsqlDB")
+        custom_runtime_info = '{"protocol": "custom", "model_name": "custom-model"}'
+        db.execute(f"UPDATE infer_serving_instances SET runtime_info = '{custom_runtime_info}' WHERE infer_serving_id = '{custom_serving_id}'", False)
+
+        # 2. 验证 ListInferenceServiceByOpenai 不会返回该服务
+        request = serving_pb2.ListInferenceServiceByOpenaiRequest(
+            header=header_pb2.Header(
+                token=platform_auth_headers["testuser-5"]['Authorization'],
+                user=header_pb2.User(id=7),
+            ),
+            details_mode=True,
+        )
+        response = rpc_client.ListInferenceServiceByOpenai(request)
+        # 之前是有3个平台级服务，现在多了一个 custom 的，如果不生效则是4个，生效则还是3个
+        # 注意：serving_id 创建的服务也是平台级的
+        assert len(response.data) == 3, f"协议过滤失败，不应返回 custom 协议的服务: {response}"
+        for svc in response.data:
+            assert svc.name != "custom-protocol-service", "不应包含 custom 协议的服务"
+
+        # 3. 验证老版本兼容性：手动清除一个服务的 protocol 字段
+        # 将 serving_id 对应的实例 runtime_info 清空 protocol
+        legacy_runtime_info = '{"model_name": "legacy-model"}'
+        db.execute(f"UPDATE infer_serving_instances SET runtime_info = '{legacy_runtime_info}' WHERE infer_serving_id = '{serving_id}'", False)
+        
+        response = rpc_client.ListInferenceServiceByOpenai(request)
+        # 缺少 protocol 字段应默认视为 openai，所以仍应返回 serving_id 对应的服务
+        found_legacy = False
+        for svc in response.data:
+            if svc.inference_service_id == serving_id:
+                found_legacy = True
+                break
+        assert found_legacy, "缺少 protocol 字段的服务应默认为 openai 并返回"
+        
+        print("✅ 协议过滤专项测试（包含老版本兼容性）通过！")
+
     @pytest.mark.smoke
     def test_listinferenceservicebyopenai_management(self, ctx, platform_auth_headers, precreated_orgs_and_projects, serving_test_task_template):
         """ activeinferenceservices api test """

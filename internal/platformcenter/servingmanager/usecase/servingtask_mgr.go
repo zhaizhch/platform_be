@@ -1983,6 +1983,11 @@ func (s *servingTaskMgr) buildRuntimeInfoFromTask(taskPO *api.ServingTaskPO) *ap
 		runtimeInfo = s.applyVllmParams(runtimeInfo, taskPO)
 	}
 
+	// 注入协议信息到 RuntimeInfo，供后续过滤使用
+	if runtimeInfo != nil {
+		(*runtimeInfo)["protocol"] = s.getTaskProtocol(taskPO)
+	}
+
 	return runtimeInfo
 }
 
@@ -2159,9 +2164,6 @@ func (s *servingTaskMgr) buildInstanceEndpointURL(task *api.ServingTaskPO) strin
 		cb := task.ServingConfig.CustomBackend
 		svcName := task.ModelInfo.ServedName // served model name
 
-		// Gateway 路径前缀（固定为 /apps/serving）
-		pathPrefix := "/apps/serving"
-
 		// 获取主推理路径
 		primaryPath := cb.GetPrimaryInferPath()
 		if primaryPath != "" {
@@ -2171,12 +2173,22 @@ func (s *servingTaskMgr) buildInstanceEndpointURL(task *api.ServingTaskPO) strin
 			// 构建完整的 EndpointURL
 			// 格式: {baseURL}{pathPrefix}/{svcName}{primaryPath}
 			// 例如: https://gateway.example.com/apps/serving/my-model/v1
-			return fmt.Sprintf("%s%s/%s%s", baseURL, pathPrefix, svcName, primaryPath)
+			return fmt.Sprintf("%s%s/%s%s", baseURL, s.cfg.Common.Dataplane.InferURLPrefix, svcName, primaryPath)
 		}
 	}
 
 	// 默认：使用配置的 InferURLPrefix（预定义 runtime）
-	return baseURL + s.cfg.Common.Dataplane.InferURLPrefix
+	return fmt.Sprintf("%s%s/%s", baseURL, s.cfg.Common.Dataplane.InferURLPrefix, "v1")
+}
+
+// getTaskProtocol 获取任务的推理协议
+func (s *servingTaskMgr) getTaskProtocol(task *api.ServingTaskPO) string {
+	if task.ServingConfig != nil && task.ServingConfig.CustomBackend != nil {
+		if task.ServingConfig.CustomBackend.Protocol != "" {
+			return task.ServingConfig.CustomBackend.Protocol
+		}
+	}
+	return "openai" // 默认协议
 }
 
 // createInstanceFromTask 从taskPO创建instance，包含从taskPO获取的额外信息

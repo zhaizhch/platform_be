@@ -364,7 +364,8 @@ func (r *InferServiceRepo) List(
 			s.creator_id, s.model_info, s.description,
 			s.created_at, s.updated_at, s.deleted_at,
 			COALESCE(i.health_status, 0) as health_status,
-			COALESCE(i.endpoint_url, '') as endpoint_url`).
+			COALESCE(i.endpoint_url, '') as endpoint_url,
+			COALESCE(i.runtime_info->>'protocol', 'openai') as protocol`).
 		Joins("LEFT JOIN infer_serving_instances i ON s.infer_serving_id = i.infer_serving_id AND i.deleted_at IS NULL").
 		Where("s.deleted_at IS NULL")
 
@@ -471,6 +472,10 @@ func (r *InferServiceRepo) applyBasicFilters(q *gorm.DB, params *api.InferServic
 		} else {
 			q = q.Where("model_info->>'type' IN ?", params.ModelTypes)
 		}
+	}
+	if params.Protocol != "" {
+		// 协议过滤逻辑：直接使用JOIN后的实例表中的 JSONB 冗余字段
+		q = q.Where("COALESCE(i.runtime_info->>'protocol', 'openai') = ?", params.Protocol)
 	}
 	return q
 }
