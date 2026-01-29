@@ -23,17 +23,44 @@ func TestBuildServingConfig(t *testing.T) {
 
 	t.Run("with basic fields", func(t *testing.T) {
 		pbConfig := &pb.ServingConfig{
-			RuntimeName:  "test-runtime",
-			RuntimeImage: "test:latest",
-			UserLauncher: "launcher.sh",
-			UserArgs:     []string{"arg1", "arg2"},
-			UserEnvs:     map[string]string{"KEY": "value"},
+			RuntimeName: "test-runtime",
+			UserEnvs:    map[string]string{"KEY": "value"},
 		}
 		result := BuildServingConfig(pbConfig)
 		assert.Equal(t, "test-runtime", result.RuntimeName)
-		assert.Equal(t, "test:latest", result.RuntimeImage)
-		assert.Equal(t, "launcher.sh", result.UserLauncher)
-		assert.Equal(t, []string{"arg1", "arg2"}, result.UserArgs)
+		assert.Equal(t, map[string]string{"KEY": "value"}, result.UserEnvs)
+	})
+
+	t.Run("with custom backend", func(t *testing.T) {
+		pbConfig := &pb.ServingConfig{
+			CustomBackend: &pb.CustomBackendConfig{
+				RuntimeImage:      "test:latest",
+				StartupTimeoutSec: 600,
+				CommandMode: &pb.CustomBackendConfig_Entrypoint{
+					Entrypoint: &pb.Entrypoint{
+						Command: []string{"launcher.sh"},
+						Args:    []string{"arg1", "arg2"},
+					},
+				},
+				Protocol:      "openai",
+				ServicePort:   8080,
+				ReadinessPath: "/ready",
+				Annotations:   map[string]string{"key": "value"},
+			},
+			UserEnvs: map[string]string{"KEY": "value"},
+		}
+		result := BuildServingConfig(pbConfig)
+		assert.NotNil(t, result.CustomBackend)
+		assert.Equal(t, "test:latest", result.CustomBackend.RuntimeImage)
+		assert.Equal(t, int32(600), result.CustomBackend.StartupTimeoutSec)
+		assert.NotNil(t, result.CustomBackend)
+		assert.NotNil(t, result.CustomBackend.Entrypoint)
+		assert.Equal(t, []string{"launcher.sh"}, result.CustomBackend.Entrypoint.Command)
+		assert.Equal(t, []string{"arg1", "arg2"}, result.CustomBackend.Entrypoint.Args)
+		assert.Equal(t, "openai", result.CustomBackend.Protocol)
+		assert.Equal(t, int32(8080), result.CustomBackend.ServicePort)
+		assert.Equal(t, "/ready", result.CustomBackend.ReadinessPath)
+		assert.Equal(t, map[string]string{"key": "value"}, result.CustomBackend.Annotations)
 		assert.Equal(t, map[string]string{"KEY": "value"}, result.UserEnvs)
 	})
 
@@ -246,20 +273,49 @@ func TestServingResourceDemand_ToDTO(t *testing.T) {
 }
 
 func TestServingConfig_ToDTO(t *testing.T) {
-	t.Run("without VllmParams", func(t *testing.T) {
+	t.Run("with runtime_name", func(t *testing.T) {
 		config := &ServingConfig{
-			RuntimeName:  "test-runtime",
-			RuntimeImage: "test:latest",
-			UserLauncher: "launcher.sh",
-			UserArgs:     []string{"arg1"},
-			UserEnvs:     map[string]string{"KEY": "value"},
+			RuntimeName: "test-runtime",
+			UserEnvs:    map[string]string{"KEY": "value"},
 		}
 		result := config.ToDTO()
 		assert.NotNil(t, result)
 		assert.Equal(t, "test-runtime", result.RuntimeName)
-		assert.Equal(t, "test:latest", result.RuntimeImage)
-		assert.Equal(t, "launcher.sh", result.UserLauncher)
-		assert.Equal(t, []string{"arg1"}, result.UserArgs)
+		assert.Equal(t, map[string]string{"KEY": "value"}, result.UserEnvs)
+		assert.Nil(t, result.CustomBackend)
+	})
+
+	t.Run("with custom_backend entrypoint mode", func(t *testing.T) {
+		config := &ServingConfig{
+			CustomBackend: &CustomBackendConfig{
+				RuntimeImage:      "test:latest",
+				StartupTimeoutSec: 600,
+				Entrypoint: &Entrypoint{
+					Command: []string{"launcher.sh"},
+					Args:    []string{"arg1"},
+				},
+				Protocol:      "custom",
+				InferPath:     "/api/predict",
+				ServicePort:   9000,
+				ReadinessPath: "/ready",
+				Annotations:   map[string]string{"key": "value"},
+			},
+			UserEnvs: map[string]string{"KEY": "value"},
+		}
+		result := config.ToDTO()
+		assert.NotNil(t, result)
+		assert.NotNil(t, result.CustomBackend)
+		assert.Equal(t, "test:latest", result.CustomBackend.RuntimeImage)
+		assert.Equal(t, int32(600), result.CustomBackend.StartupTimeoutSec)
+		assert.NotNil(t, result.CustomBackend)
+		assert.NotNil(t, result.CustomBackend.GetEntrypoint())
+		assert.Equal(t, []string{"launcher.sh"}, result.CustomBackend.GetEntrypoint().Command)
+		assert.Equal(t, []string{"arg1"}, result.CustomBackend.GetEntrypoint().Args)
+		assert.Equal(t, "custom", result.CustomBackend.Protocol)
+		assert.Equal(t, "/api/predict", result.CustomBackend.InferPath)
+		assert.Equal(t, int32(9000), result.CustomBackend.ServicePort)
+		assert.Equal(t, "/ready", result.CustomBackend.ReadinessPath)
+		assert.Equal(t, map[string]string{"key": "value"}, result.CustomBackend.Annotations)
 		assert.Equal(t, map[string]string{"KEY": "value"}, result.UserEnvs)
 		assert.Nil(t, result.VllmParams)
 	})

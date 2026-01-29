@@ -566,18 +566,18 @@ func TestServingConfig_IsZero(t *testing.T) {
 		assert.False(t, s.IsZero())
 	})
 
-	t.Run("with RuntimeImage", func(t *testing.T) {
-		s := ServingConfig{RuntimeImage: "test:latest"}
+	t.Run("with CustomBackend user_command", func(t *testing.T) {
+		s := ServingConfig{CustomBackend: &CustomBackendConfig{UserCommand: "python"}}
 		assert.False(t, s.IsZero())
 	})
 
-	t.Run("with UserLauncher", func(t *testing.T) {
-		s := ServingConfig{UserLauncher: "launcher"}
+	t.Run("with CustomBackend entrypoint", func(t *testing.T) {
+		s := ServingConfig{CustomBackend: &CustomBackendConfig{Entrypoint: &Entrypoint{Command: []string{"python"}}}}
 		assert.False(t, s.IsZero())
 	})
 
-	t.Run("with UserArgs", func(t *testing.T) {
-		s := ServingConfig{UserArgs: []string{"arg1"}}
+	t.Run("with RuntimeParams", func(t *testing.T) {
+		s := ServingConfig{RuntimeParams: map[string]any{"key": "value"}}
 		assert.False(t, s.IsZero())
 	})
 

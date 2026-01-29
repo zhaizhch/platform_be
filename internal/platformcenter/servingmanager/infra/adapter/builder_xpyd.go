@@ -75,15 +75,13 @@ func (a *PDSeparationBuilder) BuildObjects(ctx *ServingContext) ([]types.Wrapped
 		},
 	}
 
-	// 7. 根据配置决定是否创建Service
-	if ctx.InferCenterCfg != nil && ctx.InferCenterCfg.Runtime.GenService {
-		svc := BuildService(StormService.Namespace, StormService.Name, servedModelName(ctx.Task))
-		k8sObjs = append(k8sObjs, types.WrappedK8sObject{
-			Type:      types.JobK8sObjectTypeService,
-			IsCrucial: false,
-			K8sObject: svc,
-		})
-	}
+	// 7. 创建 Service（PD 分离模式必须创建 Service 以支持 ServiceMonitor 监控）
+	svc := BuildService(ctx)
+	k8sObjs = append(k8sObjs, types.WrappedK8sObject{
+		Type:      types.JobK8sObjectTypeService,
+		IsCrucial: false, // Service 不是关键对象，创建失败不影响任务
+		K8sObject: svc,
+	})
 
 	return k8sObjs, nil
 }

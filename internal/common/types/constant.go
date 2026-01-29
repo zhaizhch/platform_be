@@ -45,8 +45,12 @@ const (
 	// MachineModelLabel is machine model label
 	MachineModelLabel = nodeLabel + "model"
 
-	// ServedModelNameLabel is model name label
-	ServedModelNameLabel = "model.aibrix.ai/name"
+	// ServedModelAibrixLabel is model name label for AIBrix
+	ServedModelAibrixLabel = "model.aibrix.ai/name"
+	// ServedModelIDLabel is serving model ID label
+	ServedModelIDLabel = "aipilot" + BJUCILabelPostfix + "model-id"
+	// PrometheusRuntimeLabel runtime type label
+	PrometheusRuntimeLabel = "aipilot" + BJUCILabelPostfix + "runtime-type"
 	// PrometheusDiscoveryLabel is prometheus discovery label
 	PrometheusDiscoveryLabel = "prometheus-discovery"
 

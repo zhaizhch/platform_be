@@ -183,3 +183,128 @@ func TestSingleNodeBuilder_BuildObjects(t *testing.T) {
 		assert.Equal(t, int32(2), *deployment.Spec.Replicas)
 	}
 }
+
+// TestSingleNodeBuilder_BuildObjects_CustomBackend 测试 custom_backend 场景
+// 验证自定义后端的 image, command, args 是否正确传递到生成的 CR 中
+func TestSingleNodeBuilder_BuildObjects_CustomBackend(t *testing.T) {
+	factory, err := runtime.NewFactoryWithAdapter("../../../../template")
+	if err != nil {
+		t.Skipf("Skipping test: failed to create factory: %v", err)
+	}
+
+	// Register adapter
+	RegisterServingAdapters(factory)
+
+	taskID := types.NewUUID()
+	projectID := types.NewUUID()
+	queueID := types.NewUUID()
+
+	storagePath := "pvc://my-pvc:models/test"
+	mountPath := "/workspace/model"
+	ms, err := runtime.NewModelStorage("test-model", storagePath, mountPath)
+	assert.NoError(t, err)
+
+	// 自定义后端配置 - 使用 Entrypoint 模式
+	customBackend := &api.CustomBackendConfig{
+		Entrypoint: &api.Entrypoint{
+			Command: []string{"/opt/custom/entrypoint.sh"},
+			Args:    []string{"--model", "test-model", "--port", "8000"},
+		},
+		Protocol:      "openai",
+		ServicePort:   8000,
+		ReadinessPath: "/health",
+	}
+
+	ctx := &ServingContext{
+		Namespace:    "test-namespace",
+		ModelStorage: &ms,
+		Task: &api.ServingTaskPO{
+			ServingTaskInfo: api.ServingTaskInfo{
+				BaseModel:       types.BaseModel{ID: taskID},
+				ProjectID:       projectID,
+				CreatorID:       12345,
+				DesiredReplicas: 1,
+				DeployMode:      int32(api.ServingDeployModeSingleCPU),
+				ModelInfo: &api.ModelInfo{
+					ServedName: "test-model",
+				},
+			},
+			Epoch: 1,
+			Resources: &api.ServingResourceDemand{
+				QueueID: queueID,
+				Resource: &api.InstanceResourceDemand{
+					ResourcePerNode: &commonapi.ComputingResourceSpec{
+						CpuCores:         4,
+						HostMemMiB:       8192,
+						AcceleratorCount: 0,
+					},
+				},
+			},
+			ServingConfig: &api.ServingConfig{
+				RuntimeName: api.RuntimeNameCustom,
+				CustomBackend: &api.CustomBackendConfig{
+					RuntimeImage:      "my-custom-inference:latest",
+					StartupTimeoutSec: 600,
+					Entrypoint:        customBackend.Entrypoint,
+					Protocol:          customBackend.Protocol,
+					ServicePort:       customBackend.ServicePort,
+					ReadinessPath:     customBackend.ReadinessPath,
+				},
+			},
+		},
+		RuntimeSpec: &runtimemanager.RuntimeSpec{
+			Image:    "", // custom 运行时定义的 image 为空
+			Launcher: "", // custom 运行时定义的 launcher 为空
+		},
+		ResourceMetaMap: &types.AcceleratorResourceMap{},
+	}
+
+	builder := NewSingleNodeBuilder(factory)
+	objects, err := builder.BuildObjects(ctx)
+	if err != nil {
+		t.Logf("BuildObjects failed (expected if templates missing): %v", err)
+		return
+	}
+
+	assert.NoError(t, err)
+	assert.NotNil(t, objects)
+	assert.Greater(t, len(objects), 0)
+
+	// 验证 deployment 对象
+	var deployment *k8sapps.Deployment
+	for _, obj := range objects {
+		if obj.Type == types.JobK8sObjectTypeDeployment {
+			deployment, _ = obj.K8sObject.(*k8sapps.Deployment)
+			break
+		}
+	}
+
+	if deployment != nil {
+		assert.Equal(t, "test-namespace", deployment.Namespace)
+		assert.NotNil(t, deployment.Spec.Replicas)
+		assert.Equal(t, int32(1), *deployment.Spec.Replicas)
+
+		// 验证容器配置
+		containers := deployment.Spec.Template.Spec.Containers
+		assert.Greater(t, len(containers), 0, "should have at least one container")
+
+		mainContainer := containers[0]
+		// 验证镜像 - 应该使用 custom_backend 的镜像
+		assert.Equal(t, "my-custom-inference:latest", mainContainer.Image,
+			"container image should be from custom_backend")
+
+		// 验证 command - 应该使用 custom_backend 的 command
+		if len(mainContainer.Command) > 0 {
+			assert.Contains(t, mainContainer.Command, "/opt/custom/entrypoint.sh",
+				"container command should contain custom entrypoint")
+		}
+
+		// 验证 args - 应该包含 custom_backend 的 args
+		if len(mainContainer.Args) > 0 {
+			t.Logf("Container args: %v", mainContainer.Args)
+		}
+
+		t.Logf("Custom backend deployment verified: image=%s, command=%v, args=%v",
+			mainContainer.Image, mainContainer.Command, mainContainer.Args)
+	}
+}

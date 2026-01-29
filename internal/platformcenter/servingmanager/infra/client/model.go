@@ -5,12 +5,15 @@ import (
 	"fmt"
 
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
+	localerrors "gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbcenter "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/modelrepo"
+
+	grpcCodes "google.golang.org/grpc/codes"
 )
 
 // GetModelAndRevision 获取模型和版本信息
@@ -47,6 +50,14 @@ func (c *realExternalClient) GetModelAndRevision(
 	resp, err := mrClient.BatchPreCheckRevisionInfo(ctx, req)
 	if err != nil {
 		logger.Errorw("[ModelRepo] failed to precheck model revision", "error", err)
+		if rpcErr := localerrors.AsRPCError(err); rpcErr != nil {
+			switch rpcErr.RPCCode {
+			case grpcCodes.PermissionDenied, grpcCodes.Unauthenticated:
+				return nil, fmt.Errorf("%w: %s", api.ErrPermissionDenied, rpcErr.Message)
+			case grpcCodes.InvalidArgument, grpcCodes.NotFound, grpcCodes.FailedPrecondition:
+				return nil, api.NewErrValidation("revision", rpcErr.Message)
+			}
+		}
 		return nil, api.NewErrInternal(err)
 	}
 

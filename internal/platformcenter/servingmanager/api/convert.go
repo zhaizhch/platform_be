@@ -19,14 +19,45 @@ func BuildServingConfig(config *pb.ServingConfig) *ServingConfig {
 	}
 
 	servingConfig := &ServingConfig{
-		RuntimeName:  config.RuntimeName,
-		RuntimeImage: config.RuntimeImage,
-		UserLauncher: config.UserLauncher,
-		UserArgs:     config.UserArgs,
-		UserEnvs:     config.UserEnvs,
+		RuntimeName:      config.RuntimeName,
+		RuntimeFramework: config.RuntimeFramework,
+		UserEnvs:         config.UserEnvs,
 	}
 
-	// 处理 vllm_params
+	// 处理自定义后端配置
+	if config.CustomBackend != nil {
+		servingConfig.CustomBackend = &CustomBackendConfig{
+			RuntimeImage:      config.CustomBackend.RuntimeImage,
+			Protocol:          config.CustomBackend.Protocol,
+			InferPath:         config.CustomBackend.InferPath,
+			ExtraInferPaths:   config.CustomBackend.ExtraInferPaths,
+			ServicePort:       config.CustomBackend.ServicePort,
+			ReadinessPath:     config.CustomBackend.ReadinessPath,
+			StartupTimeoutSec: config.CustomBackend.StartupTimeoutSec,
+			MetricsPort:       config.CustomBackend.MetricsPort,
+			MetricsPath:       config.CustomBackend.MetricsPath,
+			Annotations:       config.CustomBackend.Annotations,
+		}
+		// 处理 oneof command_mode
+		switch cmd := config.CustomBackend.CommandMode.(type) {
+		case *pb.CustomBackendConfig_UserCommand:
+			servingConfig.CustomBackend.UserCommand = cmd.UserCommand
+		case *pb.CustomBackendConfig_Entrypoint:
+			if cmd.Entrypoint != nil {
+				servingConfig.CustomBackend.Entrypoint = &Entrypoint{
+					Command: cmd.Entrypoint.Command,
+					Args:    cmd.Entrypoint.Args,
+				}
+			}
+		}
+	}
+
+	// 处理 runtime_params
+	if config.RuntimeParams != nil {
+		servingConfig.RuntimeParams = config.RuntimeParams.AsMap()
+	}
+
+	// 处理 vllm_params（向后兼容）
 	if config.VllmParams != nil {
 		servingConfig.VllmParams = config.VllmParams.AsMap()
 	}
@@ -203,14 +234,52 @@ func (r *ServingResourceDemand) setRolesetMode(info *pb.ServingResourceDemand) {
 // ToDTO convert ServingConfig object to proto object
 func (sc *ServingConfig) ToDTO() *pb.ServingConfig {
 	info := &pb.ServingConfig{
-		RuntimeName:  sc.RuntimeName,
-		RuntimeImage: sc.RuntimeImage,
-		UserLauncher: sc.UserLauncher,
-		UserArgs:     sc.UserArgs,
-		UserEnvs:     sc.UserEnvs,
+		RuntimeName:      sc.RuntimeName,
+		RuntimeFramework: sc.RuntimeFramework,
+		UserEnvs:         sc.UserEnvs,
 	}
 
-	// 处理VllmParams，将map[string]any转换为protobuf的Struct
+	// 处理自定义后端配置
+	if sc.CustomBackend != nil {
+		cbConfig := &pb.CustomBackendConfig{
+			RuntimeImage:      sc.CustomBackend.RuntimeImage,
+			Protocol:          sc.CustomBackend.Protocol,
+			InferPath:         sc.CustomBackend.InferPath,
+			ExtraInferPaths:   sc.CustomBackend.ExtraInferPaths,
+			ServicePort:       sc.CustomBackend.ServicePort,
+			ReadinessPath:     sc.CustomBackend.ReadinessPath,
+			StartupTimeoutSec: sc.CustomBackend.StartupTimeoutSec,
+			MetricsPort:       sc.CustomBackend.MetricsPort,
+			MetricsPath:       sc.CustomBackend.MetricsPath,
+			Annotations:       sc.CustomBackend.Annotations,
+		}
+		// 处理 command_mode
+		if sc.CustomBackend.UserCommand != "" {
+			cbConfig.CommandMode = &pb.CustomBackendConfig_UserCommand{
+				UserCommand: sc.CustomBackend.UserCommand,
+			}
+		} else if sc.CustomBackend.Entrypoint != nil {
+			cbConfig.CommandMode = &pb.CustomBackendConfig_Entrypoint{
+				Entrypoint: &pb.Entrypoint{
+					Command: sc.CustomBackend.Entrypoint.Command,
+					Args:    sc.CustomBackend.Entrypoint.Args,
+				},
+			}
+		}
+		info.CustomBackend = cbConfig
+	}
+
+	// 处理 runtime_params
+	if len(sc.RuntimeParams) > 0 {
+		runtimeParams, err := structpb.NewStruct(sc.RuntimeParams)
+		if err != nil {
+			zap.S().Errorf("error converting RuntimeParams to structpb.Struct: %v", err)
+		} else {
+			info.RuntimeParams = runtimeParams
+		}
+	}
+
+	// 处理 vllm_params（向后兼容）
 	if len(sc.VllmParams) > 0 {
 		vllmParams, err := structpb.NewStruct(sc.VllmParams)
 		if err != nil {

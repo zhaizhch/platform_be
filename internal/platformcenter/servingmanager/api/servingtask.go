@@ -403,13 +403,131 @@ func (r *ServingResourceDemand) IsZero() bool {
 }
 
 // ServingConfig 服务配置参数
+// 后端选择方式（二选一）：
+// 1. 使用预定义的 runtime definition：指定 RuntimeName
+// 2. 使用自定义后端：指定 CustomBackend
+// 如果都不指定，使用系统默认的 vllm runtime
 type ServingConfig struct {
-	RuntimeName  string            `json:"runtime_name"`
-	RuntimeImage string            `json:"runtime_image"`
-	UserLauncher string            `json:"user_launcher"`
-	UserArgs     []string          `json:"user_args"`
-	UserEnvs     map[string]string `json:"user_envs"`
-	VllmParams   map[string]any    `json:"vllm_params"`
+	// === 基础配置 ===
+	RuntimeName      string `json:"runtime_name,omitempty"`      // 预定义运行时名称
+	RuntimeFramework string `json:"runtime_framework,omitempty"` // 运行时框架（vllm, sglang 等）
+
+	// === 运行时参数 ===
+	RuntimeParams map[string]any `json:"runtime_params,omitempty"` // 运行时参数（覆盖默认配置）
+	VllmParams    map[string]any `json:"vllm_params,omitempty"`    // vLLM 参数（向后兼容，已废弃）
+
+	// === 用户级配置 ===
+	UserEnvs map[string]string `json:"user_envs,omitempty"` // 用户环境变量
+
+	// === 自定义后端扩展配置 ===
+	CustomBackend *CustomBackendConfig `json:"custom_backend,omitempty"` // 自定义后端配置
+}
+
+// CustomBackendConfig 自定义后端扩展配置
+// 用于指定镜像、启动命令、协议、端口、健康检查、启动超时等扩展配置
+type CustomBackendConfig struct {
+	// === 镜像配置 ===
+	RuntimeImage string `json:"runtime_image,omitempty"` // 容器镜像（必填）
+
+	// === 启动配置（二选一）===
+	// Launcher 模式: 用户命令通过 DL_USER_CMD 环境变量传递给内置 launcher
+	UserCommand string `json:"user_command,omitempty"`
+	// 容器入口点模式: 直接覆盖 K8s 容器的 command/args，绕过内置 launcher
+	Entrypoint *Entrypoint `json:"entrypoint,omitempty"`
+
+	// === 协议配置 ===
+	Protocol        string   `json:"protocol,omitempty"`          // 协议类型: "openai"（默认）| "custom"
+	InferPath       string   `json:"infer_path,omitempty"`        // 主推理路径（custom 协议必填），用于构建 EndpointURL
+	ExtraInferPaths []string `json:"extra_infer_paths,omitempty"` // 额外推理路径列表（可选，用于多端点场景）
+
+	// === 网络配置 ===
+	ServicePort int32 `json:"service_port,omitempty"` // 服务端口（默认 8000）
+
+	// === 健康检查与启动配置 ===
+	ReadinessPath     string `json:"readiness_path,omitempty"`      // Readiness 路径（默认 "/health"）
+	StartupTimeoutSec int32  `json:"startup_timeout_sec,omitempty"` // 启动超时时间（秒，默认 300）
+
+	// === Metrics 配置 ===
+	MetricsPort int32  `json:"metrics_port,omitempty"` // Metrics 端口（0 或不设置则使用 service_port）
+	MetricsPath string `json:"metrics_path,omitempty"` // Metrics 路径（默认 "/metrics"）
+
+	// === 自定义注解 ===
+	Annotations map[string]string `json:"annotations,omitempty"` // Pod 注解（自动加前缀 custom.bjuci.io/）
+}
+
+// Custom backend protocol constants.
+const (
+	ProtocolOpenAI = "openai"
+	ProtocolCustom = "custom"
+)
+
+// GetEffectiveInferPaths 返回实际使用的 infer 路径集合
+// 对于 OpenAI 协议，如果未明确指定主路径，默认返回 ["/v1"]
+// 对于 Custom 协议，返回主路径 + 额外路径的组合
+func (c *CustomBackendConfig) GetEffectiveInferPaths() []string {
+	// OpenAI 协议默认使用 /v1 路径（覆盖 /v1/chat/completions, /v1/embeddings 等）
+	if c.GetEffectiveProtocol() == ProtocolOpenAI {
+		if c.InferPath != "" {
+			// 如果明确指定了主路径，使用主路径 + 额外路径
+			paths := []string{c.InferPath}
+			paths = append(paths, c.ExtraInferPaths...)
+			return paths
+		}
+		// 未指定主路径，返回默认的 /v1
+		return []string{"/v1"}
+	}
+
+	// Custom 协议必须指定主路径
+	if c.InferPath == "" {
+		return nil
+	}
+
+	// 返回主路径 + 额外路径
+	paths := []string{c.InferPath}
+	paths = append(paths, c.ExtraInferPaths...)
+	return paths
+}
+
+// GetPrimaryInferPath 返回主推理路径
+// 用于构建 EndpointURL
+func (c *CustomBackendConfig) GetPrimaryInferPath() string {
+	if c.InferPath != "" {
+		return c.InferPath
+	}
+
+	// OpenAI 协议默认使用 /v1
+	if c.GetEffectiveProtocol() == ProtocolOpenAI {
+		return "/v1"
+	}
+
+	return ""
+}
+
+// Entrypoint 容器入口点配置（对应 K8s 容器的 command 和 args）
+type Entrypoint struct {
+	Command []string `json:"command,omitempty"` // 容器入口点命令
+	Args    []string `json:"args,omitempty"`    // 容器启动参数
+}
+
+// HasCommand 检查是否配置了启动命令（任意一种模式）
+func (c *CustomBackendConfig) HasCommand() bool {
+	if c.UserCommand != "" {
+		return true
+	}
+	if c.Entrypoint != nil && len(c.Entrypoint.Command) > 0 {
+		return true
+	}
+	return false
+}
+
+// IsLauncherMode 检查是否使用 Launcher 模式
+func (c *CustomBackendConfig) IsLauncherMode() bool {
+	return c.UserCommand != ""
+}
+
+// IsEntrypointMode 检查是否使用 Entrypoint 模式
+func (c *CustomBackendConfig) IsEntrypointMode() bool {
+	return c.Entrypoint != nil && len(c.Entrypoint.Command) > 0
 }
 
 // Scan 实现 sql.Scanner 接口, 从数据库 JSON 转换到 Go 结构体
@@ -442,8 +560,6 @@ func (s *ServingConfig) Scan(src any) error {
 // Value 实现 driver.Valuer 接口, 转换 Go 结构体到数据库 JSON
 // 1. 避免使用 reflect.DeepEqual，提高性能。
 // 2. 通过一个简单的 IsZero() 方法来判断是否为零值，逻辑更清晰。
-//
-//nolint:gocritic // 该类型必须实现 driver.Valuer，且接口要求值接收器
 func (s ServingConfig) Value() (driver.Value, error) {
 	if s.IsZero() {
 		// 对于零值，返回JSON null以避免nilnil lint警告
@@ -455,11 +571,66 @@ func (s ServingConfig) Value() (driver.Value, error) {
 
 // IsZero 判断 ServingConfig 是否为零值
 func (s *ServingConfig) IsZero() bool {
-	// 根据业务逻辑决定如何判断 "零值"。
-	// 最严格的判断是所有字段都为零值，但通常我们只关心几个关键字段。
-	// 这里我们选择一个或几个关键字段来判断。如果 RuntimeName 为空，我们就认为它是无效的/零值。
-	return s.RuntimeName == "" && s.RuntimeImage == "" && s.UserLauncher == "" &&
-		len(s.UserArgs) == 0 && len(s.UserEnvs) == 0 && len(s.VllmParams) == 0
+	return s.RuntimeName == "" && s.RuntimeFramework == "" &&
+		s.CustomBackend == nil && len(s.RuntimeParams) == 0 &&
+		len(s.VllmParams) == 0 && len(s.UserEnvs) == 0
+}
+
+// RuntimeNameCustom 表示使用自定义后端的特殊 runtime_name 值
+const RuntimeNameCustom = "custom"
+
+// IsCustomBackend 判断是否使用自定义后端
+// 当 runtime_name = "custom" 时，认为是自定义后端
+func (s *ServingConfig) IsCustomBackend() bool {
+	return s.RuntimeName == RuntimeNameCustom
+}
+
+// GetEffectiveProtocol 获取有效的协议类型
+func (c *CustomBackendConfig) GetEffectiveProtocol() string {
+	if c.Protocol == "" {
+		return ProtocolOpenAI
+	}
+	return c.Protocol
+}
+
+// GetEffectiveServicePort 获取有效的服务端口
+func (c *CustomBackendConfig) GetEffectiveServicePort() int32 {
+	if c.ServicePort == 0 {
+		return 8000
+	}
+	return c.ServicePort
+}
+
+// GetEffectiveReadinessPath 获取有效的 Readiness 路径
+func (c *CustomBackendConfig) GetEffectiveReadinessPath() string {
+	if c.ReadinessPath == "" {
+		return "/health"
+	}
+	return c.ReadinessPath
+}
+
+// GetEffectiveStartupTimeout 获取有效的启动超时时间
+func (c *CustomBackendConfig) GetEffectiveStartupTimeout() int32 {
+	if c.StartupTimeoutSec == 0 {
+		return 300
+	}
+	return c.StartupTimeoutSec
+}
+
+// GetEffectiveMetricsPort 获取有效的 Metrics 端口
+func (c *CustomBackendConfig) GetEffectiveMetricsPort() int32 {
+	if c.MetricsPort == 0 {
+		return c.GetEffectiveServicePort()
+	}
+	return c.MetricsPort
+}
+
+// GetEffectiveMetricsPath 获取有效的 Metrics 路径
+func (c *CustomBackendConfig) GetEffectiveMetricsPath() string {
+	if c.MetricsPath == "" {
+		return "/metrics"
+	}
+	return c.MetricsPath
 }
 
 // Scan 和 Value 方法实现 - RuntimeParams

@@ -21,62 +21,238 @@ import (
 
 // TestBuildService 测试 BuildService 函数
 func TestBuildService(t *testing.T) {
+	taskID := types.NewUUID()
+	projectID := types.NewUUID()
+
 	tests := []struct {
 		name      string
 		namespace string
-		nameParam string
 		modelName string
+		ctx       *ServingContext
 		validate  func(t *testing.T, svc *k8score.Service)
 	}{
 		{
 			name:      "Success - Basic service",
 			namespace: "test-namespace",
-			nameParam: "test-service",
 			modelName: "test-model",
+			ctx: &ServingContext{
+				Namespace: "test-namespace",
+				Task: &api.ServingTaskPO{
+					ServingTaskInfo: api.ServingTaskInfo{
+						BaseModel: types.BaseModel{ID: taskID},
+						ProjectID: projectID,
+						ModelInfo: &api.ModelInfo{
+							ServedName: "test-model",
+						},
+					},
+					ServingConfig: nil, // 默认配置
+				},
+			},
 			validate: func(t *testing.T, svc *k8score.Service) {
 				assert.NotNil(t, svc)
 				assert.Equal(t, "test-model", svc.Name)
 				assert.Equal(t, "test-namespace", svc.Namespace)
-				assert.Equal(t, "test-model", svc.Labels[types.ServedModelNameLabel])
+				assert.Equal(t, "test-model", svc.Labels[types.ServedModelAibrixLabel])
 				assert.Equal(t, "true", svc.Labels[types.PrometheusDiscoveryLabel])
+				assert.Equal(t, "test-model", svc.Labels[types.ServedModelIDLabel])
 				assert.Equal(t, k8score.ServiceTypeClusterIP, svc.Spec.Type)
-				assert.Len(t, svc.Spec.Ports, 2)
 
-				// 检查 serve 端口
-				servePort := svc.Spec.Ports[0]
-				assert.Equal(t, "serve", servePort.Name)
-				assert.Equal(t, int32(8000), servePort.Port)
-				assert.Equal(t, k8score.ProtocolTCP, servePort.Protocol)
-				assert.Equal(t, intstr.FromInt(8000), servePort.TargetPort)
+				// 现在只有一个 metrics 端口
+				assert.Len(t, svc.Spec.Ports, 1)
 
 				// 检查 metrics 端口
-				metricsPort := svc.Spec.Ports[1]
+				metricsPort := svc.Spec.Ports[0]
 				assert.Equal(t, "metrics", metricsPort.Name)
-				assert.Equal(t, int32(8080), metricsPort.Port)
+				assert.Equal(t, int32(DefaultServicePort), metricsPort.Port)
 				assert.Equal(t, k8score.ProtocolTCP, metricsPort.Protocol)
-				assert.Equal(t, intstr.FromInt(8080), metricsPort.TargetPort)
+				assert.Equal(t, intstr.FromInt(DefaultServicePort), metricsPort.TargetPort)
+
+				// 检查 Prometheus annotations
+				assert.Equal(t, fmt.Sprintf("%d", DefaultServicePort), svc.Annotations[AnnotationPrometheusPort])
+				assert.Equal(t, DefaultMetricsPath, svc.Annotations[AnnotationPrometheusPath])
+				assert.Equal(t, "http", svc.Annotations[AnnotationPrometheusScheme])
 
 				// 检查 selector
-				assert.Equal(t, "test-model", svc.Spec.Selector[types.ServedModelNameLabel])
+				assert.Equal(t, "test-model", svc.Spec.Selector[types.ServedModelAibrixLabel])
 			},
 		},
 		{
 			name:      "Success - Different model name",
 			namespace: "prod",
-			nameParam: "my-service",
 			modelName: "my-model",
+			ctx: &ServingContext{
+				Namespace: "prod",
+				Task: &api.ServingTaskPO{
+					ServingTaskInfo: api.ServingTaskInfo{
+						BaseModel: types.BaseModel{ID: taskID},
+						ProjectID: projectID,
+						ModelInfo: &api.ModelInfo{
+							ServedName: "my-model",
+						},
+					},
+					ServingConfig: nil, // 默认配置，使用固定 8000 端口
+				},
+			},
 			validate: func(t *testing.T, svc *k8score.Service) {
 				assert.NotNil(t, svc)
 				assert.Equal(t, "my-model", svc.Name)
 				assert.Equal(t, "prod", svc.Namespace)
-				assert.Equal(t, "my-model", svc.Labels[types.ServedModelNameLabel])
+				assert.Equal(t, "my-model", svc.Labels[types.ServedModelAibrixLabel])
+				// 确保使用固定端口
+				servePort := svc.Spec.Ports[0]
+				assert.Equal(t, int32(DefaultServicePort), servePort.Port)
 			},
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			svc := BuildService(tt.namespace, tt.nameParam, tt.modelName)
+			svc := BuildService(tt.ctx)
+			tt.validate(t, svc)
+		})
+	}
+}
+
+// TestBuildCustomService 测试 BuildCustomService 函数
+func TestBuildCustomService(t *testing.T) {
+	taskID := types.NewUUID()
+	projectID := types.NewUUID()
+
+	tests := []struct {
+		name      string
+		namespace string
+		modelName string
+		ctx       *ServingContext
+		validate  func(t *testing.T, svc *k8score.Service)
+	}{
+		{
+			name:      "Success - Custom backend with custom port",
+			namespace: "prod",
+			modelName: "my-model",
+			ctx: &ServingContext{
+				Namespace: "prod",
+				Task: &api.ServingTaskPO{
+					ServingTaskInfo: api.ServingTaskInfo{
+						BaseModel: types.BaseModel{ID: taskID},
+						ProjectID: projectID,
+						ModelInfo: &api.ModelInfo{
+							ServedName: "my-model",
+						},
+					},
+					ServingConfig: &api.ServingConfig{
+						RuntimeName: api.RuntimeNameCustom,
+						CustomBackend: &api.CustomBackendConfig{
+							ServicePort: 9000,
+						},
+					},
+				},
+			},
+			validate: func(t *testing.T, svc *k8score.Service) {
+				assert.NotNil(t, svc)
+				assert.Equal(t, "my-model", svc.Name)
+				assert.Equal(t, "prod", svc.Namespace)
+				assert.Equal(t, "my-model", svc.Labels[types.ServedModelAibrixLabel])
+				// 检查自定义端口
+				servePort := svc.Spec.Ports[0]
+				assert.Equal(t, int32(9000), servePort.Port)
+				assert.Equal(t, intstr.FromInt(9000), servePort.TargetPort)
+			},
+		},
+		{
+			name:      "Success - Custom backend with default port",
+			namespace: "test-namespace",
+			modelName: "test-model",
+			ctx: &ServingContext{
+				Namespace: "test-namespace",
+				Task: &api.ServingTaskPO{
+					ServingTaskInfo: api.ServingTaskInfo{
+						BaseModel: types.BaseModel{ID: taskID},
+						ProjectID: projectID,
+						ModelInfo: &api.ModelInfo{
+							ServedName: "test-model",
+						},
+					},
+					ServingConfig: &api.ServingConfig{
+						RuntimeName:   api.RuntimeNameCustom,
+						CustomBackend: &api.CustomBackendConfig{
+							// ServicePort 未设置，应该使用默认 8000
+						},
+					},
+				},
+			},
+			validate: func(t *testing.T, svc *k8score.Service) {
+				assert.NotNil(t, svc)
+				assert.Equal(t, "test-model", svc.Name)
+				// 检查默认端口
+				servePort := svc.Spec.Ports[0]
+				assert.Equal(t, int32(8000), servePort.Port)
+			},
+		},
+		{
+			name:      "Success - Custom backend with separate metrics port",
+			namespace: "prod",
+			modelName: "my-model",
+			ctx: &ServingContext{
+				Namespace: "prod",
+				Task: &api.ServingTaskPO{
+					ServingTaskInfo: api.ServingTaskInfo{
+						BaseModel: types.BaseModel{ID: taskID},
+						ProjectID: projectID,
+						ModelInfo: &api.ModelInfo{
+							ServedName: "my-model",
+						},
+					},
+					ServingConfig: &api.ServingConfig{
+						RuntimeName: api.RuntimeNameCustom,
+						CustomBackend: &api.CustomBackendConfig{
+							ServicePort: 8080, // 业务端口
+							MetricsPort: 9090, // metrics 端口（不同）
+							MetricsPath: "/custom/metrics",
+						},
+					},
+				},
+			},
+			validate: func(t *testing.T, svc *k8score.Service) {
+				assert.NotNil(t, svc)
+				assert.Equal(t, "my-model", svc.Name)
+				assert.Equal(t, "prod", svc.Namespace)
+				assert.Equal(t, "my-model", svc.Labels[types.ServedModelAibrixLabel])
+
+				// 验证有两个端口
+				assert.Len(t, svc.Spec.Ports, 2)
+
+				// 检查 serve 端口（业务端口）
+				var servePort, metricsPort *k8score.ServicePort
+				for i := range svc.Spec.Ports {
+					if svc.Spec.Ports[i].Name == "serve" {
+						servePort = &svc.Spec.Ports[i]
+					} else if svc.Spec.Ports[i].Name == "metrics" {
+						metricsPort = &svc.Spec.Ports[i]
+					}
+				}
+
+				assert.NotNil(t, servePort, "serve port should exist")
+				assert.Equal(t, int32(8080), servePort.Port)
+				assert.Equal(t, intstr.FromInt(8080), servePort.TargetPort)
+
+				// 检查 metrics 端口
+				assert.NotNil(t, metricsPort, "metrics port should exist")
+				assert.Equal(t, int32(9090), metricsPort.Port)
+				assert.Equal(t, intstr.FromInt(9090), metricsPort.TargetPort)
+
+				// 检查 Prometheus annotations
+				assert.Equal(t, "9090", svc.Annotations[AnnotationPrometheusPort])
+				assert.Equal(t, "/custom/metrics", svc.Annotations[AnnotationPrometheusPath])
+
+				// 检查 Prometheus labels
+				assert.Equal(t, "true", svc.Labels[types.PrometheusDiscoveryLabel])
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := BuildCustomService(tt.ctx)
 			tt.validate(t, svc)
 		})
 	}

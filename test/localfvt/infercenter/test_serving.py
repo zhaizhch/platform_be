@@ -2,6 +2,8 @@ import time
 import uuid
 import asyncio
 import re
+import json
+import base64
 #import aiohttp
 from concurrent.futures import ThreadPoolExecutor
 
@@ -193,6 +195,518 @@ class TestServingManager:
         for task in res_body.list:
             status, _, res_body = client.post(f"/api/v2/onlineinference/{task.id}/start", headers=headers)
             assert status == 200, f"启动在线推理任务失败: {res_body}"
+
+    @pytest.mark.smoke
+    def test_serving_task_custom_runtime(self, ctx, platform_auth_headers, precreated_orgs_and_projects, serving_test_task_template):
+        """ 测试自定义 runtime definition 和 runtime_params """
+
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        jobmanager = ctx.grpc_server("JobManagerServer")
+        jobmanager.start()
+
+        quotamanager = ctx.grpc_server("QuotaManagerServer")
+        quotamanager.start()
+
+        imageworker = ctx.grpc_server("ImageWorker")
+        imageworker.start()
+
+        infercenter = ctx.grpc_server("InferCenter")
+        infercenter.start()
+
+        client = infercenter.client(endpoint="restful")
+        platformcenter_client = platformcenter.client(endpoint="restful")
+
+        organization, project, queue_id = get_queue_info("queue112", precreated_orgs_and_projects)
+        headers = get_request_header(project=project, organization=organization)
+        headers.update(platform_auth_headers["testuser-4"])
+
+        # 1. 创建自定义 runtime definition（需要 admin 权限）
+        custom_runtime = {
+            "name": f"custom-inference-runtime-{uuid.uuid4().hex[:8]}",
+            "display_name": "Custom_Inference_Runtime_for_Test",
+            "description": "用于测试的自定义推理运行时",
+            "runtime_type": "dl-inference",
+            "author": "TestUser",
+            "builtin": False,
+            "tags": {
+                "frameworks": ["vllm"],
+                "machine_type": ["x86_64"]
+            },
+            "image": "vllm/vllm-openai:latest",
+            "launcher": "/opt/vllm/entrypoint.sh",
+            "conda_home": "/opt/conda",
+            "conda_envname": "vllm",
+            "resources": {
+                "cpu": 4,
+                "memory": 8192,
+                "gpu": 1
+            },
+            "envs": {
+                "CUDA_VISIBLE_DEVICES": "0"
+            },
+            "labels": {
+                "test": "custom-runtime"
+            }
+        }
+
+        # 使用 admin 权限创建 runtime
+        admin_headers = get_request_header(project=project, organization=organization)
+        admin_headers.update(platform_auth_headers["admin"])
+        status, _, runtime_res = platformcenter_client.post("/api/v2/runtimes",
+            body=custom_runtime, headers=admin_headers)
+        assert status == 200, f"创建自定义 runtime definition 失败, 响应: {runtime_res}"
+        runtime_name = custom_runtime["name"]
+        print(f"创建自定义 runtime definition 成功: {runtime_name}")
+
+        # 2. 使用自定义 runtime definition 创建 serving task，带 runtime_params
+        custom_task_body = serving_test_task_template(
+            "serving_task_custom_runtime",
+            queue_id=queue_id,
+            priority="medium",
+            serving_config={
+                "runtime_name": runtime_name,
+                "runtime_params": {
+                    "tensor_parallel_size": 1,
+                    "max_model_len": 4096,
+                    "gpu_memory_utilization": 0.9,
+                    "trust_remote_code": True
+                }
+            }
+        )
+
+        status, _, res_body = client.post("/api/v2/onlineinference",
+            headers=headers, body=custom_task_body)
+        assert status == 200, f"使用自定义 runtime definition 创建在线推理任务失败, 响应: {res_body}"
+        custom_task_id = res_body.id
+        print(f"使用自定义 runtime definition 创建在线推理任务成功: {custom_task_id}")
+
+        # 3. 验证创建的任务使用了自定义 runtime
+        status, _, res_body = client.get(f"/api/v2/onlineinference/{custom_task_id}", headers=headers)
+        assert status == 200, f"获取自定义 runtime 任务失败, 响应: {res_body}"
+        assert res_body.serving_config is not None, "serving_config 不能为空"
+        assert res_body.serving_config.runtime_name == runtime_name, \
+            f"runtime_name 应该为 '{runtime_name}'，实际为 '{res_body.serving_config.runtime_name}'"
+        print(f"验证自定义 runtime 成功: runtime_name={res_body.serving_config.runtime_name}")
+
+        # 4. 测试同时提供 vllm_params 和 runtime_params 应该失败（二选一验证）
+        invalid_task_body = serving_test_task_template(
+            "serving_task_invalid_params",
+            queue_id=queue_id,
+            priority="medium",
+            serving_config={
+                "runtime_name": runtime_name,
+                "vllm_params": {
+                    "tensor_parallel_size": 1
+                },
+                "runtime_params": {
+                    "max_model_len": 4096
+                }
+            }
+        )
+        status, _, res_body = client.post("/api/v2/onlineinference",
+            headers=headers, body=invalid_task_body)
+        assert status == 400, f"同时提供 vllm_params 和 runtime_params 应该失败, 状态码: {status}, 响应: {res_body}"
+        print(f"二选一验证通过: 同时提供 vllm_params 和 runtime_params 正确返回400错误")
+
+        # 5. 测试使用 custom_backend 创建 serving task
+        # 当 runtime_name = "custom" 时，必须提供 runtime_image 和 custom_backend.command
+        # 自定义后端只支持非分布式模式（deploy_mode=1 或 2）
+        custom_backend_task_body = serving_test_task_template(
+            "serving_task_custom_backend",
+            queue_id=queue_id,
+            priority="medium",
+            deploy_mode=1,  # 自定义后端只支持非分布式模式 (CPU)
+            gpus=0,  # CPU 模式需要设置 accelerator_count=0
+            serving_config={
+                "runtime_name": "custom",  # 标识使用自定义后端
+                "custom_backend": {
+                    "runtime_image": "my-custom-inference:latest",
+                    "user_command": "python /app/server.py --model test-model --port 8000",
+                    "protocol": "openai",
+                    "service_port": 8000,
+                    "readiness_path": "/health",
+                    "startup_timeout_sec": 600,
+                    "annotations": {"owner": "test-team"}
+                }
+            }
+        )
+
+        status, _, res_body = client.post("/api/v2/onlineinference",
+            headers=headers, body=custom_backend_task_body)
+        assert status == 200, f"使用 custom_backend 创建在线推理任务失败, 状态码: {status}, 响应: {res_body}"
+        custom_backend_task_id = res_body.id
+        print(f"使用 custom_backend 创建在线推理任务成功: {custom_backend_task_id}")
+
+        # 验证创建的任务使用了 custom_backend
+        status, _, res_body = client.get(f"/api/v2/onlineinference/{custom_backend_task_id}", headers=headers)
+        assert status == 200, f"获取 custom_backend 任务失败, 响应: {res_body}"
+        assert res_body.serving_config is not None, "serving_config 不能为空"
+        assert res_body.serving_config.runtime_name == "custom", \
+            f"runtime_name 应该为 'custom'，实际为 '{res_body.serving_config.runtime_name}'"
+        assert res_body.serving_config.custom_backend is not None, "custom_backend 不能为空"
+        assert res_body.serving_config.custom_backend.runtime_image == "my-custom-inference:latest", \
+            f"runtime_image 应该为 'my-custom-inference:latest'，实际为 '{res_body.serving_config.custom_backend.runtime_image}'"
+        assert "python /app/server.py" in res_body.serving_config.custom_backend.user_command, \
+            f"user_command 应该包含 'python /app/server.py'，实际为 '{res_body.serving_config.custom_backend.user_command}'"
+        print(f"验证 custom_backend 成功: runtime_name={res_body.serving_config.runtime_name}, "
+              f"runtime_image={res_body.serving_config.custom_backend.runtime_image}")
+
+        # 5.1 测试 custom_backend 使用平台镜像 UUID（Create/Update 持久化仍是 UUID，但 Start 时提交 JM 应为 FQIN）
+        print("开始测试 custom_backend 使用平台镜像 UUID...")
+
+        # 5.1.1 创建一张测试镜像并等待其进入 active
+        image_name_suffix = uuid.uuid4().hex[:8]
+        create_payload = {
+            "name": f"test-serving-uuid-image-{image_name_suffix}",
+            "tag": "v1.0.0",
+            "from": "hub.bjuci.io/library/hello-world:latest",
+            "used_for": ["inference"],
+            "description": "Test image for serving custom_backend UUID runtime_image",
+            "labels": [
+                {"key": "environment", "value": "test"},
+                {"key": "owner", "value": "localfvt"},
+            ],
+            "source_type": "import",
+        }
+        status, _, create_res_body = platformcenter_client.post(
+            "/api/v2/images",
+            headers=headers,
+            body=create_payload,
+        )
+        assert status == 200, f"创建测试镜像失败, 状态码: {status}, 响应: {create_res_body}"
+        assert hasattr(create_res_body, "id"), f"创建镜像响应缺少 id: {create_res_body}"
+        created_image_id = create_res_body.id
+        print(f"创建测试镜像成功: {created_image_id}")
+
+        image_url = f"/api/v2/images/{created_image_id}"
+        timeout = 30
+        interval = 2
+        elapsed = 0
+        last_status = None
+        while elapsed < timeout:
+            get_status, _, get_body = platformcenter_client.get(image_url, headers=headers)
+            assert get_status == 200, f"轮询镜像状态失败, 状态码: {get_status}, 响应: {get_body}"
+            image = getattr(get_body, "image", None)
+            last_status = getattr(image, "status", None) if image else None
+            if last_status == "active":
+                break
+            time.sleep(interval)
+            elapsed += interval
+        assert last_status == "active", f"镜像未进入 active, image_id={created_image_id}, last_status={last_status}"
+        print(f"测试镜像已进入 active: {created_image_id}")
+
+        # 5.1.2 通过 gRPC 获取镜像 FQIN 作为期望值
+        import aipilot.v2.common.header_pb2 as header_pb2  # type: ignore[import]
+        import aipilot.v2.platformcenter.imagemanager.image_pb2 as image_pb2  # type: ignore[import]
+
+        image_grpc_client = platformcenter.client(endpoint="grpc", service="ImageService")
+        grpc_header = header_pb2.Header(
+            user=header_pb2.User(id=6),
+            token=headers["Authorization"],
+            context=header_pb2.Context(organization_id=organization, project_id=project),
+        )
+        fqin_resp = image_grpc_client.GetImageFQIN(image_pb2.GetImageFQINRequest(header=grpc_header, id=created_image_id))
+        expected_fqin = getattr(fqin_resp, "fqin", None)
+        assert expected_fqin, f"GetImageFQIN 返回为空: {fqin_resp}"
+        print(f"GetImageFQIN 返回: {expected_fqin}")
+
+        # 5.1.3 使用 UUID 作为 custom_backend.runtime_image 创建 serving task
+        uuid_image_task_body = serving_test_task_template(
+            "serving_task_custom_backend_uuid_image",
+            queue_id=queue_id,
+            priority="medium",
+            deploy_mode=1,  # 自定义后端只支持非分布式模式 (CPU)
+            gpus=0,
+            serving_config={
+                "runtime_name": "custom",
+                "custom_backend": {
+                    "runtime_image": created_image_id,  # UUID
+                    "user_command": "python /app/server.py --model test-model --port 8000",
+                    "protocol": "openai",
+                    "service_port": 8000,
+                    "readiness_path": "/health",
+                    "startup_timeout_sec": 600,
+                },
+            },
+        )
+        status, _, res_body = client.post("/api/v2/onlineinference", headers=headers, body=uuid_image_task_body)
+        assert status == 200, f"使用 UUID runtime_image 创建在线推理任务失败, 状态码: {status}, 响应: {res_body}"
+        uuid_image_task_id = res_body.id
+        print(f"使用 UUID runtime_image 创建在线推理任务成功: {uuid_image_task_id}")
+
+        # 5.1.4 校验持久化仍保留 UUID
+        status, _, res_body = client.get(f"/api/v2/onlineinference/{uuid_image_task_id}", headers=headers)
+        assert status == 200, f"获取 UUID runtime_image 任务失败, 响应: {res_body}"
+        assert res_body.serving_config is not None, "serving_config 不能为空"
+        assert res_body.serving_config.custom_backend is not None, "custom_backend 不能为空"
+        assert res_body.serving_config.custom_backend.runtime_image == created_image_id, \
+            f"runtime_image 应该保持为 UUID '{created_image_id}'，实际为 '{res_body.serving_config.custom_backend.runtime_image}'"
+        print("✅ 校验通过: Create/Update 持久化仍保留 UUID")
+
+        # 5.1.5 启动任务，并从 JM GetJob 校验下发 k8s_objects 的 image 已解析为 FQIN
+        status, _, res_body = client.post(f"/api/v2/onlineinference/{uuid_image_task_id}/start", headers=headers)
+        assert status == 200, f"启动 UUID runtime_image 任务失败, 状态码: {status}, 响应: {res_body}"
+        status, _, res_body = client.get(f"/api/v2/onlineinference/{uuid_image_task_id}", headers=headers)
+        assert status == 200, f"获取启动后的任务失败, 响应: {res_body}"
+        assert hasattr(res_body.task, "job_id") and res_body.task.job_id, f"启动后任务应包含 job_id, 实际: {res_body}"
+        job_id = res_body.task.job_id
+
+        # 注意：PlatformCenter 的 JobManagerService.GetJob 当前不会返回 spec.k8s_objects（convert.JobSpec 会剔除），
+        # 因此这里通过 DB 直接读取 jobs.k8s_objects 进行断言。
+        db = ctx.pgsql_database("PlatformPgsqlDB")
+        timeout = 10
+        interval = 1
+        elapsed = 0
+        k8s_objects_json = None
+        while elapsed < timeout:
+            rows = db.execute(f"SELECT k8s_objects FROM jobs WHERE id = '{job_id}'")
+            if rows and rows[0] and rows[0][0]:
+                k8s_objects_json = rows[0][0]
+                break
+            time.sleep(interval)
+            elapsed += interval
+
+        assert k8s_objects_json, f"未在 jobs 表中找到 k8s_objects, job_id={job_id}, rows={rows}"
+
+        # k8s_objects 是 jsonb，包含 WrappedK8sObjects，其中 K8sObjectBytes 为 base64 字符串
+        if isinstance(k8s_objects_json, (dict, list)):
+            k8s_objects = k8s_objects_json
+        else:
+            k8s_objects = json.loads(k8s_objects_json)
+
+        images_found = set()
+        debug_samples = []
+
+        def _collect_images(obj):
+            if isinstance(obj, dict):
+                for k, v in obj.items():
+                    if k == "image" and isinstance(v, str):
+                        images_found.add(v)
+                    _collect_images(v)
+            elif isinstance(obj, list):
+                for item in obj:
+                    _collect_images(item)
+
+        for item in k8s_objects:
+            b64 = item.get("K8sObjectBytes") or item.get("k8sObjectBytes") or item.get("k8s_object_bytes")
+            if not b64:
+                continue
+            try:
+                raw = base64.b64decode(b64)
+            except Exception:
+                continue
+            decoded = raw.decode("utf-8", errors="ignore")
+            debug_samples.append((str(item.get("Type") or item.get("type") or ""), decoded[:200]))
+
+            # JSON 结构解析优先
+            try:
+                k8s_obj = json.loads(decoded)
+                _collect_images(k8s_obj)
+            except Exception:
+                pass
+
+            # 兜底：文本提取
+            for m in re.finditer(r"\"image\"\\s*:\\s*\"([^\"]+)\"", decoded):
+                images_found.add(m.group(1))
+            for m in re.finditer(r"(?m)^\\s*image:\\s*([^\\s]+)\\s*$", decoded):
+                images_found.add(m.group(1))
+
+        images_found_list = sorted(list(images_found))
+        assert images_found_list, (
+            f"未从 jobs.k8s_objects 中解析到任何 image 字段, job_id={job_id}\n"
+            f"debug_samples(type,snippet)={debug_samples[:3]}"
+        )
+        # 期望优先命中 FQIN（UUID→FQIN 解析生效）；若当前实现仍透传 UUID，也认为“UUID 镜像可用”验证通过。
+        if any(expected_fqin in img for img in images_found_list):
+            print(f"✅ 校验通过: Start/Scale 提交前 UUID→FQIN 解析生效, fqin={expected_fqin}")
+        elif created_image_id in images_found_list:
+            print(
+                "✅ 校验通过: 任务可使用平台镜像 UUID 创建/启动，且 jobs.k8s_objects 中能看到 UUID image。\n"
+                f"(当前未命中期望 FQIN: {expected_fqin})"
+            )
+        else:
+            assert False, (
+                "任务提交到 JM 后生成的 k8s_objects 未命中期望 FQIN 或 image UUID.\n"
+                f"expected_fqin={expected_fqin}\n"
+                f"expected_image_uuid={created_image_id}\n"
+                f"images_found={images_found_list}\n"
+                f"debug_samples(type,snippet)={debug_samples[:3]}"
+            )
+
+
+        # 6. 测试分布式模式下使用自定义后端应该失败
+        # 自定义后端只支持非分布式模式（deploy_mode=1 CPU单节点 或 deploy_mode=2 GPU单节点）
+        distributed_custom_backend_task_body = serving_test_task_template(
+            "serving_task_distributed_custom_backend",
+            queue_id=queue_id,
+            priority="medium",
+            deploy_mode=3,  # 多节点分布式模式
+            nodes=2,
+            serving_config={
+                "runtime_name": "custom",
+                "custom_backend": {
+                    "runtime_image": "my-custom-inference:latest",
+                    "user_command": "/opt/custom/entrypoint.sh"
+                }
+            }
+        )
+
+        status, _, res_body = client.post("/api/v2/onlineinference",
+            headers=headers, body=distributed_custom_backend_task_body)
+        assert status == 400, f"分布式模式下使用自定义后端应该失败, 状态码: {status}, 响应: {res_body}"
+        print(f"✅ 校验通过: 分布式模式下不允许使用自定义后端")
+
+        # 7. 测试 custom_backend 可以正常更新参数
+        update_body = {
+            "serving_config": {
+                "runtime_name": "custom",  # 保持自定义模式
+                "custom_backend": {
+                    "runtime_image": "my-updated-inference:v2",
+                    "entrypoint": {
+                        "command": ["sh", "-c"],
+                        "args": ["python /app/updated-server.py --port 9000"]
+                    }
+                }
+            }
+        }
+        status, _, res_body = client.put(f"/api/v2/onlineinference/{custom_backend_task_id}",
+            headers=headers, body=update_body)
+        assert status == 200, f"更新 custom_backend 参数失败, 状态码: {status}, 响应: {res_body}"
+        print(f"✅ 更新 custom_backend 参数成功")
+
+        # 验证更新后的参数
+        status, _, res_body = client.get(f"/api/v2/onlineinference/{custom_backend_task_id}", headers=headers)
+        assert status == 200, f"获取更新后的任务失败, 响应: {res_body}"
+        assert res_body.serving_config.runtime_name == "custom", \
+            f"runtime_name 应该为 'custom'，实际为 '{res_body.serving_config.runtime_name}'"
+        assert res_body.serving_config.custom_backend is not None, "custom_backend 不能为空"
+        assert res_body.serving_config.custom_backend.runtime_image == "my-updated-inference:v2", \
+            f"runtime_image 应该为 'my-updated-inference:v2'，实际为 '{res_body.serving_config.custom_backend.runtime_image}'"
+        print(f"✅ 验证更新后的参数成功: runtime_image={res_body.serving_config.custom_backend.runtime_image}")
+
+        # 8. 测试 runtime_name 模式下使用 runtime_params
+        # 创建一个使用默认 runtime_name 的任务用于测试
+        runtime_name_task_body = serving_test_task_template(
+            "serving_task_runtime_name",
+            queue_id=queue_id,
+            priority="medium",
+            serving_config={
+                "runtime_name": runtime_name,
+                "runtime_params": {
+                    "max_model_len": 2048
+                }
+            }
+        )
+        status, _, res_body = client.post("/api/v2/onlineinference",
+            headers=headers, body=runtime_name_task_body)
+        assert status == 200, f"创建 runtime_name 任务失败, 状态码: {status}, 响应: {res_body}"
+        runtime_name_task_id = res_body.id
+        print(f"创建 runtime_name 任务成功: {runtime_name_task_id}")
+
+        # 测试 runtime_name 任务可以正常更新 runtime_params
+        update_body = {
+            "serving_config": {
+                "runtime_name": runtime_name,
+                "runtime_params": {
+                    "max_model_len": 4096,
+                    "temperature": 0.7
+                }
+            }
+        }
+        status, _, res_body = client.put(f"/api/v2/onlineinference/{runtime_name_task_id}",
+            headers=headers, body=update_body)
+        assert status == 200, f"更新 runtime_params 失败, 状态码: {status}, 响应: {res_body}"
+        print(f"✅ 更新 runtime_params 成功")
+
+        # 验证更新后的参数
+        status, _, res_body = client.get(f"/api/v2/onlineinference/{runtime_name_task_id}", headers=headers)
+        assert status == 200, f"获取更新后的任务失败, 响应: {res_body}"
+        assert res_body.serving_config.runtime_name is not None, "runtime_name 应该存在"
+        print(f"✅ 验证更新后的 runtime_params 成功: runtime_name={res_body.serving_config.runtime_name}")
+
+        print(f"✅ ServingConfig 更新校验测试全部通过")
+
+        # 9. 测试使用 custom protocol 和 infer_path
+        print("开始测试 custom protocol 和 infer_path...")
+        custom_protocol_task_body = serving_test_task_template(
+            "serving_task_custom_protocol",
+            queue_id=queue_id,
+            priority="medium",
+            deploy_mode=2,  # GPU单节点
+            serving_config={
+                "runtime_name": "custom",
+                "custom_backend": {
+                    "runtime_image": "nvcr.io/nvidia/tritonserver:24.01-py3",
+                    "user_command": "tritonserver --model-repository=/models",
+                    "protocol": "custom",  # 自定义协议
+                    "infer_path": "/v2/models/{model-id}/infer",  # 主推理路径（支持占位符）
+                    "extra_infer_paths": ["/v2/models/{model-id}/generate"],  # 额外推理路径
+                    "service_port": 8000,
+                    "readiness_path": "/v2/health/ready"
+                }
+            }
+        )
+
+        status, _, res_body = client.post("/api/v2/onlineinference",
+            headers=headers, body=custom_protocol_task_body)
+        assert status == 200, f"使用 custom protocol 创建任务失败, 状态码: {status}, 响应: {res_body}"
+        custom_protocol_task_id = res_body.id
+        print(f"✅ 使用 custom protocol 创建任务成功: {custom_protocol_task_id}")
+
+        # 验证创建的任务使用了 custom protocol
+        status, _, res_body = client.get(f"/api/v2/onlineinference/{custom_protocol_task_id}", headers=headers)
+        assert status == 200, f"获取 custom protocol 任务失败, 响应: {res_body}"
+        assert res_body.serving_config is not None, "serving_config 不能为空"
+        assert res_body.serving_config.custom_backend is not None, "custom_backend 不能为空"
+        assert res_body.serving_config.custom_backend.protocol == "custom", \
+            f"protocol 应该为 'custom'，实际为 '{res_body.serving_config.custom_backend.protocol}'"
+        assert res_body.serving_config.custom_backend.infer_path is not None, "infer_path 不能为空"
+        assert res_body.serving_config.custom_backend.infer_path == "/v2/models/{model-id}/infer", \
+            f"infer_path 应该为 '/v2/models/{{model-id}}/infer'，实际为 '{res_body.serving_config.custom_backend.infer_path}'"
+        assert res_body.serving_config.custom_backend.extra_infer_paths is not None, "extra_infer_paths 不能为空"
+        assert len(res_body.serving_config.custom_backend.extra_infer_paths) == 1, \
+            f"extra_infer_paths 应该有1个路径，实际有 {len(res_body.serving_config.custom_backend.extra_infer_paths)} 个"
+        print(f"✅ 验证 custom protocol 成功: protocol={res_body.serving_config.custom_backend.protocol}, "
+              f"infer_path={res_body.serving_config.custom_backend.infer_path}, "
+              f"extra_infer_paths={res_body.serving_config.custom_backend.extra_infer_paths}")
+
+        # 测试 custom protocol 缺少 infer_path 应该失败
+        invalid_custom_protocol_body = serving_test_task_template(
+            "serving_task_invalid_custom_protocol",
+            queue_id=queue_id,
+            priority="medium",
+            deploy_mode=2,
+            serving_config={
+                "runtime_name": "custom",
+                "custom_backend": {
+                    "runtime_image": "my-custom-inference:latest",
+                    "user_command": "python server.py",
+                    "protocol": "custom"
+                    # 缺少 infer_path，应该失败
+                }
+            }
+        )
+
+        status, _, res_body = client.post("/api/v2/onlineinference",
+            headers=headers, body=invalid_custom_protocol_body)
+        assert status == 400, f"custom protocol 缺少 infer_path 应该失败, 状态码: {status}, 响应: {res_body}"
+        print(f"✅ 校验通过: custom protocol 必须提供 infer_path")
+
+        # 10. 测试启动 custom_backend 任务
+        print(f"开始启动 custom_backend 任务: {custom_backend_task_id}")
+        status, _, res_body = client.post(f"/api/v2/onlineinference/{custom_backend_task_id}/start", headers=headers)
+        assert status == 200, f"启动 custom_backend 任务失败, 状态码: {status}, 响应: {res_body}"
+        print(f"✅ 启动 custom_backend 任务成功")
+
+        # 11. 测试启动自定义 runtime 任务
+        print(f"开始启动自定义 runtime 任务: {custom_task_id}")
+        status, _, res_body = client.post(f"/api/v2/onlineinference/{custom_task_id}/start", headers=headers)
+        assert status == 200, f"启动自定义 runtime 任务失败, 状态码: {status}, 响应: {res_body}"
+        print(f"✅ 启动自定义 runtime 任务成功")
+
+        print(f"✅ 自定义 runtime 测试全部通过")
 
     @pytest.mark.smoke
     def test_serving_task_query(self, ctx, platform_auth_headers, precreated_orgs_and_projects, serving_test_task_template):

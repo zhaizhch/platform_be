@@ -167,8 +167,7 @@ func TestBuildServingTaskCreateParams(t *testing.T) {
 		DesiredReplicas: 2,
 		Description:     "test description",
 		ServingConfig: &pb.ServingConfig{
-			RuntimeName:  "test-runtime",
-			RuntimeImage: "test-image:latest",
+			RuntimeName: "test-runtime",
 		},
 		Demand: &pb.ServingResourceDemand{
 			QueueId:  types.NewUUID().String(),

@@ -20,6 +20,11 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
+const (
+	// CustomAnnotationPrefix 自定义注解前缀
+	CustomAnnotationPrefix = "custom.bjuci.io/"
+)
+
 // CreateServingTask 处理创建推理任务的请求。
 // 权限：需要指定项目下的 CreateTask 操作权限, 只在普通用户视角。
 //
@@ -75,6 +80,8 @@ func (s *Service) CreateServingTask(
 		_errorcode := codes.CreateServingTaskFailed
 
 		switch {
+		case stderrors.Is(err, api.ErrPermissionDenied):
+			_errorcode = codes.PermissionDenied
 		case stderrors.Is(err, api.ErrValidation):
 			_errorcode = codes.CreateFailedByValidation
 		case stderrors.Is(err, api.ErrConflict):
@@ -296,6 +303,8 @@ func handleUpdateError(err error) error {
 		_errorcode = codes.UpdateFailedByConflict
 	case stderrors.Is(err, api.ErrValidation):
 		_errorcode = codes.UpdateFailedByValidation
+	case stderrors.Is(err, api.ErrPermissionDenied):
+		_errorcode = codes.PermissionDenied
 	}
 
 	return errors.NewRPCErrorf(_errorcode, "failed to update serving task: %v", err)
@@ -350,6 +359,7 @@ func (s *Service) UpdateServingTask(
 			"failed to build task ojbect or queue ID is empty",
 		)
 	}
+
 	// 3，对project/queue进行通用操作鉴权
 	queueID := update.Resources.QueueID
 	queueName, err := s.client.CheckQueueWithParentID(ctx, req.Header, projID, queueID)

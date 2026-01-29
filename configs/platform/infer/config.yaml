@@ -1,7 +1,6 @@
 # 推理中心配置
 infercenter:
   runtime:
-    genService: false
     defaultArch: x86_64
     definitions:
       nvidia: "rt25.2-py3.12-infer-cuda"

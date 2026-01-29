@@ -168,7 +168,6 @@ type RuntimeConfig struct {
 // InferCenterConfig 推理中心配置
 type InferCenterConfig struct {
 	Runtime struct {
-		GenService  bool              `mapstructure:"genService"`
 		DefaultArch string            `mapstructure:"defaultArch"`
 		Definitions map[string]string `mapstructure:"definitions"`
 	} `mapstructure:"runtime"`
@@ -264,6 +263,8 @@ type DataplaneConfig struct {
 	InternalEndpoint string `mapstructure:"internalEndpoint"`
 	InferURLPrefix   string `mapstructure:"inferUrlPrefix"`
 	AgentURLPrefix   string `mapstructure:"agentUrlPrefix"`
+	Namespace        string `mapstructure:"namespace"`   // Kubernetes 命名空间，用于创建 K8s 资源
+	GatewayName      string `mapstructure:"gatewayName"` // Gateway 名称，用于 HTTPRoute 的 parentRefs
 }
 
 // NodeAffinityConfig 节点亲和性配置
