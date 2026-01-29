@@ -10,7 +10,9 @@ common:
     unit: 1
 
   dataplane:
-    endpoint: https://fqdn/apps/v2
+    endpoint: https://fqdn
     internalEndpoint: http://localhost:8080
-    inferUrlPrefix: /serving
-    agentUrlPrefix: /agent
+    inferUrlPrefix: /apps/serving
+    agentUrlPrefix: /apps/agent
+    namespace: default
+    gatewayName: aipilot-gateway-default

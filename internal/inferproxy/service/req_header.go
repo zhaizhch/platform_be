@@ -24,7 +24,9 @@ var headerHandlers = map[string]HeaderHandler{
 		v.AuthHeader = h
 	},
 	"x-model-id": func(h string, v *common.HeaderValue) {
-		v.ModelID = h
+		if !v.ModelIDFromPath {
+			v.ModelID = h
+		}
 	},
 	"x-project-id": func(h string, v *common.HeaderValue) {
 		v.ProjectID = h
@@ -35,6 +37,15 @@ var headerHandlers = map[string]HeaderHandler{
 	":path": func(h string, v *common.HeaderValue) {
 		if u, err := url.ParseRequestURI(h); err == nil {
 			v.Path = u.Path
+			// Extract model-id from path if it matches /apps/serving/<model-id>/...
+			if strings.HasPrefix(v.Path, "/apps/serving/") {
+				trimmed := strings.TrimPrefix(v.Path, "/apps/serving/")
+				segments := strings.Split(trimmed, "/")
+				if len(segments) > 0 && segments[0] != "" && segments[0] != "v1" {
+					v.ModelID = segments[0]
+					v.ModelIDFromPath = true
+				}
+			}
 		} else {
 			zap.S().Errorf("failed to parse request uri, invalid :path [%s] in header", h)
 		}

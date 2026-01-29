@@ -1,4 +1,3 @@
-// Package adapter provides a k8s objects adapter for ServingTask.
 package adapter
 
 import (
@@ -49,6 +48,33 @@ const (
 	AttrStoragePath = "storage_path"
 )
 
+// CustomAnnotationPrefix 自定义注解前缀
+const CustomAnnotationPrefix = "custom.bjuci.io/"
+
+// Prometheus annotations 用于 ServiceMonitor relabeling
+const (
+	// AnnotationPrometheusPort Prometheus metrics 端口
+	AnnotationPrometheusPort = "prometheus.io/port"
+	// AnnotationPrometheusPath Prometheus metrics 路径
+	AnnotationPrometheusPath = "prometheus.io/path"
+	// AnnotationPrometheusScheme Prometheus metrics scheme (http/https)
+	AnnotationPrometheusScheme = "prometheus.io/scheme"
+)
+
+// 默认服务配置常量
+const (
+	// DefaultServicePort 默认服务端口
+	DefaultServicePort = 8000
+	// DefaultMetricsPath 默认 Metrics 路径
+	DefaultMetricsPath = "/metrics"
+	// DefaultHealthPath 默认健康检查路径
+	DefaultHealthPath = "/health"
+	// DefaultStartupTimeoutSec 默认启动超时时间（秒）
+	DefaultStartupTimeoutSec = 300
+	// DefaultGatewayPathPrefix 默认网关路径前缀
+	DefaultGatewayPathPrefix = "/apps/serving"
+)
+
 // ServingContext aggregates required data for building k8s objects
 // for a serving task. It decouples adapters from direct dependencies.
 type ServingContext struct {
@@ -60,6 +86,9 @@ type ServingContext struct {
 	ResourceMetaMap *types.AcceleratorResourceMap
 	InferCenterCfg  *config.InferCenterConfig
 	CommonCfg       *config.CommonConfig
+
+	// 缓存运行时配置，避免重复计算
+	runtimeConfig *RuntimeConfigResult
 }
 
 // GetResourceMeta returns the resource meta for the given machine model.
@@ -117,6 +146,69 @@ func (c *ServingContext) GetSharedMemorySize(role string) int64 {
 	return int64(math.Ceil(float64(rtRes.HostMemMiB/2))) * 1024 * 1024 // MiB to Bytes
 }
 
+// RuntimeConfigResult 运行时配置解析结果
+type RuntimeConfigResult struct {
+	Image       string   // 容器镜像
+	Command     []string // K8s container.command
+	Args        []string // K8s container.args
+	UserCommand string   // Launcher 模式下的用户命令（通过 DL_USER_CMD 传递）
+	IsLauncher  bool     // 是否使用 Launcher 模式
+}
+
+// GetRuntimeConfig 获取运行时配置（带缓存，避免重复计算）
+func (c *ServingContext) GetRuntimeConfig() *RuntimeConfigResult {
+	if c.runtimeConfig == nil {
+		c.runtimeConfig = c.resolveRuntimeConfig()
+	}
+	return c.runtimeConfig
+}
+
+// resolveRuntimeConfig 根据配置决定使用哪个镜像、启动命令和参数
+// 支持两种模式：
+// 1. Launcher 模式：使用内置 launcher，用户命令通过 DL_USER_CMD 环境变量传递
+// 2. Entrypoint 模式：直接使用 K8s 的 command/args，绕过 launcher
+func (c *ServingContext) resolveRuntimeConfig() *RuntimeConfigResult {
+	result := &RuntimeConfigResult{
+		Image:      "",
+		IsLauncher: true, // 默认使用 Launcher 模式
+	}
+
+	// 如果 RuntimeSpec 存在，使用其配置
+	if c.RuntimeSpec != nil {
+		result.Image = c.RuntimeSpec.Image
+		// 默认使用 runtime definition 中的 launcher
+		if c.RuntimeSpec.Launcher != "" {
+			result.Command = []string{c.RuntimeSpec.Launcher}
+		}
+	}
+
+	// 如果指定了 RuntimeImage，覆盖镜像
+	if c.Task.ServingConfig != nil && c.Task.ServingConfig.CustomBackend != nil &&
+		c.Task.ServingConfig.CustomBackend.RuntimeImage != "" {
+		result.Image = c.Task.ServingConfig.CustomBackend.RuntimeImage
+	}
+
+	// 处理自定义后端的启动配置
+	if c.Task.ServingConfig != nil && c.Task.ServingConfig.CustomBackend != nil {
+		cb := c.Task.ServingConfig.CustomBackend
+
+		if cb.IsEntrypointMode() {
+			// Entrypoint 模式：直接使用 K8s command/args
+			result.IsLauncher = false
+			result.Command = cb.Entrypoint.Command
+			result.Args = cb.Entrypoint.Args
+		} else if cb.IsLauncherMode() {
+			// Launcher 模式：用户命令通过环境变量传递
+			result.IsLauncher = true
+			result.UserCommand = cb.UserCommand
+		}
+		// 注意：如果既不是 Entrypoint 模式也不是 Launcher 模式，保持默认的 IsLauncher=true
+		// 但 UserCommand 为空，所以 DL_USER_CMD 不会被设置
+	}
+
+	return result
+}
+
 // ServingTaskBuilder is implemented by each deploy mode.
 type ServingTaskBuilder interface {
 	// BuildObjects returns all k8s objects needed for this task.
@@ -145,6 +237,10 @@ func NewBuilder(
 	if cfg != nil {
 		ctx.InferCenterCfg = &cfg.InferCenter
 		ctx.CommonCfg = &cfg.Common
+		// 从 CommonConfig 中设置 Namespace
+		if ctx.CommonCfg != nil && ctx.CommonCfg.Dataplane.Namespace != "" {
+			ctx.Namespace = ctx.CommonCfg.Dataplane.Namespace
+		}
 	}
 
 	// 创建模型存储

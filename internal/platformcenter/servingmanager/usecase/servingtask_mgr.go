@@ -233,18 +233,54 @@ func (s *servingTaskMgr) validateRuntime(
 		)
 	}
 
-	if config.RuntimeImage == "" && runtime.Definition.GetImage() == "" {
-		return nil, api.NewErrValidation("runtime", fmt.Sprintf("runtime %s image is empty", config.RuntimeName))
-	}
-
-	if config.UserLauncher == "" && runtime.Definition.GetLauncher() == "" {
-		return nil, api.NewErrValidation(
-			"runtime",
-			fmt.Sprintf("runtime %s user launcher is empty", config.RuntimeName),
-		)
+	// 组合校验：根据 runtime_name 决定从哪里获取 image 和 launcher
+	if err := s.validateRuntimeImageAndLauncher(config, runtime); err != nil {
+		return nil, err
 	}
 
 	return runtime, nil
+}
+
+// validateRuntimeImageAndLauncher 校验镜像和启动命令配置
+func (s *servingTaskMgr) validateRuntimeImageAndLauncher(
+	config *api.ServingConfig,
+	runtime *runtimemanager.RuntimeDefinition,
+) error {
+	if config.RuntimeName == api.RuntimeNameCustom {
+		return s.validateCustomRuntimeConfig(config)
+	}
+	return s.validatePredefinedRuntimeConfig(config, runtime)
+}
+
+// validateCustomRuntimeConfig 校验自定义运行时配置
+func (s *servingTaskMgr) validateCustomRuntimeConfig(config *api.ServingConfig) error {
+	if config.CustomBackend == nil || config.CustomBackend.RuntimeImage == "" {
+		return api.NewErrValidation(
+			"serving_config.custom_backend.runtime_image",
+			"custom_backend.runtime_image is required when runtime_name is 'custom'",
+		)
+	}
+	if config.CustomBackend == nil || !config.CustomBackend.HasCommand() {
+		return api.NewErrValidation(
+			"serving_config.custom_backend.command",
+			"custom_backend.command is required when runtime_name is 'custom'",
+		)
+	}
+	return nil
+}
+
+// validatePredefinedRuntimeConfig 校验预定义运行时配置
+func (s *servingTaskMgr) validatePredefinedRuntimeConfig(
+	config *api.ServingConfig,
+	runtime *runtimemanager.RuntimeDefinition,
+) error {
+	if runtime.Definition.GetImage() == "" {
+		return api.NewErrValidation("runtime", fmt.Sprintf("runtime %s image is empty", config.RuntimeName))
+	}
+	if runtime.Definition.GetLauncher() == "" {
+		return api.NewErrValidation("runtime", fmt.Sprintf("runtime %s launcher is empty", config.RuntimeName))
+	}
+	return nil
 }
 
 // preCheckRuntime 校验运行时定义和资源配置的匹配性
@@ -253,6 +289,45 @@ func (s *servingTaskMgr) preCheckRuntime(ctx context.Context, task *api.ServingT
 		return api.NewErrInternalWithMessage("task cannot be nil")
 	}
 
+	if err := s.preCheckDeployModeAndResources(task); err != nil {
+		return err
+	}
+
+	header, err := s.mustHeaderFromContext(ctx)
+	if err != nil {
+		return err
+	}
+	if err := s.preCheckQuota(ctx, header, task); err != nil {
+		return err
+	}
+
+	servingConfig := s.ensureServingConfig(task)
+
+	if err := validateServingConfigParams(servingConfig); err != nil {
+		return err
+	}
+
+	// 验证自定义后端配置
+	if err := s.validateCustomBackend(servingConfig, task.DeployMode); err != nil {
+		return err
+	}
+
+	// 自动选择运行时（如果未指定且不是 custom backend）
+	if err := s.autoSelectRuntimeIfNeeded(ctx, header, task); err != nil {
+		return err
+	}
+
+	// 如果使用预定义运行时，校验运行时定义
+	if err := s.validateRuntimeIfNeeded(ctx, servingConfig); err != nil {
+		return err
+	}
+
+	// 如果 custom_backend.runtime_image 是平台镜像 UUID，则在 Create/Update 时完成存在性/可见性/Active 校验。
+	// 注意：这里只校验，不把 UUID 改写为 FQIN（持久化仍保留 UUID 原值）。
+	return s.validateCustomBackendImageUUID(ctx, header, servingConfig)
+}
+
+func (s *servingTaskMgr) preCheckDeployModeAndResources(task *api.ServingTaskPO) error {
 	// 校验部署模式和资源配置
 	if !s.isSupportedDeployMode(task.DeployMode) {
 		return api.NewErrValidation("deployMode", fmt.Sprintf("unsupported deploy mode: %d", task.DeployMode))
@@ -267,41 +342,136 @@ func (s *servingTaskMgr) preCheckRuntime(ctx context.Context, task *api.ServingT
 		return err
 	}
 
-	// 校验配额
+	return nil
+}
+
+func (s *servingTaskMgr) mustHeaderFromContext(ctx context.Context) (*commonpb.Header, error) {
 	header, _ := types.HeaderFromContext(ctx)
 	if header == nil {
-		return api.NewErrInternalWithMessage("header not found in context")
+		return nil, api.NewErrInternalWithMessage("header not found in context")
 	}
-
 	if s.client == nil {
-		return api.NewErrInternalWithMessage("external client not initialized")
+		return nil, api.NewErrInternalWithMessage("external client not initialized")
 	}
+	return header, nil
+}
 
+func (s *servingTaskMgr) preCheckQuota(ctx context.Context, header *commonpb.Header, task *api.ServingTaskPO) error {
 	ok, err := s.client.PreCheckQuota(ctx, header, task.Resources, task.DesiredReplicas)
-	if !ok {
-		if errors.Is(err, api.ErrValidation) {
-			return err
-		}
-		return api.NewErrInternal(err)
+	if ok {
+		return nil
 	}
+	if errors.Is(err, api.ErrValidation) {
+		return err
+	}
+	return api.NewErrInternal(err)
+}
 
-	// 自动选择运行时（如果未指定）
+func (s *servingTaskMgr) ensureServingConfig(task *api.ServingTaskPO) *api.ServingConfig {
 	if task.ServingConfig == nil {
 		task.ServingConfig = &api.ServingConfig{}
 	}
+	return task.ServingConfig
+}
 
-	if task.ServingConfig.RuntimeName == "" {
-		machineModels := s.extractMachineModels(task)
-		runtimeName, err := s.selectRuntimeByAccelerator(ctx, header, machineModels, task.DeployMode)
-		if err != nil {
-			return api.NewErrValidation("runtime", fmt.Sprintf("failed to select runtime: %v", err))
-		}
-		task.ServingConfig.RuntimeName = runtimeName
+func validateServingConfigParams(config *api.ServingConfig) error {
+	// 验证 runtime_params 和 vllm_params 不能同时提供（二选一）
+	if config == nil {
+		return nil
+	}
+	hasRuntimeParams := len(config.RuntimeParams) > 0
+	hasVllmParams := len(config.VllmParams) > 0
+	if hasRuntimeParams && hasVllmParams {
+		return api.NewErrValidation(
+			"serving_config",
+			"runtime_params and vllm_params cannot be provided at the same time, please use runtime_params",
+		)
+	}
+	return nil
+}
+
+func (s *servingTaskMgr) autoSelectRuntimeIfNeeded(
+	ctx context.Context,
+	header *commonpb.Header,
+	task *api.ServingTaskPO,
+) error {
+	if task == nil || task.ServingConfig == nil {
+		return api.NewErrInternalWithMessage("serving config is required")
+	}
+	hasRuntimeName := task.ServingConfig.RuntimeName != ""
+	isCustomBackend := task.ServingConfig.IsCustomBackend()
+	if isCustomBackend || hasRuntimeName {
+		return nil
 	}
 
-	// 校验运行时定义
-	_, err = s.validateRuntime(ctx, task.ServingConfig)
+	machineModels := s.extractMachineModels(task)
+	runtimeName, err := s.selectRuntimeByAccelerator(ctx, header, machineModels, task.DeployMode)
+	if err != nil {
+		return api.NewErrValidation("runtime", fmt.Sprintf("failed to select runtime: %v", err))
+	}
+	task.ServingConfig.RuntimeName = runtimeName
+	return nil
+}
+
+func (s *servingTaskMgr) validateRuntimeIfNeeded(ctx context.Context, config *api.ServingConfig) error {
+	if config == nil || config.RuntimeName == "" {
+		return nil
+	}
+	_, err := s.validateRuntime(ctx, config)
 	return err
+}
+
+func (s *servingTaskMgr) validateCustomBackendImageUUID(
+	ctx context.Context,
+	header *commonpb.Header,
+	config *api.ServingConfig,
+) error {
+	if config == nil || config.CustomBackend == nil {
+		return nil
+	}
+	rawImage := config.CustomBackend.RuntimeImage
+	if rawImage == "" {
+		return nil
+	}
+	imageID, err := types.ParseUUID(rawImage)
+	if err != nil {
+		// treat as external image reference
+		return nil
+	}
+	_, err = s.client.GetImageFQIN(ctx, header, imageID)
+	return err
+}
+
+// validateCustomBackend 验证自定义后端配置
+// 当 runtime_name = "custom" 时，认为是自定义后端
+// 只有非分布式模式（deploy_mode=1 CPU单节点 或 deploy_mode=2 GPU单节点）才允许使用自定义后端
+// 注：runtime_image 和 custom_backend.command 的必填校验在 validateRuntime 中完成
+func (s *servingTaskMgr) validateCustomBackend(config *api.ServingConfig, deployMode int32) error {
+	if !config.IsCustomBackend() {
+		return nil
+	}
+
+	// 自定义后端只支持非分布式模式（CPU单节点或GPU单节点）
+	isSingleNode := deployMode == int32(api.ServingDeployModeSingleCPU) ||
+		deployMode == int32(api.ServingDeployModeSingle)
+	if !isSingleNode {
+		return api.NewErrValidation(
+			"serving_config",
+			"custom backend is only supported for non-distributed deploy mode (deploy_mode=1 or 2)",
+		)
+	}
+
+	// 如果协议类型是 custom，必须提供 infer_path
+	if config.CustomBackend != nil &&
+		config.CustomBackend.GetEffectiveProtocol() == api.ProtocolCustom &&
+		len(config.CustomBackend.GetEffectiveInferPaths()) == 0 {
+		return api.NewErrValidation(
+			"serving_config.custom_backend.infer_path",
+			"infer_path is required when protocol is 'custom'",
+		)
+	}
+
+	return nil
 }
 
 // selectRuntimeByAccelerator 根据加速卡vendor从配置中选择运行时
@@ -957,8 +1127,16 @@ func (s *servingTaskMgr) scaleServingTaskToJM(
 		return err
 	}
 
+	// 2.1 如果 custom_backend.runtime_image 是平台镜像 UUID，则在提交 JM 前解析为可拉取的 FQIN（不回写 DB）
+	submitTask := task
+	if fqin, ok, err := s.resolveCustomBackendImageFQIN(ctx, header, task); err != nil {
+		return err
+	} else if ok {
+		submitTask = cloneTaskWithCustomBackendRuntimeImage(task, fqin)
+	}
+
 	// 3. 构建K8s对象
-	k8sObjects, err := s.buildK8sObjects(runtimeDef, &resourceMap, task)
+	k8sObjects, err := s.buildK8sObjects(runtimeDef, &resourceMap, submitTask)
 	if err != nil {
 		logger.Errorf("failed to build k8s objects: %v", err)
 		return err
@@ -968,7 +1146,7 @@ func (s *servingTaskMgr) scaleServingTaskToJM(
 
 	// 4. 提交任务到JM (TODO - 后续优化， 需要实现分布式锁取得当前任务对JM的操作权限)
 	return s.client.ScaleJob(ctx, header, &client.SubmitJobRequest{
-		Task:       task,
+		Task:       submitTask,
 		K8sObjects: k8sObjects,
 	})
 }
@@ -1050,8 +1228,18 @@ func (s *servingTaskMgr) StartServingTask(ctx context.Context, task *api.Serving
 		return err
 	}
 
-	// 3 构建K8s对象
-	_, err = s.buildK8sObjects(runtimeDef, &resourceMap, task)
+	// 2.1 如果 custom_backend.runtime_image 是平台镜像 UUID，则在提交 JM 前解析为可拉取的 FQIN（不回写 DB）
+	customImageFQIN, hasCustomImageFQIN, err := s.resolveCustomBackendImageFQIN(ctx, header, task)
+	if err != nil {
+		return err
+	}
+
+	// 3 构建K8s对象（用于早期验证模板/资源配置是否可生成）
+	buildTask := task
+	if hasCustomImageFQIN {
+		buildTask = cloneTaskWithCustomBackendRuntimeImage(task, customImageFQIN)
+	}
+	_, err = s.buildK8sObjects(runtimeDef, &resourceMap, buildTask)
 	if err != nil {
 		logger.Errorf("failed to build k8s objects for %v: %v", task.ID, err)
 		return err
@@ -1065,7 +1253,11 @@ func (s *servingTaskMgr) StartServingTask(ctx context.Context, task *api.Serving
 		return err
 	}
 	// 重新按新的job id进行构建
-	k8sObjects, err := s.buildK8sObjects(runtimeDef, &resourceMap, updatedTask)
+	submitTask := updatedTask
+	if hasCustomImageFQIN {
+		submitTask = cloneTaskWithCustomBackendRuntimeImage(updatedTask, customImageFQIN)
+	}
+	k8sObjects, err := s.buildK8sObjects(runtimeDef, &resourceMap, submitTask)
 	if err != nil {
 		logger.Errorf("failed to build k8s objects for %v: %v", updatedTask.ID, err)
 		return err
@@ -1077,7 +1269,7 @@ func (s *servingTaskMgr) StartServingTask(ctx context.Context, task *api.Serving
 		updatedTask.OngoingStatus == int32(api.ServingOngoingStatusSending) {
 		// 同一个jobID， JM是幂等的， 小概率重复调用不会出问题
 		_, err = s.client.SubmitJob(ctx, header, &client.SubmitJobRequest{
-			Task:       updatedTask,
+			Task:       submitTask,
 			K8sObjects: k8sObjects,
 		})
 		if err != nil {
@@ -1111,6 +1303,53 @@ func (s *servingTaskMgr) StartServingTask(ctx context.Context, task *api.Serving
 	}
 
 	return nil
+}
+
+// resolveCustomBackendImageFQIN resolves platform image UUID to pullable FQIN.
+// Returns (fqin, ok, err). ok=false means runtime_image is not a UUID or not set.
+func (s *servingTaskMgr) resolveCustomBackendImageFQIN(
+	ctx context.Context,
+	header *commonpb.Header,
+	task *api.ServingTaskPO,
+) (string, bool, error) {
+	if task == nil || task.ServingConfig == nil || task.ServingConfig.CustomBackend == nil {
+		return "", false, nil
+	}
+	raw := task.ServingConfig.CustomBackend.RuntimeImage
+	if raw == "" {
+		return "", false, nil
+	}
+	imageID, err := types.ParseUUID(raw)
+	if err != nil {
+		return "", false, nil
+	}
+	if s.client == nil {
+		return "", false, api.NewErrInternalWithMessage("external client not initialized")
+	}
+	fqin, err := s.client.GetImageFQIN(ctx, header, imageID)
+	if err != nil {
+		return "", true, err
+	}
+	return fqin, true, nil
+}
+
+func cloneTaskWithCustomBackendRuntimeImage(task *api.ServingTaskPO, runtimeImage string) *api.ServingTaskPO {
+	if task == nil {
+		return nil
+	}
+	cloned := *task
+	if task.ServingConfig == nil {
+		return &cloned
+	}
+	sc := *task.ServingConfig
+	cloned.ServingConfig = &sc
+	if task.ServingConfig.CustomBackend == nil {
+		return &cloned
+	}
+	cb := *task.ServingConfig.CustomBackend
+	cb.RuntimeImage = runtimeImage
+	cloned.ServingConfig.CustomBackend = &cb
+	return &cloned
 }
 
 // buildResourceMap 构建加速卡资源元信息映射
@@ -1715,6 +1954,15 @@ func (s *servingTaskMgr) buildRuntimeInfoFromTask(taskPO *api.ServingTaskPO) *ap
 		return s.applyVllmParams(&defaultParams, taskPO)
 	}
 
+	// 自定义后端：不使用默认的 vLLM 嵌套结构，直接合并用户参数
+	if taskPO.ServingConfig != nil && taskPO.ServingConfig.IsCustomBackend() {
+		runtimeInfo := api.RuntimeParams{}
+		if len(taskPO.ServingConfig.RuntimeParams) > 0 {
+			maps.Copy(runtimeInfo, taskPO.ServingConfig.RuntimeParams)
+		}
+		return &runtimeInfo
+	}
+
 	params := s.getParallelParamsFromDemand(taskPO.Resources)
 
 	var runtimeInfo *api.RuntimeParams
@@ -1726,8 +1974,16 @@ func (s *servingTaskMgr) buildRuntimeInfoFromTask(taskPO *api.ServingTaskPO) *ap
 		runtimeInfo = s.buildSingleInstanceRuntimeInfo(defaultParams, params)
 	}
 
-	// 最后应用VllmParams，覆盖所有值
-	return s.applyVllmParams(runtimeInfo, taskPO)
+	// 应用运行时参数（runtime_params 和 vllm_params 二选一）
+	// 优先使用 runtime_params（新方式），否则使用 vllm_params（向后兼容）
+	hasRuntimeParams := taskPO.ServingConfig != nil && len(taskPO.ServingConfig.RuntimeParams) > 0
+	if hasRuntimeParams {
+		runtimeInfo = s.applyRuntimeParams(runtimeInfo, taskPO)
+	} else {
+		runtimeInfo = s.applyVllmParams(runtimeInfo, taskPO)
+	}
+
+	return runtimeInfo
 }
 
 // buildPDSeparatedRuntimeInfo 构建PD分离模式的RuntimeInfo
@@ -1811,6 +2067,44 @@ func (s *servingTaskMgr) applyVllmParams(
 	return runtimeInfo
 }
 
+// applyRuntimeParams 应用 RuntimeParams 到 RuntimeInfo
+// 仅在提供了 runtime_name 时使用，用于框架特定的参数配置
+// 支持 vllm, xinference, sglang 等不同框架
+func (s *servingTaskMgr) applyRuntimeParams(
+	runtimeInfo *api.RuntimeParams,
+	taskPO *api.ServingTaskPO,
+) *api.RuntimeParams {
+	if taskPO == nil || taskPO.ServingConfig == nil {
+		return runtimeInfo
+	}
+
+	// 只有在提供了 runtime_name 时才应用 runtime_params
+	if taskPO.ServingConfig.RuntimeName == "" {
+		return runtimeInfo
+	}
+
+	userParams := taskPO.ServingConfig.RuntimeParams
+	if len(userParams) == 0 {
+		return runtimeInfo
+	}
+
+	// 复用 applyVllmParams 的逻辑（因为结构相同）
+	// 检查是否为PD分离模式（包含prefill和decode键）
+	if s.applyVllmParamsToPDSeparated(runtimeInfo, userParams) {
+		return runtimeInfo
+	}
+
+	// 单实例模式：覆盖runtime部分
+	if s.applyVllmParamsToSingleInstance(runtimeInfo, userParams) {
+		return runtimeInfo
+	}
+
+	// 如果没有嵌套结构，直接覆盖顶层
+	maps.Copy(*runtimeInfo, userParams)
+
+	return runtimeInfo
+}
+
 // applyVllmParamsToPDSeparated 在PD分离模式下应用VllmParams到prefill和decode
 func (s *servingTaskMgr) applyVllmParamsToPDSeparated(
 	runtimeInfo *api.RuntimeParams,
@@ -1855,6 +2149,36 @@ func (s *servingTaskMgr) applyVllmParamsToKey(
 	return true
 }
 
+// buildInstanceEndpointURL 构建实例的 EndpointURL
+// 根据是否使用自定义 backend 以及协议类型，动态构建访问端点 URL
+func (s *servingTaskMgr) buildInstanceEndpointURL(task *api.ServingTaskPO) string {
+	baseURL := s.cfg.Common.Dataplane.Endpoint
+
+	// 检查是否使用自定义 backend
+	if task.ServingConfig != nil && task.ServingConfig.CustomBackend != nil {
+		cb := task.ServingConfig.CustomBackend
+		svcName := task.ModelInfo.ServedName // served model name
+
+		// Gateway 路径前缀（固定为 /apps/serving）
+		pathPrefix := "/apps/serving"
+
+		// 获取主推理路径
+		primaryPath := cb.GetPrimaryInferPath()
+		if primaryPath != "" {
+			// 替换占位符 {model-id} 为实际的 served model name
+			primaryPath = strings.ReplaceAll(primaryPath, "{model-id}", svcName)
+
+			// 构建完整的 EndpointURL
+			// 格式: {baseURL}{pathPrefix}/{svcName}{primaryPath}
+			// 例如: https://gateway.example.com/apps/serving/my-model/v1
+			return fmt.Sprintf("%s%s/%s%s", baseURL, pathPrefix, svcName, primaryPath)
+		}
+	}
+
+	// 默认：使用配置的 InferURLPrefix（预定义 runtime）
+	return baseURL + s.cfg.Common.Dataplane.InferURLPrefix
+}
+
 // createInstanceFromTask 从taskPO创建instance，包含从taskPO获取的额外信息
 func (s *servingTaskMgr) createInstanceFromTask(
 	ctx context.Context,
@@ -1884,8 +2208,8 @@ func (s *servingTaskMgr) createInstanceFromTask(
 		}
 	}
 
-	// 设置URL（从配置文件中获取）
-	instance.EndpointURL = s.cfg.Common.Dataplane.Endpoint + s.cfg.Common.Dataplane.InferURLPrefix
+	// 设置 EndpointURL（根据自定义 backend 配置动态构建）
+	instance.EndpointURL = s.buildInstanceEndpointURL(taskPO)
 
 	return s.instanceRepo.Add(ctx, tx, instance)
 }

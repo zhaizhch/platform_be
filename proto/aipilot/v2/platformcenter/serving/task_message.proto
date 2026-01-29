@@ -149,26 +149,149 @@ message PDInstanceResourceDemand {
 
 // ServingConfig 服务配置参数
 message ServingConfig {
-    // （预留）自定义运行时名称
+    // ========================================
+    // 基础配置
+    // ========================================
+
+    // 预定义运行时名称（可选）
+    // 指定后从 RuntimeDefinition 获取 image、launcher 等配置
+    // 如果不指定，自动探测系统默认的runtime_definition
     string runtime_name = 1 [(validate.rules).string = {max_len: 80, ignore_empty: true}];
-    // （预留）自定义运行时镜像ID
-    string runtime_image = 2 [(validate.rules).string = {uuid: true, ignore_empty: true}];
-    // （预留）用户启动器，自定义启动脚本
-    string user_launcher = 3 [(validate.rules).string = {min_len: 1, max_len: 255, pattern: "^[-a-zA-Z0-9:/_.{}$]+$", ignore_empty: true}];
-    // （预留）用户参数，传递给启动器的参数列表, 目前不处理
-    repeated string user_args = 4 [(validate.rules).repeated = {
-        min_items: 0,
-        max_items: 0,
-        items: {string: {min_len: 1, max_len: 64, pattern: "^[a-zA-Z0-9_.-]+$"}}}
-    ];
-    map<string, string> user_envs = 5 [ // 用户环境变量，键值对形式的环境变量
+
+    // 运行时框架（可选）
+    // 为以后支持更多不同的内置framework所用（比如SGlang等）
+    string runtime_framework = 2 [(validate.rules).string = {max_len: 20, ignore_empty: true}];
+
+    // 自定义后端扩展配置（可选）
+    // 用于指定镜像、启动命令、协议、端口、健康检查、启动超时等扩展配置
+    CustomBackendConfig custom_backend = 3;
+
+    // 运行时参数（可选）
+    // 根据后端类型解释这些参数（如 tensor_parallel_size, max_model_len 等）
+    google.protobuf.Struct runtime_params = 4;
+
+    // 用户环境变量（可选）
+    // 会合并到容器环境变量中
+    map<string, string> user_envs = 5 [
         (validate.rules).map = {
-        max_pairs: 32,  // 最多32个环境变量
-        keys: {string: {min_len: 1, max_len: 80, pattern: "^[A-Z_][A-Z0-9_]*$"}},  // 键的格式要求：大写字母开头，只包含大写字母、数字和下划线
-        values: {string: {min_len: 0, max_len: 255}}  // 值的长度限制：0-255字符
+            max_pairs: 32,
+            keys: {string: {min_len: 1, max_len: 80, pattern: "^[A-Z_][A-Z0-9_]*$"}},
+            values: {string: {min_len: 0, max_len: 255}}
         }
     ];
-    google.protobuf.Struct vllm_params = 6;  // vLLM参数，结构化的vLLM配置参数
+
+    // vLLM 参数（向后兼容，建议使用 runtime_params）
+    // 注意：vllm_params 和 runtime_params 不能同时提供
+    google.protobuf.Struct vllm_params = 6 [deprecated = true];
+}
+
+// CustomBackendConfig 自定义后端扩展配置
+// 用于指定镜像、启动命令、协议、端口、健康检查、启动超时等扩展配置
+message CustomBackendConfig {
+    // === 镜像配置 ===
+
+    // 容器镜像（必填）
+    // 支持 UUID（平台内镜像）或完整镜像地址（外部镜像）
+    // 例如: "my-registry.com/my-image:v1.0" 或平台镜像的 UUID
+    string runtime_image = 11 [(validate.rules).string = {min_len: 1, max_len: 512}];
+    // === 启动配置（二选一）===
+    oneof command_mode {
+        // Launcher 模式: 用户命令字符串，通过 DL_USER_CMD 环境变量传递给内置 launcher
+        // 例如: "python /app/server.py --port 8000"
+        string user_command = 1;
+
+        // 容器入口点模式: 直接覆盖 K8s 容器的 command/args，绕过内置 launcher
+        Entrypoint entrypoint = 2;
+    }
+
+    // === 协议配置 ===
+
+    // 协议类型: "openai"（默认）| "custom"
+    // - openai: OpenAI 兼容协议，自动配置 /v1/* 路由
+    // - custom: 自定义协议，需要指定 infer_path
+    string protocol = 3 [(validate.rules).string = {in: ["openai", "custom"], ignore_empty: true}];
+
+    // 主推理请求路径（仅当 protocol = "custom" 时必填）
+    // 用于构建 EndpointURL 和主要的 HTTPRoute 规则
+    // 支持占位符 {model-id}，会被替换为实际的 served model name
+    // 例如: "/v2/models/{model-id}/infer" 或 "/api/v1/predict"
+    string infer_path = 4 [(validate.rules).string = {
+        max_len: 128,
+        pattern: "^/[a-zA-Z0-9/_\\-{}:.]*$",
+        ignore_empty: true
+    }];
+
+    // 额外推理请求路径列表（可选）
+    // 用于多端点场景，例如 Triton Server:
+    //   infer_path: "/v2/models/{model-id}/infer"
+    //   extra_infer_paths: ["/v2/models/{model-id}/ready", "/v2/health"]
+    // 每个额外路径会创建独立的 HTTPRoute 规则
+    repeated string extra_infer_paths = 14 [(validate.rules).repeated = {
+        max_items: 10,
+        items: {string: {
+            max_len: 128,
+            pattern: "^/[a-zA-Z0-9/_\\-{}:.]*$"
+        }}
+    }];
+
+    // === 网络配置 ===
+
+    // 服务端口（默认 8000）
+    int32 service_port = 5 [(validate.rules).int32 = {gte: 1, lte: 65535, ignore_empty: true}];
+
+    // === 健康检查与启动配置 ===
+
+    // Readiness 探针路径（默认 "/health"）
+    // Liveness 使用 TCP 端口探测，无需配置
+    string readiness_path = 6 [(validate.rules).string = {max_len: 255, ignore_empty: true}];
+
+    // 启动超时时间（秒，可选）
+    // 用于大模型或自定义后端的启动场景，覆盖 runtime definition 的默认值
+    // 默认值为 300 秒
+    int32 startup_timeout_sec = 10 [(validate.rules).int32 = {gte: 0, lte: 3600, ignore_empty: true}];
+
+    // === Metrics 配置 ===
+
+    // Metrics 端口（可选）
+    // - 如果不设置或为 0，使用 service_port
+    // - 如果设置且不同于 service_port，会创建独立的 metrics service
+    // 例如: Triton 使用 8000 (HTTP) + 8002 (metrics)
+    int32 metrics_port = 8 [(validate.rules).int32 = {gte: 0, lte: 65535, ignore_empty: true}];
+
+    // Metrics 路径（默认 "/metrics"）
+    // 通过 Service annotation 传递给 Prometheus ServiceMonitor
+    string metrics_path = 9 [(validate.rules).string = {max_len: 255, ignore_empty: true}];
+
+    // === 自定义注解 ===
+
+    // Pod 注解（用户提供的 key 会自动添加前缀 "custom.bjuci.io/"）
+    // 例如: {"my-key": "value"} → {"custom.bjuci.io/my-key": "value"}
+    map<string, string> annotations = 7 [
+        (validate.rules).map = {
+            max_pairs: 16,
+            keys: {string: {min_len: 1, max_len: 63, pattern: "^[a-zA-Z0-9]([a-zA-Z0-9_.-]*[a-zA-Z0-9])?$"}},
+            values: {string: {max_len: 256}}
+        }
+    ];
+}
+
+// Entrypoint 容器入口点配置（对应 K8s 容器的 command 和 args）
+// 用于 Native 模式，直接覆盖容器的入口点，绕过内置 launcher
+message Entrypoint {
+    // 容器入口点命令，对应 K8s container.command
+    // 例如: ["sh", "-c"] 或 ["/opt/custom/entrypoint.sh"]
+    repeated string command = 1 [(validate.rules).repeated = {
+        min_items: 1,
+        max_items: 16,
+        items: {string: {min_len: 1, max_len: 256}}
+    }];
+
+    // 容器启动参数，对应 K8s container.args
+    // 例如: ["--port", "8000"] 或 ["python /app/server.py"]
+    repeated string args = 2 [(validate.rules).repeated = {
+        max_items: 32,
+        items: {string: {min_len: 1, max_len: 256}}
+    }];
 }
 
 // ServingInstanceInfo 推理服务运行时实例信息

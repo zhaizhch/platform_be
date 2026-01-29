@@ -24,6 +24,9 @@ type ExternalClient interface {
 
 	// ModelRepo 相关接口
 	ModelRepoClient
+
+	// ImageManager 相关接口
+	ImageManagerClient
 }
 
 // AuthClient Auth 服务客户端接口
@@ -266,4 +269,21 @@ type ModelRepoClient interface {
 		ctx context.Context,
 		units []*commonapi.ModelUnit,
 	) (map[string]*commonapi.ModelUnitInfo, error)
+}
+
+// ImageManagerClient ImageManager 服务客户端接口
+//
+// 提供平台镜像相关能力，例如将镜像ID解析为可拉取的内部 FQIN。
+type ImageManagerClient interface {
+	// GetImageFQIN 将平台镜像 UUID 解析为内部可拉取的 FQIN。
+	//
+	// 参数：
+	// - ctx context.Context：上下文
+	// - h *common.Header：请求头（用于可见性/租户隔离校验）
+	// - imageID types.UUID：镜像ID
+	//
+	// 返回值：
+	// - string：镜像 FQIN
+	// - error：无权限/不可用/不存在等错误
+	GetImageFQIN(ctx context.Context, h *common.Header, imageID types.UUID) (string, error)
 }

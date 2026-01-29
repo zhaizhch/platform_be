@@ -306,3 +306,37 @@ INSERT INTO runtime_definitions (
           }
         }'::jsonb
     ) ON CONFLICT (name) DO NOTHING;
+
+-- 自定义推理运行时（占位符，用于用户自定义后端）
+-- 当 serving_config.runtime_name = "custom" 时使用此运行时定义
+-- 用户必须提供 runtime_image 和 custom_backend.command
+INSERT INTO runtime_definitions (
+    name, display_name, description, runtime_type, author, builtin, deprecated, project_id, tags, definition
+) VALUES
+    (
+        'custom',
+        'Custom Inference Runtime',
+        '自定义推理运行时，用户需要提供自定义镜像和启动命令',
+        'dl-inference',
+        'UCI',
+        true,
+        false,
+        NULL,
+        '{
+          "frameworks": ["custom"],
+          "machine_type": ["x86_64", "aarch64"]
+        }'::jsonb,
+        '{
+          "labels": {},
+          "annotations": {},
+          "image": "",
+          "envs": {},
+          "launcher": "",
+          "conda_home": "",
+          "conda_envname": "",
+          "resources": {
+            "cpu":  1,
+            "memory": 4096
+          }
+        }'::jsonb
+    ) ON CONFLICT (name) DO NOTHING;

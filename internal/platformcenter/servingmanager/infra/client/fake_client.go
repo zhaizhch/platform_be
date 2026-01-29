@@ -51,6 +51,10 @@ type FakeExternalClient struct {
 	ModelInfo     *api.ModelInfo // GetModelAndRevision 返回的模型信息
 	GetModelError error          // GetModelAndRevision 返回的错误
 
+	// ImageManager 相关配置
+	GetImageFQINResult string // GetImageFQIN 返回的 FQIN
+	GetImageFQINError  error  // GetImageFQIN 返回的错误
+
 	// CheckQueueWithParentID 相关配置
 	CheckQueueWithParentIDResult string // CheckQueueWithParentID 返回的队列名称
 	CheckQueueWithParentIDError  error  // CheckQueueWithParentID 返回的错误
@@ -72,6 +76,7 @@ type FakeExternalClient struct {
 	GetJobCalls                     []GetJobCall                     // GetJob 的调用记录
 	StopJobCalls                    []StopJobCall                    // StopJob 的调用记录
 	GetModelCalls                   []GetModelCall                   // GetModelAndRevision 的调用记录
+	GetImageFQINCalls               []GetImageFQINCall               // GetImageFQIN 的调用记录
 	BatchGetModelUnitCalls          []BatchGetModelUnitCall          // BatchGetModelUnitWithIDs 的调用记录
 	GetAcceleratorResourceMetaCalls []GetAcceleratorResourceMetaCall // GetAcceleratorResourceMeta 的调用记录
 	CheckQueueWithParentIDCalls     []CheckQueueWithParentIDCall     // CheckQueueWithParentID 的调用记录
@@ -129,6 +134,12 @@ type GetModelCall struct {
 	Header   *common.Header
 	Model    *types.UUID
 	Revision *types.UUID
+}
+
+// GetImageFQINCall 调用记录结构体定义
+type GetImageFQINCall struct {
+	Header  *common.Header
+	ImageID types.UUID
 }
 
 // BatchGetModelUnitCall 调用记录结构体定义
@@ -228,6 +239,7 @@ func NewFakeExternalClient() *FakeExternalClient {
 		GetJobCalls:                     make([]GetJobCall, 0),
 		StopJobCalls:                    make([]StopJobCall, 0),
 		GetModelCalls:                   make([]GetModelCall, 0),
+		GetImageFQINCalls:               make([]GetImageFQINCall, 0),
 		BatchGetModelUnitCalls:          make([]BatchGetModelUnitCall, 0),
 		GetAcceleratorResourceMetaCalls: make([]GetAcceleratorResourceMetaCall, 0),
 		CheckQueueWithParentIDCalls:     make([]CheckQueueWithParentIDCall, 0),
@@ -264,6 +276,22 @@ func (f *FakeExternalClient) CheckAuth(
 	}
 
 	return nil
+}
+
+// GetImageFQIN resolves image id to fqin (Fake implementation).
+func (f *FakeExternalClient) GetImageFQIN(
+	_ context.Context,
+	h *common.Header,
+	imageID types.UUID,
+) (string, error) {
+	f.GetImageFQINCalls = append(f.GetImageFQINCalls, GetImageFQINCall{
+		Header:  h,
+		ImageID: imageID,
+	})
+	if f.GetImageFQINError != nil {
+		return "", f.GetImageFQINError
+	}
+	return f.GetImageFQINResult, nil
 }
 
 // CheckPublishAuth 检查用户发布权限（Fake 实现）

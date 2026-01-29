@@ -1,9 +1,11 @@
+// Package adapter provides a k8s objects adapter for ServingTask.
 package adapter
 
 import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"strings"
 
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
@@ -11,47 +13,396 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/runtime"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
+	runtimemanager "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/runtimemanager"
 
 	"go.uber.org/zap"
+	"google.golang.org/protobuf/types/known/structpb"
 	k8score "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	k8smeta "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
+	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 )
 
-// BuildService builds a service for the serving task.
-func BuildService(namespace, name, modelName string) *k8score.Service {
-	_, svcName := name, modelName // AIbrix limitation (名字必须和模型一致)
+// buildPrometheusLabels 构建 Prometheus 相关的通用 labels
+// 注意: workload-id 和 job-id 会被JM自动注入
+func buildPrometheusLabels(ctx *ServingContext) map[string]string {
+	labels := map[string]string{
+		types.PrometheusDiscoveryLabel: "true",
+	}
+	labels[types.ServedModelIDLabel] = servedModelName(ctx.Task)
+	labels[types.PrometheusRuntimeLabel] = types.RuntimeTypeInfer
+
+	return labels
+}
+
+// BuildService builds a service for AIbrix/vLLM serving tasks.
+// Uses fixed port 8000 for serve port (AIbrix standard).
+func BuildService(ctx *ServingContext) *k8score.Service {
+	svcName := servedModelName(ctx.Task) // AIbrix limitation (名字必须和模型一致)
+
+	// 构建 labels（包含 Prometheus 相关的 workload-id 和 job-id）
+	labels := buildPrometheusLabels(ctx)
+	labels[types.ServedModelIDLabel] = svcName
+	labels[types.ServedModelAibrixLabel] = svcName
+
 	return &k8score.Service{
 		ObjectMeta: k8smeta.ObjectMeta{
 			Name:      svcName,
-			Namespace: namespace,
-			Labels: map[string]string{
-				types.ServedModelNameLabel: modelName,
-				// 安装时需要增加模型服务通用的 ServiceMonitor 配置
-				types.PrometheusDiscoveryLabel: "true",
+			Namespace: ctx.Namespace,
+			Labels:    labels,
+			Annotations: map[string]string{
+				AnnotationPrometheusPort:   fmt.Sprintf("%d", DefaultServicePort),
+				AnnotationPrometheusPath:   DefaultMetricsPath,
+				AnnotationPrometheusScheme: "http",
 			},
 		},
 		Spec: k8score.ServiceSpec{
 			Ports: []k8score.ServicePort{
 				{
-					Name:       "serve",
-					Port:       8000,
-					Protocol:   k8score.ProtocolTCP,
-					TargetPort: intstr.FromInt(8000),
-				},
-				{
 					Name:       "metrics",
-					Port:       8080,
+					Port:       DefaultServicePort,
 					Protocol:   k8score.ProtocolTCP,
-					TargetPort: intstr.FromInt(8080),
+					TargetPort: intstr.FromInt(DefaultServicePort),
 				},
 			},
 			Selector: map[string]string{
-				types.ServedModelNameLabel: modelName,
+				types.ServedModelAibrixLabel: svcName,
 			},
 			Type: k8score.ServiceTypeClusterIP,
 		},
+	}
+}
+
+// BuildCustomService builds a service for custom backend serving tasks.
+// 端口策略：
+// - 如果业务端口 == metrics 端口：只创建一个 "metrics" 端口
+// - 如果业务端口 != metrics 端口：创建两个端口 "serve"（业务）和 "metrics"（采集）
+func BuildCustomService(ctx *ServingContext) *k8score.Service {
+	if ctx == nil || ctx.Task == nil {
+		return nil
+	}
+	svcName := servedModelName(ctx.Task)
+
+	// 获取自定义后端的配置
+	servicePort, metricsPort, metricsPath := resolveCustomBackendPorts(ctx)
+
+	// 构建 labels（包含 Prometheus 相关的 workload-id 和 job-id）
+	labels := buildPrometheusLabels(ctx)
+	labels[types.ServedModelIDLabel] = svcName
+	labels[types.ServedModelAibrixLabel] = svcName
+
+	// 构建端口列表
+	var ports []k8score.ServicePort
+
+	if servicePort == metricsPort {
+		// 情况1：业务端口 == metrics 端口，只创建一个 metrics 端口
+		ports = []k8score.ServicePort{
+			{
+				Name:       "metrics",
+				Port:       metricsPort,
+				Protocol:   k8score.ProtocolTCP,
+				TargetPort: intstr.FromInt(int(metricsPort)),
+			},
+		}
+	} else {
+		// 情况2：业务端口 != metrics 端口，创建两个端口
+		ports = []k8score.ServicePort{
+			{
+				Name:       "serve",
+				Port:       servicePort,
+				Protocol:   k8score.ProtocolTCP,
+				TargetPort: intstr.FromInt(int(servicePort)),
+			},
+			{
+				Name:       "metrics",
+				Port:       metricsPort,
+				Protocol:   k8score.ProtocolTCP,
+				TargetPort: intstr.FromInt(int(metricsPort)),
+			},
+		}
+	}
+
+	return &k8score.Service{
+		ObjectMeta: k8smeta.ObjectMeta{
+			Name:      svcName,
+			Namespace: ctx.Namespace,
+			Labels:    labels,
+			Annotations: map[string]string{
+				AnnotationPrometheusPort:   fmt.Sprintf("%d", metricsPort),
+				AnnotationPrometheusPath:   metricsPath,
+				AnnotationPrometheusScheme: "http",
+			},
+		},
+		Spec: k8score.ServiceSpec{
+			Ports: ports,
+			Selector: map[string]string{
+				types.ServedModelIDLabel: svcName,
+			},
+			Type: k8score.ServiceTypeClusterIP,
+		},
+	}
+}
+
+// resolveCustomBackendPorts 获取自定义后端的业务端口、metrics 端口和路径
+func resolveCustomBackendPorts(ctx *ServingContext) (servicePort int32, metricsPort int32, metricsPath string) {
+	// 默认值
+	servicePort = DefaultServicePort
+	metricsPort = DefaultServicePort
+	metricsPath = DefaultMetricsPath
+
+	if ctx.Task.ServingConfig != nil && ctx.Task.ServingConfig.CustomBackend != nil {
+		cb := ctx.Task.ServingConfig.CustomBackend
+
+		// 获取业务端口
+		if cb.ServicePort > 0 {
+			servicePort = cb.ServicePort
+		}
+
+		// 获取 metrics 端口（如果未指定，复用业务端口）
+		if cb.MetricsPort > 0 {
+			metricsPort = cb.MetricsPort
+		} else {
+			metricsPort = servicePort
+		}
+
+		// 获取 metrics 路径
+		if cb.MetricsPath != "" {
+			metricsPath = cb.MetricsPath
+		}
+	}
+
+	return servicePort, metricsPort, metricsPath
+}
+
+// BuildHTTPRoute builds an HTTPRoute for custom backend serving tasks.
+// Returns nil if HTTPRoute is not needed (e.g., when using predefined runtime without custom backend).
+//
+// 重要说明：HTTPRoute 路由规则
+// ============================
+// 支持两种协议模式：
+//
+// 模式1：OpenAI 协议（protocol = "openai"）
+//   - 默认 infer_path: ["/v1"]（覆盖 /v1/chat/completions, /v1/embeddings 等所有 /v1/* 路径）
+//   - Gateway 路径：/apps/serving/{servedModelName}/v1
+//   - URL 重写：/apps/serving/{servedModelName}/v1 -> /v1
+//     示例：请求 /apps/serving/my-model/v1/chat/completions
+//     -> 匹配路径 /apps/serving/my-model/v1
+//     -> 重写为 /v1/chat/completions
+//
+// 模式2：Custom 协议（protocol = "custom"）
+//
+//   - 必须明确指定 infer_paths（支持多个路径）
+//
+//   - 每个 infer_path 创建一个路由规则
+//
+//   - 支持路径占位符 {model-id}，会被替换为实际的 servedModelName
+//     示例1：infer_path = "/api/v1/predict"
+//     -> Gateway 路径：/apps/serving/{servedModelName}/api/v1/predict
+//     -> 重写为 /api/v1/predict
+//
+//     示例2：infer_path = "/v2/models/{model-id}/infer"
+//     -> Gateway 路径：/apps/serving/my-model/v2/models/my-model/infer
+//     -> 重写为 /v2/models/my-model/infer
+//
+// 这样设计的好处：
+// - 统一的 Gateway 路径前缀（/apps/serving/{model-name}）
+// - 支持 OpenAI 兼容后端（默认 /v1 路由）
+// - 支持自定义协议（Triton, KServe, TensorFlow Serving 等）
+// - 支持多路径（一个模型可以有多个推理端点）
+// - 避免不同服务之间的路径冲突
+func BuildHTTPRoute(ctx *ServingContext) (k8smeta.Object, error) {
+	if ctx.Task.ServingConfig == nil || ctx.Task.ServingConfig.CustomBackend == nil {
+		return nil, nil
+	}
+
+	cb := ctx.Task.ServingConfig.CustomBackend
+	protocol := cb.GetEffectiveProtocol()
+
+	// 获取有效的推理路径
+	// - OpenAI 协议：默认返回 ["/v1"]
+	// - Custom 协议：必须提供 infer_paths
+	inferPaths := cb.GetEffectiveInferPaths()
+	if len(inferPaths) == 0 {
+		// Custom 协议必须提供 infer_paths
+		if protocol == "custom" {
+			return nil, fmt.Errorf("infer_paths is required when protocol is 'custom'")
+		}
+		// 其他情况（理论上不应该发生，因为 GetEffectiveInferPaths 会返回默认值）
+		return nil, nil
+	}
+
+	svcName := servedModelName(ctx.Task)
+	servicePort := cb.GetEffectiveServicePort()
+	gatewayName, gatewayNamespace := getGatewayConfig(ctx)
+	gatewayPathPrefix := getGatewayPathPrefix(ctx)
+
+	// 生成路由规则
+	rules, err := buildHTTPRouteRules(cb, svcName, servicePort, gatewayPathPrefix, ctx.Namespace)
+	if err != nil {
+		return nil, err
+	}
+
+	// 从配置中获取 FQDN 并添加到 Hostnames
+	var hostnames []gatewayv1.Hostname
+	if ctx.CommonCfg != nil && ctx.CommonCfg.Dataplane.Endpoint != "" {
+		fqdn := extractFQDNFromEndpoint(ctx.CommonCfg.Dataplane.Endpoint)
+		if fqdn != "" {
+			hostnames = []gatewayv1.Hostname{gatewayv1.Hostname(fqdn)}
+		}
+	}
+
+	// 构造 HTTPRoute 对象
+	httpRoute := &gatewayv1.HTTPRoute{
+		TypeMeta: k8smeta.TypeMeta{
+			APIVersion: "gateway.networking.k8s.io/v1",
+			Kind:       "HTTPRoute",
+		},
+		ObjectMeta: k8smeta.ObjectMeta{
+			Name:      svcName,
+			Namespace: ctx.Namespace,
+			Labels: map[string]string{
+				types.PrometheusRuntimeLabel: types.RuntimeTypeInfer,
+			},
+		},
+		Spec: gatewayv1.HTTPRouteSpec{
+			CommonRouteSpec: gatewayv1.CommonRouteSpec{
+				ParentRefs: []gatewayv1.ParentReference{{
+					Name:      gatewayv1.ObjectName(gatewayName),
+					Namespace: (*gatewayv1.Namespace)(&gatewayNamespace),
+				}},
+			},
+			Hostnames: hostnames,
+			Rules:     rules,
+		},
+	}
+
+	return httpRoute, nil
+}
+
+// getGatewayConfig 获取 Gateway 配置
+func getGatewayConfig(ctx *ServingContext) (name, namespace string) {
+	name = "default"
+	if ctx.CommonCfg != nil && ctx.CommonCfg.Dataplane.GatewayName != "" {
+		name = ctx.CommonCfg.Dataplane.GatewayName
+	}
+	namespace = ctx.Namespace
+	return name, namespace
+}
+
+// getGatewayPathPrefix 获取 Gateway 路径前缀
+func getGatewayPathPrefix(ctx *ServingContext) string {
+	pathPrefix := DefaultGatewayPathPrefix
+	if ctx.CommonCfg != nil && ctx.CommonCfg.Dataplane.InferURLPrefix != "" {
+		pathPrefix = ctx.CommonCfg.Dataplane.InferURLPrefix
+	}
+	return pathPrefix
+}
+
+// extractFQDNFromEndpoint 从 endpoint URL 中提取 FQDN（hostname）
+// 例如: "https://gateway.example.com" -> "gateway.example.com"
+//
+//	"https://fqdn" -> "fqdn"
+//	"http://localhost:8080" -> "localhost"
+func extractFQDNFromEndpoint(endpoint string) string {
+	if endpoint == "" {
+		return ""
+	}
+
+	// 解析 URL
+	parsedURL, err := url.Parse(endpoint)
+	if err != nil {
+		// 如果解析失败，尝试直接使用 endpoint（可能是纯 hostname）
+		// 移除可能的协议前缀
+		endpoint = strings.TrimPrefix(endpoint, "https://")
+		endpoint = strings.TrimPrefix(endpoint, "http://")
+		// 移除端口号（如果有）
+		if idx := strings.Index(endpoint, ":"); idx != -1 {
+			endpoint = endpoint[:idx]
+		}
+		return endpoint
+	}
+
+	// 提取 hostname（不包含端口）
+	hostname := parsedURL.Hostname()
+	if hostname == "" {
+		// 如果没有 hostname，尝试使用 path 部分（可能是纯 hostname 格式）
+		hostname = strings.TrimPrefix(parsedURL.Path, "/")
+	}
+
+	return hostname
+}
+
+// buildHTTPRouteRules 构建 HTTPRoute 规则列表
+func buildHTTPRouteRules(
+	cb *api.CustomBackendConfig,
+	svcName string,
+	servicePort int32,
+	gatewayPathPrefix string,
+	namespace string,
+) ([]gatewayv1.HTTPRouteRule, error) {
+	inferPaths := cb.GetEffectiveInferPaths()
+	if len(inferPaths) == 0 {
+		return nil, fmt.Errorf("no infer paths defined for custom backend")
+	}
+
+	gatewayBasePath := fmt.Sprintf("%s/%s", gatewayPathPrefix, svcName)
+	pathMatchType := gatewayv1.PathMatchPathPrefix
+
+	rules := make([]gatewayv1.HTTPRouteRule, 0, len(inferPaths))
+	for _, inferPath := range inferPaths {
+		rule := createHTTPRouteRule(
+			inferPath,
+			svcName,
+			servicePort,
+			gatewayBasePath,
+			pathMatchType,
+			namespace,
+		)
+		rules = append(rules, rule)
+	}
+
+	return rules, nil
+}
+
+// createHTTPRouteRule 创建单条 HTTPRoute 规则
+func createHTTPRouteRule(
+	inferPath string,
+	svcName string,
+	servicePort int32,
+	gatewayBasePath string,
+	pathMatchType gatewayv1.PathMatchType,
+	namespace string,
+) gatewayv1.HTTPRouteRule {
+	processedPath := replaceModelIDPlaceholder(inferPath, svcName)
+	gatewayPath := gatewayBasePath + processedPath
+	rewritePath := processedPath
+
+	return gatewayv1.HTTPRouteRule{
+		Matches: []gatewayv1.HTTPRouteMatch{{
+			Path: &gatewayv1.HTTPPathMatch{
+				Type:  &pathMatchType,
+				Value: &gatewayPath,
+			},
+		}},
+		Filters: []gatewayv1.HTTPRouteFilter{{
+			Type: gatewayv1.HTTPRouteFilterURLRewrite,
+			URLRewrite: &gatewayv1.HTTPURLRewriteFilter{
+				Path: &gatewayv1.HTTPPathModifier{
+					Type:               gatewayv1.PrefixMatchHTTPPathModifier,
+					ReplacePrefixMatch: &rewritePath,
+				},
+			},
+		}},
+		BackendRefs: []gatewayv1.HTTPBackendRef{{
+			BackendRef: gatewayv1.BackendRef{
+				BackendObjectReference: gatewayv1.BackendObjectReference{
+					Name:      gatewayv1.ObjectName(svcName),
+					Namespace: (*gatewayv1.Namespace)(&namespace),
+					Port:      (*gatewayv1.PortNumber)(&servicePort),
+				},
+			},
+		}},
 	}
 }
 
@@ -61,6 +412,12 @@ func buildCommonParams(ctx *ServingContext) (map[string]any, error) {
 		return nil, fmt.Errorf("task is nil")
 	}
 
+	// 决定使用哪个镜像和启动命令（使用缓存的配置）
+	runtimeConfig := ctx.GetRuntimeConfig()
+
+	// 获取自定义后端的端口和健康检查配置
+	servicePort, readinessPath := resolveCustomBackendProbes(ctx)
+
 	params := map[string]any{
 		// 基础标识信息
 		"model_id":      servedModelName(ctx.Task),
@@ -69,16 +426,44 @@ func buildCommonParams(ctx *ServingContext) (map[string]any, error) {
 		"user_id":       fmt.Sprintf("%d", ctx.Task.CreatorID),
 		"workload_name": workloadName(ctx),
 		"runtime_name":  ctx.Task.ServingConfig.RuntimeName,
-		"runtime_image": ctx.RuntimeSpec.Image,
+		"runtime_image": runtimeConfig.Image,
 		// 任务纪元
 		"task_epoch": fmt.Sprintf("%d", ctx.Task.Epoch),
 
 		// 队列ID
 		"queue_id":            ctx.Task.Resources.QueueID.String(),
 		"priority_class_name": types.GetPriorityClassName(ctx.Task.Resources.Priority),
+
+		// 自定义后端配置
+		"service_port":   servicePort,
+		"readiness_path": readinessPath,
+
+		// 启动配置
+		"is_launcher_mode":  runtimeConfig.IsLauncher,
+		"container_command": runtimeConfig.Command,
+		"container_args":    runtimeConfig.Args,
+		"user_command":      runtimeConfig.UserCommand,
 	}
 
 	return params, nil
+}
+
+// resolveCustomBackendProbes 获取自定义后端的端口和健康检查路径
+func resolveCustomBackendProbes(ctx *ServingContext) (servicePort int32, readinessPath string) {
+	// 默认值
+	servicePort = DefaultServicePort
+	readinessPath = DefaultHealthPath
+
+	if ctx.Task.ServingConfig != nil && ctx.Task.ServingConfig.CustomBackend != nil {
+		cb := ctx.Task.ServingConfig.CustomBackend
+		if cb.ServicePort > 0 {
+			servicePort = cb.ServicePort
+		}
+		if cb.ReadinessPath != "" {
+			readinessPath = cb.ReadinessPath
+		}
+	}
+	return servicePort, readinessPath
 }
 
 // workloadName 生成workload的名称
@@ -100,7 +485,34 @@ func workloadName(ctx *ServingContext) string {
 
 // servedModelName 生成serving model的名称
 func servedModelName(task *api.ServingTaskPO) string {
+	if task == nil || task.ModelInfo == nil {
+		return ""
+	}
 	return task.ModelInfo.ServedName
+}
+
+// replaceModelIDPlaceholder 将路径中的 model-id 占位符替换为实际的 model-id 值
+func replaceModelIDPlaceholder(path, modelID string) string {
+	if path == "" {
+		return path
+	}
+	result := path
+	// 替换各种可能的占位符格式
+	replacements := []struct {
+		placeholder string
+		value       string
+	}{
+		{"{model-id}", modelID},
+		{"{modelId}", modelID},
+		{"{MODEL_ID}", modelID},
+		{"{model_id}", modelID},
+		{"{MODEL-ID}", modelID},
+		{"{ModelId}", modelID},
+	}
+	for _, r := range replacements {
+		result = strings.ReplaceAll(result, r.placeholder, r.value)
+	}
+	return result
 }
 
 // generateVLLMParams 生成vLLM运行参数的base64编码
@@ -289,6 +701,297 @@ func addSharedMemoryVolume(sharedMemorySize int64, pdSpec *k8score.PodSpec) erro
 	return nil
 }
 
+// AddCustomAnnotations 添加自定义后端的注解
+// 用户提供的 key 会自动添加前缀 "custom.bjuci.io/"
+func AddCustomAnnotations(ctx *ServingContext, objectMeta *k8smeta.ObjectMeta) {
+	if ctx == nil || ctx.Task == nil || ctx.Task.ServingConfig == nil {
+		return
+	}
+
+	cb := ctx.Task.ServingConfig.CustomBackend
+	if cb == nil || len(cb.Annotations) == 0 {
+		return
+	}
+
+	if objectMeta.Annotations == nil {
+		objectMeta.Annotations = make(map[string]string)
+	}
+
+	for key, value := range cb.Annotations {
+		objectMeta.Annotations[CustomAnnotationPrefix+key] = value
+	}
+}
+
+// GetCustomBackendServicePort 获取自定义后端的服务端口
+func GetCustomBackendServicePort(ctx *ServingContext) int32 {
+	if ctx.Task != nil && ctx.Task.ServingConfig != nil && ctx.Task.ServingConfig.CustomBackend != nil {
+		return ctx.Task.ServingConfig.CustomBackend.GetEffectiveServicePort()
+	}
+	return DefaultServicePort // 默认端口
+}
+
+// GetCustomBackendReadinessPath 获取自定义后端的 Readiness 路径
+func GetCustomBackendReadinessPath(ctx *ServingContext) string {
+	if ctx.Task != nil && ctx.Task.ServingConfig != nil && ctx.Task.ServingConfig.CustomBackend != nil {
+		return ctx.Task.ServingConfig.CustomBackend.GetEffectiveReadinessPath()
+	}
+	return DefaultHealthPath // 默认路径
+}
+
+// GetCustomBackendStartupTimeout 获取启动超时时间
+func GetCustomBackendStartupTimeout(ctx *ServingContext) int32 {
+	if ctx.Task != nil && ctx.Task.ServingConfig != nil && ctx.Task.ServingConfig.CustomBackend != nil {
+		return ctx.Task.ServingConfig.CustomBackend.GetEffectiveStartupTimeout()
+	}
+	return DefaultStartupTimeoutSec // 默认启动超时时间
+}
+
+// addRuntimeVolumes 从 runtime definition 的 attributes 中添加自定义 volumes
+// 支持的 attribute key: "pod_volumes"
+// value 格式: JSON 数组，每个元素是一个 volume 定义对象
+// volume 定义格式:
+//
+//	{
+//	  "name": "volume-name",
+//	  "type": "emptyDir|hostPath|persistentVolumeClaim|configMap|secret",
+//	  "mountPath": "/path/to/mount",  // 挂载路径（必需）
+//	  "readOnly": false,  // 是否只读（可选，默认 false）
+//	  // 根据 type 不同，需要不同的配置:
+//	  // emptyDir: {"medium": "Memory|""}  // 可选，默认为空（磁盘）
+//	  // hostPath: {"path": "/host/path", "type": "Directory|File|...|"}  // path 必需
+//	  // persistentVolumeClaim: {"claimName": "pvc-name", "readOnly": false}  // claimName 必需
+//	  // configMap: {"name": "configmap-name", "items": [...]}  // name 必需
+//	  // secret: {"secretName": "secret-name", "items": [...]}  // secretName 必需
+//	}
+func addRuntimeVolumes(ctx *ServingContext, podSpec *k8score.PodSpec, container *k8score.Container) error {
+	if ctx == nil || ctx.RuntimeSpec == nil || podSpec == nil || container == nil {
+		return nil // 如果 runtime spec 为空，直接返回，不报错
+	}
+
+	// 查找 pod_volumes attribute
+	var volumesAttr *runtimemanager.RuntimeAttribute
+	for _, attr := range ctx.RuntimeSpec.Attributes {
+		if attr.Key == "pod_volumes" {
+			volumesAttr = attr
+			break
+		}
+	}
+
+	if volumesAttr == nil || volumesAttr.Value == nil {
+		return nil // 没有定义 volumes，直接返回
+	}
+
+	// 解析 volumes 数组
+	volumesArray, err := parseVolumesFromAttribute(volumesAttr.Value)
+	if err != nil {
+		zap.S().Warnf("failed to parse pod_volumes: %v", err)
+		return err
+	}
+	if len(volumesArray) == 0 {
+		return nil
+	}
+
+	// 解析每个 volume 定义并添加到 pod
+	for _, volDef := range volumesArray {
+		if err := addVolumeFromDefinition(volDef, podSpec, container); err != nil {
+			zap.S().Warnf("failed to add volume: %v", err)
+			// 继续处理其他 volumes，不中断整个流程
+		}
+	}
+
+	return nil
+}
+
+// parseVolumesFromAttribute 从 protobuf Value 中解析 volumes 数组
+func parseVolumesFromAttribute(volumesValue *structpb.Value) ([]interface{}, error) {
+	if volumesValue == nil {
+		return nil, nil
+	}
+
+	// 使用 AsInterface() 统一转换
+	volumesInterface := volumesValue.AsInterface()
+	if volumesInterface == nil {
+		return nil, nil
+	}
+
+	// 根据类型处理
+	switch v := volumesInterface.(type) {
+	case []interface{}:
+		// 已经是数组
+		return v, nil
+	case map[string]interface{}:
+		// 单个对象，包装成数组
+		return []interface{}{v}, nil
+	case string:
+		// JSON 字符串，尝试解析
+		var volumesArray []interface{}
+		if err := json.Unmarshal([]byte(v), &volumesArray); err != nil {
+			return nil, fmt.Errorf("failed to parse pod_volumes as JSON array: %w", err)
+		}
+		return volumesArray, nil
+	default:
+		return nil, fmt.Errorf("unsupported pod_volumes value type: %T", volumesInterface)
+	}
+}
+
+// addVolumeFromDefinition 从单个 volume 定义添加到 pod spec
+func addVolumeFromDefinition(volDef interface{}, podSpec *k8score.PodSpec, container *k8score.Container) error {
+	volMap, ok := volDef.(map[string]interface{})
+	if !ok {
+		return fmt.Errorf("invalid volume definition format, expected object, got: %T", volDef)
+	}
+
+	// 获取必需字段
+	name, _ := volMap["name"].(string)
+	volType, _ := volMap["type"].(string)
+	mountPath, _ := volMap["mountPath"].(string)
+
+	if name == "" || volType == "" || mountPath == "" {
+		return fmt.Errorf("volume definition missing required fields (name, type, mountPath): %v", volMap)
+	}
+
+	// 构建 Volume
+	volume, err := buildVolumeFromAttribute(name, volType, volMap)
+	if err != nil {
+		return fmt.Errorf("failed to build volume %s: %w", name, err)
+	}
+
+	// 构建 VolumeMount
+	readOnly, _ := volMap["readOnly"].(bool)
+	volumeMount := k8score.VolumeMount{
+		Name:      name,
+		MountPath: mountPath,
+		ReadOnly:  readOnly,
+	}
+
+	// 添加到 pod spec
+	podSpec.Volumes = append(podSpec.Volumes, volume)
+	container.VolumeMounts = append(container.VolumeMounts, volumeMount)
+
+	return nil
+}
+
+// parseKeyToPathItems 从 volMap 中解析 items 字段为 KeyToPath 列表
+func parseKeyToPathItems(volMap map[string]interface{}) []k8score.KeyToPath {
+	items, ok := volMap["items"].([]interface{})
+	if !ok {
+		return nil
+	}
+	result := make([]k8score.KeyToPath, 0, len(items))
+	for _, item := range items {
+		itemMap, ok := item.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		key, _ := itemMap["key"].(string)
+		path, _ := itemMap["path"].(string)
+		mode, _ := itemMap["mode"].(float64)
+		if key != "" {
+			keyToPath := k8score.KeyToPath{
+				Key:  key,
+				Path: path,
+			}
+			if mode > 0 {
+				modeInt := int32(mode)
+				keyToPath.Mode = &modeInt
+			}
+			result = append(result, keyToPath)
+		}
+	}
+	return result
+}
+
+// buildVolumeFromAttribute 根据 attribute 中的定义构建 K8s Volume 对象
+//
+//nolint:gocyclo // 此函数需要处理多种 volume 类型，拆分会降低可读性
+func buildVolumeFromAttribute(name, volType string, volMap map[string]interface{}) (k8score.Volume, error) {
+	volume := k8score.Volume{
+		Name: name,
+	}
+
+	switch volType {
+	case "emptyDir":
+		emptyDir := &k8score.EmptyDirVolumeSource{}
+		if medium, ok := volMap["medium"].(string); ok && medium == "Memory" {
+			emptyDir.Medium = k8score.StorageMediumMemory
+		}
+		volume.VolumeSource = k8score.VolumeSource{
+			EmptyDir: emptyDir,
+		}
+
+	case "hostPath":
+		path, ok := volMap["path"].(string)
+		if !ok || path == "" {
+			return volume, fmt.Errorf("hostPath volume requires 'path' field")
+		}
+		hostPathType := k8score.HostPathUnset
+		if typeStr, ok := volMap["type"].(string); ok {
+			switch typeStr {
+			case "Directory":
+				hostPathType = k8score.HostPathDirectory
+			case "File":
+				hostPathType = k8score.HostPathFile
+			case "Socket":
+				hostPathType = k8score.HostPathSocket
+			}
+		}
+		volume.VolumeSource = k8score.VolumeSource{
+			HostPath: &k8score.HostPathVolumeSource{
+				Path: path,
+				Type: &hostPathType,
+			},
+		}
+
+	case "persistentVolumeClaim":
+		claimName, ok := volMap["claimName"].(string)
+		if !ok || claimName == "" {
+			return volume, fmt.Errorf("persistentVolumeClaim volume requires 'claimName' field")
+		}
+		readOnly, _ := volMap["readOnly"].(bool)
+		volume.VolumeSource = k8score.VolumeSource{
+			PersistentVolumeClaim: &k8score.PersistentVolumeClaimVolumeSource{
+				ClaimName: claimName,
+				ReadOnly:  readOnly,
+			},
+		}
+
+	case "configMap":
+		cmName, ok := volMap["name"].(string)
+		if !ok || cmName == "" {
+			return volume, fmt.Errorf("configMap volume requires 'name' field")
+		}
+		configMap := &k8score.ConfigMapVolumeSource{
+			LocalObjectReference: k8score.LocalObjectReference{
+				Name: cmName,
+			},
+		}
+		// 处理 items（可选）
+		configMap.Items = parseKeyToPathItems(volMap)
+		volume.VolumeSource = k8score.VolumeSource{
+			ConfigMap: configMap,
+		}
+
+	case "secret":
+		secretName, ok := volMap["secretName"].(string)
+		if !ok || secretName == "" {
+			return volume, fmt.Errorf("secret volume requires 'secretName' field")
+		}
+		secret := &k8score.SecretVolumeSource{
+			SecretName: secretName,
+		}
+		// 处理 items（可选）
+		secret.Items = parseKeyToPathItems(volMap)
+		volume.VolumeSource = k8score.VolumeSource{
+			Secret: secret,
+		}
+
+	default:
+		return volume, fmt.Errorf("unsupported volume type: %s", volType)
+	}
+
+	return volume, nil
+}
+
 // addRuntimeEnv 添加运行时环境变量
 func addRuntimeEnv(ctx *ServingContext, c *k8score.Container, role string) error {
 	if c == nil || ctx == nil {
@@ -299,7 +1002,20 @@ func addRuntimeEnv(ctx *ServingContext, c *k8score.Container, role string) error
 		c.Env = []k8score.EnvVar{}
 	}
 
-	// 先添加用户环境变量
+	addUserEnvs(ctx, c)
+	addCustomBackendEnv(ctx, c)
+	addInferBackendEnv(ctx, c)
+	addAcceleratorEnvs(ctx, c, role)
+	if err := addVLLMParamsEnv(ctx, c); err != nil {
+		return err
+	}
+	addCondaEnvs(ctx, c)
+
+	return nil
+}
+
+// addUserEnvs 添加用户环境变量
+func addUserEnvs(ctx *ServingContext, c *k8score.Container) {
 	if userEnvs := ctx.GetUserEnvs(); userEnvs != nil {
 		for key, value := range userEnvs {
 			c.Env = append(c.Env, k8score.EnvVar{
@@ -308,28 +1024,64 @@ func addRuntimeEnv(ctx *ServingContext, c *k8score.Container, role string) error
 			})
 		}
 	}
+}
 
-	c.Env = append(c.Env,
-		k8score.EnvVar{
-			Name:  RuntimeEnvNameInferBackend,
-			Value: "vllm",
-		},
-	)
-	if ctx.GetComputingResourceSpec(role) != nil && ctx.GetComputingResourceSpec(role).AcceleratorCount > 0 {
+// addCustomBackendEnv 添加自定义后端环境变量（DL_USER_CMD）
+func addCustomBackendEnv(ctx *ServingContext, c *k8score.Container) {
+	if ctx.Task == nil || ctx.Task.ServingConfig == nil || !ctx.Task.ServingConfig.IsCustomBackend() {
+		return
+	}
+
+	runtimeConfig := ctx.GetRuntimeConfig()
+	if runtimeConfig.IsLauncher && runtimeConfig.UserCommand != "" {
+		c.Env = append(c.Env, k8score.EnvVar{
+			Name:  "DL_USER_CMD",
+			Value: runtimeConfig.UserCommand,
+		})
+		zap.S().Debugf("Set DL_USER_CMD for custom backend (launcher mode): %s", runtimeConfig.UserCommand)
+	} else {
+		taskID := ctx.Task.ID.String()
+		if !runtimeConfig.IsLauncher {
+			zap.S().Debugf("DL_USER_CMD not set for task %s: custom backend is in entrypoint mode (not launcher mode). Entrypoint: command=%v, args=%v",
+				taskID, runtimeConfig.Command, runtimeConfig.Args)
+		} else if runtimeConfig.UserCommand == "" {
+			zap.S().Debugf("DL_USER_CMD not set for task %s: custom backend user_command is empty. IsLauncher=%v, UserCommand='%s'",
+				taskID, runtimeConfig.IsLauncher, runtimeConfig.UserCommand)
+		}
+	}
+}
+
+// addInferBackendEnv 添加推理后端环境变量
+func addInferBackendEnv(ctx *ServingContext, c *k8score.Container) {
+	runtimeBackend := "vllm"
+	if ctx.Task != nil && ctx.Task.ServingConfig != nil && ctx.Task.ServingConfig.IsCustomBackend() {
+		runtimeBackend = "custom"
+	}
+	c.Env = append(c.Env, k8score.EnvVar{
+		Name:  RuntimeEnvNameInferBackend,
+		Value: runtimeBackend,
+	})
+}
+
+// addAcceleratorEnvs 添加加速器相关环境变量
+func addAcceleratorEnvs(ctx *ServingContext, c *k8score.Container, role string) {
+	if rtRes := ctx.GetComputingResourceSpec(role); rtRes != nil && rtRes.AcceleratorCount > 0 {
 		c.Env = append(c.Env, k8score.EnvVar{
 			Name:  RuntimeEnvNameInferNunProcs,
-			Value: fmt.Sprintf("%d", ctx.GetComputingResourceSpec(role).AcceleratorCount),
+			Value: fmt.Sprintf("%d", rtRes.AcceleratorCount),
 		})
 	}
 
-	// 如果资源元数据不为空，则添加加速卡vendor环境变量
 	if meta := ctx.GetResourceMeta(""); meta != nil {
 		c.Env = append(c.Env, k8score.EnvVar{
 			Name:  RuntimeEnvNameInferAccellerator,
 			Value: meta.AcceleratorVendor,
 		})
 	}
+}
 
+// addVLLMParamsEnv 添加 vLLM 参数环境变量
+func addVLLMParamsEnv(ctx *ServingContext, c *k8score.Container) error {
 	inferParams, err := generateVLLMParams(ctx)
 	if err != nil {
 		zap.S().Errorf("failed to generate vLLM params: %w", err)
@@ -342,23 +1094,27 @@ func addRuntimeEnv(ctx *ServingContext, c *k8score.Container, role string) error
 			Value: inferParams,
 		})
 	}
+	return nil
+}
 
-	if ctx.RuntimeSpec != nil {
-		if ctx.RuntimeSpec.CondaHome != "" {
-			c.Env = append(c.Env, k8score.EnvVar{
-				Name:  RuntimeEnvNameCondaHome,
-				Value: ctx.RuntimeSpec.CondaHome,
-			})
-		}
-		if ctx.RuntimeSpec.CondaEnvname != "" {
-			c.Env = append(c.Env, k8score.EnvVar{
-				Name:  RuntimeEnvNameCondaEnvName,
-				Value: ctx.RuntimeSpec.CondaEnvname,
-			})
-		}
+// addCondaEnvs 添加 Conda 相关环境变量
+func addCondaEnvs(ctx *ServingContext, c *k8score.Container) {
+	if ctx.RuntimeSpec == nil {
+		return
 	}
 
-	return nil
+	if ctx.RuntimeSpec.CondaHome != "" {
+		c.Env = append(c.Env, k8score.EnvVar{
+			Name:  RuntimeEnvNameCondaHome,
+			Value: ctx.RuntimeSpec.CondaHome,
+		})
+	}
+	if ctx.RuntimeSpec.CondaEnvname != "" {
+		c.Env = append(c.Env, k8score.EnvVar{
+			Name:  RuntimeEnvNameCondaEnvName,
+			Value: ctx.RuntimeSpec.CondaEnvname,
+		})
+	}
 }
 
 // addRuntimeResources 添加资源请求和限制

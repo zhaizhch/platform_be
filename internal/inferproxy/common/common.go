@@ -41,6 +41,7 @@ type HeaderValue struct {
 	OrganizationID  string
 	Path            string
 	RoutingStrategy string
+	ModelIDFromPath bool // Flag to indicate ModelID was extracted from path
 }
 
 // GenerateErrorResponse generates an error response for Envoy

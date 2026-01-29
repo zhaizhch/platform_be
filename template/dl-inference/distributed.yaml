@@ -6,6 +6,7 @@ metadata:
     model.aibrix.ai/port: "8000"
     model.aibrix.ai/engine: vllm
     model.aibrix.ai/name: {{.model_id}}
+    aipilot.bjuci.io/model-id: {{.model_id}}
     aipilot.bjuci.io/id: {{.serv_id}}
     aipilot.bjuci.io/project: {{.project_id}}
     aipilot.bjuci.io/user: {{.user_id}}
@@ -16,7 +17,7 @@ spec:
   replicas: 1
   selector:
     matchLabels:
-      model.aibrix.ai/name: {{.model_id}}
+      aipilot.bjuci.io/model-id: {{.model_id}}
       aipilot.bjuci.io/id: {{.serv_id}}
       aipilot.bjuci.io/project: {{.project_id}}
       aipilot.bjuci.io/user: {{.user_id}}
@@ -32,6 +33,7 @@ spec:
         model.aibrix.ai/port: "8000"
         model.aibrix.ai/engine: vllm
         model.aibrix.ai/name: {{.model_id}}
+        aipilot.bjuci.io/model-id: {{.model_id}}
         aipilot.bjuci.io/id: {{.serv_id}}
         aipilot.bjuci.io/project: {{.project_id}}
         aipilot.bjuci.io/user: {{.user_id}}
@@ -52,6 +54,7 @@ spec:
           metadata:
             labels:
               model.aibrix.ai/name: {{.model_id}}
+              aipilot.bjuci.io/model-id: {{.model_id}}
               aipilot.bjuci.io/id: {{.serv_id}}
               aipilot.bjuci.io/project: {{.project_id}}
               aipilot.bjuci.io/user: {{.user_id}}
@@ -140,6 +143,7 @@ spec:
             metadata:
               labels:
                 model.aibrix.ai/name: {{.model_id}}
+                aipilot.bjuci.io/model-id: {{.model_id}}
                 aipilot.bjuci.io/id: {{.serv_id}}
                 aipilot.bjuci.io/project: {{.project_id}}
                 aipilot.bjuci.io/user: {{.user_id}}
