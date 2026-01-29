@@ -638,6 +638,61 @@ type UserContext struct {
 	OwnerID        string          // 资源所有者ID
 }
 
+// checkOrgUnitMembership 检查用户在单个组织单元（组织或项目）中的成员关系
+// 这是一个辅助函数，用于统一处理组织和项目的成员检查逻辑
+//
+// 参数:
+//   - userID: 用户ID
+//   - orgUnitID: 组织单元UUID（组织或项目），不能为空
+//   - orgUnitType: 组织单元类型（types.OrganizationLevel 或 types.ProjectLevel）
+//   - failOnNonActive: 是否在非活跃组织/项目时失败
+//   - inManagementMode: 是否处于管理模式
+//   - checkMemberFunc: 检查成员关系的函数（IsOrganizationMember 或 IsProjectMember）
+//
+// 返回:
+//   - error: 如果检查失败，返回相应的错误；否则返回nil
+//
+// 注意：
+//   - 当 failOnNonActive=true 时，如果检查失败，可能是用户不是成员，也可能是组织单元被冻结
+//   - 具体的错误原因应该由 IAM 层返回细粒度错误码，这里只返回统一的权限错误信息
+func (s *ModelRepoService) checkOrgUnitMembership(
+	userID int64,
+	orgUnitID types.UUID,
+	orgUnitType string,
+	failOnNonActive bool,
+	inManagementMode bool,
+	checkMemberFunc func(int64, types.UUID, bool, bool) (bool, error),
+) error {
+	// 注意：orgUnitID 和 orgUnitType 的有效性由调用方 checkUserMembership 保证
+	// 调用方在调用此函数前已经检查了 !orgUUID.IsEmpty() 和 !projectUUID.IsEmpty()
+	// orgUnitType 传入的是常量 types.OrganizationLevel 或 types.ProjectLevel，不可能为空
+	isMember, err := checkMemberFunc(userID, orgUnitID, failOnNonActive, inManagementMode)
+	if err != nil {
+		return errors.NewRPCErrorf(
+			codes.PermissionDenied,
+			"failed to check %s membership: %v",
+			orgUnitType,
+			err,
+		)
+	}
+
+	if isMember {
+		return nil
+	}
+
+	// 检查失败时，返回统一的错误信息
+	// 注意：具体的失败原因（不是成员 vs 组织单元被冻结）应该由 IAM 层通过错误码区分
+	// 这里只返回统一的权限错误，避免在业务层做冗余的二次检查
+	return errors.NewRPCErrorf(
+		codes.PermissionDenied,
+		"user %d does not have permission to access %s %s, user may not be a member or the %s is in a non-operational state",
+		userID,
+		orgUnitType,
+		orgUnitID.String(),
+		orgUnitType,
+	)
+}
+
 // checkUserMembership 检查用户成员关系
 // 这是一个通用的内部工具函数，用于检查用户是否加入了相应的组织和项目
 //
@@ -663,33 +718,29 @@ func (s *ModelRepoService) checkUserMembership(
 
 	// 检查组织权限（如果组织ID不为空）
 	if !orgUUID.IsEmpty() {
-		isOrgMember, err := s.authClient.IsOrganizationMember(userID, orgUUID, failOnNonActive, inManagementMode)
-		if err != nil {
-			return errors.NewRPCErrorf(codes.PermissionDenied, "failed to check organization membership: %v", err)
-		}
-		if !isOrgMember {
-			return errors.NewRPCErrorf(
-				codes.PermissionDenied,
-				"user %d is not a member of organization %s",
-				userID,
-				orgUUID.String(),
-			)
+		if err := s.checkOrgUnitMembership(
+			userID,
+			orgUUID,
+			types.OrganizationLevel,
+			failOnNonActive,
+			inManagementMode,
+			s.authClient.IsOrganizationMember,
+		); err != nil {
+			return err
 		}
 	}
 
 	// 检查项目权限（如果项目ID不为空）
 	if !projectUUID.IsEmpty() {
-		isProjectMember, err := s.authClient.IsProjectMember(userID, projectUUID, failOnNonActive, inManagementMode)
-		if err != nil {
-			return errors.NewRPCErrorf(codes.PermissionDenied, "failed to check project membership: %v", err)
-		}
-		if !isProjectMember {
-			return errors.NewRPCErrorf(
-				codes.PermissionDenied,
-				"user %d is not a member of project %s",
-				userID,
-				projectUUID.String(),
-			)
+		if err := s.checkOrgUnitMembership(
+			userID,
+			projectUUID,
+			types.ProjectLevel,
+			failOnNonActive,
+			inManagementMode,
+			s.authClient.IsProjectMember,
+		); err != nil {
+			return err
 		}
 	}
 

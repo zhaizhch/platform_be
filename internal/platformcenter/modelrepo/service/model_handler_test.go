@@ -90,12 +90,25 @@ func (m *mockAuthClient) IsOrganizationMember(
 	failOnNonActive bool,
 	inManagementMode bool,
 ) (bool, error) {
-	_ = failOnNonActive
 	_ = inManagementMode
 	// 模拟：userID 100 是 orgID 的成员
-	if userID == 100 && organizationID.String() == "00000000-0000-0000-0000-000000000001" {
+	isMember := userID == 100 && organizationID.String() == "00000000-0000-0000-0000-000000000001"
+	// 模拟：userID 300 是冻结组织的成员（用于测试冻结场景）
+	isFrozenOrgMember := userID == 300 && organizationID.String() == "00000000-0000-0000-0000-000000000003"
+
+	if isFrozenOrgMember {
+		// 如果 failOnNonActive=true，模拟项目被冻结的情况（返回 false）
+		// 如果 failOnNonActive=false，返回 true（用户确实是成员）
+		if failOnNonActive {
+			return false, nil // 模拟项目冻结，返回 false
+		}
+		return true, nil // 忽略状态，返回 true
+	}
+
+	if isMember {
 		return true, nil
 	}
+
 	// 模拟：userID 200 检查成员关系时出错
 	if userID == 200 {
 		return false, errors.New("database error")
@@ -103,13 +116,31 @@ func (m *mockAuthClient) IsOrganizationMember(
 	return false, nil
 }
 
-func (m *mockAuthClient) IsProjectMember(userID int64, projectID types.UUID, failOnNonActive bool, inManagementMode bool) (bool, error) {
-	_ = failOnNonActive
+func (m *mockAuthClient) IsProjectMember(
+	userID int64,
+	projectID types.UUID,
+	failOnNonActive bool,
+	inManagementMode bool,
+) (bool, error) {
 	_ = inManagementMode
 	// 模拟：userID 100 是 projectID 的成员
-	if userID == 100 && projectID.String() == "00000000-0000-0000-0000-000000000002" {
+	isMember := userID == 100 && projectID.String() == "00000000-0000-0000-0000-000000000002"
+	// 模拟：userID 300 是冻结项目的成员（用于测试冻结场景）
+	isFrozenProjectMember := userID == 300 && projectID.String() == "00000000-0000-0000-0000-000000000004"
+
+	if isFrozenProjectMember {
+		// 如果 failOnNonActive=true，模拟项目被冻结的情况（返回 false）
+		// 如果 failOnNonActive=false，返回 true（用户确实是成员）
+		if failOnNonActive {
+			return false, nil // 模拟项目冻结，返回 false
+		}
+		return true, nil // 忽略状态，返回 true
+	}
+
+	if isMember {
 		return true, nil
 	}
+
 	// 模拟：userID 200 检查成员关系时出错
 	if userID == 200 {
 		return false, errors.New("database error")
@@ -364,7 +395,7 @@ func TestModelRepoService_checkUserMembership(t *testing.T) {
 			projectUUID:      types.UUID{},
 			inManagementMode: false,
 			expectedError:    codes.PermissionDenied,
-			expectedMsg:      "is not a member of organization",
+			expectedMsg:      "does not have permission to access",
 			shouldSucceed:    false,
 		},
 		{
@@ -393,7 +424,7 @@ func TestModelRepoService_checkUserMembership(t *testing.T) {
 			projectUUID:      types.MustParseUUID("00000000-0000-0000-0000-000000000002"),
 			inManagementMode: false,
 			expectedError:    codes.PermissionDenied,
-			expectedMsg:      "is not a member of project",
+			expectedMsg:      "does not have permission to access",
 			shouldSucceed:    false,
 		},
 		{
@@ -422,7 +453,7 @@ func TestModelRepoService_checkUserMembership(t *testing.T) {
 			projectUUID:      types.MustParseUUID("00000000-0000-0000-0000-000000000002"),
 			inManagementMode: false,
 			expectedError:    codes.PermissionDenied,
-			expectedMsg:      "is not a member of organization",
+			expectedMsg:      "does not have permission to access",
 			shouldSucceed:    false,
 		},
 		{
@@ -441,6 +472,39 @@ func TestModelRepoService_checkUserMembership(t *testing.T) {
 			inManagementMode: false,
 			shouldSucceed:    true,
 		},
+		// 项目冻结场景测试（failOnNonActive=true）
+		// 注意：由于简化了错误处理，不再区分"不是成员"和"冻结"两种情况
+		// 统一返回"无权限，不是成员或者项目处于无法操作的状态"
+		{
+			name:             "失败：项目被冻结，用户是项目成员但项目不活跃",
+			userID:           300,
+			orgUUID:          types.UUID{},
+			projectUUID:      types.MustParseUUID("00000000-0000-0000-0000-000000000004"),
+			inManagementMode: false,
+			expectedError:    codes.PermissionDenied,
+			expectedMsg:      "does not have permission to access",
+			shouldSucceed:    false,
+		},
+		{
+			name:             "失败：组织被冻结，用户是组织成员但组织不活跃",
+			userID:           300,
+			orgUUID:          types.MustParseUUID("00000000-0000-0000-0000-000000000003"),
+			projectUUID:      types.UUID{},
+			inManagementMode: false,
+			expectedError:    codes.PermissionDenied,
+			expectedMsg:      "does not have permission to access",
+			shouldSucceed:    false,
+		},
+		{
+			name:             "失败：项目被冻结，用户是项目成员但项目不活跃（failOnNonActive=true）",
+			userID:           300,
+			orgUUID:          types.UUID{},
+			projectUUID:      types.MustParseUUID("00000000-0000-0000-0000-000000000004"),
+			inManagementMode: false,
+			expectedError:    codes.PermissionDenied,
+			expectedMsg:      "does not have permission to access",
+			shouldSucceed:    false,
+		},
 	}
 
 	for _, tt := range tests {
@@ -454,12 +518,19 @@ func TestModelRepoService_checkUserMembership(t *testing.T) {
 			}
 
 			// 调用被测试的函数
+			// 对于项目冻结场景的测试，使用 failOnNonActive=true
+			failOnNonActive := false
+			if tt.name == "失败：项目被冻结，用户是项目成员但项目不活跃" ||
+				tt.name == "失败：组织被冻结，用户是组织成员但组织不活跃" ||
+				tt.name == "失败：项目被冻结，用户是项目成员但项目不活跃（failOnNonActive=true）" {
+				failOnNonActive = true
+			}
 			err := service.checkUserMembership(
 				tt.userID,
 				tt.orgUUID,
 				tt.projectUUID,
 				tt.inManagementMode,
-				false, // failOnNonActive 在测试中默认为 false
+				failOnNonActive,
 			)
 
 			// 验证结果
