@@ -12,11 +12,7 @@ import (
 // Reader reads configuration from a YAML file.
 func Reader(name string) *viper.Viper {
 	reader := viper.New()
-	paths, _ := filepath.Glob(Flags().ConfigPath)
-	// Re-glob using absolute path when the working directory is not the root of the project, e.g. in test.
-	if len(paths) == 0 {
-		paths, _ = filepath.Glob(filepath.Join(root(), Flags().ConfigPath))
-	}
+	paths, _ := filepath.Glob(RootPath(Flags().ConfigPath))
 	if i := slices.IndexFunc(paths, func(path string) bool { return strings.HasSuffix(path, name) }); i >= 0 {
 		reader.SetConfigFile(paths[i])
 	}
@@ -40,6 +36,16 @@ func Read[T any](name string, keys ...string) *T {
 		panic(err)
 	}
 	return as
+}
+
+// RootPath returns the path under the project root directory.
+func RootPath(names ...string) string {
+	return filepath.Join(root(), filepath.Join(names...))
+}
+
+// Path returns the path under the configs directory.
+func Path(names ...string) string {
+	return RootPath("configs", filepath.Join(names...))
 }
 
 func root() string {

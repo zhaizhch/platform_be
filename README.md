@@ -275,7 +275,6 @@ make help
 │   ├── quotamanager/   # 配额管理服务
 │   └── imageworker/    # 镜像工作服务
 ├── configs/            # 配置文件
-│   └── platform/       # 平台组件配置
 ├── deploy/             # 数据库部署脚本
 │   └── platform/       # 平台数据库脚本
 │       ├── schema/     # 表结构定义

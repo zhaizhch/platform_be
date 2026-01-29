@@ -55,7 +55,7 @@ func (c *InitCommand) Name() string        { return "init" }
 func (c *InitCommand) Description() string { return "Initialize the system" }
 func (c *InitCommand) ParseFlags(args []string) error {
 	fs := flag.NewFlagSet("init", flag.ContinueOnError)
-	fs.StringVar(&c.ConfigPath, "config-path", filepath.Join("configs", "*", "*", "*.yaml"),
+	fs.StringVar(&c.ConfigPath, "config-path", filepath.Join("configs", "*", "*.yaml"),
 		"Path to configuration file.")
 	fs.StringVar(&c.NewPassword, "new-password", os.Getenv("NEW_PWD"), "Build-in admin's new password.")
 	fs.StringVar(&c.TokenValidPeriod, "token-valid-period", "365D", "The valid period for service token.")

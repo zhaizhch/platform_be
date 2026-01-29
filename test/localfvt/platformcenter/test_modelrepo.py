@@ -3278,12 +3278,12 @@ class TestModelRepo:
             # 构造 hostpath saveas_storage_path，仅用于验证路径校验和解析流程
             # 注意：localfvt 环境中不要求该路径真实存在，worker 可能返回 SOURCE_PATH_NOT_FOUND，这里只关注 PC 层行为
             # 从配置文件中读取 sharefs_root，确保与后端配置一致
-            config_path = pathlib.Path(__file__).parent.parent.parent.parent / "configs" / "platform" / "common" / "common.yaml"
+            config_path = pathlib.Path(__file__).parent.parent.parent.parent / "configs" / "common" / "common.yaml"
             with open(config_path, encoding='utf-8') as f:
                 config = yaml.safe_load(f)
             sharefs_root = config.get("common", {}).get("sharefs_root", "/opt")
             if not sharefs_root:
-                raise ValueError("sharefs_root is not configured in configs/platform/common/common.yaml")
+                raise ValueError("sharefs_root is not configured in configs/common/common.yaml")
             saveas_storage_path = f"hostpath://{sharefs_root}/development/test-org/test-project/test-user/saveas-test-result"
             print(f"Using saveas_storage_path: {saveas_storage_path}")
 
