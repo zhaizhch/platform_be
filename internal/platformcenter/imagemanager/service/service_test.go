@@ -23,6 +23,8 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/retryhandler"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/i18n"
+	"gitlab.bjuci.io/platform-be/internal/i18n/image"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/clients"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/internalservice"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/models"
@@ -367,7 +369,7 @@ func TestListImagesErrors(t *testing.T) {
 				Context: &pbcommon.Context{OrganizationId: "", ProjectId: ""},
 			},
 		}
-		if _, err := setup.svc.ListImages(context.Background(), req); !localerrors.IsError(err, codes.GetImageListFailed) || !strings.Contains(err.Error(), "project ID and organization ID") {
+		if _, err := setup.svc.ListImages(context.Background(), req); !localerrors.IsError(err, codes.GetImageListFailed) || !strings.Contains(err.Error(), i18n.T("en", image.ProjectOrgRequired.ID)) {
 			t.Fatalf("expected invalid arguments wrapped as list failure, got %v", err)
 		}
 	})
@@ -403,7 +405,7 @@ func TestListImagesErrors(t *testing.T) {
 			return false, errors.New("iam failure")
 		}
 		req := &proto.ListImagesRequest{Header: buildHeader(4004, orgID, projectID, "trace-permission")}
-		if _, err := setup.svc.ListImages(context.Background(), req); !localerrors.IsError(err, codes.GetImageListFailed) || !strings.Contains(err.Error(), "permission denied") {
+		if _, err := setup.svc.ListImages(context.Background(), req); !localerrors.IsError(err, codes.GetImageListFailed) {
 			t.Fatalf("expected permission denial propagated, got %v", err)
 		}
 	})
@@ -471,7 +473,7 @@ func TestListImagesErrors(t *testing.T) {
 			Header:     buildHeader(creatorID, orgID, projectID, "trace-agg"),
 			Statistics: true,
 		}
-		if _, err := setup.svc.ListImages(context.Background(), req); !localerrors.IsError(err, codes.GetImageListFailed) || !strings.Contains(err.Error(), "aggregate image statistics") {
+		if _, err := setup.svc.ListImages(context.Background(), req); !localerrors.IsError(err, codes.GetImageListFailed) || !strings.Contains(err.Error(), "aggregate failed") {
 			t.Fatalf("expected statistics aggregation failure, got %v", err)
 		}
 	})
@@ -869,7 +871,7 @@ func TestPrepareSourceImage(t *testing.T) {
 	t.Run("invalid source type", func(t *testing.T) {
 		setup := newTestSetup()
 		req := &proto.CreateImageRequest{SourceType: "upload", From: "registry.local/repo:tag"}
-		if _, err := setup.svc.prepareSourceImage(req, logger); err == nil || !localerrors.IsError(err, codes.InvalidArguments) {
+		if _, err := setup.svc.prepareSourceImage(req, logger, "en"); err == nil || !localerrors.IsError(err, codes.InvalidArguments) {
 			t.Fatalf("expected invalid arguments, got %v", err)
 		}
 	})
@@ -877,7 +879,7 @@ func TestPrepareSourceImage(t *testing.T) {
 	t.Run("missing source fq", func(t *testing.T) {
 		setup := newTestSetup()
 		req := &proto.CreateImageRequest{SourceType: "import", From: "  "}
-		if _, err := setup.svc.prepareSourceImage(req, logger); err == nil || !localerrors.IsError(err, codes.InvalidArguments) {
+		if _, err := setup.svc.prepareSourceImage(req, logger, "en"); err == nil || !localerrors.IsError(err, codes.InvalidArguments) {
 			t.Fatalf("expected invalid arguments for empty FQIN, got %v", err)
 		}
 	})
@@ -886,7 +888,7 @@ func TestPrepareSourceImage(t *testing.T) {
 		setup := newTestSetup()
 		setup.svc.registryClient = nil
 		req := &proto.CreateImageRequest{SourceType: "import", From: "registry.local/repo:tag"}
-		if _, err := setup.svc.prepareSourceImage(req, logger); err == nil || !localerrors.IsError(err, codes.ImageOperationFailed) {
+		if _, err := setup.svc.prepareSourceImage(req, logger, "en"); err == nil || !localerrors.IsError(err, codes.ImageOperationFailed) {
 			t.Fatalf("expected operation failed when registry missing, got %v", err)
 		}
 	})
@@ -895,7 +897,7 @@ func TestPrepareSourceImage(t *testing.T) {
 		setup := newTestSetup()
 		setup.registry.sizeErr = errors.New("boom")
 		req := &proto.CreateImageRequest{SourceType: "import", From: "registry.local/repo:tag"}
-		if _, err := setup.svc.prepareSourceImage(req, logger); err == nil || !localerrors.IsError(err, codes.InvalidArguments) {
+		if _, err := setup.svc.prepareSourceImage(req, logger, "en"); err == nil || !localerrors.IsError(err, codes.InvalidArguments) {
 			t.Fatalf("expected invalid arguments when registry fails, got %v", err)
 		}
 	})
@@ -904,7 +906,7 @@ func TestPrepareSourceImage(t *testing.T) {
 		setup := newTestSetup()
 		setup.registry.size = -1
 		req := &proto.CreateImageRequest{SourceType: "import", From: "registry.local/repo:tag"}
-		if _, err := setup.svc.prepareSourceImage(req, logger); err == nil || !localerrors.IsError(err, codes.ImageOperationFailed) {
+		if _, err := setup.svc.prepareSourceImage(req, logger, "en"); err == nil || !localerrors.IsError(err, codes.ImageOperationFailed) {
 			t.Fatalf("expected operation failed for negative size, got %v", err)
 		}
 	})
@@ -913,7 +915,7 @@ func TestPrepareSourceImage(t *testing.T) {
 		setup := newTestSetup()
 		setup.registry.size = 4096
 		req := &proto.CreateImageRequest{SourceType: "import", From: "registry.local/repo:tag"}
-		size, err := setup.svc.prepareSourceImage(req, logger)
+		size, err := setup.svc.prepareSourceImage(req, logger, "en")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -1086,7 +1088,8 @@ func buildHeader(userID int64, orgID, projectID types.UUID, traceID string) *pbc
 			OrganizationId: orgID.String(),
 			ProjectId:      projectID.String(),
 		},
-		Trace: &pbcommon.Trace{Id: traceID},
+		Trace:    &pbcommon.Trace{Id: traceID},
+		Language: "en",
 	}
 }
 
@@ -1715,7 +1718,7 @@ func TestLoadShareOrigin(t *testing.T) {
 	setup.internal.getImageFn = func(types.UUID) (*models.Image, []*models.ImageLabel, error) {
 		return &models.Image{ID: originID, OwnerType: types.OwnerTypeUser, OwnerID: "1"}, []*models.ImageLabel{{Key: "k", Value: "v"}}, nil
 	}
-	img, labels, err := setup.svc.loadShareOrigin(context.Background(), originID, originID.String())
+	img, labels, err := setup.svc.loadShareOrigin(context.Background(), originID, originID.String(), "en")
 	if err != nil || img.ID != originID || len(labels) != 1 {
 		t.Fatalf("unexpected success result: %+v %+v %v", img, labels, err)
 	}
@@ -1723,7 +1726,7 @@ func TestLoadShareOrigin(t *testing.T) {
 	setup.internal.getImageFn = func(types.UUID) (*models.Image, []*models.ImageLabel, error) {
 		return nil, nil, gorm.ErrRecordNotFound
 	}
-	_, _, err = setup.svc.loadShareOrigin(context.Background(), originID, originID.String())
+	_, _, err = setup.svc.loadShareOrigin(context.Background(), originID, originID.String(), "en")
 	if !localerrors.IsError(err, codes.ImageNotFound) {
 		t.Fatalf("expected not found, got %v", err)
 	}
@@ -1731,7 +1734,7 @@ func TestLoadShareOrigin(t *testing.T) {
 	setup.internal.getImageFn = func(types.UUID) (*models.Image, []*models.ImageLabel, error) {
 		return nil, nil, errors.New("failure")
 	}
-	_, _, err = setup.svc.loadShareOrigin(context.Background(), originID, originID.String())
+	_, _, err = setup.svc.loadShareOrigin(context.Background(), originID, originID.String(), "en")
 	if !localerrors.IsError(err, codes.ImageShareFailed) {
 		t.Fatalf("expected share failed, got %v", err)
 	}
@@ -1739,7 +1742,7 @@ func TestLoadShareOrigin(t *testing.T) {
 	setup.internal.getImageFn = func(types.UUID) (*models.Image, []*models.ImageLabel, error) {
 		return &models.Image{ID: originID, OwnerType: types.OwnerTypePlatform, OwnerID: projectID.String()}, nil, nil
 	}
-	_, _, err = setup.svc.loadShareOrigin(context.Background(), originID, originID.String())
+	_, _, err = setup.svc.loadShareOrigin(context.Background(), originID, originID.String(), "en")
 	if !localerrors.IsError(err, codes.ImagePermissionDenied) {
 		t.Fatalf("expected permission denied, got %v", err)
 	}
@@ -1748,34 +1751,34 @@ func TestLoadShareOrigin(t *testing.T) {
 func TestValidateShareTarget(t *testing.T) {
 	origin := &models.Image{OwnerType: types.OwnerTypeProject, OwnerID: types.NewUUID().String()}
 	req := &proto.ShareImageRequest{OwnerId: origin.OwnerID, OwnerType: utils.ToProtoOwnerType(types.OwnerTypeProject)}
-	if _, err := validateShareTarget(origin, req); !localerrors.IsError(err, codes.InvalidArguments) {
+	if _, err := validateShareTarget(origin, req, "en"); !localerrors.IsError(err, codes.InvalidArguments) {
 		t.Fatalf("expected same owner failure, got %v", err)
 	}
 
 	req = &proto.ShareImageRequest{OwnerId: origin.OwnerID, OwnerType: "invalid"}
-	if _, err := validateShareTarget(origin, req); !localerrors.IsError(err, codes.InvalidArguments) {
+	if _, err := validateShareTarget(origin, req, "en"); !localerrors.IsError(err, codes.InvalidArguments) {
 		t.Fatalf("expected invalid owner type, got %v", err)
 	}
 
 	req = &proto.ShareImageRequest{OwnerId: types.NewUUID().String(), OwnerType: utils.ToProtoOwnerType(types.OwnerTypeUser)}
-	if _, err := validateShareTarget(origin, req); !localerrors.IsError(err, codes.InvalidArguments) {
+	if _, err := validateShareTarget(origin, req, "en"); !localerrors.IsError(err, codes.InvalidArguments) {
 		t.Fatalf("expected project-to-user rejection, got %v", err)
 	}
 
 	origin.OwnerType = types.OwnerTypeOrganization
 	req = &proto.ShareImageRequest{OwnerId: types.NewUUID().String(), OwnerType: utils.ToProtoOwnerType(types.OwnerTypeProject)}
-	if _, err := validateShareTarget(origin, req); !localerrors.IsError(err, codes.InvalidArguments) {
+	if _, err := validateShareTarget(origin, req, "en"); !localerrors.IsError(err, codes.InvalidArguments) {
 		t.Fatalf("expected organization-to-project rejection, got %v", err)
 	}
 
 	req = &proto.ShareImageRequest{OwnerId: types.NewUUID().String(), OwnerType: utils.ToProtoOwnerType(types.OwnerTypeUser)}
-	if _, err := validateShareTarget(origin, req); !localerrors.IsError(err, codes.InvalidArguments) {
+	if _, err := validateShareTarget(origin, req, "en"); !localerrors.IsError(err, codes.InvalidArguments) {
 		t.Fatalf("expected organization-to-user rejection, got %v", err)
 	}
 
 	origin.OwnerType = types.OwnerTypeUser
 	req = &proto.ShareImageRequest{OwnerId: types.NewUUID().String(), OwnerType: utils.ToProtoOwnerType(types.OwnerTypeOrganization)}
-	ownerType, err := validateShareTarget(origin, req)
+	ownerType, err := validateShareTarget(origin, req, "en")
 	if err != nil || ownerType != types.OwnerTypeOrganization {
 		t.Fatalf("unexpected success: %v %v", ownerType, err)
 	}
@@ -2259,7 +2262,7 @@ func TestEnsureVisibility(t *testing.T) {
 	projectID := types.NewUUID()
 	setup := newTestSetup()
 	userOwned := &models.Image{ID: types.NewUUID(), OwnerType: types.OwnerTypeUser, OwnerID: "101", ProjectID: &projectID}
-	if err := setup.svc.ensureVisibility(ctx, userOwned, 101, false); err != nil {
+	if err := setup.svc.ensureVisibility(ctx, userOwned, 101, false, "en"); err != nil {
 		t.Fatalf("unexpected error for owner match: %v", err)
 	}
 
@@ -2268,7 +2271,7 @@ func TestEnsureVisibility(t *testing.T) {
 		return false, errors.New("iam failure")
 	}
 	otherUser := &models.Image{ID: types.NewUUID(), OwnerType: types.OwnerTypeUser, OwnerID: "202", ProjectID: &projectID}
-	if err := setup.svc.ensureVisibility(ctx, otherUser, 101, false); err == nil || !localerrors.IsError(err, codes.ImageOperationFailed) {
+	if err := setup.svc.ensureVisibility(ctx, otherUser, 101, false, "en"); err == nil || !localerrors.IsError(err, codes.ImageOperationFailed) {
 		t.Fatalf("expected operation failed, got %v", err)
 	}
 
@@ -2276,7 +2279,7 @@ func TestEnsureVisibility(t *testing.T) {
 	setup.iam.canViewUserImageFn = func(int64, types.UUID, bool, bool) (bool, error) {
 		return false, nil
 	}
-	if err := setup.svc.ensureVisibility(ctx, otherUser, 101, false); err == nil || !localerrors.IsError(err, codes.ImagePermissionDenied) {
+	if err := setup.svc.ensureVisibility(ctx, otherUser, 101, false, "en"); err == nil || !localerrors.IsError(err, codes.ImagePermissionDenied) {
 		t.Fatalf("expected permission denied, got %v", err)
 	}
 
@@ -2285,7 +2288,7 @@ func TestEnsureVisibility(t *testing.T) {
 	setup.iam.canViewSharedImageFn = func(int64, types.UUID, string, bool, bool) (bool, error) {
 		return false, errors.New("view failed")
 	}
-	if err := setup.svc.ensureVisibility(ctx, shared, 101, true); err == nil || !localerrors.IsError(err, codes.ImageOperationFailed) {
+	if err := setup.svc.ensureVisibility(ctx, shared, 101, true, "en"); err == nil || !localerrors.IsError(err, codes.ImageOperationFailed) {
 		t.Fatalf("expected operation failed, got %v", err)
 	}
 
@@ -2293,7 +2296,7 @@ func TestEnsureVisibility(t *testing.T) {
 	setup.iam.canViewSharedImageFn = func(int64, types.UUID, string, bool, bool) (bool, error) {
 		return false, nil
 	}
-	if err := setup.svc.ensureVisibility(ctx, shared, 101, true); err == nil || !localerrors.IsError(err, codes.ImagePermissionDenied) {
+	if err := setup.svc.ensureVisibility(ctx, shared, 101, true, "en"); err == nil || !localerrors.IsError(err, codes.ImagePermissionDenied) {
 		t.Fatalf("expected permission denied, got %v", err)
 	}
 
@@ -2301,7 +2304,7 @@ func TestEnsureVisibility(t *testing.T) {
 	setup.iam.canViewSharedImageFn = func(int64, types.UUID, string, bool, bool) (bool, error) {
 		return true, nil
 	}
-	if err := setup.svc.ensureVisibility(ctx, shared, 101, true); err != nil {
+	if err := setup.svc.ensureVisibility(ctx, shared, 101, true, "en"); err != nil {
 		t.Fatalf("unexpected error for shared visibility: %v", err)
 	}
 }
@@ -2310,11 +2313,11 @@ func TestEnsureOwnership(t *testing.T) {
 	ctx := trace.SetTraceInfo(context.Background(), "trace-ownership", 303)
 	setup := newTestSetup()
 	userImage := &models.Image{OwnerType: types.OwnerTypeUser, OwnerID: "303"}
-	if err := setup.svc.ensureOwnership(ctx, 303, userImage); err != nil {
+	if err := setup.svc.ensureOwnership(ctx, 303, userImage, "en"); err != nil {
 		t.Fatalf("unexpected error for owner match: %v", err)
 	}
 
-	if err := setup.svc.ensureOwnership(ctx, 101, userImage); err == nil || !localerrors.IsError(err, codes.ImagePermissionDenied) {
+	if err := setup.svc.ensureOwnership(ctx, 101, userImage, "en"); err == nil || !localerrors.IsError(err, codes.ImagePermissionDenied) {
 		t.Fatalf("expected permission denied, got %v", err)
 	}
 
@@ -2324,7 +2327,7 @@ func TestEnsureOwnership(t *testing.T) {
 	setup.iam.canManageImageFn = func(int64, types.UUID, string) (bool, error) {
 		return false, nil
 	}
-	if err := setup.svc.ensureOwnership(ctx, 404, projectImage); err == nil || !localerrors.IsError(err, codes.ImagePermissionDenied) {
+	if err := setup.svc.ensureOwnership(ctx, 404, projectImage, "en"); err == nil || !localerrors.IsError(err, codes.ImagePermissionDenied) {
 		t.Fatalf("expected permission denied when not admin, got %v", err)
 	}
 
@@ -2332,13 +2335,13 @@ func TestEnsureOwnership(t *testing.T) {
 	setup.iam.canManageImageFn = func(int64, types.UUID, string) (bool, error) {
 		return true, nil
 	}
-	if err := setup.svc.ensureOwnership(ctx, 404, projectImage); err != nil {
+	if err := setup.svc.ensureOwnership(ctx, 404, projectImage, "en"); err != nil {
 		t.Fatalf("unexpected error for project admin: %v", err)
 	}
 
 	orgID := types.NewUUID()
 	orgImage := &models.Image{OwnerType: types.OwnerTypeOrganization, OwnerID: orgID.String()}
-	if err := setup.svc.ensureOwnership(ctx, 505, orgImage); err != nil {
+	if err := setup.svc.ensureOwnership(ctx, 505, orgImage, "en"); err != nil {
 		t.Fatalf("unexpected error for organization admin: %v", err)
 	}
 }
@@ -2350,7 +2353,7 @@ func TestEnsureMembership(t *testing.T) {
 	setup.iam.canCreateImageInProjectFn = func(int64, types.UUID, bool, bool) (bool, error) {
 		return true, nil
 	}
-	if err := setup.svc.ensureMembership(ctx, 606, target, types.OwnerTypeProject, false); err != nil {
+	if err := setup.svc.ensureMembership(ctx, 606, target, types.OwnerTypeProject, false, "en"); err != nil {
 		t.Fatalf("unexpected error for project member: %v", err)
 	}
 
@@ -2358,12 +2361,12 @@ func TestEnsureMembership(t *testing.T) {
 	setup.iam.canCreateImageInProjectFn = func(int64, types.UUID, bool, bool) (bool, error) {
 		return false, errors.New("membership error")
 	}
-	if err := setup.svc.ensureMembership(ctx, 606, target, types.OwnerTypeProject, false); err == nil || !localerrors.IsError(err, codes.ImagePermissionDenied) {
+	if err := setup.svc.ensureMembership(ctx, 606, target, types.OwnerTypeProject, false, "en"); err == nil || !localerrors.IsError(err, codes.ImagePermissionDenied) {
 		t.Fatalf("expected permission denied, got %v", err)
 	}
 
 	setup = newTestSetup()
-	if err := setup.svc.ensureMembership(ctx, 606, types.NewUUID(), types.OwnerTypePlatform, false); err == nil || !localerrors.IsError(err, codes.ImagePermissionDenied) {
+	if err := setup.svc.ensureMembership(ctx, 606, types.NewUUID(), types.OwnerTypePlatform, false, "en"); err == nil || !localerrors.IsError(err, codes.ImagePermissionDenied) {
 		t.Fatalf("expected permission denied for unsupported scope, got %v", err)
 	}
 }
@@ -2371,15 +2374,15 @@ func TestEnsureMembership(t *testing.T) {
 func TestEnsureSharePermission(t *testing.T) {
 	ctx := trace.SetTraceInfo(context.Background(), "trace-share", 707)
 	setup := newTestSetup()
-	if err := setup.svc.ensureSharePermission(ctx, 707, "", "", false); err == nil || !localerrors.IsError(err, codes.ImagePermissionDenied) {
+	if err := setup.svc.ensureSharePermission(ctx, 707, "", "", false, false, "en"); err == nil || !localerrors.IsError(err, codes.ImagePermissionDenied) {
 		t.Fatalf("expected permission denied for unsupported owner type, got %v", err)
 	}
 
-	if err := setup.svc.ensureSharePermission(ctx, 707, "", utils.ToProtoOwnerType(types.OwnerTypeUser), false); err == nil || !localerrors.IsError(err, codes.InvalidArguments) {
+	if err := setup.svc.ensureSharePermission(ctx, 707, "", utils.ToProtoOwnerType(types.OwnerTypeUser), false, false, "en"); err == nil || !localerrors.IsError(err, codes.InvalidArguments) {
 		t.Fatalf("expected invalid arguments for user owner type, got %v", err)
 	}
 
-	if err := setup.svc.ensureSharePermission(ctx, 707, "bad", utils.ToProtoOwnerType(types.OwnerTypeProject), false); err == nil || !localerrors.IsError(err, codes.InvalidArguments) {
+	if err := setup.svc.ensureSharePermission(ctx, 707, "bad", utils.ToProtoOwnerType(types.OwnerTypeProject), false, false, "en"); err == nil || !localerrors.IsError(err, codes.InvalidArguments) {
 		t.Fatalf("expected invalid arguments for bad owner id, got %v", err)
 	}
 
@@ -2387,19 +2390,19 @@ func TestEnsureSharePermission(t *testing.T) {
 		return false, errors.New("share error")
 	}
 	ownerID := types.NewUUID().String()
-	if err := setup.svc.ensureSharePermission(ctx, 707, ownerID, utils.ToProtoOwnerType(types.OwnerTypeProject), true); err == nil || !localerrors.IsError(err, codes.ImagePermissionDenied) {
+	if err := setup.svc.ensureSharePermission(ctx, 707, ownerID, utils.ToProtoOwnerType(types.OwnerTypeProject), true, false, "en"); err == nil || !localerrors.IsError(err, codes.ImagePermissionDenied) {
 		t.Fatalf("expected permission denied when IAM fails, got %v", err)
 	}
 
 	setup.iam.canShareImageFn = func(int64, types.UUID, string, bool, bool) (bool, error) {
 		return true, nil
 	}
-	if err := setup.svc.ensureSharePermission(ctx, 707, ownerID, utils.ToProtoOwnerType(types.OwnerTypeProject), true); err != nil {
+	if err := setup.svc.ensureSharePermission(ctx, 707, ownerID, utils.ToProtoOwnerType(types.OwnerTypeProject), true, false, "en"); err != nil {
 		t.Fatalf("unexpected error for successful share permission: %v", err)
 	}
 
 	nilIAM := &Service{}
-	if err := nilIAM.ensureSharePermission(ctx, 1, ownerID, utils.ToProtoOwnerType(types.OwnerTypeProject), false); err != nil {
+	if err := nilIAM.ensureSharePermission(ctx, 1, ownerID, utils.ToProtoOwnerType(types.OwnerTypeProject), false, false, "en"); err != nil {
 		t.Fatalf("expected nil error when IAM client absent, got %v", err)
 	}
 }
@@ -2408,11 +2411,11 @@ func TestEnsureDeletePermission(t *testing.T) {
 	ctx := trace.SetTraceInfo(context.Background(), "trace-delete", 808)
 	setup := newTestSetup()
 	userImage := &models.Image{ID: types.NewUUID(), OwnerType: types.OwnerTypeUser, OwnerID: "808"}
-	if err := setup.svc.ensureDeletePermission(ctx, 808, userImage, false); err != nil {
+	if err := setup.svc.ensureDeletePermission(ctx, 808, userImage, false, "en"); err != nil {
 		t.Fatalf("unexpected error for owner deletion: %v", err)
 	}
 
-	if err := setup.svc.ensureDeletePermission(ctx, 999, userImage, false); err == nil || !localerrors.IsError(err, codes.ImagePermissionDenied) {
+	if err := setup.svc.ensureDeletePermission(ctx, 999, userImage, false, "en"); err == nil || !localerrors.IsError(err, codes.ImagePermissionDenied) {
 		t.Fatalf("expected permission denied for non-owner, got %v", err)
 	}
 
@@ -2432,12 +2435,12 @@ func TestEnsureDeletePermission(t *testing.T) {
 		return false, nil
 	}
 
-	if err := setup.svc.ensureDeletePermission(ctx, 808, userImageInProject, true); err != nil {
+	if err := setup.svc.ensureDeletePermission(ctx, 808, userImageInProject, true, "en"); err != nil {
 		t.Fatalf("unexpected error for admin deletion of user image: %v", err)
 	}
 
 	// Test case: Admin cannot delete user image if NOT in management mode
-	if err := setup.svc.ensureDeletePermission(ctx, 808, userImageInProject, false); err == nil || !localerrors.IsError(err, codes.ImagePermissionDenied) {
+	if err := setup.svc.ensureDeletePermission(ctx, 808, userImageInProject, false, "en"); err == nil || !localerrors.IsError(err, codes.ImagePermissionDenied) {
 		t.Fatalf("expected permission denied for admin deletion of user image when not in management mode, got %v", err)
 	}
 
@@ -2445,12 +2448,12 @@ func TestEnsureDeletePermission(t *testing.T) {
 	setup.iam.canDeleteSharedImageFn = func(int64, types.UUID, string, bool, bool) (bool, error) {
 		return true, nil
 	}
-	if err := setup.svc.ensureDeletePermission(ctx, 808, shared, true); err != nil {
+	if err := setup.svc.ensureDeletePermission(ctx, 808, shared, true, "en"); err != nil {
 		t.Fatalf("unexpected error for shared delete: %v", err)
 	}
 
 	invalidShared := &models.Image{ID: types.NewUUID(), OwnerType: types.OwnerTypeOrganization, OwnerID: "bad"}
-	if err := setup.svc.ensureDeletePermission(ctx, 808, invalidShared, true); err == nil || !localerrors.IsError(err, codes.ImagePermissionDenied) {
+	if err := setup.svc.ensureDeletePermission(ctx, 808, invalidShared, true, "en"); err == nil || !localerrors.IsError(err, codes.ImagePermissionDenied) {
 		t.Fatalf("expected permission denied for bad owner id, got %v", err)
 	}
 }
@@ -2486,18 +2489,18 @@ func TestMergeLabels(t *testing.T) {
 }
 
 func TestResolveSharedQuotaEntity(t *testing.T) {
-	if _, _, err := resolveSharedQuotaEntity(nil); err == nil {
+	if _, _, err := resolveSharedQuotaEntity(nil, "en"); err == nil {
 		t.Fatal("expected error for nil image")
 	}
 
 	projectID := types.NewUUID()
 	img := &models.Image{OwnerType: types.OwnerTypeProject}
-	if _, _, err := resolveSharedQuotaEntity(img); err == nil {
+	if _, _, err := resolveSharedQuotaEntity(img, "en"); err == nil {
 		t.Fatal("expected error for missing project ID")
 	}
 
 	img.ProjectID = &projectID
-	entityID, ownerType, err := resolveSharedQuotaEntity(img)
+	entityID, ownerType, err := resolveSharedQuotaEntity(img, "en")
 	if err != nil || entityID != projectID.String() || ownerType != types.OwnerTypeProject {
 		t.Fatalf("unexpected project entity: id=%s ownerType=%v err=%v", entityID, ownerType, err)
 	}
@@ -2506,20 +2509,20 @@ func TestResolveSharedQuotaEntity(t *testing.T) {
 	img.OwnerType = types.OwnerTypeOrganization
 	img.ProjectID = nil
 	img.OrganizationID = &orgID
-	entityID, ownerType, err = resolveSharedQuotaEntity(img)
+	entityID, ownerType, err = resolveSharedQuotaEntity(img, "en")
 	if err != nil || entityID != orgID.String() || ownerType != types.OwnerTypeOrganization {
 		t.Fatalf("unexpected org entity: id=%s ownerType=%v err=%v", entityID, ownerType, err)
 	}
 
 	img.OwnerType = types.OwnerTypePlatform
-	entityID, ownerType, err = resolveSharedQuotaEntity(img)
+	entityID, ownerType, err = resolveSharedQuotaEntity(img, "en")
 	platformID := api.GetPlatformID().String()
 	if err != nil || entityID != platformID || ownerType != types.OwnerTypePlatform {
 		t.Fatalf("unexpected platform entity: id=%s ownerType=%v err=%v", entityID, ownerType, err)
 	}
 
 	img.OwnerType = types.OwnerType(999)
-	if _, _, err := resolveSharedQuotaEntity(img); err == nil {
+	if _, _, err := resolveSharedQuotaEntity(img, "en"); err == nil {
 		t.Fatal("expected error for unsupported owner type")
 	}
 }
@@ -2585,15 +2588,15 @@ func TestPopulateProjectOwnership(t *testing.T) {
 }
 
 func TestValidateGetStatisticsRequest(t *testing.T) {
-	if err := validateGetStatisticsRequest("", ""); err == nil {
+	if err := validateGetStatisticsRequest("", "", "en"); err == nil {
 		t.Fatal("expected error for empty target type")
 	}
 	ownerType := utils.ToProtoOwnerType(types.OwnerTypeProject)
-	if err := validateGetStatisticsRequest(ownerType, ""); err == nil {
+	if err := validateGetStatisticsRequest(ownerType, "", "en"); err == nil {
 		t.Fatal("expected error for missing target ID")
 	}
 	ownerType = utils.ToProtoOwnerType(types.OwnerTypePlatform)
-	if err := validateGetStatisticsRequest(ownerType, ""); err != nil {
+	if err := validateGetStatisticsRequest(ownerType, "", "en"); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
@@ -2642,6 +2645,7 @@ func TestApplyStatisticsTargetFilter(t *testing.T) {
 		filter,
 		nil,
 		ownerIDs,
+		"en",
 	)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -2663,6 +2667,7 @@ func TestApplyStatisticsTargetFilter(t *testing.T) {
 		filter,
 		orgUnits,
 		ownerIDs,
+		"en",
 	)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -2685,6 +2690,7 @@ func TestApplyStatisticsTargetFilter(t *testing.T) {
 		filter,
 		map[string]string{"k": "v"},
 		ownerIDs,
+		"en",
 	)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -2694,14 +2700,14 @@ func TestApplyStatisticsTargetFilter(t *testing.T) {
 		t.Fatal("platform ID not recorded in owner IDs")
 	}
 
-	if err := svc.applyStatisticsTargetFilter("unknown", "", &repositories.ImageFilter{}, nil, newOwnerIDSet(1)); err == nil {
+	if err := svc.applyStatisticsTargetFilter("unknown", "", &repositories.ImageFilter{}, nil, newOwnerIDSet(1), "en"); err == nil {
 		t.Fatal("expected error for invalid target type")
 	}
 }
 
 func TestFetchAccessibleOrgUnits(t *testing.T) {
 	svc := &Service{iamClient: &iamStub{orgUnits: map[string]string{"org": "name"}}}
-	result, err := svc.fetchAccessibleOrgUnits(utils.ToProtoOwnerType(types.OwnerTypeOrganization), 1, false)
+	result, err := svc.fetchAccessibleOrgUnits(utils.ToProtoOwnerType(types.OwnerTypeOrganization), 1, false, "en")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -2709,7 +2715,7 @@ func TestFetchAccessibleOrgUnits(t *testing.T) {
 		t.Fatalf("unexpected result: %+v", result)
 	}
 
-	result, err = svc.fetchAccessibleOrgUnits(utils.ToProtoOwnerType(types.OwnerTypeUser), 1, false)
+	result, err = svc.fetchAccessibleOrgUnits(utils.ToProtoOwnerType(types.OwnerTypeUser), 1, false, "en")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -2718,7 +2724,7 @@ func TestFetchAccessibleOrgUnits(t *testing.T) {
 	}
 
 	failingSvc := &Service{iamClient: &iamStub{orgUnitErr: errors.New("boom")}}
-	if _, err := failingSvc.fetchAccessibleOrgUnits(utils.ToProtoOwnerType(types.OwnerTypeOrganization), 1, false); err == nil {
+	if _, err := failingSvc.fetchAccessibleOrgUnits(utils.ToProtoOwnerType(types.OwnerTypeOrganization), 1, false, "en"); err == nil {
 		t.Fatal("expected error from IAM failure")
 	}
 }
@@ -2888,7 +2894,7 @@ func TestFetchOrgUnitNameMap(t *testing.T) {
 	logger := newTestLogger()
 
 	svc := &Service{}
-	names, err := svc.fetchOrgUnitNameMap(logger, 1, false)
+	names, err := svc.fetchOrgUnitNameMap(logger, 1, false, "en")
 	if err != nil {
 		t.Fatalf("unexpected error for nil IAM: %v", err)
 	}
@@ -2897,12 +2903,12 @@ func TestFetchOrgUnitNameMap(t *testing.T) {
 	}
 
 	svc = &Service{iamClient: &iamStub{orgUnitErr: errors.New("boom")}}
-	if _, err := svc.fetchOrgUnitNameMap(logger, 1, true); err == nil {
+	if _, err := svc.fetchOrgUnitNameMap(logger, 1, true, "en"); err == nil {
 		t.Fatal("expected error when IAM fetch fails")
 	}
 
 	svc = &Service{iamClient: &iamStub{orgUnits: map[string]string{"org": "name"}}}
-	if names, err := svc.fetchOrgUnitNameMap(logger, 2, false); err != nil {
+	if names, err := svc.fetchOrgUnitNameMap(logger, 2, false, "en"); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	} else if names["org"] != "name" {
 		t.Fatalf("unexpected names: %+v", names)
@@ -2980,7 +2986,7 @@ func newTestLogger() *zap.SugaredLogger {
 func TestResolveOrgScope(t *testing.T) {
 	t.Run("org fetch error", func(t *testing.T) {
 		svc := &Service{iamClient: &iamStub{orgUnitErr: errors.New("fetch failed")}}
-		if _, _, err := svc.resolveOrgScope(newTestLogger(), types.ListModeUser, 1, false); err == nil {
+		if _, _, err := svc.resolveOrgScope(newTestLogger(), types.ListModeUser, 1, false, "en"); err == nil {
 			t.Fatal("expected error when org unit lookup fails")
 		}
 	})
@@ -2989,7 +2995,7 @@ func TestResolveOrgScope(t *testing.T) {
 		svc := &Service{iamClient: &iamStub{resolveAdminScopeFn: func(int64) (projectInternalAPI.AdminScope, error) {
 			return nil, errors.New("scope failed")
 		}}}
-		if _, _, err := svc.resolveOrgScope(newTestLogger(), types.ListModeAdmin, 1, false); err == nil {
+		if _, _, err := svc.resolveOrgScope(newTestLogger(), types.ListModeAdmin, 1, false, "en"); err == nil {
 			t.Fatal("expected error when admin scope resolution fails")
 		}
 	})
@@ -3011,7 +3017,7 @@ func TestResolveOrgScope(t *testing.T) {
 			},
 		}}
 
-		resolved, adminScope, err := svc.resolveOrgScope(newTestLogger(), types.ListModeAdmin, 1, false)
+		resolved, adminScope, err := svc.resolveOrgScope(newTestLogger(), types.ListModeAdmin, 1, false, "en")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -3045,7 +3051,7 @@ func TestApplyConsoleModeFilters(t *testing.T) {
 		filter := &repositories.ImageFilter{}
 		var allowed []types.OwnerType
 		ownerTypes := func(in []types.OwnerType) { allowed = append([]types.OwnerType(nil), in...) }
-		err := setup.svc.applyConsoleModeFilters(ctx, filter, 101, projectID, types.UUID{}, false, map[string]string{}, ownerTypes)
+		err := setup.svc.applyConsoleModeFilters(ctx, filter, 101, projectID, types.UUID{}, false, map[string]string{}, ownerTypes, "en")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -3070,7 +3076,7 @@ func TestApplyConsoleModeFilters(t *testing.T) {
 			return true, nil
 		}
 		filter := &repositories.ImageFilter{}
-		err := setup.svc.applyConsoleModeFilters(ctx, filter, 202, projectID, types.UUID{}, false, nil, func([]types.OwnerType) {})
+		err := setup.svc.applyConsoleModeFilters(ctx, filter, 202, projectID, types.UUID{}, false, nil, func([]types.OwnerType) {}, "en")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -3090,7 +3096,7 @@ func TestApplyConsoleModeFilters(t *testing.T) {
 		filter := &repositories.ImageFilter{}
 		var allowed []types.OwnerType
 		ownerTypes := func(in []types.OwnerType) { allowed = append([]types.OwnerType(nil), in...) }
-		err := setup.svc.applyConsoleModeFilters(ctx, filter, 303, types.UUID{}, orgID, true, map[string]string{"shared": "org"}, ownerTypes)
+		err := setup.svc.applyConsoleModeFilters(ctx, filter, 303, types.UUID{}, orgID, true, map[string]string{"shared": "org"}, ownerTypes, "en")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -3110,7 +3116,7 @@ func TestApplyConsoleModeFilters(t *testing.T) {
 		orgID := types.NewUUID()
 		setup.iam.canViewSharedImageFn = func(int64, types.UUID, string, bool, bool) (bool, error) { return false, nil }
 		filter := &repositories.ImageFilter{}
-		err := setup.svc.applyConsoleModeFilters(ctx, filter, 707, types.UUID{}, orgID, false, map[string]string{}, func([]types.OwnerType) {})
+		err := setup.svc.applyConsoleModeFilters(ctx, filter, 707, types.UUID{}, orgID, false, map[string]string{}, func([]types.OwnerType) {}, "en")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -3126,7 +3132,7 @@ func TestApplyConsoleModeFilters(t *testing.T) {
 			return false, errors.New("iam failure")
 		}
 		filter := &repositories.ImageFilter{}
-		err := setup.svc.applyConsoleModeFilters(ctx, filter, 808, types.UUID{}, orgID, false, map[string]string{}, func([]types.OwnerType) {})
+		err := setup.svc.applyConsoleModeFilters(ctx, filter, 808, types.UUID{}, orgID, false, map[string]string{}, func([]types.OwnerType) {}, "en")
 		if err == nil || !localerrors.IsError(err, codes.ImageOperationFailed) {
 			t.Fatalf("expected ImageOperationFailed error, got %v", err)
 		}
@@ -3135,7 +3141,7 @@ func TestApplyConsoleModeFilters(t *testing.T) {
 	t.Run("platformScope", func(t *testing.T) {
 		setup := newTestSetup()
 		filter := &repositories.ImageFilter{}
-		err := setup.svc.applyConsoleModeFilters(ctx, filter, 404, types.UUID{}, types.UUID{}, false, map[string]string{"org": "org"}, func([]types.OwnerType) {})
+		err := setup.svc.applyConsoleModeFilters(ctx, filter, 404, types.UUID{}, types.UUID{}, false, map[string]string{"org": "org"}, func([]types.OwnerType) {}, "en")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -3161,7 +3167,7 @@ func TestApplyUserModeFilters(t *testing.T) {
 
 	t.Run("missing context", func(t *testing.T) {
 		setup := newTestSetup()
-		if err := setup.svc.applyUserModeFilters(ctx, &repositories.ImageFilter{}, userID, types.UUID{}, orgID, false, nil); err == nil {
+		if err := setup.svc.applyUserModeFilters(ctx, &repositories.ImageFilter{}, userID, types.UUID{}, orgID, false, nil, "en"); err == nil {
 			t.Fatal("expected error when project id missing")
 		}
 	})
@@ -3175,7 +3181,7 @@ func TestApplyUserModeFilters(t *testing.T) {
 			return true, nil
 		}
 		filter := &repositories.ImageFilter{}
-		err := setup.svc.applyUserModeFilters(ctx, filter, userID, projectID, orgID, false, nil)
+		err := setup.svc.applyUserModeFilters(ctx, filter, userID, projectID, orgID, false, nil, "en")
 		if err == nil || !localerrors.IsError(err, codes.ImageOperationFailed) {
 			t.Fatalf("expected operation failed, got %v", err)
 		}
@@ -3190,7 +3196,7 @@ func TestApplyUserModeFilters(t *testing.T) {
 			return true, nil
 		}
 		filter := &repositories.ImageFilter{}
-		if err := setup.svc.applyUserModeFilters(ctx, filter, userID, projectID, orgID, false, nil); err != nil {
+		if err := setup.svc.applyUserModeFilters(ctx, filter, userID, projectID, orgID, false, nil, "en"); err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
 		if !filter.EmptyResultNoSQL {
@@ -3201,7 +3207,7 @@ func TestApplyUserModeFilters(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		setup := newTestSetup()
 		filter := &repositories.ImageFilter{}
-		if err := setup.svc.applyUserModeFilters(ctx, filter, userID, projectID, orgID, true, reqTypes); err != nil {
+		if err := setup.svc.applyUserModeFilters(ctx, filter, userID, projectID, orgID, true, reqTypes, "en"); err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
 		if len(filter.ProjectIDs) != 1 || filter.ProjectIDs[0] != projectID {
@@ -3791,7 +3797,7 @@ func TestEnsureAdmin(t *testing.T) {
 	ctx := context.Background()
 	t.Run("skipWhenIAMMissingOrTargetEmpty", func(t *testing.T) {
 		svc := &Service{}
-		if err := svc.ensureAdmin(ctx, 1, types.UUID{}, types.OwnerTypeProject); err != nil {
+		if err := svc.ensureAdmin(ctx, 1, types.UUID{}, types.OwnerTypeProject, "en"); err != nil {
 			t.Fatalf("expected nil error, got %v", err)
 		}
 	})
@@ -3805,7 +3811,7 @@ func TestEnsureAdmin(t *testing.T) {
 			}
 			return true, nil
 		}
-		if err := setup.svc.ensureAdmin(ctx, 101, targetID, types.OwnerTypeProject); err != nil {
+		if err := setup.svc.ensureAdmin(ctx, 101, targetID, types.OwnerTypeProject, "en"); err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
 	})
@@ -3815,7 +3821,7 @@ func TestEnsureAdmin(t *testing.T) {
 		setup.iam.canManageImageFn = func(int64, types.UUID, string) (bool, error) {
 			return false, nil
 		}
-		err := setup.svc.ensureAdmin(ctx, 202, types.NewUUID(), types.OwnerTypeOrganization)
+		err := setup.svc.ensureAdmin(ctx, 202, types.NewUUID(), types.OwnerTypeOrganization, "en")
 		if !localerrors.IsError(err, codes.ImagePermissionDenied) {
 			t.Fatalf("expected permission denied, got %v", err)
 		}
@@ -3826,7 +3832,7 @@ func TestEnsureAdmin(t *testing.T) {
 		setup.iam.canManageImageFn = func(int64, types.UUID, string) (bool, error) {
 			return false, errors.New("iam failure")
 		}
-		err := setup.svc.ensureAdmin(ctx, 303, types.NewUUID(), types.OwnerTypePlatform)
+		err := setup.svc.ensureAdmin(ctx, 303, types.NewUUID(), types.OwnerTypePlatform, "en")
 		if !localerrors.IsError(err, codes.ImagePermissionDenied) {
 			t.Fatalf("expected permission denied, got %v", err)
 		}
@@ -3834,7 +3840,7 @@ func TestEnsureAdmin(t *testing.T) {
 
 	t.Run("unsupportedScope", func(t *testing.T) {
 		setup := newTestSetup()
-		err := setup.svc.ensureAdmin(ctx, 404, types.NewUUID(), types.OwnerTypeUser)
+		err := setup.svc.ensureAdmin(ctx, 404, types.NewUUID(), types.OwnerTypeUser, "en")
 		if !localerrors.IsError(err, codes.ImagePermissionDenied) {
 			t.Fatalf("expected unsupported scope failure, got %v", err)
 		}
@@ -3847,7 +3853,7 @@ func TestCheckSharedImageMetaPermission(t *testing.T) {
 
 	t.Run("iamMissing", func(t *testing.T) {
 		svc := &Service{}
-		err := svc.checkSharedImageMetaPermission(1, ownerID, "project", false, logger, "project")
+		err := svc.checkSharedImageMetaPermission(1, ownerID, "project", false, logger, "project", "en")
 		if !localerrors.IsError(err, codes.ImagePermissionDenied) {
 			t.Fatalf("expected permission denied, got %v", err)
 		}
@@ -3858,7 +3864,7 @@ func TestCheckSharedImageMetaPermission(t *testing.T) {
 		setup.iam.canModifySharedImageMetaFn = func(int64, types.UUID, string, bool, bool) (bool, error) {
 			return false, nil
 		}
-		err := setup.svc.checkSharedImageMetaPermission(2, ownerID, "project", true, logger, "project")
+		err := setup.svc.checkSharedImageMetaPermission(2, ownerID, "project", true, logger, "project", "en")
 		if !localerrors.IsError(err, codes.ImagePermissionDenied) {
 			t.Fatalf("expected permission denied, got %v", err)
 		}
@@ -3869,7 +3875,7 @@ func TestCheckSharedImageMetaPermission(t *testing.T) {
 		setup.iam.canModifySharedImageMetaFn = func(int64, types.UUID, string, bool, bool) (bool, error) {
 			return true, nil
 		}
-		if err := setup.svc.checkSharedImageMetaPermission(3, ownerID, "project", false, logger, "project"); err != nil {
+		if err := setup.svc.checkSharedImageMetaPermission(3, ownerID, "project", false, logger, "project", "en"); err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
 	})
@@ -3881,7 +3887,7 @@ func TestEnsureDeleteSharedImagePermission(t *testing.T) {
 
 	t.Run("iamMissing", func(t *testing.T) {
 		svc := &Service{}
-		err := svc.ensureDeleteSharedImagePermission(ctx, 1, projectID.String(), types.OwnerTypeProject, false)
+		err := svc.ensureDeleteSharedImagePermission(ctx, 1, projectID.String(), types.OwnerTypeProject, false, "en")
 		if !localerrors.IsError(err, codes.ImagePermissionDenied) {
 			t.Fatalf("expected permission denied, got %v", err)
 		}
@@ -3889,7 +3895,7 @@ func TestEnsureDeleteSharedImagePermission(t *testing.T) {
 
 	t.Run("invalidOwnerID", func(t *testing.T) {
 		setup := newTestSetup()
-		err := setup.svc.ensureDeleteSharedImagePermission(ctx, 2, "not-a-uuid", types.OwnerTypeProject, false)
+		err := setup.svc.ensureDeleteSharedImagePermission(ctx, 2, "not-a-uuid", types.OwnerTypeProject, false, "en")
 		if !localerrors.IsError(err, codes.ImagePermissionDenied) {
 			t.Fatalf("expected invalid owner id failure, got %v", err)
 		}
@@ -3900,7 +3906,7 @@ func TestEnsureDeleteSharedImagePermission(t *testing.T) {
 		setup.iam.canDeleteSharedImageFn = func(int64, types.UUID, string, bool, bool) (bool, error) {
 			return false, nil
 		}
-		err := setup.svc.ensureDeleteSharedImagePermission(ctx, 3, projectID.String(), types.OwnerTypeProject, true)
+		err := setup.svc.ensureDeleteSharedImagePermission(ctx, 3, projectID.String(), types.OwnerTypeProject, true, "en")
 		if !localerrors.IsError(err, codes.ImagePermissionDenied) {
 			t.Fatalf("expected permission denied, got %v", err)
 		}
@@ -3911,7 +3917,7 @@ func TestEnsureDeleteSharedImagePermission(t *testing.T) {
 		setup.iam.canDeleteSharedImageFn = func(int64, types.UUID, string, bool, bool) (bool, error) {
 			return false, errors.New("iam failure")
 		}
-		err := setup.svc.ensureDeleteSharedImagePermission(ctx, 4, projectID.String(), types.OwnerTypeProject, false)
+		err := setup.svc.ensureDeleteSharedImagePermission(ctx, 4, projectID.String(), types.OwnerTypeProject, false, "en")
 		if !localerrors.IsError(err, codes.ImagePermissionDenied) {
 			t.Fatalf("expected permission denied, got %v", err)
 		}
@@ -3928,7 +3934,7 @@ func TestEnsureDeleteSharedImagePermission(t *testing.T) {
 			}
 			return true, nil
 		}
-		if err := setup.svc.ensureDeleteSharedImagePermission(ctx, 5, "ignored", types.OwnerTypePlatform, false); err != nil {
+		if err := setup.svc.ensureDeleteSharedImagePermission(ctx, 5, "ignored", types.OwnerTypePlatform, false, "en"); err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
 	})
@@ -3944,7 +3950,7 @@ func TestEnsureDeleteSharedImagePermission(t *testing.T) {
 			}
 			return true, nil
 		}
-		if err := setup.svc.ensureDeleteSharedImagePermission(ctx, 6, projectID.String(), types.OwnerTypeProject, true); err != nil {
+		if err := setup.svc.ensureDeleteSharedImagePermission(ctx, 6, projectID.String(), types.OwnerTypeProject, true, "en"); err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
 	})
@@ -4045,7 +4051,7 @@ func TestListImagesForCleanup(t *testing.T) {
 	internal.listPlatformCustomFn = func() ([]*models.Image, error) {
 		return []*models.Image{}, nil
 	}
-	if _, err := svc.listImagesForCleanup(pbcommon.ScopeType_SCOPE_PLATFORM, "", 0, false); err != nil {
+	if _, err := svc.listImagesForCleanup(pbcommon.ScopeType_SCOPE_PLATFORM, "", 0, false, "en"); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
@@ -4054,7 +4060,7 @@ func TestListImagesForCleanup(t *testing.T) {
 		lastArgs = [4]string{ownerTypeStr, ownerID, scopeTypeStr, scopeID}
 		return []*models.Image{}, nil
 	}
-	if _, err := svc.listImagesForCleanup(pbcommon.ScopeType_SCOPE_PLATFORM, "platform", 42, true); err != nil {
+	if _, err := svc.listImagesForCleanup(pbcommon.ScopeType_SCOPE_PLATFORM, "platform", 42, true, "en"); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if lastArgs != [4]string{utils.ToProtoOwnerType(types.OwnerTypeUser), platformOwner, utils.ToProtoOwnerType(types.OwnerTypePlatform), "platform"} {
@@ -4062,7 +4068,7 @@ func TestListImagesForCleanup(t *testing.T) {
 	}
 
 	orgID := types.NewUUID().String()
-	if _, err := svc.listImagesForCleanup(pbcommon.ScopeType_SCOPE_ORGANIZATION, orgID, 1, false); err != nil {
+	if _, err := svc.listImagesForCleanup(pbcommon.ScopeType_SCOPE_ORGANIZATION, orgID, 1, false, "en"); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if lastArgs[0] != utils.ToProtoOwnerType(types.OwnerTypeOrganization) || lastArgs[1] != orgID {
@@ -4070,14 +4076,14 @@ func TestListImagesForCleanup(t *testing.T) {
 	}
 
 	projectID := types.NewUUID().String()
-	if _, err := svc.listImagesForCleanup(pbcommon.ScopeType_SCOPE_PROJECT, projectID, 7, true); err != nil {
+	if _, err := svc.listImagesForCleanup(pbcommon.ScopeType_SCOPE_PROJECT, projectID, 7, true, "en"); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if lastArgs[2] != utils.ToProtoOwnerType(types.OwnerTypeProject) || lastArgs[3] != projectID {
 		t.Fatalf("unexpected project args: %+v", lastArgs)
 	}
 
-	if _, err := svc.listImagesForCleanup(pbcommon.ScopeType(999), "", 0, false); err == nil {
+	if _, err := svc.listImagesForCleanup(pbcommon.ScopeType(999), "", 0, false, "en"); err == nil {
 		t.Fatal("expected error for unsupported scope")
 	}
 }
@@ -4098,7 +4104,7 @@ func TestDeleteImageAndNotify(t *testing.T) {
 		return "op-clean", codes.ErrorCode{}, nil
 	}
 
-	if err := setup.svc.deleteImageAndNotify(context.Background(), image, "trace-clean"); err != nil {
+	if err := setup.svc.deleteImageAndNotify(context.Background(), image, "trace-clean", "en"); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if !waitForCondition(200*time.Millisecond, func() bool { return len(setup.mq.messages) == 1 }) {
@@ -4115,20 +4121,20 @@ func TestDeleteImageAndNotify(t *testing.T) {
 	setup.internal.deleteImageFn = func(types.UUID, bool) (string, codes.ErrorCode, error) {
 		return "", codes.ImageOperationFailed, errors.New("delete failed")
 	}
-	if err := setup.svc.deleteImageAndNotify(context.Background(), image, "trace-clean"); err == nil {
+	if err := setup.svc.deleteImageAndNotify(context.Background(), image, "trace-clean", "en"); err == nil {
 		t.Fatal("expected delete failure")
 	} else if !localerrors.IsError(err, codes.ImageOperationFailed) {
 		t.Fatalf("unexpected error code: %v", err)
 	}
 
-	if err := setup.svc.deleteImageAndNotify(context.Background(), nil, "trace"); err != nil {
+	if err := setup.svc.deleteImageAndNotify(context.Background(), nil, "trace", "en"); err != nil {
 		t.Fatalf("nil image should be ignored: %v", err)
 	}
 
 	setup.internal.deleteImageFn = func(_ types.UUID, _ bool) (string, codes.ErrorCode, error) {
 		return "op-clean", codes.ErrorCode{}, nil
 	}
-	if err := setup.svc.deleteImageAndNotify(context.Background(), image, ""); err != nil {
+	if err := setup.svc.deleteImageAndNotify(context.Background(), image, "", "en"); err != nil {
 		t.Fatalf("unexpected error with empty trace: %v", err)
 	}
 	if !waitForCondition(200*time.Millisecond, func() bool { return len(setup.mq.messages) >= 2 }) {

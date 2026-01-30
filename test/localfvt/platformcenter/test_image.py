@@ -1620,3 +1620,48 @@ class TestImageService:
                     client.delete(f"/api/v2/images/{image_id}", headers=owner_headers)
                 except Exception:  # noqa: BLE001
                     pass
+
+    @pytest.mark.regression
+    def test_image_i18n_error_message_zh(self, ctx, platform_auth_headers):
+        """Verify service returns Chinese error message when Language='zh' header is set"""
+        log_step, log_result = _make_step_logger()
+
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+        quotamanager = ctx.grpc_server("QuotaManagerServer")
+        quotamanager.start()
+        image_worker = ctx.grpc_server("ImageWorker")
+        image_worker.start()
+
+        client = platformcenter.client(endpoint="restful")
+
+        # create an image as owner
+        owner_headers = get_request_header(project=PROJECT_ID, organization=ORG_ID)
+        owner_headers.update(platform_auth_headers["testuser-3"])
+        payload = {
+            "name": f"i18n-test-{uuid.uuid4().hex[:6]}",
+            "tag": "v1",
+            "from": SOURCE_IMAGE,
+            "used_for": ["training"],
+            "description": "i18n test image",
+            "labels": [],
+            "source_type": "import",
+        }
+        status, _, body = client.post("/api/v2/images", headers=owner_headers, body=payload)
+        assert status == 200
+        created_image_id = body.id
+        image_url = f"/api/v2/images/{created_image_id}"
+        _poll_image_status(client, image_url, owner_headers, expect_status="active", timeout=60, interval=5)
+
+        # outsider tries to GET the image with Chinese language header
+        outsider_headers = get_request_header(project=PROJECT_ID, organization=ORG_ID)
+        outsider_headers["Language"] = "zh"
+        outsider_headers.update(platform_auth_headers["testuser-7"])
+
+        status, _, res_body = client.get(image_url, headers=outsider_headers)
+        assert status == 403
+        msg = getattr(res_body, 'message', None)
+        if msg is None and isinstance(res_body, dict):
+            msg = res_body.get('message')
+        assert msg == "无权访问镜像"
+        log_result("i18n Chinese error message returned as expected for unauthorized access")

@@ -1,4 +1,0 @@
-{
-  "project.status.inactive": "failed to create queue because the project {{.id}} (or any of its ancestors) is inactive",
-  "quota.list.permission": "user does not have permission to list quota"
-}
