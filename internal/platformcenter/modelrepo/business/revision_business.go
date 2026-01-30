@@ -1205,10 +1205,18 @@ func (b *modelRevisionBusiness) DeleteModelRevision(ctx context.Context, id stri
 
 	// 第四步：根据状态执行三段式删除流程（两个数据库事务 + 一个外部服务调用）
 
-	// ========== 事务1：标记 DELETING 状态并调用 Worker（IMPORTING/AVAILABLE/UNAVAILABLE 状态） ==========
+	// ========== 事务1：标记 DELETING 状态并调用 Worker（ALLOCATED/IMPORTING/IMPORT_COMMITTING/IMPORTED/AVAILABLE/UNAVAILABLE 状态） ==========
 	// 对于需要 worker 处理的状态，先标记 DELETING 状态（防止并发），再调用 worker DeleteRevision
 	// Worker DeleteRevision 会统一处理：停止作业（如果有）+ 删除软链接 + 清理 source（如果唯一关联）
-	needsWorkerCleanup := originalState == types.RevisionStateImporting ||
+	// 状态与 Worker 介入关系（其余状态不需要 Worker 清理）：
+	//   - CREATED/ALLOCATING：Worker 未介入，无路径/文件
+	//   - ALLOCATED：分享流程下 Worker 可能已创建软链接但 DB 未更新为 AVAILABLE，需走 Worker 清理；Worker 幂等，无路径时调用无害
+	//   - IMPORTING/IMPORT_COMMITTING/IMPORTED/AVAILABLE/UNAVAILABLE：Worker 侧已有或曾有路径/文件，必须走 Worker 清理
+	//   - DELETING：终态，不会作为删除时的 originalState
+	needsWorkerCleanup := originalState == types.RevisionStateAllocated ||
+		originalState == types.RevisionStateImporting ||
+		originalState == types.RevisionStateImportCommitting ||
+		originalState == types.RevisionStateImported ||
 		originalState == types.RevisionStateAvailable ||
 		originalState == types.RevisionStateUnavailable
 
