@@ -1117,3 +1117,49 @@ func (r *modelRevisionRepoImpl) ListRevisionsByStateAndTime(
 
 	return revisions, nil
 }
+
+// ListRevisionsByFilters 根据多个条件查询 revision
+func (r *modelRevisionRepoImpl) ListRevisionsByFilters(
+	ctx context.Context,
+	db *gorm.DB,
+	importMethod *types.ImportMethod,
+	states []types.RevisionState,
+	sinceTime time.Time,
+) ([]*domain.ModelRevisionEntity, error) {
+	if db == nil {
+		db = r.db
+	}
+
+	// 构建查询，只选择需要的字段：id, state, created_at
+	query := db.WithContext(ctx).
+		Model(&domain.ModelRevisionEntity{}).
+		Select("id, state, created_at").
+		Where("deleted_at IS NULL").
+		Where("created_at >= ?", sinceTime)
+
+	// 如果指定了导入方法，添加过滤条件
+	if importMethod != nil && *importMethod != types.ImportMethodUnspecified {
+		// 将ImportMethod转换为数据库存储的字符串格式
+		// 注意：数据库中使用的是大写下划线格式（如 DOWNLOAD），与types中的常量值一致
+		query = query.Where("import_method = ?", string(*importMethod))
+	}
+
+	// 如果指定了状态列表，添加过滤条件
+	if len(states) > 0 {
+		stateStrings := make([]string, len(states))
+		for i, state := range states {
+			stateStrings[i] = string(state)
+		}
+		query = query.Where("state IN ?", stateStrings)
+	}
+
+	// 按创建时间倒序排列
+	query = query.Order("created_at DESC")
+
+	var revisions []*domain.ModelRevisionEntity
+	if err := query.Find(&revisions).Error; err != nil {
+		return nil, fmt.Errorf("failed to list revisions by filters: %w", err)
+	}
+
+	return revisions, nil
+}

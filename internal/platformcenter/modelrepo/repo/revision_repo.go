@@ -452,4 +452,23 @@ type ModelRevisionRepo interface {
 		state types.RevisionState,
 		beforeTime time.Time,
 	) ([]*domain.ModelRevisionEntity, error)
+
+	// ListRevisionsByFilters 根据多个条件查询 revision
+	// 用于工单等场景，根据导入方法、状态列表和时间范围查询 revision
+	// 参数:
+	//   - ctx: 上下文
+	//   - db: 数据库连接实例
+	//   - importMethod: 导入方法（可选，为空则不限制）
+	//   - states: 状态列表（可选，为空则不限制）
+	//   - sinceTime: 创建时间晚于此时间的 revision（从现在开始向过去的时间跨度）
+	// 返回:
+	//   - []*domain.ModelRevisionEntity: revision 实体列表（仅包含 id, state, created_at 字段）
+	//   - error: 查询失败时的错误信息
+	ListRevisionsByFilters(
+		ctx context.Context,
+		db *gorm.DB,
+		importMethod *types.ImportMethod,
+		states []types.RevisionState,
+		sinceTime time.Time,
+	) ([]*domain.ModelRevisionEntity, error)
 }
