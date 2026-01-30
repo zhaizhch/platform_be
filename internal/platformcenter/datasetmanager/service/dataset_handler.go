@@ -11,6 +11,7 @@ import (
 	commonerrors "gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
 	datasetapi "gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/business"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/auth"
@@ -623,9 +624,15 @@ func (s *DatasetManagerService) DeleteScopedDataset(
 		return nil, commonerrors.NewRPCError(codes.InvalidArguments, "invalid user ID")
 	}
 
-	// TODO: wy 权限检查
+	// 2. Permission check: only service token and global admin can delete scoped datasets
+	if !internalapi.IsServiceUser(userID, "") && !internalapi.IsGlobalAdmin(s.db, userID) {
+		return nil, commonerrors.NewRPCError(
+			codes.PermissionDenied,
+			"only service token and global admin can delete scoped datasets",
+		)
+	}
 
-	// 2. 调用业务层将范围内的数据集标记为删除状态
+	// 3. 调用业务层将范围内的数据集标记为删除状态
 	err := s.datasetManager.DeleteScopedDataset(
 		ctx,
 		scopeType,

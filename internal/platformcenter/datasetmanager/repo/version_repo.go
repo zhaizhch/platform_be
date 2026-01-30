@@ -100,17 +100,6 @@ func (r *DatasetVersionRepository) Delete(ctx context.Context, tx *gorm.DB, id t
 	return tx.WithContext(ctx).Where("id = ?", id).Delete(&api.DatasetVersion{}).Error
 }
 
-// BatchDelete 批量删除版本
-func (r *DatasetVersionRepository) BatchDelete(
-	ctx context.Context,
-	tx *gorm.DB,
-	ids []string,
-) (*api.BatchDeletionResult, error) {
-	_, _, _, _ = ctx, tx, ids, r
-	// TODO: 实现批量删除版本逻辑
-	return nil, nil
-}
-
 // BatchGet 批量获取版本
 func (r *DatasetVersionRepository) BatchGet(
 	ctx context.Context,

@@ -112,9 +112,6 @@ type DatasetVersionRepoInterface interface {
 	// Delete 删除版本
 	Delete(ctx context.Context, tx *gorm.DB, id types.UUID) error
 
-	// BatchDelete 批量删除版本
-	BatchDelete(ctx context.Context, tx *gorm.DB, ids []string) (*api.BatchDeletionResult, error)
-
 	// CountAvailableVersionsForUpdate 统计可用版本数量并加锁
 	CountAvailableVersionsForUpdate(
 		ctx context.Context,
@@ -246,9 +243,6 @@ type PreprocessJobRepoInterface interface {
 
 	// Update 更新预处理任务
 	Update(ctx context.Context, tx *gorm.DB, task *api.PreprocessJob) error
-
-	// Delete 删除预处理任务
-	Delete(ctx context.Context, tx *gorm.DB, id types.UUID) error
 
 	// BatchDelete 批量删除预处理任务
 	BatchDelete(ctx context.Context, tx *gorm.DB, ids []types.UUID) (*api.BatchOperationResult, error)

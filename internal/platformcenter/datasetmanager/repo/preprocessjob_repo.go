@@ -175,13 +175,6 @@ func (r *PreprocessJobRepository) Update(ctx context.Context, tx *gorm.DB, task 
 	return tx.WithContext(ctx).Save(task).Error
 }
 
-// Delete 删除预处理任务
-func (r *PreprocessJobRepository) Delete(ctx context.Context, tx *gorm.DB, id types.UUID) error {
-	// TODO: 实现删除预处理任务逻辑
-	_, _, _ = ctx, tx, id
-	return nil
-}
-
 // BatchDelete 批量删除预处理任务
 func (r *PreprocessJobRepository) BatchDelete(
 	ctx context.Context,
@@ -277,16 +270,4 @@ func (r *PreprocessJobRepository) Count(
 	}
 
 	return count, nil
-}
-
-// CountByScope 按范围统计预处理任务
-func (r *PreprocessJobRepository) CountByScope(
-	ctx context.Context,
-	tx *gorm.DB,
-	scopeType string,
-	scopeID string,
-) (map[string]int32, error) {
-	// TODO: 实现按范围统计预处理任务逻辑
-	_, _, _, _ = ctx, tx, scopeType, scopeID
-	return map[string]int32{}, nil
 }
