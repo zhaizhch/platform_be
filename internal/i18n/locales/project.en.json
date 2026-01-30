@@ -1,3 +1,0 @@
-{
-  "project.status.inactive": "failed to create queue because the project {{.id}} (or any of its ancestors) is inactive"
-}
