@@ -191,7 +191,7 @@ pack_bins: cmd ## Packing all platform binaries
 	@cp -r ./deploy/* ${PLATFORM_DIST_DIR}/database/
 	@cp -r ./build/package/platform/* ./build/package/*.yaml ${PLATFORM_DIST_DIR}/meta/
 	@cp ./configs/auth/key.sample ${PLATFORM_DIST_DIR}/secrets/encryption.key
-	@cp ./internal/i18n/locales/*.json ${PLATFORM_DIST_DIR}/locales
+	@cp ./internal/i18n/locales/active.*.json ${PLATFORM_DIST_DIR}/locales
 
 	tar -cf ${OUTDIR}/bins.tar -C ${PLATFORM_DIST_DIR} .
 

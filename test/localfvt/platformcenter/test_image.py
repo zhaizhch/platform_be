@@ -1663,5 +1663,5 @@ class TestImageService:
         msg = getattr(res_body, 'message', None)
         if msg is None and isinstance(res_body, dict):
             msg = res_body.get('message')
-        assert msg == "无权访问镜像"
+        assert msg == "无权限访问镜像"
         log_result("i18n Chinese error message returned as expected for unauthorized access")

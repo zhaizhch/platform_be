@@ -1,0 +1,110 @@
+{
+  "image.already.exists": {
+    "hash": "sha1-3b19b667ea757d40bbcc7e1149019d912b59a5bd",
+    "other": "镜像已存在：{{.name}}"
+  },
+  "image.get.failed": {
+    "hash": "sha1-8420efaa3cfe7e1ad03a2e5a7c5b4171060e3a36",
+    "other": "获取镜像详情失败：{{.err}}"
+  },
+  "image.get.fqin.failed": {
+    "hash": "sha1-5401e06db108201ab93f14ef52ff8bc2e6459dce",
+    "other": "获取镜像 FQIN 失败：{{.err}}"
+  },
+  "image.get.list.failed": {
+    "hash": "sha1-1461dfda9af0b705ae054bfa75c31c301c4a5184",
+    "other": "获取镜像列表失败：{{.err}}"
+  },
+  "image.header.required": {
+    "hash": "sha1-e9746953e95c6f088b3832ef1d8df3cd917304a0",
+    "other": "必须提供 header"
+  },
+  "image.invalid.owner.id": {
+    "hash": "sha1-27c2d945ba06768fc0900e61b037efcfb3055f80",
+    "other": "无效的所有者 ID"
+  },
+  "image.invalid.target_type": {
+    "hash": "sha1-d84d29ea411cbf574581944643ca97961d3bf2ca",
+    "other": "无效的 target_type"
+  },
+  "image.label.delete.failed": {
+    "hash": "sha1-c5377146d588a1cdeb08634f0c804845ae2e9409",
+    "other": "删除镜像标签失败：{{.err}}"
+  },
+  "image.not.active.or.failed": {
+    "hash": "sha1-bdfa5725c32aeedc10e86b444bf609af7880a957",
+    "other": "镜像不处于 active 或 failed 状态"
+  },
+  "image.not.custom": {
+    "hash": "sha1-64ee99da13c4506bc945cefd0dd78c3614c57ef4",
+    "other": "镜像不是自定义类型"
+  },
+  "image.not.found": {
+    "hash": "sha1-09b48b57edd4d7667104615b7c6c98b6f6aa5dbb",
+    "other": "未找到镜像：{{.id}}"
+  },
+  "image.operation.create.failed": {
+    "hash": "sha1-99252f4940ca93c4c3a0b1d38eaf1b4717e8a275",
+    "other": "创建镜像操作失败：{{.err}}"
+  },
+  "image.operation.failed": {
+    "hash": "sha1-7166bb74c723e388eb66177dce863089d2a810b2",
+    "other": "操作镜像失败：{{.err}}"
+  },
+  "image.operation.timeout": {
+    "hash": "sha1-4a7485f91abd22dcc3adbbd7e8dd4faa7994fed8",
+    "other": "镜像操作超时"
+  },
+  "image.permission.denied": {
+    "hash": "sha1-ff47a9919d3c0d11b585c6c047df0d959a80373f",
+    "other": "无权限访问镜像"
+  },
+  "image.project.org.required": {
+    "hash": "sha1-f1baf456cc539570163bb039c381b09b6e6417da",
+    "other": "用户模式下需要提供项目 ID 和组织 ID"
+  },
+  "image.share.cannot.to.user": {
+    "hash": "sha1-7b576cfbabbea23e0e2b461c38cf6e78a7fed557",
+    "other": "不能将镜像分享给普通用户"
+  },
+  "image.share.failed": {
+    "hash": "sha1-54f1dec64e059ccb4e9b115cffa8c3a8de00d6f6",
+    "other": "分享镜像失败：{{.err}}"
+  },
+  "image.share.same.owner": {
+    "hash": "sha1-a83d908206790015dbdd62e9dac910582bc447d0",
+    "other": "不能将镜像分享给相同的所有者"
+  },
+  "image.share.unsupported.target": {
+    "hash": "sha1-2ba1a36494c8a4879303722c2c75d2ed92c66f76",
+    "other": "不支持的目标所有者类型"
+  },
+  "image.source.fqin.required": {
+    "hash": "sha1-fcd791b5099c7b1888bf694da8befd2f32e04b9f",
+    "other": "需要提供源镜像的 FQIN"
+  },
+  "image.status.update.failed": {
+    "hash": "sha1-8758d5954900c21babe4213f71364d1cff78f9b7",
+    "other": "更新镜像状态失败：{{.err}}"
+  },
+  "image.target_type.required": {
+    "hash": "sha1-9f22c7b549558bcd8fb5ec794dcbb0e16cccb7a5",
+    "other": "需要提供 target_type"
+  },
+  "image.unsupported.scope.type": {
+    "hash": "sha1-66d06eb2d93eafea525dfcef6f9a7c20ec96003a",
+    "other": "不支持的 scope_type"
+  },
+  "image.visibility.check.failed": {
+    "hash": "sha1-4737a1d8000bf9b99b238ffcc7d071a1502c222f",
+    "other": "检查镜像可见性失败：{{.err}}"
+  },
+  "project.status.inactive": {
+    "hash": "sha1-c39b7a256506b57ae86547b5a1ac904d8dff2b0a",
+    "other": "创建队列失败，因为项目 {{.id}}（或其任何父级）处于非活跃状态"
+  },
+  "quota.list.permission": {
+    "hash": "sha1-a9d12ad0e5a737fb37f4b1e26c49962385b83aad",
+    "other": "用户没有查看配额的权限"
+  }
+}
