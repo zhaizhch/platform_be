@@ -128,8 +128,6 @@ func newTestRevisionBusiness(t *testing.T, quotaClient clients.QuotaManagerClien
 }
 
 // createValidModelEntity 创建有效的 ModelEntity 用于测试
-//
-//nolint:unparam // ownerType 参数保留以保持函数灵活性，虽然当前测试都使用 OwnerTypeProject
 func createValidModelEntity(
 	id types.UUID,
 	ownerType types.OwnerType,
@@ -152,8 +150,6 @@ func createValidModelEntity(
 }
 
 // createValidRevisionEntity 创建有效的 ModelRevisionEntity 用于测试
-//
-
 func createValidRevisionEntity(
 	id types.UUID,
 	modelID types.UUID,
