@@ -361,7 +361,7 @@ func (ticketRepo *ticketRepo) GetTicketByModelAndRevisionForUpdate(
 	// Note: This assumes PostgreSQL dialect
 	err := tx.WithContext(ctx).
 		Clauses(clause.Locking{Strength: "UPDATE"}).
-		Where("extra_info ->> 'model_id' = ? AND extra_info ->> 'revision_id' = ?", modelID, revisionID).
+		Where("extra_info ->> 'model_id' = ? AND extra_info ->> 'version_id' = ?", modelID, revisionID).
 		First(&ticket).Error
 	if err != nil {
 		return nil, err
