@@ -4,6 +4,7 @@ package i18n
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"runtime"
 	"sync"
@@ -15,7 +16,7 @@ import (
 
 const (
 	// Root path for language files
-	Root            = "internal/i18n/locales"
+	Root            = "locales"
 	noLocaleFileErr = "Missing locale language file"
 	// DefaultLanguage the fallback language used when none provided
 	DefaultLanguage = "en"
@@ -58,17 +59,13 @@ func getLocalizer(lang string) *goi18n.Localizer {
 
 // loadLocaleFiles load each local file
 func loadLocaleFiles() {
-	// Determine the directory of this source file so we can build an absolute
-	// path to the locales directory. This avoids issues when tests run from
-	// different working directories.
-	_, filename, _, ok := runtime.Caller(0)
-	if !ok {
-		zap.S().Warn("failed to determine caller for i18n locale path")
+	localesDir := findLocalesDir()
+	if localesDir == "" {
+		zap.S().Warn("failed to locate i18n locales directory")
 		return
 	}
-	baseDir := filepath.Dir(filename)
-	localesDir := filepath.Join(baseDir, "locales")
 
+	zap.S().Infof("loading i18n locales from: %s", localesDir)
 	for _, local := range SupportedLocals {
 		path := filepath.Join(localesDir, fmt.Sprintf("active.%s.json", local))
 		_, err := bundle.LoadMessageFile(path)
@@ -79,6 +76,57 @@ func loadLocaleFiles() {
 	}
 	zhLocalizer = goi18n.NewLocalizer(bundle, "zh")
 	enLocalizer = goi18n.NewLocalizer(bundle, "en")
+}
+
+func findLocalesDir() string {
+	// 1. Try environment variable override
+	if envPath := os.Getenv("PLATFORM_I18N_DIR"); envPath != "" {
+		if isLocalesDir(envPath) {
+			return envPath
+		}
+	}
+
+	// 2. Try relative to executable (Production)
+	if exe, err := os.Executable(); err == nil {
+		exeDir := filepath.Dir(exe)
+		for _, rel := range []string{"locales", "../locales"} {
+			path := filepath.Join(exeDir, rel)
+			if isLocalesDir(path) {
+				return path
+			}
+		}
+	}
+
+	// 3. Try relative to current source file (UT/Development fallback)
+	_, filename, _, ok := runtime.Caller(0)
+	if ok {
+		baseDir := filepath.Dir(filename)
+		// Locales is now in the project root, which is two levels up from internal/i18n
+		path := filepath.Join(baseDir, "..", "..", "locales")
+		if isLocalesDir(path) {
+			return path
+		}
+	}
+
+	// 4. Try current working directory
+	if isLocalesDir("locales") {
+		return "locales"
+	}
+
+	return ""
+}
+
+func isLocalesDir(path string) bool {
+	// Check if the directory exists and contains at least one expected file
+	if info, err := os.Stat(path); err != nil || !info.IsDir() {
+		return false
+	}
+	// Check for a representative file
+	testFile := filepath.Join(path, "active.en.json")
+	if _, err := os.Stat(testFile); err == nil {
+		return true
+	}
+	return false
 }
 
 // T translate sentences without parameter

@@ -20,7 +20,6 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/i18n"
-	i18nImage "gitlab.bjuci.io/platform-be/internal/i18n/image"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/clients"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/internalservice"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/models"
@@ -332,7 +331,7 @@ func (h *Service) CreateImage(
 				codes.ImageAlreadyExists,
 				i18n.TWithData(
 					header.Language,
-					i18nImage.ImageAlreadyExists.ID,
+					i18n.ImageAlreadyExists.ID,
 					map[string]interface{}{"name": newRepoName},
 				),
 			)
@@ -341,7 +340,7 @@ func (h *Service) CreateImage(
 		return nil, localerrors.NewRPCError(codes.ImageOperationFailed,
 			i18n.TWithData(
 				header.Language,
-				i18nImage.ImageOperationFailed.ID,
+				i18n.ImageOperationFailed.ID,
 				map[string]interface{}{"err": err.Error()},
 			),
 		)
@@ -441,7 +440,7 @@ func (h *Service) ShareImage(
 			codes.ImageOperationFailed,
 			i18n.TWithData(
 				req.Header.Language,
-				i18nImage.GetFQINFailed.ID,
+				i18n.ImageGetFQINFailed.ID,
 				map[string]interface{}{"err": err.Error()},
 			),
 		)
@@ -451,7 +450,7 @@ func (h *Service) ShareImage(
 			codes.ImageAlreadyExists,
 			i18n.TWithData(
 				req.Header.Language,
-				i18nImage.ImageAlreadyExists.ID,
+				i18n.ImageAlreadyExists.ID,
 				map[string]interface{}{"name": newRepoName},
 			),
 		)
@@ -478,7 +477,7 @@ func (h *Service) ShareImage(
 				codes.ImageAlreadyExists,
 				i18n.TWithData(
 					req.Header.Language,
-					i18nImage.ImageAlreadyExists.ID,
+					i18n.ImageAlreadyExists.ID,
 					map[string]interface{}{"name": newRepoName},
 				),
 			)
@@ -488,7 +487,7 @@ func (h *Service) ShareImage(
 			codes.ImageOperationFailed,
 			i18n.TWithData(
 				req.Header.Language,
-				i18nImage.ImageOperationFailed.ID,
+				i18n.ImageOperationFailed.ID,
 				map[string]interface{}{"err": err.Error()},
 			),
 		)
@@ -515,7 +514,7 @@ func (h *Service) loadShareOrigin(
 				codes.ImageNotFound,
 				i18n.TWithData(
 					lang,
-					i18nImage.ImageNotFound.ID,
+					i18n.ImageNotFound.ID,
 					map[string]interface{}{"id": requestID},
 				),
 			)
@@ -524,7 +523,7 @@ func (h *Service) loadShareOrigin(
 			codes.ImageShareFailed,
 			i18n.TWithData(
 				lang,
-				i18nImage.ImageShareFailed.ID,
+				i18n.ImageShareFailed.ID,
 				map[string]interface{}{"err": err.Error()},
 			),
 		)
@@ -534,7 +533,7 @@ func (h *Service) loadShareOrigin(
 		logger.Warnf("platform image %s requested for share", originID.String())
 		return nil, nil, localerrors.NewRPCError(
 			codes.ImagePermissionDenied,
-			i18n.T(lang, i18nImage.ImagePermissionDenied.ID),
+			i18n.T(lang, i18n.ImagePermissionDenied.ID),
 		)
 	}
 
@@ -551,7 +550,7 @@ func validateShareTarget(
 		req.OwnerId == originImage.OwnerID {
 		return 0, localerrors.NewRPCError(
 			codes.InvalidArguments,
-			i18n.T(lang, i18nImage.ImageShareSameOwner.ID),
+			i18n.T(lang, i18n.ImageShareSameOwner.ID),
 		)
 	}
 
@@ -559,7 +558,7 @@ func validateShareTarget(
 	if !ok {
 		return 0, localerrors.NewRPCError(
 			codes.InvalidArguments,
-			i18n.T(lang, i18nImage.ImageShareUnsupportedTarget.ID),
+			i18n.T(lang, i18n.ImageShareUnsupportedTarget.ID),
 		)
 	}
 
@@ -568,14 +567,14 @@ func validateShareTarget(
 		if targetOwnerType == types.OwnerTypeUser {
 			return 0, localerrors.NewRPCError(
 				codes.InvalidArguments,
-				i18n.T(lang, i18nImage.ImageShareCannotToUser.ID),
+				i18n.T(lang, i18n.ImageShareCannotToUser.ID),
 			)
 		}
 	case types.OwnerTypeOrganization:
 		if targetOwnerType == types.OwnerTypeProject || targetOwnerType == types.OwnerTypeUser {
 			return 0, localerrors.NewRPCError(
 				codes.InvalidArguments,
-				i18n.T(lang, i18nImage.ImageShareUnsupportedTarget.ID),
+				i18n.T(lang, i18n.ImageShareUnsupportedTarget.ID),
 			)
 		}
 	default:
@@ -634,7 +633,7 @@ func (h *Service) GetImage(
 				codes.ImageNotFound,
 				i18n.TWithData(
 					req.Header.Language,
-					i18nImage.ImageNotFound.ID,
+					i18n.ImageNotFound.ID,
 					map[string]interface{}{"id": req.Id},
 				),
 			)
@@ -643,7 +642,7 @@ func (h *Service) GetImage(
 			codes.GetImageFailed,
 			i18n.TWithData(
 				req.Header.Language,
-				i18nImage.GetImageFailed.ID,
+				i18n.ImageGetImageFailed.ID,
 				map[string]interface{}{"err": err.Error()},
 			),
 		)
@@ -742,7 +741,7 @@ func (h *Service) ListImages(
 			codes.GetImageListFailed,
 			i18n.TWithData(
 				header.Language,
-				i18nImage.GetImageListFailed.ID,
+				i18n.ImageGetImageListFailed.ID,
 				map[string]interface{}{"err": fmt.Sprintf("failed to apply list mode %s: %v", mode, err)},
 			),
 		)
@@ -755,7 +754,7 @@ func (h *Service) ListImages(
 			codes.GetImageListFailed,
 			i18n.TWithData(
 				header.Language,
-				i18nImage.GetImageListFailed.ID,
+				i18n.ImageGetImageListFailed.ID,
 				map[string]interface{}{"err": err.Error()},
 			),
 		)
@@ -768,7 +767,7 @@ func (h *Service) ListImages(
 			codes.GetImageListFailed,
 			i18n.TWithData(
 				header.Language,
-				i18nImage.GetImageListFailed.ID,
+				i18n.ImageGetImageListFailed.ID,
 				map[string]interface{}{"err": nameErr.Error()},
 			),
 		)
@@ -787,7 +786,7 @@ func (h *Service) ListImages(
 				codes.GetImageListFailed,
 				i18n.TWithData(
 					header.Language,
-					i18nImage.GetImageListFailed.ID,
+					i18n.ImageGetImageListFailed.ID,
 					map[string]interface{}{"err": statsErr.Error()},
 				),
 			)
@@ -820,7 +819,7 @@ func (h *Service) resolveOrgScope(
 			codes.GetImageListFailed,
 			i18n.TWithData(
 				lang,
-				i18nImage.GetImageListFailed.ID,
+				i18n.ImageGetImageListFailed.ID,
 				map[string]interface{}{"err": fetchErr.Error()},
 			),
 		)
@@ -835,7 +834,7 @@ func (h *Service) resolveOrgScope(
 				codes.GetImageListFailed,
 				i18n.TWithData(
 					lang,
-					i18nImage.GetImageListFailed.ID,
+					i18n.ImageGetImageListFailed.ID,
 					map[string]interface{}{"err": fmt.Sprintf("failed to resolve admin scope: %v", scopeErr)},
 				),
 			)
@@ -899,7 +898,7 @@ func (h *Service) validateImageAccessForFQIN(
 			)
 			return localerrors.NewRPCError(
 				codes.ImagePermissionDenied,
-				i18n.T(lang, i18nImage.ImagePermissionDenied.ID),
+				i18n.T(lang, i18n.ImagePermissionDenied.ID),
 			)
 		}
 	case types.OwnerTypeOrganization:
@@ -913,7 +912,7 @@ func (h *Service) validateImageAccessForFQIN(
 			)
 			return localerrors.NewRPCError(
 				codes.ImagePermissionDenied,
-				i18n.T(lang, i18nImage.ImagePermissionDenied.ID),
+				i18n.T(lang, i18n.ImagePermissionDenied.ID),
 			)
 		}
 	}
@@ -934,7 +933,7 @@ func (h *Service) validateImageAccessForFQIN(
 		)
 		return localerrors.NewRPCError(
 			codes.ImageNotInActiveOrFailedState,
-			i18n.T(lang, i18nImage.ImageNotInActiveOrFailedState.ID),
+			i18n.T(lang, i18n.ImageNotInActiveOrFailedState.ID),
 		)
 	}
 
@@ -1072,7 +1071,7 @@ func (h *Service) UpdateImageMetadata(
 				codes.ImageNotFound,
 				i18n.TWithData(
 					req.Header.Language,
-					i18nImage.ImageNotFound.ID,
+					i18n.ImageNotFound.ID,
 					map[string]interface{}{"id": req.Id},
 				),
 			)
@@ -1081,7 +1080,7 @@ func (h *Service) UpdateImageMetadata(
 			codes.GetImageFailed,
 			i18n.TWithData(
 				req.Header.Language,
-				i18nImage.GetImageFailed.ID,
+				i18n.ImageGetImageFailed.ID,
 				map[string]interface{}{"err": err.Error()},
 			),
 		)
@@ -1094,7 +1093,7 @@ func (h *Service) UpdateImageMetadata(
 			codes.ImagePermissionDenied,
 			i18n.T(
 				req.Header.Language,
-				i18nImage.ImagePermissionDenied.ID,
+				i18n.ImagePermissionDenied.ID,
 			),
 		)
 	}
@@ -1113,7 +1112,7 @@ func (h *Service) UpdateImageMetadata(
 				codes.ImageNotFound,
 				i18n.TWithData(
 					req.Header.Language,
-					i18nImage.ImageNotFound.ID,
+					i18n.ImageNotFound.ID,
 					map[string]interface{}{"id": req.Id},
 				),
 			)
@@ -1122,7 +1121,7 @@ func (h *Service) UpdateImageMetadata(
 			codes.ImageOperationFailed,
 			i18n.TWithData(
 				req.Header.Language,
-				i18nImage.ImageOperationFailed.ID,
+				i18n.ImageOperationFailed.ID,
 				map[string]interface{}{"err": err.Error()},
 			),
 		)
@@ -1264,7 +1263,7 @@ func (h *Service) GetImageFQIN(
 				codes.ImageNotFound,
 				i18n.TWithData(
 					req.Header.Language,
-					i18nImage.ImageNotFound.ID,
+					i18n.ImageNotFound.ID,
 					map[string]interface{}{"id": req.Id},
 				),
 			)
@@ -1273,7 +1272,7 @@ func (h *Service) GetImageFQIN(
 			codes.GetFQINFailed,
 			i18n.TWithData(
 				req.Header.Language,
-				i18nImage.GetFQINFailed.ID,
+				i18n.ImageGetFQINFailed.ID,
 				map[string]interface{}{"err": err.Error()},
 			),
 		)
@@ -1320,7 +1319,7 @@ func (h *Service) CleanupImages(
 			codes.InvalidArguments,
 			i18n.T(
 				"",
-				i18nImage.HeaderRequired.ID,
+				i18n.ImageHeaderRequired.ID,
 			),
 		)
 	}
@@ -1334,7 +1333,7 @@ func (h *Service) CleanupImages(
 			codes.ImagePermissionDenied,
 			i18n.T(
 				req.Header.Language,
-				i18nImage.ImagePermissionDenied.ID,
+				i18n.ImagePermissionDenied.ID,
 			),
 		)
 	}
@@ -1364,7 +1363,7 @@ func (h *Service) CleanupImages(
 		logger.Errorf("failed to list images for cleanup: %v", err)
 		return nil, localerrors.NewRPCError(
 			codes.ImageOperationFailed,
-			i18n.T(header.Language, i18nImage.ImageOperationFailed.ID),
+			i18n.T(header.Language, i18n.ImageOperationFailed.ID),
 		)
 	}
 
@@ -1404,14 +1403,14 @@ func (h *Service) prepareSourceImage(
 		logger.Errorf("invalid source type: %s", req.SourceType)
 		return 0, localerrors.NewRPCError(
 			codes.InvalidArguments,
-			i18n.T(lang, i18nImage.InvalidTargetType.ID),
+			i18n.T(lang, i18n.ImageInvalidTargetType.ID),
 		)
 	}
 
 	sourceFQIN := strings.TrimSpace(req.GetFrom())
 	if sourceFQIN == "" {
 		logger.Error("source image FQIN is required for import")
-		return 0, localerrors.NewRPCError(codes.InvalidArguments, i18n.T(lang, i18nImage.SourceImageFQINRequired.ID))
+		return 0, localerrors.NewRPCError(codes.InvalidArguments, i18n.T(lang, i18n.ImageSourceImageFQINRequired.ID))
 	}
 
 	if h.registryClient == nil {
@@ -1420,7 +1419,7 @@ func (h *Service) prepareSourceImage(
 			codes.ImageOperationFailed,
 			i18n.TWithData(
 				lang,
-				i18nImage.ImageOperationFailed.ID,
+				i18n.ImageOperationFailed.ID,
 				map[string]interface{}{"err": "registry client is not initialized"},
 			),
 		)
@@ -1433,7 +1432,7 @@ func (h *Service) prepareSourceImage(
 			codes.InvalidArguments, // 一般情况下是FQIN错误导致无法获取大小
 			i18n.TWithData(
 				lang,
-				i18nImage.ImageOperationFailed.ID,
+				i18n.ImageOperationFailed.ID,
 				map[string]interface{}{"err": err.Error()},
 			),
 		)
@@ -1444,7 +1443,7 @@ func (h *Service) prepareSourceImage(
 			codes.ImageOperationFailed,
 			i18n.TWithData(
 				lang,
-				i18nImage.ImageOperationFailed.ID,
+				i18n.ImageOperationFailed.ID,
 				map[string]interface{}{"err": "invalid image size returned by registry"},
 			),
 		)
@@ -1973,12 +1972,12 @@ func (h *Service) ensureImageNotExists(repoName string, lang string) error {
 			codes.ImageOperationFailed,
 			i18n.TWithData(
 				lang,
-				i18nImage.ImageOperationFailed.ID,
+				i18n.ImageOperationFailed.ID,
 				map[string]interface{}{"err": err.Error()},
 			),
 		)
 	} else if exist {
-		return localerrors.NewRPCError(codes.ImageAlreadyExists, i18n.TWithData(lang, i18nImage.ImageAlreadyExists.ID, map[string]interface{}{"name": repoName}))
+		return localerrors.NewRPCError(codes.ImageAlreadyExists, i18n.TWithData(lang, i18n.ImageAlreadyExists.ID, map[string]interface{}{"name": repoName}))
 	}
 	return nil
 }
@@ -2234,7 +2233,7 @@ func (h *Service) ensureMetadataUpdatePermission(
 				codes.ImagePermissionDenied,
 				i18n.T(
 					header.Language,
-					i18nImage.ImagePermissionDenied.ID,
+					i18n.ImagePermissionDenied.ID,
 				),
 			)
 		}
@@ -2307,7 +2306,7 @@ func (h *Service) checkSharedImageMetaPermission(
 			codes.ImagePermissionDenied,
 			i18n.T(
 				lang,
-				i18nImage.ImagePermissionDenied.ID,
+				i18n.ImagePermissionDenied.ID,
 			),
 		)
 	}
@@ -2331,7 +2330,7 @@ func (h *Service) checkSharedImageMetaPermission(
 			codes.ImagePermissionDenied,
 			i18n.T(
 				lang,
-				i18nImage.ImagePermissionDenied.ID,
+				i18n.ImagePermissionDenied.ID,
 			),
 		)
 	}
@@ -2507,7 +2506,7 @@ func (h *Service) ensureVisibility(
 				codes.ImageOperationFailed,
 				i18n.TWithData(
 					lang,
-					i18nImage.ImageVisibilityCheckFailed.ID,
+					i18n.ImageVisibilityCheckFailed.ID,
 					map[string]interface{}{"err": err.Error()},
 				),
 			)
@@ -2517,7 +2516,7 @@ func (h *Service) ensureVisibility(
 				codes.ImagePermissionDenied,
 				i18n.T(
 					lang,
-					i18nImage.ImagePermissionDenied.ID,
+					i18n.ImagePermissionDenied.ID,
 				),
 			)
 		}
@@ -2535,7 +2534,7 @@ func (h *Service) ensureVisibility(
 				codes.ImageOperationFailed,
 				i18n.TWithData(
 					lang,
-					i18nImage.ImageVisibilityCheckFailed.ID,
+					i18n.ImageVisibilityCheckFailed.ID,
 					map[string]interface{}{"err": err.Error()},
 				),
 			)
@@ -2547,7 +2546,7 @@ func (h *Service) ensureVisibility(
 				codes.ImagePermissionDenied,
 				i18n.T(
 					lang,
-					i18nImage.ImagePermissionDenied.ID,
+					i18n.ImagePermissionDenied.ID,
 				),
 			)
 		}
@@ -2582,7 +2581,7 @@ func (h *Service) ensureOwnership(ctx context.Context, userID int64, image *mode
 				codes.ImagePermissionDenied,
 				i18n.T(
 					lang,
-					i18nImage.ImagePermissionDenied.ID,
+					i18n.ImagePermissionDenied.ID,
 				),
 			)
 		}
@@ -2650,7 +2649,7 @@ func (h *Service) ensureAdmin(
 			codes.ImagePermissionDenied,
 			i18n.T(
 				lang,
-				i18nImage.ImagePermissionDenied.ID,
+				i18n.ImagePermissionDenied.ID,
 			),
 		)
 	}
@@ -2667,7 +2666,7 @@ func (h *Service) ensureAdmin(
 			codes.ImagePermissionDenied,
 			i18n.T(
 				lang,
-				i18nImage.ImagePermissionDenied.ID,
+				i18n.ImagePermissionDenied.ID,
 			),
 		)
 	}
@@ -2722,7 +2721,7 @@ func (h *Service) ensureMembership(
 			codes.ImagePermissionDenied,
 			i18n.T(
 				lang,
-				i18nImage.ImagePermissionDenied.ID,
+				i18n.ImagePermissionDenied.ID,
 			),
 		)
 	}
@@ -2739,7 +2738,7 @@ func (h *Service) ensureMembership(
 			codes.ImagePermissionDenied,
 			i18n.T(
 				lang,
-				i18nImage.ImagePermissionDenied.ID,
+				i18n.ImagePermissionDenied.ID,
 			),
 		)
 	}
@@ -2790,7 +2789,7 @@ func (h *Service) ensureSharePermission(
 			codes.ImagePermissionDenied,
 			i18n.T(
 				lang,
-				i18nImage.ImagePermissionDenied.ID,
+				i18n.ImagePermissionDenied.ID,
 			),
 		)
 	}
@@ -2801,7 +2800,7 @@ func (h *Service) ensureSharePermission(
 	case types.OwnerTypeUser:
 		return localerrors.NewRPCError(
 			codes.InvalidArguments,
-			i18n.T(lang, i18nImage.ImageShareCannotToUser.ID),
+			i18n.T(lang, i18n.ImageShareCannotToUser.ID),
 		)
 	case types.OwnerTypeProject, types.OwnerTypeOrganization:
 		targetID, err = types.ParseUUID(ownerID)
@@ -2812,7 +2811,7 @@ func (h *Service) ensureSharePermission(
 				ownerTypeStr,
 				err,
 			)
-			return localerrors.NewRPCError(codes.InvalidArguments, i18n.T(lang, i18nImage.InvalidOwnerID.ID))
+			return localerrors.NewRPCError(codes.InvalidArguments, i18n.T(lang, i18n.ImageInvalidOwnerID.ID))
 		}
 	case types.OwnerTypePlatform:
 		return nil // 平台镜像无需分享权限校验
@@ -2822,7 +2821,7 @@ func (h *Service) ensureSharePermission(
 			codes.ImagePermissionDenied,
 			i18n.T(
 				lang,
-				i18nImage.ImagePermissionDenied.ID,
+				i18n.ImagePermissionDenied.ID,
 			),
 		)
 	}
@@ -2839,7 +2838,7 @@ func (h *Service) ensureSharePermission(
 			codes.ImagePermissionDenied,
 			i18n.T(
 				lang,
-				i18nImage.ImagePermissionDenied.ID,
+				i18n.ImagePermissionDenied.ID,
 			),
 		)
 	} else if !ok {
@@ -2849,7 +2848,7 @@ func (h *Service) ensureSharePermission(
 			ownerTypeStr,
 			ownerID,
 		)
-		return localerrors.NewRPCError(codes.ImagePermissionDenied, i18n.T(lang, i18nImage.ImagePermissionDenied.ID))
+		return localerrors.NewRPCError(codes.ImagePermissionDenied, i18n.T(lang, i18n.ImagePermissionDenied.ID))
 	}
 	return nil
 }
@@ -2898,7 +2897,7 @@ func (h *Service) ensureDeletePermission(
 			image.OwnerID,
 			userID,
 		)
-		return localerrors.NewRPCError(codes.ImagePermissionDenied, i18n.T(lang, i18nImage.ImagePermissionDenied.ID))
+		return localerrors.NewRPCError(codes.ImagePermissionDenied, i18n.T(lang, i18n.ImagePermissionDenied.ID))
 	case types.OwnerTypeProject:
 		return h.ensureDeleteSharedImagePermission(
 			ctx,
@@ -2928,7 +2927,7 @@ func (h *Service) ensureDeletePermission(
 		)
 	default:
 		logger.Errorf("unsupported owner type %v for image %s", image.OwnerType, image.ID)
-		return localerrors.NewRPCError(codes.ImagePermissionDenied, i18n.T(lang, i18nImage.ImagePermissionDenied.ID))
+		return localerrors.NewRPCError(codes.ImagePermissionDenied, i18n.T(lang, i18n.ImagePermissionDenied.ID))
 	}
 }
 
@@ -2958,7 +2957,7 @@ func (h *Service) ensureDeleteSharedImagePermission(
 	lang string,
 ) error {
 	if h.iamClient == nil {
-		return localerrors.NewRPCError(codes.ImagePermissionDenied, i18n.T(lang, i18nImage.ImagePermissionDenied.ID))
+		return localerrors.NewRPCError(codes.ImagePermissionDenied, i18n.T(lang, i18n.ImagePermissionDenied.ID))
 	}
 
 	var (
@@ -2979,7 +2978,7 @@ func (h *Service) ensureDeleteSharedImagePermission(
 				ownerTypeStr,
 				err,
 			)
-			return localerrors.NewRPCError(codes.ImagePermissionDenied, i18n.T(lang, i18nImage.ImagePermissionDenied.ID))
+			return localerrors.NewRPCError(codes.ImagePermissionDenied, i18n.T(lang, i18n.ImagePermissionDenied.ID))
 		}
 	}
 
@@ -2998,7 +2997,7 @@ func (h *Service) ensureDeleteSharedImagePermission(
 			ownerID,
 			permErr,
 		)
-		return localerrors.NewRPCError(codes.ImagePermissionDenied, i18n.T(lang, i18nImage.ImagePermissionDenied.ID))
+		return localerrors.NewRPCError(codes.ImagePermissionDenied, i18n.T(lang, i18n.ImagePermissionDenied.ID))
 	}
 
 	return nil
@@ -3570,7 +3569,7 @@ func (h *Service) applyUserModeFilters(
 	if projectID.IsEmpty() || organizationID.IsEmpty() {
 		return localerrors.NewRPCError(
 			codes.InvalidArguments,
-			i18n.T(lang, i18nImage.ProjectOrgRequired.ID),
+			i18n.T(lang, i18n.ImageProjectOrgRequired.ID),
 		)
 	}
 
@@ -3629,7 +3628,7 @@ func (h *Service) ensureProjectViewPermission(
 			codes.ImageOperationFailed,
 			i18n.TWithData(
 				lang,
-				i18nImage.ImageOperationFailed.ID,
+				i18n.ImageOperationFailed.ID,
 				map[string]interface{}{"err": err.Error()},
 			),
 		)
@@ -3684,7 +3683,7 @@ func (h *Service) ensureOrganizationViewPermission(
 			codes.ImageOperationFailed,
 			i18n.TWithData(
 				lang,
-				i18nImage.ImageOperationFailed.ID,
+				i18n.ImageOperationFailed.ID,
 				map[string]interface{}{"err": err.Error()},
 			),
 		)
@@ -4204,7 +4203,7 @@ func resolveSharedQuotaEntity(image *models.Image, lang string) (string, types.O
 	if image == nil {
 		return "", types.OwnerType(0), localerrors.NewRPCError(
 			codes.InvalidArguments,
-			i18n.T(lang, i18nImage.InvalidOwnerID.ID),
+			i18n.T(lang, i18n.ImageInvalidOwnerID.ID),
 		)
 	}
 
@@ -4213,7 +4212,7 @@ func resolveSharedQuotaEntity(image *models.Image, lang string) (string, types.O
 		if image.ProjectID == nil || image.ProjectID.IsEmpty() {
 			return "", types.OwnerTypeProject, localerrors.NewRPCError(
 				codes.ImageOperationFailed,
-				i18n.T(lang, i18nImage.ImageOperationFailed.ID),
+				i18n.T(lang, i18n.ImageOperationFailed.ID),
 			)
 		}
 		return image.ProjectID.String(), types.OwnerTypeProject, nil
@@ -4221,7 +4220,7 @@ func resolveSharedQuotaEntity(image *models.Image, lang string) (string, types.O
 		if image.OrganizationID == nil || image.OrganizationID.IsEmpty() {
 			return "", types.OwnerTypeOrganization, localerrors.NewRPCError(
 				codes.ImageOperationFailed,
-				i18n.T(lang, i18nImage.ImageOperationFailed.ID),
+				i18n.T(lang, i18n.ImageOperationFailed.ID),
 			)
 		}
 		return image.OrganizationID.String(), types.OwnerTypeOrganization, nil
@@ -4230,7 +4229,7 @@ func resolveSharedQuotaEntity(image *models.Image, lang string) (string, types.O
 	default:
 		return "", image.OwnerType, localerrors.NewRPCError(
 			codes.InvalidArguments,
-			i18n.T(lang, i18nImage.InvalidOwnerID.ID),
+			i18n.T(lang, i18n.ImageInvalidOwnerID.ID),
 		)
 	}
 }
@@ -4440,12 +4439,12 @@ func (h *Service) publishShareMessage(
 // 3. 校验通过返回 nil
 func validateGetStatisticsRequest(targetType, targetID string, lang string) error {
 	if targetType == "" {
-		return localerrors.NewRPCError(codes.InvalidArguments, i18n.T(lang, i18nImage.TargetTypeRequired.ID))
+		return localerrors.NewRPCError(codes.InvalidArguments, i18n.T(lang, i18n.ImageTargetTypeRequired.ID))
 	}
 	if requiresTargetID(targetType) && targetID == "" {
 		return localerrors.NewRPCError(
 			codes.InvalidArguments,
-			i18n.T(lang, i18nImage.InvalidTargetType.ID),
+			i18n.T(lang, i18n.ImageInvalidTargetType.ID),
 		)
 	}
 	return nil
@@ -4584,7 +4583,7 @@ func (h *Service) fetchAccessibleOrgUnits(
 			codes.GetImageListFailed,
 			i18n.TWithData(
 				lang,
-				i18nImage.GetImageListFailed.ID,
+				i18n.ImageGetImageListFailed.ID,
 				map[string]interface{}{"err": err.Error()},
 			),
 		)
@@ -4619,7 +4618,7 @@ func (h *Service) applyStatisticsTargetFilter(
 ) error {
 	targetTypeEnum, ok := utils.ParseProtoOwnerType(targetType)
 	if !ok {
-		return localerrors.NewRPCError(codes.InvalidArguments, i18n.T(lang, i18nImage.InvalidTargetType.ID))
+		return localerrors.NewRPCError(codes.InvalidArguments, i18n.T(lang, i18n.ImageInvalidTargetType.ID))
 	}
 
 	switch targetTypeEnum {
@@ -4628,7 +4627,7 @@ func (h *Service) applyStatisticsTargetFilter(
 		if err != nil {
 			return localerrors.NewRPCError(
 				codes.InvalidArguments,
-				i18n.T(lang, i18nImage.InvalidTargetType.ID),
+				i18n.T(lang, i18n.ImageInvalidTargetType.ID),
 			)
 		}
 		filter.OwnerTypes = []types.OwnerType{types.OwnerTypeUser, types.OwnerTypeProject}
@@ -4639,7 +4638,7 @@ func (h *Service) applyStatisticsTargetFilter(
 		if err != nil {
 			return localerrors.NewRPCError(
 				codes.InvalidArguments,
-				i18n.T(lang, i18nImage.InvalidTargetType.ID),
+				i18n.T(lang, i18n.ImageInvalidTargetType.ID),
 			)
 		}
 		filter.OwnerTypes = []types.OwnerType{
@@ -4660,7 +4659,7 @@ func (h *Service) applyStatisticsTargetFilter(
 		addOwnerIDsFromMap(ownerIDs, orgUnitIDNameMap)
 		addOwnerID(ownerIDs, api.GetPlatformID().String())
 	default:
-		return localerrors.NewRPCError(codes.InvalidArguments, i18n.T(lang, i18nImage.InvalidTargetType.ID))
+		return localerrors.NewRPCError(codes.InvalidArguments, i18n.T(lang, i18n.ImageInvalidTargetType.ID))
 	}
 	return nil
 }
@@ -4731,7 +4730,7 @@ func (h *Service) listImagesForCleanup(
 			scopeID,
 		)
 	default:
-		return nil, localerrors.NewRPCError(codes.InvalidArguments, i18n.T(lang, i18nImage.UnsupportedScopeType.ID))
+		return nil, localerrors.NewRPCError(codes.InvalidArguments, i18n.T(lang, i18n.ImageUnsupportedScopeType.ID))
 	}
 }
 
@@ -4771,7 +4770,7 @@ func (h *Service) deleteImageAndNotify(
 			code,
 			i18n.TWithData(
 				lang,
-				i18nImage.ImageOperationFailed.ID,
+				i18n.ImageOperationFailed.ID,
 				map[string]interface{}{
 					"err": fmt.Sprintf(
 						"failed to delete image with image ID: %s, error: %v",

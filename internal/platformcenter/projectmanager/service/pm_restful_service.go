@@ -17,7 +17,6 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/i18n"
-	"gitlab.bjuci.io/platform-be/internal/i18n/projectmgr"
 	iamapi "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
 	iaminternal "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/projectcommon/api"
@@ -599,7 +598,7 @@ func (s *PlatformPMService) CreateQueue(ctx context.Context, request *pb.CreateQ
 	}
 	if !pass {
 		errMsg := i18n.TWithData(request.Header.Language,
-			projectmgr.ProjectStatusInactive.ID,
+			i18n.ProjectStatusInactive.ID,
 			map[string]interface{}{
 				"id": request.ProjectId,
 			})
