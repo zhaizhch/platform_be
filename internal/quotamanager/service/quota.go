@@ -11,7 +11,6 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/i18n"
-	"gitlab.bjuci.io/platform-be/internal/i18n/quota"
 	"gitlab.bjuci.io/platform-be/internal/quotamanager/manager"
 	"gitlab.bjuci.io/platform-be/internal/storagemanager/filesystem"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
@@ -237,7 +236,7 @@ func (s *QuotaManagerService) ListQuotaTree(ctx context.Context,
 	response, err := s.manager.ListQuotaTree(ctx, req)
 	if response == nil {
 		return nil, errors.NewRPCError(codes.PermissionDenied, i18n.T(req.Header.Language,
-			quota.ListQuotaPermission.ID))
+			i18n.QuotaListPermission.ID))
 	}
 	return response, err
 }

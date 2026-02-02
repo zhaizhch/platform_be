@@ -1,5 +1,4 @@
-// Package projectmgr for project manager error message which expose to customer
-package projectmgr
+package i18n
 
 import "github.com/nicksnyder/go-i18n/v2/i18n"
 

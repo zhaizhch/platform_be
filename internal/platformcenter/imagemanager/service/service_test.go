@@ -24,7 +24,6 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/i18n"
-	"gitlab.bjuci.io/platform-be/internal/i18n/image"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/clients"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/internalservice"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/models"
@@ -369,7 +368,7 @@ func TestListImagesErrors(t *testing.T) {
 				Context: &pbcommon.Context{OrganizationId: "", ProjectId: ""},
 			},
 		}
-		if _, err := setup.svc.ListImages(context.Background(), req); !localerrors.IsError(err, codes.GetImageListFailed) || !strings.Contains(err.Error(), i18n.T("en", image.ProjectOrgRequired.ID)) {
+		if _, err := setup.svc.ListImages(context.Background(), req); !localerrors.IsError(err, codes.GetImageListFailed) || !strings.Contains(err.Error(), i18n.T("en", i18n.ImageProjectOrgRequired.ID)) {
 			t.Fatalf("expected invalid arguments wrapped as list failure, got %v", err)
 		}
 	})

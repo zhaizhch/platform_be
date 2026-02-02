@@ -16,7 +16,7 @@ ALL_BUILD_TAGS += ${BUILD_TAGS} test
 WORKROOT := $(shell pwd)
 OUTDIR   := $(WORKROOT)/output
 
-I18NDIR := $(WORKROOT)/internal/i18n/locales
+I18NDIR := $(WORKROOT)/locales
 
 CACHE_ROOT ?= $(WORKROOT)/.cache
 PYTHON_VENV_DIR ?= $(WORKROOT)/venv
@@ -106,7 +106,7 @@ quick: ## Quick build without lint, ut and localfvt (for development)
 	@cp -r ./deploy/* ${PLATFORM_DIST_DIR}/database/
 	@cp -r ./build/package/platform/* ./build/package/*.yaml ${PLATFORM_DIST_DIR}/meta/
 	@cp ./configs/auth/key.sample ${PLATFORM_DIST_DIR}/secrets/encryption.key
-	@cp ./internal/i18n/locales/active.*.json ${PLATFORM_DIST_DIR}/locales
+	@cp $(I18NDIR)/active.*.json ${PLATFORM_DIST_DIR}/locales
 	tar -cf ${OUTDIR}/bins.tar -C ${PLATFORM_DIST_DIR} .
 
 ##@ Development serve
@@ -191,7 +191,7 @@ pack_bins: cmd ## Packing all platform binaries
 	@cp -r ./deploy/* ${PLATFORM_DIST_DIR}/database/
 	@cp -r ./build/package/platform/* ./build/package/*.yaml ${PLATFORM_DIST_DIR}/meta/
 	@cp ./configs/auth/key.sample ${PLATFORM_DIST_DIR}/secrets/encryption.key
-	@cp ./internal/i18n/locales/active.*.json ${PLATFORM_DIST_DIR}/locales
+	@cp $(I18NDIR)/active.*.json ${PLATFORM_DIST_DIR}/locales
 
 	tar -cf ${OUTDIR}/bins.tar -C ${PLATFORM_DIST_DIR} .
 
