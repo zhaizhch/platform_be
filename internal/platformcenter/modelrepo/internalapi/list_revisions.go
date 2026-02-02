@@ -20,6 +20,7 @@ import (
 // 仅包含工单需要的字段
 type RevisionListItem struct {
 	ID        types.UUID `json:"id"`         // revision ID
+	ModelID   types.UUID `json:"model_id"`   // model ID
 	State     string     `json:"state"`      // revision状态
 	CreatedAt time.Time  `json:"created_at"` // 创建时间
 }
@@ -193,6 +194,7 @@ func ListRevisions(
 		}
 		revisions = append(revisions, &RevisionListItem{
 			ID:        entity.ID,
+			ModelID:   entity.ModelID,
 			State:     entity.State,
 			CreatedAt: entity.CreatedAt,
 		})

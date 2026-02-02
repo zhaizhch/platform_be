@@ -3,19 +3,29 @@ package business
 import (
 	"context"
 	"errors"
+	"time"
 
+	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/env"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/infra/dmclient"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/infra/modelclient"
 	ticketrepo "gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/repo"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbdataset "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
 	pbmodel "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/modelrepo"
 
 	"gorm.io/gorm"
+)
+
+const (
+	// DefaultFailoverRevisionTimeInterval is the default time interval to look back for revisions.
+	DefaultFailoverRevisionTimeInterval = 30 * 24 * time.Hour // 30 days
+
+	// EnvFailoverRevisionTimeIntervalKey is the environment variable key to override the default interval.
+	EnvFailoverRevisionTimeIntervalKey = "FAILOVER_REVISION_TIME_INTERVAL"
 )
 
 // FailoverManager handles ticket failover logic
@@ -223,55 +233,84 @@ func (fm *FailoverManager) processModelFailover(ctx context.Context) {
 
 	// Generate UUID for trace ID and use service token user ID
 	traceID := types.NewUUID()
-	header := &pbcommon.Header{
-		Trace: &pbcommon.Trace{
-			Id: traceID.String(),
-		},
-		Token: env.GetServiceTokenWithPrefix(),
+
+	// 获取或创建 header，保留原有 User 信息
+	header, ok := types.HeaderFromContext(ctx)
+	if !ok {
+		header = &pbcommon.Header{}
 	}
 
-	// 1. Get models with relevant statuses
-	statuses := []string{
-		string(types.ModelStateAvailable),
-		string(types.ModelStateUnavailable),
-		string(types.ModelStateImported),
-		string(types.ModelStateImporting),
+	// 更新 Trace 和 Token 字段
+	header.Trace = &pbcommon.Trace{
+		Id: traceID.String(),
+	}
+	header.Token = env.GetServiceTokenWithPrefix()
+
+	// 赋予 ServiceUser 信息（用于内部 service token 调用）
+	header.User = &pbcommon.User{
+		Id:            commonapi.BuildInUserIDMap[commonapi.ServiceTokenUserName],
+		Username:      commonapi.ServiceTokenUserName,
+		IsServiceUser: true,
 	}
 
-	resp, err := modelclient.ListModels(ctx, header, statuses, true, fm.modelClient)
+	// 将更新后的 header 放入 context 中
+	ctx = types.WithHeader(ctx, header)
+
+	// 1. Get revisions with relevant statuses
+	// 注意：这里需要使用 types.RevisionState 而不是 types.ModelState
+	statuses := []types.RevisionState{
+		types.RevisionStateAvailable,
+		types.RevisionStateUnavailable,
+		types.RevisionStateImported,
+		types.RevisionStateImporting,
+		types.RevisionStateImportCommitting,
+	}
+
+	// 构建 ListRevisionsRequest
+	// 允许通过环境变量 `FAILOVER_REVISION_TIME_INTERVAL` 覆盖，格式为 time.Duration（eg. "720h"）。
+	intervalStr := env.GetEnvOrDefault(EnvFailoverRevisionTimeIntervalKey, DefaultFailoverRevisionTimeInterval.String())
+	interval, err := time.ParseDuration(intervalStr)
 	if err != nil {
-		logger.Errorf("Failover: Failed to list models by status: %v", err)
+		logger.Warnf(
+			"Failover: invalid %s=%q, using default %s: %v",
+			EnvFailoverRevisionTimeIntervalKey,
+			intervalStr,
+			DefaultFailoverRevisionTimeInterval.String(),
+			err,
+		)
+		interval = DefaultFailoverRevisionTimeInterval
+	}
+
+	req := &internalapi.ListRevisionsRequest{
+		States:       statuses,
+		TimeInterval: interval, // 查询最近 N 天的 revisions
+	}
+
+	resp, err := internalapi.ListRevisions(ctx, fm.db, req)
+	if err != nil {
+		logger.Panicf("Failover: Failed to list revisions by status: %v", err)
 		return
 	}
 
-	if len(resp.Models) == 0 {
-		logger.Info("Failover: No models found in relevant statuses")
+	logger.Infof("Failover: ListRevisions returned %d revisions", len(resp.Revisions))
+
+	if len(resp.Revisions) == 0 {
+		logger.Info("Failover: No revisions found in relevant statuses")
 		return
 	}
 
-	logger.Infof("Failover: Found %d models to process", len(resp.Models))
+	logger.Infof("Failover: Found %d revisions to process", len(resp.Revisions))
 
-	for _, model := range resp.Models {
-		logger.Debugf("Failover: Found model %s (ID: %s) with %d revisions", model.Name, model.Id, len(model.Revisions))
-		for _, revision := range model.Revisions {
-			logger.Debugf("Failover:   - Revision %s (ID: %s)", revision.Name, revision.Id)
-		}
-	}
+	// 2. Process revisions
+	for _, revision := range resp.Revisions {
+		logger.Debugf("Failover: Found revision %s (ID: %s) with state: %s", revision.ID, revision.ID, revision.State)
 
-	// 2. Process models and their revisions
-	for _, model := range resp.Models {
-		for _, revision := range model.Revisions {
-			// Only process MANUAL_UPLOAD revisions
-			if revision.ImportMethod == pbmodel.ImportMethod_MANUAL_UPLOAD {
-				if err := fm.processModelRevisionTicket(ctx, model.Id, revision.Id, revision.State); err != nil {
-					logger.Errorf(
-						"Failover: Failed to process ticket for model %s revision %s: %v",
-						model.Id,
-						revision.Id,
-						err,
-					)
-				}
-			}
+		if err := fm.processModelRevisionTicket(ctx, revision.ModelID.String(), revision.ID.String(), types.RevisionState(revision.State)); err != nil {
+			logger.Panicf(
+				"Failover: Failed to process ticket for revision %s: %v",
+				revision.ID,
+				err,
+			)
 		}
 	}
 }
@@ -282,7 +321,7 @@ func (fm *FailoverManager) processModelFailover(ctx context.Context) {
 func (fm *FailoverManager) processModelRevisionTicket(
 	ctx context.Context,
 	modelID, revisionID string,
-	state pbmodel.RevisionState,
+	state types.RevisionState,
 ) error {
 	logger := trace.GetLogger(ctx)
 
@@ -290,7 +329,7 @@ func (fm *FailoverManager) processModelRevisionTicket(
 		// Lock the ticket row for update
 		ticket, err := fm.ticketRepo.GetTicketByModelAndRevisionForUpdate(ctx, tx, modelID, revisionID)
 		if err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) && state == pbmodel.RevisionState_REVISION_AVAILABLE {
+			if errors.Is(err, gorm.ErrRecordNotFound) && state == types.RevisionStateAvailable {
 				logger.Infof(
 					"Failover: Ticket not found for available model %s revision %s, ignoring",
 					modelID,
@@ -305,7 +344,7 @@ func (fm *FailoverManager) processModelRevisionTicket(
 			ticket.ID, ticket.Status, modelID, revisionID, state)
 
 		// Condition 1: AVAILABLE / UNAVAILABLE -> CLOSE
-		if state == pbmodel.RevisionState_REVISION_AVAILABLE || state == pbmodel.RevisionState_REVISION_UNAVAILABLE {
+		if state == types.RevisionStateAvailable || state == types.RevisionStateUnavailable {
 			if !TicketStatus(ticket.Status).IsFinal() {
 				// Update to CLOSE
 				fields := map[string]interface{}{
@@ -327,7 +366,7 @@ func (fm *FailoverManager) processModelRevisionTicket(
 
 		// Condition 2: IMPORTED -> TO_BE_ACCEPTED
 		//nolint:nestif // complex conditional logic is necessary for failover state handling
-		if state == pbmodel.RevisionState_REVISION_IMPORTED {
+		if state == types.RevisionStateImported {
 			if ticket.Status == TicketStatusProcessing.String() {
 				// 检查是否可以更新，然后更新
 				shouldUpdate, err := fm.shouldUpdateTicketToAccepted(ctx, tx, ticket.ID)
@@ -350,7 +389,7 @@ func (fm *FailoverManager) processModelRevisionTicket(
 		}
 
 		// Condition 3: IMPORT_COMMITTING -> PROCESSING
-		if state == pbmodel.RevisionState_REVISION_IMPORT_COMMITTING {
+		if state == types.RevisionStateImportCommitting {
 			if !TicketStatus(ticket.Status).IsFinal() && ticket.Status != TicketStatusProcessing.String() {
 				// Update to PROCESSING
 				fields := map[string]interface{}{
@@ -370,7 +409,7 @@ func (fm *FailoverManager) processModelRevisionTicket(
 		}
 
 		// Condition 4: IMPORTING -> PROCESSING
-		if state == pbmodel.RevisionState_REVISION_IMPORTING {
+		if state == types.RevisionStateImporting {
 			if !TicketStatus(ticket.Status).IsFinal() && ticket.Status != TicketStatusProcessing.String() {
 				// Update to PROCESSING
 				fields := map[string]interface{}{

@@ -1130,10 +1130,10 @@ func (r *modelRevisionRepoImpl) ListRevisionsByFilters(
 		db = r.db
 	}
 
-	// 构建查询，只选择需要的字段：id, state, created_at
+	// 构建查询，只选择需要的字段：id, model_id, state, created_at
 	query := db.WithContext(ctx).
 		Model(&domain.ModelRevisionEntity{}).
-		Select("id, state, created_at").
+		Select("id, model_id, state, created_at").
 		Where("deleted_at IS NULL").
 		Where("created_at >= ?", sinceTime)
 

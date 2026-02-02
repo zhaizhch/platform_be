@@ -2172,3 +2172,304 @@ class TestTicketManagerStats:
         print(f"  - Ticket 3 ({ticket_id_3}): PROCESSING -> TO_BE_ACCEPTED")
         print(f"  - Ticket 4 ({ticket_id_4}): PROCESSING -> TO_BE_ACCEPTED")
         print(f"  - Ticket 5 ({ticket_id_5}): PROCESSING -> TO_BE_ACCEPTED")
+
+
+    @pytest.mark.regression
+    def test_model_ticket_failover(self, ctx, platform_auth_headers):
+        """测试模型工单故障恢复功能
+
+        测试场景：
+        1. REVISION_AVAILABLE状态的版本 + 非终态工单 -> 工单应该被关闭(CLOSE)
+        2. REVISION_UNAVAILABLE状态的版本 + 非终态工单 -> 工单应该被关闭(CLOSE)
+        3. REVISION_IMPORTED状态的版本 + 非TO_BE_ACCEPTED状态的工单 -> 工单应该变为TO_BE_ACCEPTED
+        4. REVISION_IMPORTING状态的版本 + 非PROCESSING状态的工单 -> 工单应该变为PROCESSING
+        """
+        print("\n🚀 Starting model ticket failover test...\n")
+
+        db = ctx.pgsql_database("PlatformPgsqlDB")
+        # platformcenter = ctx.grpc_server("PlatformCenter")
+        # platformcenter.start()
+
+        # client = platformcenter.client(endpoint="restful")
+
+        print("✓ Platform-be service started")
+        print("✓ Database connection ready")
+
+        # 准备基础数据
+        ORG_ID = "f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
+        PROJECT_ID = "1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
+        CREATOR_ID = 9  # testuser-7
+        CLUSTER_ID = "00000000-0000-0000-0000-000000000001"
+
+        # Scenario 1: REVISION_AVAILABLE + PROCESSING -> CLOSE
+        model_id_1 = str(uuid.uuid4())
+        revision_id_1 = str(uuid.uuid4())
+        ticket_id_1 = str(uuid.uuid4())
+
+        # Scenario 2: REVISION_UNAVAILABLE + PROCESSING -> CLOSE
+        model_id_2 = str(uuid.uuid4())
+        revision_id_2 = str(uuid.uuid4())
+        ticket_id_2 = str(uuid.uuid4())
+
+        # Scenario 3: REVISION_IMPORTED + PROCESSING -> TO_BE_ACCEPTED
+        model_id_3 = str(uuid.uuid4())
+        revision_id_3 = str(uuid.uuid4())
+        ticket_id_3 = str(uuid.uuid4())
+
+        # Scenario 4: REVISION_IMPORTING + TO_BE_PROCESSED -> PROCESSING
+        model_id_4 = str(uuid.uuid4())
+        revision_id_4 = str(uuid.uuid4())
+        ticket_id_4 = str(uuid.uuid4())
+
+        # ============================================================
+        # Scenario 1: REVISION_AVAILABLE + PROCESSING -> CLOSE
+        # ============================================================
+        print("\n插入测试数据 - Scenario 1: AVAILABLE revision with PROCESSING ticket...")
+
+        db.execute(
+            f"""
+            INSERT INTO models (
+                id, name, type, usage, language, creator_id, owner_id, owner_type, state,
+                created_at, updated_at, extra_info, frameworks, tags, cluster_id, readme,
+                project_id, organization_id
+            ) VALUES (
+                '{model_id_1}', 'failover-model-available', 'LLM', 'CHAT', 'EN',
+                {CREATOR_ID}, {CREATOR_ID}, 1, 'AVAILABLE',
+                NOW(), NOW() - INTERVAL '15 minutes', '{{}}', '[]', '[]',
+                '{CLUSTER_ID}', '# Test Model', '{PROJECT_ID}', '{ORG_ID}'
+            )
+            """,
+            False,
+        )
+
+        db.execute(
+            f"""
+            INSERT INTO model_revisions (
+                id, model_id, name, state, import_method, created_at, updated_at,
+                extra_info, files, readme, total_size
+            ) VALUES (
+                '{revision_id_1}', '{model_id_1}', 'v1.0', 'AVAILABLE', 'MANUAL_UPLOAD',
+                NOW(), NOW() - INTERVAL '15 minutes', '{{}}', '{{}}', '# Test Revision', 1024000
+            )
+            """,
+            False,
+        )
+
+        extra_info_1 = f'{{"model_id": "{model_id_1}", "version_id": "{revision_id_1}", "path": "/test", "size": 1024000}}'
+        db.execute(
+            f"""
+            INSERT INTO ticket (
+                id, title, type, status, creator_id, organization_id, project_id,
+                extra_info, created_at, updated_at
+            ) VALUES (
+                '{ticket_id_1}', 'Failover Model Test Ticket 1', 'MODEL_IMPORT', 'PROCESSING',
+                {CREATOR_ID}, '{ORG_ID}', '{PROJECT_ID}',
+                '{extra_info_1}', NOW(), NOW() - INTERVAL '15 minutes'
+            )
+            """,
+            False,
+        )
+        print("✓ Inserted Scenario 1 data")
+        print(f"Scenario 1 IDs: ticket_id={ticket_id_1}, model_id={model_id_1}, revision_id={revision_id_1}")
+
+        # ============================================================
+        # Scenario 2: REVISION_UNAVAILABLE + PROCESSING -> CLOSE
+        # ============================================================
+        print("\n插入测试数据 - Scenario 2: UNAVAILABLE revision with PROCESSING ticket...")
+
+        db.execute(
+            f"""
+            INSERT INTO models (
+                id, name, type, usage, language, creator_id, owner_id, owner_type, state,
+                created_at, updated_at, extra_info, frameworks, tags, cluster_id, readme,
+                project_id, organization_id
+            ) VALUES (
+                '{model_id_2}', 'failover-model-unavailable', 'LLM', 'CHAT', 'EN',
+                {CREATOR_ID}, {CREATOR_ID}, 1, 'UNAVAILABLE',
+                NOW(), NOW() - INTERVAL '15 minutes', '{{}}', '[]', '[]',
+                '{CLUSTER_ID}', '# Test Model', '{PROJECT_ID}', '{ORG_ID}'
+            )
+            """,
+            False,
+        )
+
+        db.execute(
+            f"""
+            INSERT INTO model_revisions (
+                id, model_id, name, state, import_method, created_at, updated_at,
+                extra_info, files, readme, total_size
+            ) VALUES (
+                '{revision_id_2}', '{model_id_2}', 'v1.0', 'UNAVAILABLE', 'MANUAL_UPLOAD',
+                NOW(), NOW() - INTERVAL '15 minutes', '{{}}', '{{}}', '# Test Revision', 2048000
+            )
+            """,
+            False,
+        )
+
+        extra_info_2 = f'{{"model_id": "{model_id_2}", "version_id": "{revision_id_2}", "path": "/test", "size": 2048000}}'
+        db.execute(
+            f"""
+            INSERT INTO ticket (
+                id, title, type, status, creator_id, organization_id, project_id,
+                extra_info, created_at, updated_at
+            ) VALUES (
+                '{ticket_id_2}', 'Failover Model Test Ticket 2', 'MODEL_IMPORT', 'PROCESSING',
+                {CREATOR_ID}, '{ORG_ID}', '{PROJECT_ID}',
+                '{extra_info_2}', NOW(), NOW() - INTERVAL '15 minutes'
+            )
+            """,
+            False,
+        )
+        print("✓ Inserted Scenario 2 data")
+        print(f"Scenario 2 IDs: ticket_id={ticket_id_2}, model_id={model_id_2}, revision_id={revision_id_2}")
+
+        # ============================================================
+        # Scenario 3: REVISION_IMPORTED + PROCESSING -> TO_BE_ACCEPTED
+        # ============================================================
+        print("\n插入测试数据 - Scenario 3: IMPORTED revision with PROCESSING ticket...")
+
+        db.execute(
+            f"""
+            INSERT INTO models (
+                id, name, type, usage, language, creator_id, owner_id, owner_type, state,
+                created_at, updated_at, extra_info, frameworks, tags, cluster_id, readme,
+                project_id, organization_id
+            ) VALUES (
+                '{model_id_3}', 'failover-model-imported', 'LLM', 'CHAT', 'EN',
+                {CREATOR_ID}, {CREATOR_ID}, 1, 'IMPORTED',
+                NOW(), NOW() - INTERVAL '15 minutes', '{{}}', '[]', '[]',
+                '{CLUSTER_ID}', '# Test Model', '{PROJECT_ID}', '{ORG_ID}'
+            )
+            """,
+            False,
+        )
+
+        db.execute(
+            f"""
+            INSERT INTO model_revisions (
+                id, model_id, name, state, import_method, created_at, updated_at,
+                extra_info, files, readme, total_size
+            ) VALUES (
+                '{revision_id_3}', '{model_id_3}', 'v1.0', 'IMPORTED', 'MANUAL_UPLOAD',
+                NOW(), NOW() - INTERVAL '15 minutes', '{{}}', '{{}}', '# Test Revision', 3072000
+            )
+            """,
+            False,
+        )
+
+        extra_info_3 = f'{{"model_id": "{model_id_3}", "version_id": "{revision_id_3}", "path": "/test", "size": 3072000}}'
+        db.execute(
+            f"""
+            INSERT INTO ticket (
+                id, title, type, status, creator_id, organization_id, project_id,
+                extra_info, created_at, updated_at
+            ) VALUES (
+                '{ticket_id_3}', 'Failover Model Test Ticket 3', 'MODEL_IMPORT', 'PROCESSING',
+                {CREATOR_ID}, '{ORG_ID}', '{PROJECT_ID}',
+                '{extra_info_3}', NOW(), NOW() - INTERVAL '15 minutes'
+            )
+            """,
+            False,
+        )
+        print("✓ Inserted Scenario 3 data")
+        print(f"Scenario 3 IDs: ticket_id={ticket_id_3}, model_id={model_id_3}, revision_id={revision_id_3}")
+
+        # ============================================================
+        # Scenario 4: REVISION_IMPORTING + TO_BE_PROCESSED -> PROCESSING
+        # ============================================================
+        print("\n插入测试数据 - Scenario 4: IMPORTING revision with TO_BE_PROCESSED ticket...")
+
+        db.execute(
+            f"""
+            INSERT INTO models (
+                id, name, type, usage, language, creator_id, owner_id, owner_type, state,
+                created_at, updated_at, extra_info, frameworks, tags, cluster_id, readme,
+                project_id, organization_id
+            ) VALUES (
+                '{model_id_4}', 'failover-model-importing', 'LLM', 'CHAT', 'EN',
+                {CREATOR_ID}, {CREATOR_ID}, 1, 'IMPORTING',
+                NOW(), NOW() - INTERVAL '3 minutes', '{{}}', '[]', '[]',
+                '{CLUSTER_ID}', '# Test Model', '{PROJECT_ID}', '{ORG_ID}'
+            )
+            """,
+            False,
+        )
+
+        db.execute(
+            f"""
+            INSERT INTO model_revisions (
+                id, model_id, name, state, import_method, created_at, updated_at,
+                extra_info, files, readme, total_size
+            ) VALUES (
+                '{revision_id_4}', '{model_id_4}', 'v1.0', 'IMPORTING', 'MANUAL_UPLOAD',
+                NOW(), NOW() - INTERVAL '3 minutes', '{{}}', '{{}}', '# Test Revision', 4096000
+            )
+            """,
+            False,
+        )
+
+        extra_info_4 = f'{{"model_id": "{model_id_4}", "version_id": "{revision_id_4}", "path": "/test", "size": 4096000}}'
+        db.execute(
+            f"""
+            INSERT INTO ticket (
+                id, title, type, status, creator_id, organization_id, project_id,
+                extra_info, created_at, updated_at
+            ) VALUES (
+                '{ticket_id_4}', 'Failover Model Test Ticket 4', 'MODEL_IMPORT', 'TO_BE_PROCESSED',
+                {CREATOR_ID}, '{ORG_ID}', '{PROJECT_ID}',
+                '{extra_info_4}', NOW(), NOW() - INTERVAL '15 minutes'
+            )
+            """,
+            False,
+        )
+        print("✓ Inserted Scenario 4 data")
+        print(f"Scenario 4 IDs: ticket_id={ticket_id_4}, model_id={model_id_4}, revision_id={revision_id_4}")
+
+        print("\n✅ All model ticket failover test data inserted successfully")
+        print("\n⏳ Waiting for failover daemon to process...")
+
+        # Prepare headers for API calls
+        headers = {
+            **platform_auth_headers["testuser-7"],
+            "Content-Type": "application/json",
+            "Organization-ID": ORG_ID,
+            "Project-ID": PROJECT_ID,
+        }
+
+        # Start platform-be service (which includes PlatformCenter and all other services)
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        client = platformcenter.client(endpoint="restful")
+        time.sleep(20)
+
+        # Verify Scenario 1: AVAILABLE -> CLOSE
+        status, _, ticket_1 = client.get(f"/api/v2/tickets/{ticket_id_1}", headers=headers)
+        assert status == 200
+        assert ticket_1.status == "CLOSE"
+        print(f"✓ Scenario 1 ticket verified: {ticket_1.status} (expected: CLOSE)")
+
+        # Verify Scenario 2: UNAVAILABLE -> CLOSE
+        status, _, ticket_2 = client.get(f"/api/v2/tickets/{ticket_id_2}", headers=headers)
+        assert status == 200
+        assert ticket_2.status == "CLOSE"
+        print(f"✓ Scenario 2 ticket verified: {ticket_2.status} (expected: CLOSE)")
+
+        # Verify Scenario 3: IMPORTED -> TO_BE_ACCEPTED
+        status, _, ticket_3 = client.get(f"/api/v2/tickets/{ticket_id_3}", headers=headers)
+        assert status == 200
+        assert ticket_3.status == "TO_BE_ACCEPTED"
+        print(f"✓ Scenario 3 ticket verified: {ticket_3.status} (expected: TO_BE_ACCEPTED)")
+
+        # Verify Scenario 4: IMPORTING -> PROCESSING
+        status, _, ticket_4 = client.get(f"/api/v2/tickets/{ticket_id_4}", headers=headers)
+        assert status == 200
+        assert ticket_4.status == "PROCESSING"
+        print(f"✓ Scenario 4 ticket verified: {ticket_4.status} (expected: PROCESSING)")
+
+        print("\n✅ Model ticket failover test completed successfully!")
+        print("\nSummary of model ticket failover scenarios:")
+        print(f"  - Scenario 1: AVAILABLE + PROCESSING -> CLOSE ✓")
+        print(f"  - Scenario 2: UNAVAILABLE + PROCESSING -> CLOSE ✓")
+        print(f"  - Scenario 3: IMPORTED + PROCESSING -> TO_BE_ACCEPTED ✓")
+        print(f"  - Scenario 4: IMPORTING + TO_BE_PROCESSED -> PROCESSING ✓")
