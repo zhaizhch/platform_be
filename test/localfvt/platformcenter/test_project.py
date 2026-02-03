@@ -605,6 +605,23 @@ class TestProjectManager:
         status,res_body = rm_member_in_orgunit(ctx,header_admin,"organization",organizationID,6,True)
         assert status == 400
 
+        print("✅验证队列成员无法修改时，返回正确的错误码")
+        queueID="c3d4e5f6-a7b8-4901-cdef-345678901234"
+        status, _, res_body = client.put(f"/api/v2/org-units/projects/{projectID}/freeze", headers=header_admin)
+        assert status == 200
+        # 修改队列成员
+        modify_member_body = {
+            "operation":"modify",
+            "member_list":[
+                {
+                    "user_id":5,
+                }
+             ]
+        }
+        status, _, res_body = client.post(f"/api/v2/projects/{projectID}/queues/{queueID}/members", body=modify_member_body, headers=header_admin)
+        assert status == 400
+        assert res_body.reason == 'FailModifyMemberOnStatusFailure'
+
     @pytest.mark.smoke
     def test_pm_failover(self, ctx, platform_auth_headers):
         client,header_admin,header_guest = start_and_init(ctx,platform_auth_headers)
