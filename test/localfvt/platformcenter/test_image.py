@@ -1623,7 +1623,7 @@ class TestImageService:
 
     @pytest.mark.regression
     def test_image_i18n_error_message_zh(self, ctx, platform_auth_headers):
-        """Verify service returns Chinese error message when Language='zh' header is set"""
+        """Verify service returns Chinese error message when Accept-Language='zh' header is set"""
         log_step, log_result = _make_step_logger()
 
         platformcenter = ctx.grpc_server("PlatformCenter")
@@ -1655,7 +1655,7 @@ class TestImageService:
 
         # outsider tries to GET the image with Chinese language header
         outsider_headers = get_request_header(project=PROJECT_ID, organization=ORG_ID)
-        outsider_headers["Language"] = "zh"
+        outsider_headers["Accept-Language"] = "zh"
         outsider_headers.update(platform_auth_headers["testuser-7"])
 
         status, _, res_body = client.get(image_url, headers=outsider_headers)

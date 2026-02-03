@@ -11,6 +11,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/common/util"
+	"gitlab.bjuci.io/platform-be/internal/i18n"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
 	pmapi "gitlab.bjuci.io/platform-be/internal/projectcommon/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/report/model"
@@ -23,12 +24,14 @@ import (
 func authorized(header *pb.Header, scopeIDs ...int32) error {
 	scopes := model.Scopes().Wherekv("id", scopeIDs).Take()
 	if len(scopes) == 0 {
-		return errors.NewRPCError(codes.PermissionDenied, "the scope ID is required")
+		msg := i18n.T(header.AcceptLanguage, i18n.ReportServiceScopeRequired.ID)
+		return errors.NewRPCError(codes.PermissionDenied, msg)
 	}
 	for i := range scopes {
 		orgUnit := scopes[i].OrgUnit()
 		if orgUnit == nil {
-			return errors.NewRPCError(codes.PermissionDenied, "the scope is unknown")
+			msg := i18n.T(header.AcceptLanguage, i18n.ReportServiceScopeUnknown.ID)
+			return errors.NewRPCError(codes.PermissionDenied, msg)
 		}
 		if err := authorize(header, orgUnit, api.PermissionViewAnalytics); err != nil {
 			return err

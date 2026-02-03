@@ -47,14 +47,17 @@ func init() {
 
 // getLocalizer get local language
 func getLocalizer(lang string) *goi18n.Localizer {
-	switch lang {
-	case "en":
-		return enLocalizer
-	case "zh":
-		return zhLocalizer
-	default:
-		return enLocalizer
+	tags, _, _ := language.ParseAcceptLanguage(lang) // e.g. zh-CN, en-US;q=0.9, en;q=0.8, *;q=0.5
+	for i := range tags {
+		base, _ := tags[i].Base()
+		switch base.String() {
+		case "en":
+			return enLocalizer
+		case "zh":
+			return zhLocalizer
+		}
 	}
+	return enLocalizer
 }
 
 // loadLocaleFiles load each local file

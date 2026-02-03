@@ -1087,8 +1087,8 @@ func buildHeader(userID int64, orgID, projectID types.UUID, traceID string) *pbc
 			OrganizationId: orgID.String(),
 			ProjectId:      projectID.String(),
 		},
-		Trace:    &pbcommon.Trace{Id: traceID},
-		Language: "en",
+		Trace:          &pbcommon.Trace{Id: traceID},
+		AcceptLanguage: "en",
 	}
 }
 

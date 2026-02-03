@@ -106,5 +106,17 @@
   "quota.list.permission": {
     "hash": "sha1-a9d12ad0e5a737fb37f4b1e26c49962385b83aad",
     "other": "用户没有查看配额的权限"
+  },
+  "report.service.query.malformed": {
+    "hash": "sha1-e0b4430057558ef817360a46bda5af2cf119cab9",
+    "other": "查询表达式无效"
+  },
+  "report.service.scope.required": {
+    "hash": "sha1-ad317b8f4aa1fa004785fe44d481b6697e136b5b",
+    "other": "请指定有效的层级"
+  },
+  "report.service.scope.unknown": {
+    "hash": "sha1-72a818d5358267caf9764d9bf397fdfda133dba4",
+    "other": "指定的层级是未知的"
   }
 }

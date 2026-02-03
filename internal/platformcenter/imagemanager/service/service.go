@@ -439,7 +439,7 @@ func (h *Service) ShareImage(
 		return nil, localerrors.NewRPCError(
 			codes.ImageOperationFailed,
 			i18n.TWithData(
-				req.Header.Language,
+				req.Header.AcceptLanguage,
 				i18n.ImageGetFQINFailed.ID,
 				map[string]interface{}{"err": err.Error()},
 			),
@@ -449,7 +449,7 @@ func (h *Service) ShareImage(
 		return nil, localerrors.NewRPCError(
 			codes.ImageAlreadyExists,
 			i18n.TWithData(
-				req.Header.Language,
+				req.Header.AcceptLanguage,
 				i18n.ImageAlreadyExists.ID,
 				map[string]interface{}{"name": newRepoName},
 			),
@@ -476,7 +476,7 @@ func (h *Service) ShareImage(
 			return nil, localerrors.NewRPCError(
 				codes.ImageAlreadyExists,
 				i18n.TWithData(
-					req.Header.Language,
+					req.Header.AcceptLanguage,
 					i18n.ImageAlreadyExists.ID,
 					map[string]interface{}{"name": newRepoName},
 				),
@@ -486,7 +486,7 @@ func (h *Service) ShareImage(
 		return nil, localerrors.NewRPCError(
 			codes.ImageOperationFailed,
 			i18n.TWithData(
-				req.Header.Language,
+				req.Header.AcceptLanguage,
 				i18n.ImageOperationFailed.ID,
 				map[string]interface{}{"err": err.Error()},
 			),
@@ -632,7 +632,7 @@ func (h *Service) GetImage(
 			return nil, localerrors.NewRPCError(
 				codes.ImageNotFound,
 				i18n.TWithData(
-					req.Header.Language,
+					req.Header.AcceptLanguage,
 					i18n.ImageNotFound.ID,
 					map[string]interface{}{"id": req.Id},
 				),
@@ -641,7 +641,7 @@ func (h *Service) GetImage(
 		return nil, localerrors.NewRPCError(
 			codes.GetImageFailed,
 			i18n.TWithData(
-				req.Header.Language,
+				req.Header.AcceptLanguage,
 				i18n.ImageGetImageFailed.ID,
 				map[string]interface{}{"err": err.Error()},
 			),
@@ -652,7 +652,7 @@ func (h *Service) GetImage(
 	if imageOwnerTypeStr != utils.ToProtoOwnerType(
 		types.OwnerTypePlatform,
 	) { // 平台镜像（包括内置镜像及平台共享镜像）无需鉴权
-		err := h.ensureVisibility(ctx, image, header.userID, inManagementMode, req.Header.Language)
+		err := h.ensureVisibility(ctx, image, header.userID, inManagementMode, req.Header.AcceptLanguage)
 		if err != nil {
 			logger.Errorf("failed to ensure visibility: %v", err)
 			return nil, err
@@ -1070,7 +1070,7 @@ func (h *Service) UpdateImageMetadata(
 			return nil, localerrors.NewRPCError(
 				codes.ImageNotFound,
 				i18n.TWithData(
-					req.Header.Language,
+					req.Header.AcceptLanguage,
 					i18n.ImageNotFound.ID,
 					map[string]interface{}{"id": req.Id},
 				),
@@ -1079,7 +1079,7 @@ func (h *Service) UpdateImageMetadata(
 		return nil, localerrors.NewRPCError(
 			codes.GetImageFailed,
 			i18n.TWithData(
-				req.Header.Language,
+				req.Header.AcceptLanguage,
 				i18n.ImageGetImageFailed.ID,
 				map[string]interface{}{"err": err.Error()},
 			),
@@ -1092,7 +1092,7 @@ func (h *Service) UpdateImageMetadata(
 		return nil, localerrors.NewRPCError(
 			codes.ImagePermissionDenied,
 			i18n.T(
-				req.Header.Language,
+				req.Header.AcceptLanguage,
 				i18n.ImagePermissionDenied.ID,
 			),
 		)
@@ -1111,7 +1111,7 @@ func (h *Service) UpdateImageMetadata(
 			return nil, localerrors.NewRPCError(
 				codes.ImageNotFound,
 				i18n.TWithData(
-					req.Header.Language,
+					req.Header.AcceptLanguage,
 					i18n.ImageNotFound.ID,
 					map[string]interface{}{"id": req.Id},
 				),
@@ -1120,7 +1120,7 @@ func (h *Service) UpdateImageMetadata(
 		return nil, localerrors.NewRPCError(
 			codes.ImageOperationFailed,
 			i18n.TWithData(
-				req.Header.Language,
+				req.Header.AcceptLanguage,
 				i18n.ImageOperationFailed.ID,
 				map[string]interface{}{"err": err.Error()},
 			),
@@ -1262,7 +1262,7 @@ func (h *Service) GetImageFQIN(
 			return nil, localerrors.NewRPCError(
 				codes.ImageNotFound,
 				i18n.TWithData(
-					req.Header.Language,
+					req.Header.AcceptLanguage,
 					i18n.ImageNotFound.ID,
 					map[string]interface{}{"id": req.Id},
 				),
@@ -1271,14 +1271,14 @@ func (h *Service) GetImageFQIN(
 		return nil, localerrors.NewRPCError(
 			codes.GetFQINFailed,
 			i18n.TWithData(
-				req.Header.Language,
+				req.Header.AcceptLanguage,
 				i18n.ImageGetFQINFailed.ID,
 				map[string]interface{}{"err": err.Error()},
 			),
 		)
 	}
 
-	if err := h.validateImageAccessForFQIN(ctx, image, header, inManagementMode, req.Header.Language); err != nil {
+	if err := h.validateImageAccessForFQIN(ctx, image, header, inManagementMode, req.Header.AcceptLanguage); err != nil {
 		return nil, err
 	}
 
@@ -1332,7 +1332,7 @@ func (h *Service) CleanupImages(
 		return nil, localerrors.NewRPCError(
 			codes.ImagePermissionDenied,
 			i18n.T(
-				req.Header.Language,
+				req.Header.AcceptLanguage,
 				i18n.ImagePermissionDenied.ID,
 			),
 		)
@@ -1557,7 +1557,7 @@ func (h *Service) reserveSharedImageQuota(
 	image *models.Image,
 	logger *zap.SugaredLogger,
 ) error {
-	entityID, ownerType, err := resolveSharedQuotaEntity(image, reqHeader.Language)
+	entityID, ownerType, err := resolveSharedQuotaEntity(image, reqHeader.AcceptLanguage)
 	if err != nil {
 		logger.Errorf(
 			"failed to resolve quota entity for shared image %s: %v",
@@ -2438,8 +2438,8 @@ func (h *Service) prepareContext(
 ) (context.Context, headerSnapshot) {
 	userID, organizationID, projectID, traceID := types.GetHeaderInfo(header)
 	lang := ""
-	if header != nil && header.Language != "" {
-		lang = header.Language
+	if header != nil && header.AcceptLanguage != "" {
+		lang = header.AcceptLanguage
 	}
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	return ctx, headerSnapshot{

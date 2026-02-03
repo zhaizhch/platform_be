@@ -139,7 +139,7 @@ class TestQuotaManager:
 
         basic_auth_header_3 = header.get_basic_auth_header("testuser-10","testuser-10")
         basic_auth_header_3["In-Management-Mode"] = True
-        basic_auth_header_3["Language"] = "zh"
+        basic_auth_header_3["Accept-Language"] = "zh"
         status, _, res_body = client.get("/api/v2/quota/tree", headers=basic_auth_header_3)
         assert res_body.message == "用户没有查看配额的权限"
         assert status == 403

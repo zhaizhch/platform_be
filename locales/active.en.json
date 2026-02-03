@@ -25,5 +25,8 @@
   "image.unsupported.scope.type": "unsupported scope type",
   "image.visibility.check.failed": "failed to check image visibility: {{.err}}",
   "project.status.inactive": "failed to create queue because the project {{.id}} (or any of its ancestors) is inactive",
-  "quota.list.permission": "user does not have permission to list quota"
+  "quota.list.permission": "user does not have permission to list quota",
+  "report.service.query.malformed": "the query is malformed",
+  "report.service.scope.required": "the scope is required",
+  "report.service.scope.unknown": "the scope is unknown"
 }

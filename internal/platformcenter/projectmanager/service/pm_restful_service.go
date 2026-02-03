@@ -597,7 +597,7 @@ func (s *PlatformPMService) CreateQueue(ctx context.Context, request *pb.CreateQ
 			"failed on query project's status DB operations")
 	}
 	if !pass {
-		errMsg := i18n.TWithData(request.Header.Language,
+		errMsg := i18n.TWithData(request.Header.AcceptLanguage,
 			i18n.ProjectStatusInactive.ID,
 			map[string]interface{}{
 				"id": request.ProjectId,
