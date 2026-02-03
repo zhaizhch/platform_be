@@ -1,3 +1,20 @@
+-- 将以下 4 个 runtime 的镜像 tag 从 2.0.0 升级为 2.1.0（逐条更新，避免单条大批量更新导致连接/服务异常）
+UPDATE runtime_definitions
+SET definition = jsonb_set(definition, '{image}', '"hub.bjuci.io/ai-platform/aipilot-runtime-vllm-rt25.2-py3.12:2.1.0-amd64"')
+WHERE name = 'rt25.2-py3.12-infer-cuda';
+
+UPDATE runtime_definitions
+SET definition = jsonb_set(definition, '{image}', '"hub.bjuci.io/ai-platform/aipilot-runtime-vllm-cpu-rt25.2-py3.12:2.1.0-amd64"')
+WHERE name = 'rt25.2-py3.12-infer';
+
+UPDATE runtime_definitions
+SET definition = jsonb_set(definition, '{image}', '"hub.bjuci.io/ai-platform/aipilot-runtime-dl-rt25.2-py3.12:2.1.0-amd64"')
+WHERE name = 'rt25.2-py3.12-cuda';
+
+UPDATE runtime_definitions
+SET definition = jsonb_set(definition, '{image}', '"hub.bjuci.io/ai-platform/aipilot-runtime-vllm-rt25.2-py3.12:2.1.0-amd64"')
+WHERE name = 'rt25.2-py3.12-offline-infer-cuda';
+
 -- 推理运行时（华为Ascend）
 -- source: quay.io/ascend/vllm-ascend:v0.11.0
 INSERT INTO runtime_definitions (
@@ -20,7 +37,7 @@ INSERT INTO runtime_definitions (
     '{
       "labels": {},
       "annotations": {},
-      "image": "hub.bjuci.io/ai-platform/aipilot-runtime-vllm-ascend-rt25.2-py3.10:2.1.0",
+      "image": "hub.bjuci.io/ai-platform/aipilot-runtime-vllm-ascend-rt25.2-py3.10:2.1.0-arm64",
       "envs": {},
       "launcher": "/opt/uci/ai-platform/launcher/dlserv.sh",
       "conda_home": "",

@@ -93,7 +93,7 @@ INSERT INTO runtime_definitions (
     '{
       "labels": {},
       "annotations": {},
-      "image": "hub.bjuci.io/ai-platform/aipilot-runtime-vllm-ascend-rt25.2-py3.10:2.1.0",
+      "image": "hub.bjuci.io/ai-platform/aipilot-runtime-vllm-ascend-rt25.2-py3.10:2.1.0-arm64",
       "envs": {},
       "launcher": "/opt/uci/ai-platform/launcher/dlserv.sh",
       "conda_home": "",
