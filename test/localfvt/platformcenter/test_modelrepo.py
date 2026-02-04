@@ -9765,15 +9765,14 @@ WHERE id = '{shared_revision_id}';
             print("Test Scenario 1: Model Not in User's Organization (Expected 403)")
             print("="*60)
             
-            # 使用 Private-LLM-User1 模型（不属于 testuser-3 的组织）
-            # 模型ID: e1f2a3b4-c5d6-427a-efab-123456789012
-            # 版本ID: e1f2a3b4-c5d6-427a-efab-123456789002
-            # 状态: AVAILABLE, owner_type=1 (USER), owner_id=5 (testuser-3)
-            # 注意：这个模型的组织ID可能不匹配 testuser-3 的组织
+            # 使用 Project-Shared-Embedding-B（组织2项目A），用 (a1b2c3d4, b2c3d4e5) 请求时 org 不匹配，期望 403
+            # 模型ID: d0e1f2a3-b4c5-4169-defa-012345678901
+            # 版本ID: d0e1f2a3-b4c5-4169-defa-012345678902
+            # organization_id=f0e1d2c3-..., project_id=1a2b3c4d-...（组织2），与请求 org a1b2c3d4 不一致
             print("\n=== Step 1.1: Try to Get Model Not in User's Organization ===")
-            scenario1_model_id = "e1f2a3b4-c5d6-427a-efab-123456789012"
-            scenario1_revision_id = "e1f2a3b4-c5d6-427a-efab-123456789002"
-            print(f"Using Model ID: {scenario1_model_id} (Private-LLM-User1)")
+            scenario1_model_id = "d0e1f2a3-b4c5-4169-defa-012345678901"
+            scenario1_revision_id = "d0e1f2a3-b4c5-4169-defa-012345678902"
+            print(f"Using Model ID: {scenario1_model_id} (Project-Shared-Embedding-B, org2)")
             print(f"Using Revision ID: {scenario1_revision_id} (v1.0.0)")
             
             # 验证获取模型时返回403（模型不属于用户所在组织）
