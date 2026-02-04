@@ -1943,24 +1943,20 @@ func (s *servingTaskMgr) extractInstanceParams(
 
 // buildRuntimeInfoFromTask 从taskPO的ServingConfig和ResourceDemand构建RuntimeInfo，并设置默认值
 func (s *servingTaskMgr) buildRuntimeInfoFromTask(taskPO *api.ServingTaskPO) *api.RuntimeParams {
-	// 默认值
-	defaultParams := api.RuntimeParams{
-		"trust_remote_code": true,
-		"uvicorn-log-level": "warning",
-	}
-
-	// 从ResourceDemand获取tensor-parallel-size和pipeline-parallel-size
-	if taskPO == nil {
-		return s.applyVllmParams(&defaultParams, taskPO)
-	}
-
 	// 自定义后端：不使用默认的 vLLM 嵌套结构，直接合并用户参数
 	if taskPO.ServingConfig != nil && taskPO.ServingConfig.IsCustomBackend() {
 		runtimeInfo := api.RuntimeParams{}
 		if len(taskPO.ServingConfig.RuntimeParams) > 0 {
 			maps.Copy(runtimeInfo, taskPO.ServingConfig.RuntimeParams)
 		}
+		runtimeInfo["protocol"] = s.getTaskProtocol(taskPO)
 		return &runtimeInfo
+	}
+
+	// 非自定义后端：构建标准 vLLM 结构
+	defaultParams := api.RuntimeParams{
+		"trust_remote_code": true,
+		"uvicorn-log-level": "warning",
 	}
 
 	params := s.getParallelParamsFromDemand(taskPO.Resources)
@@ -1981,11 +1977,6 @@ func (s *servingTaskMgr) buildRuntimeInfoFromTask(taskPO *api.ServingTaskPO) *ap
 		runtimeInfo = s.applyRuntimeParams(runtimeInfo, taskPO)
 	} else {
 		runtimeInfo = s.applyVllmParams(runtimeInfo, taskPO)
-	}
-
-	// 注入协议信息到 RuntimeInfo，供后续过滤使用
-	if runtimeInfo != nil {
-		(*runtimeInfo)["protocol"] = s.getTaskProtocol(taskPO)
 	}
 
 	return runtimeInfo
