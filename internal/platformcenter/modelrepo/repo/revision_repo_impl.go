@@ -387,13 +387,6 @@ func (r *modelRevisionRepoImpl) ListModelRevisions(
 		return nil, fmt.Errorf("failed to list revisions: %w", err)
 	}
 
-	// 添加调试日志
-	fmt.Printf("DEBUG: ListModelRevisions for model %s, found %d revisions\n", modelID.String(), len(revisions))
-	for i, rev := range revisions {
-		fmt.Printf("DEBUG: Revision %d: ID=%s, Name=%s, State=%s, DeletedAt=%v\n",
-			i, rev.ID.String(), rev.Name, rev.State, rev.DeletedAt)
-	}
-
 	return revisions, nil
 }
 

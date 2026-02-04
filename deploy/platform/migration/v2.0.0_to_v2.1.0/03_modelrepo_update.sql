@@ -16,6 +16,10 @@
 --   - models: CREATED, IMPORTING, IMPORTED, AVAILABLE, ALLOCATED, ALLOCATING, UNAVAILABLE, DELETING
 --   - model_revisions: CREATED, IMPORTING, IMPORT_COMMITTING, IMPORTED, AVAILABLE, ALLOCATED, ALLOCATING, UNAVAILABLE, DELETING
 --
+-- 性能索引（幂等）:
+--   - models: (owner_type, state) WHERE deleted_at IS NULL，加速 ListModels + ownertypes/states 过滤
+--   - model_revisions: (model_id, created_at DESC) WHERE deleted_at IS NULL，加速按 model_id 批量查版本并按创建时间倒序
+--
 -- Date: 2026
 -- ========================================
 
@@ -184,5 +188,18 @@ BEGIN
         RAISE WARNING '=== ⚠ Migration verification found issues - please review above ===';
     END IF;
 END $$;
+
+-- ========================================
+-- Step 4: Performance indexes (idempotent: CREATE INDEX IF NOT EXISTS)
+-- ========================================
+-- models: 复合索引，加速 ownertypes + states 过滤（未删除）
+CREATE INDEX IF NOT EXISTS idx_models_owner_type_state
+ON models (owner_type, state)
+WHERE deleted_at IS NULL;
+
+-- model_revisions: 复合索引，加速按 model_id 批量查询并按创建时间倒序（未删除）
+CREATE INDEX IF NOT EXISTS idx_revisions_model_created_at
+ON model_revisions (model_id, created_at DESC)
+WHERE deleted_at IS NULL;
 
 COMMIT;
