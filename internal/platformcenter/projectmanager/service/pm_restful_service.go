@@ -698,11 +698,12 @@ func (s *PlatformPMService) ManageQueueMembers(
 	}
 
 	var err error
+	operation := convertToOperation(request.Operation)
 	if request.Operation == apicommon.RemoveMemberOperation {
 		_, err = s.preCheckOrgUnitStatus(
 			types.QueueLevel,
 			queueID,
-			AddMember,
+			operation,
 			[]string{apicommon.ACTIVE, apicommon.FROZEN},
 			true,
 			logger)
@@ -711,7 +712,7 @@ func (s *PlatformPMService) ManageQueueMembers(
 		_, err = s.preCheckOrgUnitStatus(
 			types.QueueLevel,
 			queueID,
-			AddMember,
+			operation,
 			[]string{apicommon.ACTIVE},
 			true,
 			logger)
