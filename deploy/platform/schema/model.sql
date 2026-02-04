@@ -98,6 +98,8 @@ CREATE INDEX IF NOT EXISTS idx_models_organization_id ON models(organization_id)
 CREATE INDEX IF NOT EXISTS idx_models_project_id ON models(project_id) WHERE deleted_at IS NULL; -- Key for project-level access control
 CREATE INDEX IF NOT EXISTS idx_models_owner_id ON models(owner_id) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_models_owner_type ON models(owner_type) WHERE deleted_at IS NULL; -- Index for owner type filtering
+-- Composite index for list-models filter: ownertypes + states (e.g. ?ownertypes=user&states=AVAILABLE)
+CREATE INDEX IF NOT EXISTS idx_models_owner_type_state ON models(owner_type, state) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_models_frameworks ON models USING GIN(frameworks) WHERE deleted_at IS NULL; -- GIN index for efficient array containment queries
 CREATE INDEX IF NOT EXISTS idx_models_tags ON models USING GIN(tags) WHERE deleted_at IS NULL; -- GIN index for efficient tags array containment queries
 CREATE INDEX IF NOT EXISTS idx_models_state ON models(state) WHERE deleted_at IS NULL; -- Index for filtering by model state
@@ -128,6 +130,8 @@ CREATE INDEX IF NOT EXISTS idx_revisions_name ON model_revisions(name) WHERE del
 CREATE INDEX IF NOT EXISTS idx_revisions_state ON model_revisions(state) WHERE deleted_at IS NULL; -- Critical for filtering by revision status
 CREATE INDEX IF NOT EXISTS idx_revisions_source_id ON model_revisions(source_id) WHERE deleted_at IS NULL; -- Foreign key optimization
 CREATE INDEX IF NOT EXISTS idx_revisions_model_state ON model_revisions(model_id, state, deleted_at); -- Composite index for complex queries combining model ID, state, and soft delete
+-- Composite index for batch list revisions: model_id IN (...) ORDER BY created_at DESC (include_revisions=true)
+CREATE INDEX IF NOT EXISTS idx_revisions_model_created_at ON model_revisions(model_id, created_at DESC) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_revisions_created_at ON model_revisions(created_at) WHERE deleted_at IS NULL; -- Index for sorting/filtering by creation time
 CREATE INDEX IF NOT EXISTS idx_revisions_updated_at ON model_revisions(updated_at) WHERE deleted_at IS NULL; -- Index for sorting/filtering by update time
 
