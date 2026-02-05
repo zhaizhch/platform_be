@@ -99,7 +99,7 @@ quick: ## Quick build without lint, ut and localfvt (for development)
 	@echo -e "${INFO}quick building...${EINFO}"
 	@mkdir -p ${PLATFORM_DIST_DIR}/bin ${PLATFORM_DIST_DIR}/secrets
 	${GOBUILD} -o ${PLATFORM_DIST_DIR}/bin/ $(PLATFORM_BINARIES_SRCS)
-	@mkdir - ${PLATFORM_DIST_DIR}/template ${PLATFORM_DIST_DIR}/database  \
+	@mkdir -p ${PLATFORM_DIST_DIR}/template ${PLATFORM_DIST_DIR}/database  \
 	${PLATFORM_DIST_DIR}/meta ${PLATFORM_DIST_DIR}/locales
 	@cp -r ./configs ${PLATFORM_DIST_DIR}
 	@cp -r ./template/* ${PLATFORM_DIST_DIR}/template
