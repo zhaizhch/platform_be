@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
 
 	"gorm.io/gorm"
@@ -284,7 +285,7 @@ func (r *ServingTaskRepo) List(
 // applyServingTaskFilters 应用查询过滤条件
 func applyServingTaskFilters(q *gorm.DB, params *api.ServingTaskQueryParams) *gorm.DB {
 	if name := strings.TrimSpace(params.Name); name != "" {
-		q = q.Where("s.name ILIKE ?", "%"+name+"%")
+		q = q.Where("s.name ILIKE ?", "%"+util.EscapeLikePattern(name)+"%")
 	}
 
 	if !params.OrganizationID.IsEmpty() {

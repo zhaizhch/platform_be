@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
 
 	"gorm.io/gorm"
@@ -436,9 +437,9 @@ func (r *InferServiceRepo) applyBasicFilters(q *gorm.DB, params *api.InferServic
 
 	if name := strings.TrimSpace(params.Name); name != "" {
 		if hasTableAlias {
-			q = q.Where("s.name ILIKE ?", "%"+name+"%")
+			q = q.Where("s.name ILIKE ?", "%"+util.EscapeLikePattern(name)+"%")
 		} else {
-			q = q.Where("name ILIKE ?", "%"+name+"%")
+			q = q.Where("name ILIKE ?", "%"+util.EscapeLikePattern(name)+"%")
 		}
 	}
 	if len(params.States) > 0 {
@@ -461,9 +462,9 @@ func (r *InferServiceRepo) applyBasicFilters(q *gorm.DB, params *api.InferServic
 	}
 	if modelID := strings.TrimSpace(params.ModelID); modelID != "" {
 		if hasTableAlias {
-			q = q.Where("s.model_info->>'served_name' ILIKE ?", "%"+modelID+"%")
+			q = q.Where("s.model_info->>'served_name' ILIKE ?", "%"+util.EscapeLikePattern(modelID)+"%")
 		} else {
-			q = q.Where("model_info->>'served_name' ILIKE ?", "%"+modelID+"%")
+			q = q.Where("model_info->>'served_name' ILIKE ?", "%"+util.EscapeLikePattern(modelID)+"%")
 		}
 	}
 	if len(params.ModelTypes) > 0 {

@@ -22,6 +22,7 @@ type InferServicePO struct {
 	// 从infer_serving_instances表关联查询获取，仅查询时使用，写入时忽略
 	HealthStatus int32  `gorm:"column:health_status;<-:false"` // 健康状态（可读不可写）
 	EndpointURL  string `gorm:"column:endpoint_url;<-:false"`  // 推理服务的实际访问端点URL（可读不可写）
+	Protocol     string `gorm:"column:protocol;<-:false"`      // 推理协议类型（可读不可写）
 }
 
 // TableName 数据库表名
