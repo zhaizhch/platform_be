@@ -1943,13 +1943,16 @@ func (s *servingTaskMgr) extractInstanceParams(
 
 // buildRuntimeInfoFromTask 从taskPO的ServingConfig和ResourceDemand构建RuntimeInfo，并设置默认值
 func (s *servingTaskMgr) buildRuntimeInfoFromTask(taskPO *api.ServingTaskPO) *api.RuntimeParams {
-	// 自定义后端：不使用默认的 vLLM 嵌套结构，直接合并用户参数
+	// 自定义后端：使用 runtime 嵌套结构，与非自定义后端保持一致
 	if taskPO.ServingConfig != nil && taskPO.ServingConfig.IsCustomBackend() {
-		runtimeInfo := api.RuntimeParams{}
+		innerParams := api.RuntimeParams{}
 		if len(taskPO.ServingConfig.RuntimeParams) > 0 {
-			maps.Copy(runtimeInfo, taskPO.ServingConfig.RuntimeParams)
+			maps.Copy(innerParams, taskPO.ServingConfig.RuntimeParams)
 		}
-		runtimeInfo["protocol"] = s.getTaskProtocol(taskPO)
+		runtimeInfo := api.RuntimeParams{
+			"runtime":  innerParams,
+			"protocol": s.getTaskProtocol(taskPO),
+		}
 		return &runtimeInfo
 	}
 
