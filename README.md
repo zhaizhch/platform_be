@@ -199,7 +199,7 @@ export REGISTRY_USER=your_username
 export REGISTRY_TOKEN=your_token
 
 # 构建配置（可选）
-export VERSION=2.1.0
+export VERSION=2.6.0
 export BUILD_NO=123
 ```
 
