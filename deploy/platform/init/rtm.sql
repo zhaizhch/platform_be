@@ -24,7 +24,7 @@ INSERT INTO runtime_definitions (
     '{
       "labels": {},
       "annotations": {},
-      "image": "hub.bjuci.io/ai-platform/aipilot-runtime-vllm-rt25.2-py3.12:2.1.0-amd64",
+      "image": "hub.bjuci.io/ai-platform/aipilot-runtime-vllm-rt25.2-py3.12:2.6.0-amd64",
       "envs": {},
       "launcher": "/opt/uci/ai-platform/launcher/dlserv.sh",
       "conda_home": "",
@@ -93,7 +93,7 @@ INSERT INTO runtime_definitions (
     '{
       "labels": {},
       "annotations": {},
-      "image": "hub.bjuci.io/ai-platform/aipilot-runtime-vllm-ascend-rt25.2-py3.10:2.1.0-arm64",
+      "image": "hub.bjuci.io/ai-platform/aipilot-runtime-vllm-ascend-rt25.2-py3.10:2.6.0-arm64",
       "envs": {},
       "launcher": "/opt/uci/ai-platform/launcher/dlserv.sh",
       "conda_home": "",
@@ -127,7 +127,7 @@ INSERT INTO runtime_definitions (
     '{
       "labels": {},
       "annotations": {},
-      "image": "hub.bjuci.io/ai-platform/aipilot-runtime-vllm-cpu-rt25.2-py3.12:2.1.0-amd64",
+      "image": "hub.bjuci.io/ai-platform/aipilot-runtime-vllm-cpu-rt25.2-py3.12:2.6.0-amd64",
       "envs": {},
       "launcher": "/opt/uci/ai-platform/launcher/dlserv.sh",
       "conda_home": "",
@@ -160,7 +160,7 @@ INSERT INTO runtime_definitions (
     '{
       "labels": {},
       "annotations": {},
-      "image": "hub.bjuci.io/ai-platform/aipilot-runtime-vllm-cpu-rt25.2-py3.12:2.1.0-arm64",
+      "image": "hub.bjuci.io/ai-platform/aipilot-runtime-vllm-cpu-rt25.2-py3.12:2.6.0-arm64",
       "envs": {},
       "launcher": "/opt/uci/ai-platform/launcher/dlserv.sh",
       "conda_home": "",
@@ -194,7 +194,7 @@ INSERT INTO runtime_definitions (
     '{
       "labels": {},
       "annotations": {},
-      "image": "hub.bjuci.io/ai-platform/aipilot-runtime-dl-rt25.2-py3.12:2.1.0-amd64",
+      "image": "hub.bjuci.io/ai-platform/aipilot-runtime-dl-rt25.2-py3.12:2.6.0-amd64",
       "envs": {},
       "launcher": "/opt/uci/ai-platform/launcher/dlrun.sh",
       "conda_home": "/opt/conda",
@@ -261,7 +261,7 @@ INSERT INTO runtime_definitions (
     '{
       "labels": {},
       "annotations": {},
-      "image": "hub.bjuci.io/ai-platform/aipilot-runtime-dl-rt25.2-py3.12:2.1.0-amd64",
+      "image": "hub.bjuci.io/ai-platform/aipilot-runtime-dl-rt25.2-py3.12:2.6.0-amd64",
       "envs": {},
       "launcher": "/opt/uci/ai-platform/launcher/dlrun.sh",
       "conda_home": "/opt/conda",
@@ -294,7 +294,7 @@ INSERT INTO runtime_definitions (
         '{
           "labels": {},
           "annotations": {},
-          "image": "hub.bjuci.io/ai-platform/aipilot-runtime-vllm-rt25.2-py3.12:2.1.0-amd64",
+          "image": "hub.bjuci.io/ai-platform/aipilot-runtime-vllm-rt25.2-py3.12:2.6.0-amd64",
           "envs": {},
           "launcher": "/opt/uci/ai-platform/launcher/dlrun.sh",
           "conda_home": "",
