@@ -651,9 +651,6 @@ func (m *PMCManager) DelScopedQuotaOrgUnit(
 	delStorageQuota bool,
 	delComputeQuota bool,
 ) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 1*time.Second)
-	defer cancel()
-
 	var err error
 	if deleteReq.IsRemoveMember {
 		entityOrUserInfo := buildEntityUserInfoFromReq(deleteReq)

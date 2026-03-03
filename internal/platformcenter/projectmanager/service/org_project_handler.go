@@ -11,6 +11,7 @@ import (
 	errorsrpc "gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/i18n"
 	iamapi "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/projectcommon/api"
 	"gitlab.bjuci.io/platform-be/internal/projectcommon/internalapi"
@@ -31,7 +32,10 @@ func (s *PlatformPMService) GetOrgUnitList(
 ) (reply *pb.OrgUnitInfoList, err error) {
 	inManagementMode := request.Header.GetContext().GetInManagementMode()
 	if !inManagementMode {
-		return nil, errorsrpc.NewRPCError(codes.PermissionDenied, "no permission in non-management mode")
+		return nil, errorsrpc.NewRPCError(codes.PermissionDenied,
+			i18n.T(request.Header.AcceptLanguage,
+				i18n.NonManagementModeDenied.ID),
+		)
 	}
 
 	if request.OrgUnitType == api.OrgUnitTypeOrganizations {
@@ -47,7 +51,7 @@ func (s *PlatformPMService) getOrganizationList(
 ) (reply *pb.OrgUnitInfoList, err error) {
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	logger := trace.GetLogger(ctx)
+	ctxD := internalapi.GenCtxData(ctx, request.Header, s.pmDBModel.GetDB())
 
 	queryParams := &api.OrganizationQuery{
 		Paging:           types.NewPagingFromRequest(request.Page),
@@ -57,8 +61,7 @@ func (s *PlatformPMService) getOrganizationList(
 	// filter the IDs that current user has management permission
 	if !isGlobalAdmin(s.pmDBModel.GetDB(), userID) {
 		orgUnitIDList, err := getOrgUnitListUserHasPermission(
-			s.pmDBModel.GetDB(),
-			logger,
+			ctxD,
 			&orgUnitListPermCheckReq{
 				userID: userID,
 				orgUnit: &internalapi.OrgUnit{
@@ -87,15 +90,17 @@ func (s *PlatformPMService) getOrganizationList(
 	organizationInfoList, total, err := s.pmDBModel.GetOrganizationList(queryParams)
 	if err != nil {
 		errMsg := fmt.Sprintf("failed on query organization DB operations: %s", err)
-		logger.Errorf(errMsg)
+		ctxD.Logger.Errorf(errMsg)
 
-		return nil, errorsrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
+		return nil, errorsrpc.NewRPCError(codes.FailOnDBOperations,
+			internalapi.GetDBOpFailI18nMsg(ctxD, err),
+		)
 	}
 	if request.OrgUnitId != "" && total == 0 {
-		logger.Infof("no organization is found with query %v", queryParams)
+		ctxD.Logger.Infof("no organization is found with query %v", queryParams)
 
 		return nil, errorsrpc.NewRPCError(codes.OrganizationNotExist,
-			"No organization is found with the query condition")
+			i18n.T(ctxD.Lang, i18n.OrganizationNotFound.ID))
 	}
 
 	// convert the organization list to reply list
@@ -117,7 +122,7 @@ func (s *PlatformPMService) getProjectList(
 ) (reply *pb.OrgUnitInfoList, err error) {
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	logger := trace.GetLogger(ctx)
+	ctxD := internalapi.GenCtxData(ctx, request.Header, s.pmDBModel.GetDB())
 
 	queryParams := &api.ProjectQuery{
 		Paging:           types.NewPagingFromRequest(request.Page),
@@ -128,8 +133,7 @@ func (s *PlatformPMService) getProjectList(
 	if !isGlobalAdmin(s.pmDBModel.GetDB(), userID) {
 		// get project list that user can manage
 		orgUnitIDList, err := getOrgUnitListUserHasPermission(
-			s.pmDBModel.GetDB(),
-			logger,
+			ctxD,
 			&orgUnitListPermCheckReq{
 				userID: userID,
 				orgUnit: &internalapi.OrgUnit{
@@ -157,13 +161,15 @@ func (s *PlatformPMService) getProjectList(
 
 	projectInfoList, total, err := s.pmDBModel.GetProjectList(queryParams)
 	if err != nil {
-		logger.Errorf("failed on query project DB operations: %s", err)
+		ctxD.Logger.Errorf("failed on query project DB operations: %s", err)
 		return nil, errorsrpc.NewRPCError(codes.FailOnDBOperations,
-			fmt.Sprintf("failed on DB operations, detail: %s", err))
+			internalapi.GetDBOpFailI18nMsg(ctxD, err),
+		)
 	}
 	if request.OrgUnitId != "" && total == 0 {
 		return nil, errorsrpc.NewRPCError(codes.ProjectNotExist,
-			"No project is found with the query condition")
+			i18n.T(ctxD.Lang, i18n.ProjectNotFound.ID),
+		)
 	}
 
 	// convert the project list to reply list
@@ -184,7 +190,8 @@ func (s *PlatformPMService) getProjectList(
 func (s *PlatformPMService) GetMembers(ctx context.Context, request *pb.GetMembersRequest) (*pb.MemberList, error) {
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	logger := trace.GetLogger(ctx)
+	ctxD := internalapi.GenCtxData(ctx, request.Header, s.pmDBModel.GetDB())
+
 	inManagementMode := request.Header.GetContext().GetInManagementMode()
 
 	isProject := true
@@ -199,7 +206,8 @@ func (s *PlatformPMService) GetMembers(ctx context.Context, request *pb.GetMembe
 
 	// do permission check
 	err := getMembersPermissionCheck(
-		s.pmDBModel.GetDB(), logger, &memberPermCheckReq{
+		ctxD,
+		&memberPermCheckReq{
 			userID: userID,
 			orgUnit: &internalapi.OrgUnit{
 				Type: orgUnitType,
@@ -221,16 +229,18 @@ func (s *PlatformPMService) GetMembers(ctx context.Context, request *pb.GetMembe
 		orgUnitInfo, err = s.pmDBModel.GetOrganizationsWithIDs([]types.UUID{orgUnitID})
 	}
 	if err != nil {
+		ctxD.Logger.Errorf("failed on %s query DB operations: %s", orgUnitType, err)
 		return nil, errorsrpc.NewRPCError(codes.FailOnDBOperations,
-			fmt.Sprintf("failed on %s query DB operations: %s", orgUnitType, err))
+			internalapi.GetDBOpFailI18nMsg(ctxD, err),
+		)
 	}
 	if len(orgUnitInfo) == 0 {
 		if isProject {
 			return nil, errorsrpc.NewRPCError(codes.ProjectNotExist,
-				fmt.Sprintf("project with id %v is not found", orgUnitID))
+				i18n.T(ctxD.Lang, i18n.ProjectNotFound.ID))
 		}
 		return nil, errorsrpc.NewRPCError(codes.OrganizationNotExist,
-			fmt.Sprintf("organization with id %v is not found", orgUnitID))
+			i18n.T(ctxD.Lang, i18n.OrganizationNotFound.ID))
 	}
 
 	// get members with roles' id
@@ -241,8 +251,10 @@ func (s *PlatformPMService) GetMembers(ctx context.Context, request *pb.GetMembe
 	memberInfoList, total, err := s.pmDBModel.GetMemberList(orgUnitType, orgUnitID, queryParams)
 	if err != nil {
 		errMsg := fmt.Sprintf("failed on member query DB operations: %s", err)
-		logger.Errorf(errMsg)
-		return nil, errorsrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
+		ctxD.Logger.Errorf(errMsg)
+		return nil, errorsrpc.NewRPCError(codes.FailOnDBOperations,
+			internalapi.GetDBOpFailI18nMsg(ctxD, err),
+		)
 	}
 	memberRolesList := make([]*pb.MemberRoleItem, len(memberInfoList))
 	// get the reply info with the members info and orgUnit info, including the owner and roles' details info
@@ -250,12 +262,17 @@ func (s *PlatformPMService) GetMembers(ctx context.Context, request *pb.GetMembe
 		memberRolesList[i] = BuildMemberRoleItem(orgUnitInfo[0], member)
 	}
 	if isProject && len(memberRolesList) > 0 {
-		err = s.getAndFillUsersQuota(ctx, request.Header, orgUnitID.String(), memberRolesList)
+		err = s.getAndFillUsersQuota(ctxD, request.Header, orgUnitID.String(), memberRolesList)
 		if err != nil {
 			errMsg := fmt.Sprintf("failed to query users' quota in project %v from quota manager: %s",
 				orgUnitID, err)
-			logger.Errorf(errMsg)
-			return nil, errorsrpc.NewRPCError(codes.FailGetMembers, errMsg)
+			ctxD.Logger.Errorf(errMsg)
+			return nil, errorsrpc.NewRPCError(codes.FailGetMembers,
+				i18n.TWithData(ctxD.Lang, i18n.QueryProjectMemberQuotaFail.ID,
+					map[string]interface{}{
+						"id": orgUnitID,
+					}),
+			)
 		}
 	}
 	return &pb.MemberList{
@@ -274,6 +291,7 @@ func (s *PlatformPMService) GetMembers(ctx context.Context, request *pb.GetMembe
 //	-- if check pass, returns the status of queried org-unit
 //	-- if check didn't pass, returns the status of org-unit which didn't pass the check
 func (s *PlatformPMService) GetAndCheckInStatus(
+	ctxD *internalapi.CtxData,
 	orgUnitType string,
 	orgUnitID types.UUID,
 	expectStatus []string,
@@ -283,7 +301,7 @@ func (s *PlatformPMService) GetAndCheckInStatus(
 	queryOrgUnitType := orgUnitType
 	queryOrgUnitID := orgUnitID
 	for index := 0; queryOrgUnitType != types.PlatformLevel; index++ {
-		orgUnit, err := s.GetOrgUnit(queryOrgUnitType, queryOrgUnitID)
+		orgUnit, err := s.GetOrgUnit(ctxD, queryOrgUnitType, queryOrgUnitID)
 		if err != nil {
 			return "", err
 		}
@@ -313,6 +331,7 @@ func (s *PlatformPMService) GetAndCheckInStatus(
 
 // GetOrgUnit query an organization / project /queue
 func (s *PlatformPMService) GetOrgUnit(
+	ctxD *internalapi.CtxData,
 	orgUnitType string,
 	orgUnitID types.UUID,
 ) (
@@ -329,16 +348,29 @@ func (s *PlatformPMService) GetOrgUnit(
 		queryResult, err = s.pmDBModel.GetQueuesWithIDs([]types.UUID{orgUnitID})
 	default:
 		return nil, errorsrpc.NewRPCError(codes.InvalidParams,
-			fmt.Sprintf("invalid org-unit type %s", orgUnitType))
+			i18n.TWithData(ctxD.Lang, i18n.InvalidOrgUnitType.ID,
+				map[string]interface{}{
+					"type": orgUnitType,
+				}),
+		)
 	}
 
 	if err != nil {
 		return nil, errorsrpc.NewRPCError(codes.FailOnDBOperations,
-			fmt.Sprintf("failed on query %s DB operations, detail: %s", orgUnitType, err))
+			internalapi.GetDBOpFailI18nMsg(ctxD, err),
+		)
 	}
 	if len(queryResult) == 0 {
+		i18nMsgID := i18n.OrganizationNotFound.ID
+		switch orgUnitType {
+		case types.ProjectLevel:
+
+			i18nMsgID = i18n.ProjectNotFound.ID
+		case types.QueueLevel:
+			i18nMsgID = i18n.QueueNotFound.ID
+		}
 		return nil, errorsrpc.NewRPCError(codes.InvalidParams,
-			fmt.Sprintf("the %s %v does not exist", orgUnitType, orgUnitID))
+			i18n.T(ctxD.Lang, i18nMsgID))
 	}
 	return queryResult[0], nil
 }
@@ -350,7 +382,7 @@ func (s *PlatformPMService) GetUserProjectListGroupByOrganizations(
 ) (reply *pb.UserProjectList, err error) {
 	userID, organizationID, projectID, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	logger := trace.GetLogger(ctx)
+	ctxD := internalapi.GenCtxData(ctx, request.Header, s.pmDBModel.GetDB())
 
 	// do not need permission check as this request will only return organizations&projects
 	// that user locates. If a user locates in an organization / project, then he/she should
@@ -370,8 +402,10 @@ func (s *PlatformPMService) GetUserProjectListGroupByOrganizations(
 		userID, queryParam, request.ReturnUserRoles)
 	if err != nil {
 		errMsg := fmt.Sprintf("failed on query user %d located organizations DB operations: %s", userID, err)
-		logger.Errorf(errMsg)
-		return nil, errorsrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
+		ctxD.Logger.Errorf(errMsg)
+		return nil, errorsrpc.NewRPCError(codes.FailOnDBOperations,
+			internalapi.GetDBOpFailI18nMsg(ctxD, err),
+		)
 	}
 	if totalOrgs == 0 {
 		return &pb.UserProjectList{}, nil
@@ -397,8 +431,10 @@ func (s *PlatformPMService) GetUserProjectListGroupByOrganizations(
 		userID, queryParamProjs, request.ReturnUserRoles)
 	if err != nil {
 		errMsg := fmt.Sprintf("failed on query user %d located projects DB operations: %s", userID, err)
-		logger.Errorf(errMsg)
-		return nil, errorsrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
+		ctxD.Logger.Errorf(errMsg)
+		return nil, errorsrpc.NewRPCError(codes.FailOnDBOperations,
+			internalapi.GetDBOpFailI18nMsg(ctxD, err),
+		)
 	}
 
 	// build the reply based on organizations and projects data, and get the userIDs
@@ -408,8 +444,10 @@ func (s *PlatformPMService) GetUserProjectListGroupByOrganizations(
 		users, err := iamapi.GetUsersSimplifiedInfo(s.pmDBModel.GetDB(), userIDs, true)
 		if err != nil {
 			errMsg := fmt.Sprintf("failed on query organizations and projects' user info: %s", err)
-			logger.Errorf(errMsg)
-			return nil, errorsrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
+			ctxD.Logger.Errorf(errMsg)
+			return nil, errorsrpc.NewRPCError(codes.FailOnDBOperations,
+				internalapi.GetDBOpFailI18nMsg(ctxD, err),
+			)
 		}
 		fillUserInfo(userOrgProjs, users)
 	}
@@ -424,7 +462,7 @@ func (s *PlatformPMService) GetUserProjectListGroupByOrganizations(
 }
 
 func (s *PlatformPMService) getAndFillUsersQuota(
-	ctx context.Context,
+	ctxD *internalapi.CtxData,
 	header *common.Header,
 	projectID string,
 	membersInfo []*pb.MemberRoleItem,
@@ -441,7 +479,7 @@ func (s *PlatformPMService) getAndFillUsersQuota(
 			UserId:    userID,
 		}
 	}
-	quotaMap, rpcErr := s.QMCClient.ListUserStorageQuota(ctx, &pbqmc.ListStorageQuotaRequest{
+	quotaMap, rpcErr := s.QMCClient.ListUserStorageQuota(ctxD.Ctx, &pbqmc.ListStorageQuotaRequest{
 		Header:              header,
 		UserStorageInfoList: userStorageInfoList,
 	})
@@ -471,17 +509,20 @@ func (s *PlatformPMService) GetStorageKeptItemList(
 ) (*pb.StorageKeptItemList, error) {
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	logger := trace.GetLogger(ctx)
+	ctxD := internalapi.GenCtxData(ctx, request.Header, s.pmDBModel.GetDB())
 	inManagementMode := request.Header.GetContext().GetInManagementMode()
 
 	if !inManagementMode {
-		return nil, errorsrpc.NewRPCError(codes.PermissionDenied, "no permission in non-management mode")
+		return nil, errorsrpc.NewRPCError(codes.PermissionDenied,
+			i18n.T(ctxD.Lang,
+				i18n.NonManagementModeDenied.ID),
+		)
 	}
 	pagingParams := types.NewPagingFromRequest(request.Page)
 	var orgUnitIDsAllowed []types.UUID
 	var err error
 	if !isGlobalAdmin(s.pmDBModel.GetDB(), userID) {
-		orgUnitIDsAllowed, err = getStorageKeptPermissionCheck(s.pmDBModel.GetDB(), logger, userID, request.Type)
+		orgUnitIDsAllowed, err = getStorageKeptPermissionCheck(ctxD, userID, request.Type)
 		if err != nil {
 			return nil, err
 		}
@@ -501,10 +542,10 @@ func (s *PlatformPMService) GetStorageKeptItemList(
 	switch request.Type {
 	case types.MemberStr:
 		storageItems, total, err = s.queryMemberStorageKept(
-			ctx, request.Header, pagingParams, orgUnitIDsAllowed, request.Name)
+			ctxD, request.Header, pagingParams, orgUnitIDsAllowed, request.Name)
 	case types.ProjectLevel, types.OrganizationLevel:
 		storageItems, total, err = s.queryOrgUnitStorageKept(
-			ctx, request.Header, pagingParams, orgUnitIDsAllowed, request.Type, request.Name)
+			ctxD, request.Header, pagingParams, orgUnitIDsAllowed, request.Type, request.Name)
 	}
 	if err != nil {
 		return nil, err
@@ -525,7 +566,7 @@ func (s *PlatformPMService) GetStorageKeptItemList(
 // - orgUnitIDsAllowed: the organization / project ids scope that the member is removed from
 // - nameFilter: the member's username/display_name to do fuzzy search
 func (s *PlatformPMService) queryMemberStorageKept(
-	ctx context.Context,
+	ctxD *internalapi.CtxData,
 	header *common.Header,
 	paging types.Paging,
 	orgUnitIDsAllowed []types.UUID,
@@ -536,15 +577,16 @@ func (s *PlatformPMService) queryMemberStorageKept(
 	var usersFiltered map[int64]*apicommon.SimplifiedUserInfo
 	var err error
 
-	logger := trace.GetLogger(ctx)
 	if nameFilter != "" {
 		// get the IDs if name filter is specified
 		usersFiltered, err = iamapi.GetUsersSimplifiedInfoWithFuzzyName(s.pmDBModel.GetDB(), nameFilter)
 		if err != nil {
 			errMsg := fmt.Sprintf("failed on query users DB operations: %s", err)
-			logger.Errorf(errMsg)
+			ctxD.Logger.Errorf(errMsg)
 
-			return nil, 0, errorsrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
+			return nil, 0, errorsrpc.NewRPCError(codes.FailOnDBOperations,
+				internalapi.GetDBOpFailI18nMsg(ctxD, err),
+			)
 		}
 		if len(usersFiltered) == 0 {
 			return nil, 0, nil
@@ -564,9 +606,9 @@ func (s *PlatformPMService) queryMemberStorageKept(
 	})
 	if err != nil {
 		errMsg := fmt.Sprintf("failed on query member relations DB operations: %s", err)
-		logger.Errorf(errMsg)
+		ctxD.Logger.Errorf(errMsg)
 
-		return nil, 0, errorsrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
+		return nil, 0, errorsrpc.NewRPCError(codes.FailOnDBOperations, internalapi.GetDBOpFailI18nMsg(ctxD, err))
 	}
 	if len(relations) == 0 {
 		return nil, 0, nil
@@ -615,13 +657,13 @@ func (s *PlatformPMService) queryMemberStorageKept(
 	}
 
 	var userQuotaMap map[string][2]int64
-	userQuotaMap, err = getUserQuotaInOrgUnits(ctx, header, s.QMCClient, s.pmDBModel.GetDB(), userOrgUnits)
+	userQuotaMap, err = getUserQuotaInOrgUnits(ctxD, header, s.QMCClient, s.pmDBModel.GetDB(), userOrgUnits)
 	if err != nil {
 		return nil, 0, err
 	}
 	fillQuota(storageItems, userQuotaMap, true)
 
-	err = queryAndFillStorageDetail(s.pmDBModel.GetDB(), storageItems, userIDs, orgUnits)
+	err = queryAndFillStorageDetail(ctxD, storageItems, userIDs, orgUnits)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -635,15 +677,13 @@ func (s *PlatformPMService) queryMemberStorageKept(
 // - orgUnitType: the org-unit's type, can be organization / project
 // - nameFilter: the org-unit's name to do fuzzy search
 func (s *PlatformPMService) queryOrgUnitStorageKept(
-	ctx context.Context,
+	ctxD *internalapi.CtxData,
 	header *common.Header,
 	paging types.Paging,
 	orgUnitIDsAllowed []types.UUID,
 	orgUnitType string,
 	nameFilter string,
 ) ([]*pb.StorageKeptItem, int64, error) {
-	logger := trace.GetLogger(ctx)
-
 	queryParam := &api.QueryOrgUnitsParam{
 		Paging:              paging,
 		Name:                nameFilter,
@@ -698,22 +738,24 @@ func (s *PlatformPMService) queryOrgUnitStorageKept(
 
 	if err != nil {
 		errMsg := fmt.Sprintf("failed on query %s DB operations: %s", orgUnitType, err)
-		logger.Errorf(errMsg)
+		ctxD.Logger.Errorf(errMsg)
 
-		return nil, 0, errorsrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
+		return nil, 0, errorsrpc.NewRPCError(codes.FailOnDBOperations,
+			internalapi.GetDBOpFailI18nMsg(ctxD, err),
+		)
 	}
 	if total == 0 {
 		return nil, 0, nil
 	}
 
 	var orgQuotaMap map[string][2]int64
-	orgQuotaMap, err = getOrgUnitsQuota(ctx, header, s.QMCClient, orgUnits)
+	orgQuotaMap, err = getOrgUnitsQuota(ctxD, header, s.QMCClient, orgUnits)
 	if err != nil {
 		return nil, 0, err
 	}
 	fillQuota(storageItems, orgQuotaMap, false)
 
-	err = queryAndFillStorageDetail(s.pmDBModel.GetDB(), storageItems, nil, orgUnits)
+	err = queryAndFillStorageDetail(ctxD, storageItems, nil, orgUnits)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -731,11 +773,14 @@ func (s *PlatformPMService) GetManageableTree(
 ) (*pb.ManageableTree, error) {
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	logger := trace.GetLogger(ctx)
+	ctxD := internalapi.GenCtxData(ctx, request.Header, s.pmDBModel.GetDB())
 	inManagementMode := request.Header.GetContext().GetInManagementMode()
 
 	if !inManagementMode {
-		return nil, errorsrpc.NewRPCError(codes.PermissionDenied, "no permission in non-management mode")
+		return nil, errorsrpc.NewRPCError(codes.PermissionDenied,
+			i18n.T(request.Header.AcceptLanguage,
+				i18n.NonManagementModeDenied.ID),
+		)
 	}
 
 	var orgUnitsManageable []*internalapi.OrgUnitInTree
@@ -743,15 +788,17 @@ func (s *PlatformPMService) GetManageableTree(
 	if request.IsOrgunitManageableTree {
 		// get the user org-unit manageable trees (from top to down,
 		// which can include some standalone project subtrees without organization)
-		orgUnitsManageable, err = s.GetUserManageableOrgUnitTree(userID, logger)
+		orgUnitsManageable, err = s.GetUserManageableOrgUnitTree(userID, ctxD.Logger)
 	} else {
 		// get the user assets manageable trees (from top to down,
 		// which can include some standalone project subtrees without organization)
 		orgUnitsManageable, err = internalapi.GetUserLocatedOrgUnitTree(s.pmDBModel.GetDB(), userID, true, false, true)
 	}
 	if err != nil {
-		logger.Errorf("failed to get user manageable trees, err: %v", err)
-		return nil, errorsrpc.NewRPCError(codes.FailOnDBOperations, err.Error())
+		ctxD.Logger.Errorf("failed to get user manageable trees, err: %v", err)
+		return nil, errorsrpc.NewRPCError(codes.FailOnDBOperations,
+			internalapi.GetDBOpFailI18nMsg(ctxD, err),
+		)
 	}
 
 	if len(orgUnitsManageable) == 0 {
@@ -759,9 +806,9 @@ func (s *PlatformPMService) GetManageableTree(
 	}
 
 	// build the final manageable tree which should return organization level when any under project is manageable
-	resultList, err := buildManageableTreeWithOrgs(s.pmDBModel.GetDB(), orgUnitsManageable)
+	resultList, err := buildManageableTreeWithOrgs(ctxD, orgUnitsManageable)
 	if err != nil {
-		return nil, errorsrpc.NewRPCError(codes.FailOnDBOperations, err.Error())
+		return nil, err
 	}
 
 	return &pb.ManageableTree{
@@ -776,29 +823,41 @@ func (s *PlatformPMService) GetOrgUnitStatusStatistics(
 ) (*pb.OrgUnitStatistic, error) {
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	logger := trace.GetLogger(ctx)
+	ctxD := internalapi.GenCtxData(ctx, request.Header, s.pmDBModel.GetDB())
+
 	inManagementMode := request.Header.GetContext().GetInManagementMode()
 
 	var orgUnitID types.UUID
 	if request.OrgUnitType == types.OrganizationLevel {
 		orgUnitID = types.MustParseUUIDContainEmptyStr(request.OrgUnitId)
 		if orgUnitID.IsEmpty() {
-			return nil, errorsrpc.NewRPCError(codes.InvalidParams, "organization's id cannot be empty")
+			return nil, errorsrpc.NewRPCError(codes.InvalidParams,
+				i18n.TWithData(request.Header.AcceptLanguage,
+					i18n.MandatoryParamNotSpecified.ID,
+					map[string]interface{}{
+						"param": "org_unit_id",
+					}),
+			)
 		}
 	}
 	if !inManagementMode {
-		return nil, errorsrpc.NewRPCError(codes.PermissionDenied, "no permission in non-management mode")
+		return nil, errorsrpc.NewRPCError(codes.PermissionDenied,
+			i18n.T(request.Header.AcceptLanguage,
+				i18n.NonManagementModeDenied.ID),
+		)
 	}
 
 	// check permissions
 	if !isGlobalAdmin(s.pmDBModel.GetDB(), userID) {
 		if request.OrgUnitType == types.PlatformLevel {
-			return nil, errorsrpc.NewRPCError(codes.PermissionDenied, "no permission")
+			return nil, errorsrpc.NewRPCError(codes.PermissionDenied,
+				i18n.T(request.Header.AcceptLanguage,
+					i18n.GetPlatformStatisticsDenied.ID),
+			)
 		}
 
 		err := verifyPermissionInternal(
-			s.pmDBModel.GetDB(),
-			logger,
+			ctxD,
 			&permissionItemInternal{
 				UserID: userID,
 				OrgUnit: &internalapi.OrgUnit{
@@ -825,7 +884,8 @@ func (s *PlatformPMService) GetOrgUnitStatusStatistics(
 	}
 	if err != nil {
 		return nil, errorsrpc.NewRPCError(codes.FailOnDBOperations,
-			fmt.Sprintf("failed to query status count:%s", err.Error()))
+			internalapi.GetDBOpFailI18nMsg(ctxD, err),
+		)
 	}
 	return &pb.OrgUnitStatistic{
 		StatusNumCount: statusNumMap,

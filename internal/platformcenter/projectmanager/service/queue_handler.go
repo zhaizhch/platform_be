@@ -10,6 +10,7 @@ import (
 	errorsrpc "gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/i18n"
 	apiqm "gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
 	"gitlab.bjuci.io/platform-be/internal/projectcommon/api"
 	"gitlab.bjuci.io/platform-be/internal/projectcommon/internalapi"
@@ -28,10 +29,13 @@ func (s *PlatformPMService) GetQueueList(
 ) (reply *pb.QueueInfoList, err error) {
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	logger := trace.GetLogger(ctx)
+	ctxD := internalapi.GenCtxData(ctx, request.Header, s.pmDBModel.GetDB())
+
 	inManagementMode := request.Header.GetContext().GetInManagementMode()
 	if !inManagementMode {
-		return nil, errorsrpc.NewRPCError(codes.PermissionDenied, "no permission in non-management mode")
+		return nil, errorsrpc.NewRPCError(codes.PermissionDenied,
+			i18n.T(ctxD.Lang,
+				i18n.NonManagementModeDenied.ID))
 	}
 
 	queryParams := &api.QueueQuery{
@@ -49,8 +53,7 @@ func (s *PlatformPMService) GetQueueList(
 	if !isGlobalAdmin(s.pmDBModel.GetDB(), userID) {
 		// get queue list that user can manage
 		orgUnitIDList, err := getOrgUnitListUserHasPermission(
-			s.pmDBModel.GetDB(),
-			logger,
+			ctxD,
 			&orgUnitListPermCheckReq{
 				userID: userID,
 				orgUnit: &internalapi.OrgUnit{
@@ -78,14 +81,16 @@ func (s *PlatformPMService) GetQueueList(
 	queueInfoList, total, err := s.pmDBModel.GetQueueList(queryParams)
 	if err != nil {
 		errMsg := fmt.Sprintf("failed on queue query DB operations, detail: %s", err)
-		logger.Errorf(errMsg)
-		return nil, errorsrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
+		ctxD.Logger.Errorf(errMsg)
+		return nil, errorsrpc.NewRPCError(codes.FailOnDBOperations,
+			internalapi.GetDBOpFailI18nMsg(ctxD, err),
+		)
 	}
 	if request.QueueId != "" && total == 0 {
-		logger.Infof("no queue is found with query %v", queryParams)
+		ctxD.Logger.Infof("no queue is found with query %v", queryParams)
 
 		return nil, errorsrpc.NewRPCError(codes.QueueNotExist,
-			"No queue is found with the query condition")
+			i18n.T(request.Header.AcceptLanguage, i18n.QueueNotFound.ID))
 	}
 
 	queueInfoListReply := ConvertQueueInfoList(queueInfoList)
@@ -106,7 +111,7 @@ func (s *PlatformPMService) GetQueueMembers(ctx context.Context, request *pb.Get
 ) {
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	logger := trace.GetLogger(ctx)
+	ctxD := internalapi.GenCtxData(ctx, request.Header, s.pmDBModel.GetDB())
 	inManagementMode := request.Header.GetContext().GetInManagementMode()
 
 	orgUnitID := types.MustParseUUID(request.QueueId)
@@ -114,7 +119,8 @@ func (s *PlatformPMService) GetQueueMembers(ctx context.Context, request *pb.Get
 
 	// do permission check
 	err = getMembersPermissionCheck(
-		s.pmDBModel.GetDB(), logger, &memberPermCheckReq{
+		ctxD,
+		&memberPermCheckReq{
 			userID: userID,
 			orgUnit: &internalapi.OrgUnit{
 				Type: orgUnitType,
@@ -138,15 +144,21 @@ func (s *PlatformPMService) GetQueueMembers(ctx context.Context, request *pb.Get
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			errMsg := fmt.Sprintf("no member is found with query %v in %s %v",
 				queryParams, orgUnitType, request.QueueId)
-			logger.Errorf(errMsg)
+			ctxD.Logger.Errorf(errMsg)
 
 			return nil, errorsrpc.NewRPCError(codes.NoMemberFound,
-				"No member is found with the query condition")
+				i18n.TWithData(request.Header.AcceptLanguage, i18n.NoMemberInQueue.ID,
+					map[string]interface{}{
+						"id": orgUnitID,
+					}),
+			)
 		}
 
 		errMsg := fmt.Sprintf("failed on member query DB operations: %s", err)
-		logger.Errorf(errMsg)
-		return nil, errorsrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
+		ctxD.Logger.Errorf(errMsg)
+		return nil, errorsrpc.NewRPCError(codes.FailOnDBOperations,
+			internalapi.GetDBOpFailI18nMsg(ctxD, err),
+		)
 	}
 
 	memberList := make([]*pb.QueueMemberItem, len(memberInfoList))
@@ -171,14 +183,14 @@ func (s *PlatformPMService) GetUserQueueList(
 ) (*pb.UserQueueList, error) {
 	userID, _, projectID, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	logger := trace.GetLogger(ctx)
+	ctxD := internalapi.GenCtxData(ctx, request.Header, s.pmDBModel.GetDB())
 
 	queryParam := &api.UserInOrgUnitQuery{
 		Paging: types.NewPagingFromRequest(request.Page),
 	}
 	if !projectID.IsEmpty() {
 		// only query queues in the specified project
-		logger.Debugf("project_id is not specified, will query all queues of user %d", userID)
+		ctxD.Logger.Debugf("project_id is not specified, will query all queues of user %d", userID)
 		queryParam.Parents = append(queryParam.Parents, projectID)
 	}
 
@@ -189,8 +201,10 @@ func (s *PlatformPMService) GetUserQueueList(
 	userQueues, total, err := s.pmDBModel.GetUserLocatedQueues(userID, queryParam, request.ReturnUserRoles)
 	if err != nil {
 		errMsg := fmt.Sprintf("failed on query user located queues DB operations: %s", err)
-		logger.Errorf(errMsg)
-		return nil, errorsrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
+		ctxD.Logger.Errorf(errMsg)
+		return nil, errorsrpc.NewRPCError(codes.FailOnDBOperations,
+			internalapi.GetDBOpFailI18nMsg(ctxD, err),
+		)
 	}
 	if total == 0 {
 		return &pb.UserQueueList{}, nil
@@ -199,7 +213,7 @@ func (s *PlatformPMService) GetUserQueueList(
 	resultQueueInfo := BuildUserQueueInfo(userQueues)
 	err = s.getAndFillQueuesQuota(ctx, request.Header, resultQueueInfo)
 	if err != nil {
-		logger.Errorf("failed on get and fill queues quota: %s", err)
+		ctxD.Logger.Errorf("failed on get and fill queues quota: %s", err)
 		return nil, err
 	}
 

@@ -10,6 +10,7 @@ import (
 	errorrpc "gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/i18n"
 	"gitlab.bjuci.io/platform-be/internal/projectcommon/api"
 	"gitlab.bjuci.io/platform-be/internal/projectcommon/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/projectmanager/dbmodel"
@@ -27,7 +28,7 @@ func (m *PMCManager) CreateQueue(
 ) (*pbcommon.SuccessResponse, error) {
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	logger := trace.GetLogger(ctx)
+	ctxD := internalapi.GenCtxData(ctx, request.Header, m.pmDBModel.GetDB())
 
 	// create queue in DB
 	queue := api.Queue{
@@ -39,14 +40,14 @@ func (m *PMCManager) CreateQueue(
 	}
 	err := m.pmcDBModel.CreateQueue(&queue)
 	if err != nil {
-		logger.Errorf("failed to create queue %v: %s", queue, err)
+		ctxD.Logger.Errorf("failed to create queue %v: %s", queue, err)
 
 		if errors.Is(err, gorm.ErrDuplicatedKey) {
 			return nil, errorrpc.NewRPCError(codes.FailCreateQueue,
-				fmt.Sprintf("same queue name already existed in the project %v", request.ProjectId))
+				i18n.T(ctxD.Lang, i18n.DuplicatedQueueName.ID))
 		}
 		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
-			fmt.Sprintf("failed on create queue DB operations, detail: %s", err))
+			internalapi.GetDBOpFailI18nMsg(ctxD, err))
 	}
 	_, rpcErr := m.qmcClient.CreateQuota(ctx, &pbqm.CreateQuotaRequest{
 		Header: request.Header,
@@ -60,7 +61,7 @@ func (m *PMCManager) CreateQueue(
 		},
 	})
 	if rpcErr != nil {
-		logger.Errorf("failed to create quota for newly created queue: %s", rpcErr)
+		ctxD.Logger.Errorf("failed to create quota for newly created queue: %s", rpcErr)
 
 		// delete the created queue
 		retryCount := 0
@@ -87,7 +88,7 @@ func (m *PMCManager) DeleteQueue(
 ) (*pbcommon.SuccessResponse, error) {
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	logger := trace.GetLogger(ctx)
+	ctxD := internalapi.GenCtxData(ctx, request.Header, m.pmDBModel.GetDB())
 
 	queueID := types.MustParseUUID(request.QueueId)
 
@@ -96,29 +97,33 @@ func (m *PMCManager) DeleteQueue(
 		apicommon.FROZEN,
 		[]string{apicommon.ACTIVE, apicommon.FROZEN}); err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			errMsg := fmt.Sprintf("the queue %v does not exist or is in status that cannot be deleted", queueID)
-			return nil, errorrpc.NewRPCError(codes.FailDeleteOnStatusFailure, errMsg)
+			ctxD.Logger.Errorf("the queue %v does not exist or is in status that cannot be deleted", queueID)
+			return nil, errorrpc.NewRPCError(codes.FailDeleteOnStatusFailure,
+				i18n.T(ctxD.Lang, i18n.QueueCannotBeDeleted.ID))
 		}
 
 		errMsg := fmt.Sprintf("failed on freeze queue %v DB operations: %s", queueID, err)
-		logger.Errorf(errMsg)
+		ctxD.Logger.Errorf(errMsg)
 
-		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
+		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
+			internalapi.GetDBOpFailI18nMsg(ctxD, err))
 	}
 
 	// call JM to check if there is active jobs
 	numActiveJob, err := m.GetActiveJobInOrgUnit(ctx, types.QueueLevel, queueID)
 	if err != nil {
 		errMsg := fmt.Sprintf("failed to query active jobs in queue %v: %s", queueID, err)
-		logger.Errorf(errMsg)
+		ctxD.Logger.Errorf(errMsg)
 
-		return nil, errorrpc.NewRPCError(codes.FailDeleteQueue, errMsg)
+		return nil, errorrpc.NewRPCError(codes.FailDeleteQueue,
+			i18n.T(ctxD.Lang, i18n.FailQueryJobsInQueue.ID))
 	}
 	if numActiveJob > 0 {
 		errMsg := fmt.Sprintf("there are %d active jobs in queue %v", numActiveJob, queueID)
-		logger.Errorf(errMsg)
+		ctxD.Logger.Errorf(errMsg)
 
-		return nil, errorrpc.NewRPCError(codes.FailDeleteQueueWithActiveJob, errMsg)
+		return nil, errorrpc.NewRPCError(codes.FailDeleteQueueWithActiveJob,
+			i18n.T(ctxD.Lang, i18n.QueueWithActiveJobsCannotBeDeleted.ID))
 	}
 
 	// update status to "deleting", then do async delete
@@ -128,14 +133,16 @@ func (m *PMCManager) DeleteQueue(
 		[]string{apicommon.FROZEN}); err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			errMsg := "failed to update queue to 'deleting' status because the queue is not in frozen status"
-			logger.Errorf(errMsg)
+			ctxD.Logger.Errorf(errMsg)
 
-			return nil, errorrpc.NewRPCError(codes.FailDeleteOnStatusFailure, errMsg)
+			return nil, errorrpc.NewRPCError(codes.FailDeleteOnStatusFailure,
+				i18n.T(ctxD.Lang, i18n.QueueCannotBeDeleted.ID))
 		}
 
 		errMsg := fmt.Sprintf("failed on update queue status DB operations, detail: %s", err)
-		logger.Errorf(errMsg)
-		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
+		ctxD.Logger.Errorf(errMsg)
+		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
+			internalapi.GetDBOpFailI18nMsg(ctxD, err))
 	}
 
 	m.orgUnitsDelHandler.AddOrgUnitDelItem(types.QueueLevel, queueID, false)
@@ -150,7 +157,7 @@ func (m *PMCManager) AddQueueMembers(ctx context.Context, request *pbcenter.Mana
 ) {
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	logger := trace.GetLogger(ctx)
+	ctxD := internalapi.GenCtxData(ctx, request.Header, m.pmDBModel.GetDB())
 
 	queueID := types.MustParseUUID(request.QueueId)
 	ancestorOrgUnits, err := internalapi.GetAncestorOrgUnits(m.pmDBModel.GetDB(), &internalapi.OrgUnit{
@@ -158,7 +165,7 @@ func (m *PMCManager) AddQueueMembers(ctx context.Context, request *pbcenter.Mana
 		ID:   queueID,
 	})
 	if err != nil {
-		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations, err.Error())
+		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations, internalapi.GetDBOpFailI18nMsg(ctxD, err))
 	}
 	addMemberParam := &dbmodel.AddMemberParam{
 		AncestorOrgUnits: ancestorOrgUnits,
@@ -175,7 +182,7 @@ func (m *PMCManager) AddQueueMembers(ctx context.Context, request *pbcenter.Mana
 		var hasUserErr bool
 		hasUserErr, err = m.validateBeforeAddMember(orgUnit, addMemberParam.AncestorOrgUnits[0], member.UserId)
 		if err != nil {
-			logger.Errorf("failed to validate before add member: %v", err)
+			ctxD.Logger.Errorf("failed to validate before add member: %v", err)
 			failedUserIDs = append(failedUserIDs, member.UserId)
 			if hasUserErr {
 				containUserErr = true
@@ -197,7 +204,7 @@ func (m *PMCManager) AddQueueMembers(ctx context.Context, request *pbcenter.Mana
 
 		// add the member to DB and record the failed users' id
 		if err := m.pmcDBModel.AddMember(types.QueueLevel, queueID, memberRoleRequest, addMemberParam); err != nil {
-			logger.Errorf("failed to add user %d into queue %v: %s",
+			ctxD.Logger.Errorf("failed to add user %d into queue %v: %s",
 				member.UserId,
 				queueID,
 				err)
@@ -210,7 +217,7 @@ func (m *PMCManager) AddQueueMembers(ctx context.Context, request *pbcenter.Mana
 	}
 
 	if len(failedUserIDs) > 0 {
-		return nil, generateErrorForBatchUserOperations(len(request.MemberList), failedUserIDs, containUserErr,
+		return nil, generateErrorForBatchUserOperations(ctxD, len(request.MemberList), failedUserIDs, containUserErr,
 			apicommon.AddMemberOperation)
 	}
 	return &pbcommon.SuccessResponse{}, nil
@@ -223,7 +230,7 @@ func (m *PMCManager) RemoveQueueMembers(ctx context.Context, request *pbcenter.M
 ) {
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	logger := trace.GetLogger(ctx)
+	ctxD := internalapi.GenCtxData(ctx, request.Header, m.pmDBModel.GetDB())
 
 	queueID := types.MustParseUUID(request.QueueId)
 	failedUserIDs := make([]int64, 0, len(request.MemberList))
@@ -242,7 +249,7 @@ func (m *PMCManager) RemoveQueueMembers(ctx context.Context, request *pbcenter.M
 		updateMemberParam.UserID = member.UserId
 		if err := m.pmcDBModel.UpdateMember(updateMemberParam, updateColNames, updateColValues, false); err != nil {
 			failedUserIDs = append(failedUserIDs, member.UserId)
-			logger.Errorf("failed to remove user %d from queue %v: %s", member.UserId, queueID, err)
+			ctxD.Logger.Errorf("failed to remove user %d from queue %v: %s", member.UserId, queueID, err)
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				containUserErr = true
 			}
@@ -252,7 +259,7 @@ func (m *PMCManager) RemoveQueueMembers(ctx context.Context, request *pbcenter.M
 		}
 	}
 	if len(failedUserIDs) > 0 {
-		return nil, generateErrorForBatchUserOperations(len(request.MemberList), failedUserIDs, containUserErr,
+		return nil, generateErrorForBatchUserOperations(ctxD, len(request.MemberList), failedUserIDs, containUserErr,
 			apicommon.RemoveMemberOperation)
 	}
 
@@ -266,7 +273,7 @@ func (m *PMCManager) UpdateQueueMember(ctx context.Context, request *pbcenter.Ma
 ) {
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	logger := trace.GetLogger(ctx)
+	ctxD := internalapi.GenCtxData(ctx, request.Header, m.pmDBModel.GetDB())
 
 	queueID := types.MustParseUUID(request.QueueId)
 	member := request.MemberList[0]
@@ -276,16 +283,19 @@ func (m *PMCManager) UpdateQueueMember(ctx context.Context, request *pbcenter.Ma
 	}
 
 	if err := m.pmcDBModel.UpdateMemberRole(types.QueueLevel, queueID, member.UserId, []int64{roleID}); err != nil {
-		logger.Errorf("failed to update member role: %s", err)
+		ctxD.Logger.Errorf("failed to update member role: %s", err)
 
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, errorrpc.NewRPCError(codes.NoMemberFound,
-				fmt.Sprintf("the user %d does not exist in the queue %v",
-					member.UserId, queueID))
+				i18n.TWithData(request.Header.AcceptLanguage,
+					i18n.InvalidMemberID.ID,
+					map[string]interface{}{
+						"id": member.UserId,
+					}))
 		}
 
 		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
-			fmt.Sprintf("failed on update member role DB operations: %s", err))
+			internalapi.GetDBOpFailI18nMsg(ctxD, err))
 	}
 
 	return &pbcommon.SuccessResponse{}, nil
@@ -298,17 +308,16 @@ func (m *PMCManager) UpdateQueue(
 ) (*pbcommon.SuccessResponse, error) {
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	logger := trace.GetLogger(ctx)
+	ctxD := internalapi.GenCtxData(ctx, request.Header, m.pmDBModel.GetDB())
 
-	logger.Debugf("update queue %s", request.QueueId)
+	ctxD.Logger.Debugf("update queue %s", request.QueueId)
 
 	if err := m.pmcDBModel.UpdateQueue(types.MustParseUUIDContainEmptyStr(request.QueueId),
 		map[dbmodel.OrgUnitCommonColumn]interface{}{
 			dbmodel.Description: request.Description,
 		}); err != nil {
 		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
-			fmt.Sprintf("failed on update queue %v DB operations: %s",
-				request.QueueId, err))
+			internalapi.GetDBOpFailI18nMsg(ctxD, err))
 	}
 
 	return &pbcommon.SuccessResponse{}, nil

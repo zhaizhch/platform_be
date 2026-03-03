@@ -206,7 +206,7 @@ func (s *RestSvcTestSuite) TestCreateOrgUnit() {
 				ParentId:    "",
 			},
 			expectErrCode: &codes.FailCreateProject,
-			expectErrMsg:  "organization id must be specified",
+			expectErrMsg:  "parent_id must be specified",
 		},
 		{
 			request: &pb.CreateOrgUnitRequest{

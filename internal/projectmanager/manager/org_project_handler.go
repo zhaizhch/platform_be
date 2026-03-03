@@ -12,6 +12,7 @@ import (
 	errorrpc "gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/i18n"
 	internaliam "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/projectcommon/api"
 	"gitlab.bjuci.io/platform-be/internal/projectcommon/internalapi"
@@ -34,18 +35,18 @@ func (m *PMCManager) CreateOrgUnit(
 ) (*pbcommon.SuccessResponse, error) {
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	logger := trace.GetLogger(ctx)
+	ctxD := internalapi.GenCtxData(ctx, request.Header, m.pmDBModel.GetDB())
 
 	orgUnitType := getEntityType(request.OrgUnitType)
 	orgUnitID := ""
 	var err error
 	if orgUnitType == types.OrganizationLevel {
-		orgUnitID, err = m.createOrganizationInDB(request, logger)
+		orgUnitID, err = m.createOrganizationInDB(ctxD, request)
 		if err != nil {
 			return nil, err
 		}
 	} else {
-		orgUnitID, err = m.createProjectInDB(request, logger)
+		orgUnitID, err = m.createProjectInDB(ctxD, request)
 		if err != nil {
 			return nil, err
 		}
@@ -58,7 +59,7 @@ func (m *PMCManager) CreateOrgUnit(
 	}
 	_, rpcErr := m.qmcClient.CreateQuota(ctx, createQuotaReq)
 	if rpcErr != nil {
-		logger.Errorf("failed to create quota for %s %s: %s",
+		ctxD.Logger.Errorf("failed to create quota for %s %s: %s",
 			orgUnitType, orgUnitID, rpcErr)
 		m.rollBackCreatedOrgUnit(orgUnitType, types.MustParseUUIDContainEmptyStr(orgUnitID))
 
@@ -78,7 +79,7 @@ func (m *PMCManager) CreateOrgUnit(
 			},
 		})
 		if rpcErr != nil {
-			logger.Errorf("failed to add storage quota for owner %d of project %v: %s",
+			ctxD.Logger.Errorf("failed to add storage quota for owner %d of project %v: %s",
 				request.OwnerId, orgUnitID, rpcErr)
 			m.rollBackCreatedOrgUnit(orgUnitType, types.MustParseUUIDContainEmptyStr(orgUnitID))
 			return nil, err
@@ -89,8 +90,8 @@ func (m *PMCManager) CreateOrgUnit(
 }
 
 func (m *PMCManager) createOrganizationInDB(
+	ctxD *internalapi.CtxData,
 	request *pbcenter.CreateOrgUnitRequest,
-	logger *zap.SugaredLogger,
 ) (string, error) {
 	// create organization in DB
 	organization := api.Organization{
@@ -102,20 +103,22 @@ func (m *PMCManager) createOrganizationInDB(
 	}
 	err := m.pmcDBModel.CreateOrganization(&organization)
 	if err != nil {
-		logger.Errorf("failed to create organization %v: %s", organization, err)
+		ctxD.Logger.Errorf("failed to create organization %v: %s", organization, err)
 		if errors.Is(err, gorm.ErrDuplicatedKey) {
-			return "", errorrpc.NewRPCError(codes.FailCreateOrganization, "same organization name already existed")
+			return "", errorrpc.NewRPCError(
+				codes.FailCreateOrganization,
+				i18n.T(ctxD.Lang, i18n.DuplicatedOrganizationName.ID),
+			)
 		}
 
-		return "", errorrpc.NewRPCError(codes.FailOnDBOperations,
-			fmt.Sprintf("failed on DB operations, detail: %s", err))
+		return "", errorrpc.NewRPCError(codes.FailOnDBOperations, internalapi.GetDBOpFailI18nMsg(ctxD, err))
 	}
 	return organization.ID.String(), nil
 }
 
 func (m *PMCManager) createProjectInDB(
+	ctxD *internalapi.CtxData,
 	request *pbcenter.CreateOrgUnitRequest,
-	logger *zap.SugaredLogger,
 ) (string, error) {
 	// create the project in DB
 	project := api.Project{
@@ -128,14 +131,13 @@ func (m *PMCManager) createProjectInDB(
 	}
 	err := m.pmcDBModel.CreateProject(&project)
 	if err != nil {
-		logger.Errorf("failed to create project %v: %s", project, err)
+		ctxD.Logger.Errorf("failed to create project %v: %s", project, err)
 		if errors.Is(err, gorm.ErrDuplicatedKey) {
 			return "", errorrpc.NewRPCError(codes.FailCreateProject,
-				fmt.Sprintf("same project name already existed in the organization %v", project.OrganizationID))
+				i18n.T(ctxD.Lang, i18n.DuplicatedProjectName.ID))
 		}
 
-		return "", errorrpc.NewRPCError(codes.FailOnDBOperations,
-			fmt.Sprintf("failed on DB operations, detail: %s", err))
+		return "", errorrpc.NewRPCError(codes.FailOnDBOperations, internalapi.GetDBOpFailI18nMsg(ctxD, err))
 	}
 	return project.ID.String(), nil
 }
@@ -169,22 +171,21 @@ func (m *PMCManager) DeleteOrgUnit(
 ) (reply *pbcommon.SuccessResponse, err error) {
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	ctxD := internalapi.GenCtxData(ctx, request.Header, m.pmDBModel.GetDB())
 
 	orgUnitID := types.MustParseUUID(request.OrgUnitId)
 	if request.OrgUnitType == api.OrgUnitTypeOrganizations {
-		return m.DeleteOrganization(ctx, orgUnitID, request.KeepStorage)
+		return m.DeleteOrganization(ctxD, orgUnitID, request.KeepStorage)
 	}
-	return m.DeleteProject(ctx, orgUnitID, request.KeepStorage)
+	return m.DeleteProject(ctxD, orgUnitID, request.KeepStorage)
 }
 
 // DeleteOrganization delete an organization with the id
 func (m *PMCManager) DeleteOrganization(
-	ctx context.Context,
+	ctxD *internalapi.CtxData,
 	id types.UUID,
 	keepStorage bool,
 ) (reply *pbcommon.SuccessResponse, err error) {
-	logger := trace.GetLogger(ctx)
-
 	// freeze the organization
 	if err := m.pmcDBModel.UpdateOrganizationStatus(
 		id,
@@ -192,15 +193,16 @@ func (m *PMCManager) DeleteOrganization(
 		[]string{apicommon.ACTIVE, apicommon.FROZEN}); err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			errMsg := "the organization does not exist or is in status that cannot be deleted"
-			logger.Errorf(errMsg)
+			ctxD.Logger.Errorf(errMsg)
 
-			return nil, errorrpc.NewRPCError(codes.FailDeleteOnStatusFailure, errMsg)
+			return nil, errorrpc.NewRPCError(codes.FailDeleteOnStatusFailure,
+				i18n.T(ctxD.Lang, i18n.OrganizationCannotBeDeleted.ID))
 		}
 		errMsg := fmt.Sprintf("failed on freeze organization %v DB operations: %s", id, err)
-		logger.Errorf(errMsg)
+		ctxD.Logger.Errorf(errMsg)
 
-		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
-
+		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
+			internalapi.GetDBOpFailI18nMsg(ctxD, err))
 	}
 
 	// query if there is projects under the organization
@@ -211,14 +213,17 @@ func (m *PMCManager) DeleteOrganization(
 		})
 	if err != nil {
 		errMsg := fmt.Sprintf("failed to query projects in organization %v: %s", id, err)
-		logger.Errorf(errMsg)
+		ctxD.Logger.Errorf(errMsg)
 
-		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
+		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
+			internalapi.GetDBOpFailI18nMsg(ctxD, err),
+		)
 	} else if total > 0 {
 		errMsg := fmt.Sprintf("the organization %v has %d projects and cannot be deleted", id, total)
-		logger.Errorf(errMsg)
+		ctxD.Logger.Errorf(errMsg)
 
-		return nil, errorrpc.NewRPCError(codes.FailDeleteOrganizationWithProjects, errMsg)
+		return nil, errorrpc.NewRPCError(codes.FailDeleteOrganizationWithProjects,
+			i18n.T(ctxD.Lang, i18n.NonEmptyOrganizationCannotBeDeleted.ID))
 	}
 
 	// update status to "deleting", then do async delete
@@ -229,8 +234,9 @@ func (m *PMCManager) DeleteOrganization(
 		}, false)
 	if err != nil {
 		errMsg := fmt.Sprintf("failed on update organization status DB operations, detail: %s", err)
-		logger.Errorf(errMsg)
-		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
+		ctxD.Logger.Errorf(errMsg)
+		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
+			internalapi.GetDBOpFailI18nMsg(ctxD, err))
 	}
 
 	// put the organization to list to do async deleting
@@ -241,8 +247,9 @@ func (m *PMCManager) DeleteOrganization(
 	if err != nil {
 		errMsg := fmt.Sprintf("failed on update organization members' and projects' kept-storage DB operations, "+
 			"detail: %s", err)
-		logger.Errorf(errMsg)
-		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
+		ctxD.Logger.Errorf(errMsg)
+		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
+			internalapi.GetDBOpFailI18nMsg(ctxD, err))
 	}
 
 	return &pbcommon.SuccessResponse{}, nil
@@ -250,42 +257,47 @@ func (m *PMCManager) DeleteOrganization(
 
 // DeleteProject delete a project with the id
 func (m *PMCManager) DeleteProject(
-	ctx context.Context,
+	ctxD *internalapi.CtxData,
 	id types.UUID,
 	keepStorage bool,
 ) (reply *pbcommon.SuccessResponse, err error) {
-	logger := trace.GetLogger(ctx)
-
 	if err := m.pmcDBModel.UpdateProjectStatus(
 		id,
 		apicommon.FROZEN,
 		[]string{apicommon.ACTIVE, apicommon.FROZEN}); err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			errMsg := fmt.Sprintf("the project %v does not exist or is in status that cannot be deleted", id)
-			logger.Errorf(errMsg)
+			ctxD.Logger.Errorf(errMsg)
 
-			return nil, errorrpc.NewRPCError(codes.FailDeleteOnStatusFailure, errMsg)
+			return nil, errorrpc.NewRPCError(codes.FailDeleteOnStatusFailure,
+				i18n.T(ctxD.Lang, i18n.ProjectCannotBeDeleted.ID))
 		}
 
 		errMsg := fmt.Sprintf("failed on freeze project %v DB operations: %s", id, err)
-		logger.Errorf(errMsg)
+		ctxD.Logger.Errorf(errMsg)
 
-		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
+		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
+			internalapi.GetDBOpFailI18nMsg(ctxD, err))
 	}
 
 	// call JM to check if there is active jobs
-	numActiveJob, err := m.GetActiveJobInOrgUnit(ctx, types.ProjectLevel, id)
+	numActiveJob, err := m.GetActiveJobInOrgUnit(ctxD.Ctx, types.ProjectLevel, id)
 	if err != nil {
 		errMsg := fmt.Sprintf("failed to query active jobs in project %v: %s", id, err)
-		logger.Errorf(errMsg)
+		ctxD.Logger.Errorf(errMsg)
 
-		return nil, errorrpc.NewRPCError(codes.FailDeleteProject, errMsg)
+		return nil, errorrpc.NewRPCError(codes.FailDeleteProject,
+			i18n.TWithData(ctxD.Lang, i18n.FailQueryJobsInProject.ID,
+				map[string]interface{}{
+					"err": err.Error(),
+				}))
 	}
 	if numActiveJob > 0 {
 		errMsg := fmt.Sprintf("there are %d active jobs in project %v", numActiveJob, id)
-		logger.Errorf(errMsg)
+		ctxD.Logger.Errorf(errMsg)
 
-		return nil, errorrpc.NewRPCError(codes.FailDeleteProjectWithActiveJob, errMsg)
+		return nil, errorrpc.NewRPCError(codes.FailDeleteProjectWithActiveJob,
+			i18n.T(ctxD.Lang, i18n.ProjectWithActiveJobsCannotBeDeleted.ID))
 	}
 
 	// update status to "deleting", then do async delete
@@ -296,8 +308,9 @@ func (m *PMCManager) DeleteProject(
 		}, false, false)
 	if err != nil {
 		errMsg := fmt.Sprintf("failed on update project status DB operations, detail: %s", err)
-		logger.Errorf(errMsg)
-		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
+		ctxD.Logger.Errorf(errMsg)
+		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
+			internalapi.GetDBOpFailI18nMsg(ctxD, err))
 	}
 
 	// put the project into list to do async deleting
@@ -307,8 +320,9 @@ func (m *PMCManager) DeleteProject(
 	err = m.updateOrgUnitRelatedKeepStorageToFalse(types.ProjectLevel, id)
 	if err != nil {
 		errMsg := fmt.Sprintf("failed on update project members' kept-storage DB operations, detail: %s", err)
-		logger.Errorf(errMsg)
-		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
+		ctxD.Logger.Errorf(errMsg)
+		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
+			internalapi.GetDBOpFailI18nMsg(ctxD, err))
 	}
 
 	return &pbcommon.SuccessResponse{}, nil
@@ -321,7 +335,7 @@ func (m *PMCManager) AddMembers(ctx context.Context, request *pbcenter.ManageMem
 ) {
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	logger := trace.GetLogger(ctx)
+	ctxD := internalapi.GenCtxData(ctx, request.Header, m.pmDBModel.GetDB())
 
 	orgUnitID := types.MustParseUUID(request.OrgUnitId)
 	failedUserIDs := make([]int64, 0, len(request.MemberRolesList))
@@ -337,7 +351,8 @@ func (m *PMCManager) AddMembers(ctx context.Context, request *pbcenter.ManageMem
 			ID:   orgUnitID,
 		})
 		if err != nil {
-			return nil, errorrpc.NewRPCError(codes.FailOnDBOperations, err.Error())
+			return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
+				internalapi.GetDBOpFailI18nMsg(ctxD, err))
 		}
 		// need to check member's status in ancestor org-unit for add
 		addMemberParam = &dbmodel.AddMemberParam{
@@ -358,7 +373,7 @@ func (m *PMCManager) AddMembers(ctx context.Context, request *pbcenter.ManageMem
 		var hasUserErr bool
 		hasUserErr, err = m.validateBeforeAddMember(orgUnit, parentOrgUnit, member.UserId)
 		if err != nil {
-			logger.Errorf("failed to validate before add member: %v", err)
+			ctxD.Logger.Errorf("failed to validate before add member: %v", err)
 			failedUserIDs = append(failedUserIDs, member.UserId)
 			if hasUserErr {
 				containUserErr = true
@@ -368,7 +383,7 @@ func (m *PMCManager) AddMembers(ctx context.Context, request *pbcenter.ManageMem
 
 		addMemberParam.UserID = member.UserId
 		if err = m.pmcDBModel.AddMember(orgUnitType, orgUnitID, member, addMemberParam); err != nil {
-			logger.Errorf("failed to add user %d into %s %v with roles %v: %s",
+			ctxD.Logger.Errorf("failed to add user %d into %s %v with roles %v: %s",
 				member.UserId, orgUnitType, orgUnitID, member.RoleIdList, err)
 			failedUserIDs = append(failedUserIDs, member.UserId)
 			if errors.Is(err, gorm.ErrDuplicatedKey) || errors.Is(err, dbmodel.ErrOperationConstraintFailed) {
@@ -377,7 +392,8 @@ func (m *PMCManager) AddMembers(ctx context.Context, request *pbcenter.ManageMem
 		}
 	}
 	if len(failedUserIDs) > 0 {
-		return nil, generateErrorForBatchUserOperations(len(request.MemberRolesList), failedUserIDs, containUserErr,
+		return nil, generateErrorForBatchUserOperations(ctxD, len(request.MemberRolesList), failedUserIDs,
+			containUserErr,
 			apicommon.AddMemberOperation)
 	}
 
@@ -387,7 +403,10 @@ func (m *PMCManager) AddMembers(ctx context.Context, request *pbcenter.ManageMem
 
 	// Call QM to add user's storage quota, currently only one user is supported
 	if parentOrgUnit == nil {
-		return nil, errorrpc.NewRPCError(codes.UnknownInternalError, "parentOrgUnit is nil")
+		ctxD.Logger.Error("parentOrgUnit is nil")
+
+		return nil, errorrpc.NewRPCError(codes.UnknownInternalError,
+			i18n.T(ctxD.Lang, i18n.InternalServerErr.ID))
 	}
 	addMemberInfo := request.MemberRolesList[0]
 	_, rpcErr := m.qmcClient.SaveUserStorageQuota(ctx, &pbqm.UserStorageQuotaRequest{
@@ -395,7 +414,7 @@ func (m *PMCManager) AddMembers(ctx context.Context, request *pbcenter.ManageMem
 		UserStorageQuota: buildUserStorageQuota(request, parentOrgUnit.ID.String()),
 	})
 	if rpcErr != nil {
-		logger.Errorf("failed to create storage quota for newly added member %d in %s %v: %s",
+		ctxD.Logger.Errorf("failed to create storage quota for newly added member %d in %s %v: %s",
 			addMemberInfo.UserId,
 			request.OrgUnitType,
 			request.OrgUnitId,
@@ -414,7 +433,7 @@ func (m *PMCManager) RemoveMembers(ctx context.Context, request *pbcenter.Manage
 ) {
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	logger := trace.GetLogger(ctx)
+	ctxD := internalapi.GenCtxData(ctx, request.Header, m.pmDBModel.GetDB())
 
 	orgUnitType := types.ProjectLevel
 	if request.OrgUnitType == api.OrgUnitTypeOrganizations {
@@ -447,7 +466,7 @@ func (m *PMCManager) RemoveMembers(ctx context.Context, request *pbcenter.Manage
 			ID:   orgUnitID,
 		}, member.UserId)
 		if err != nil {
-			logger.Errorf("failed to validate before removing member: %v", err)
+			ctxD.Logger.Errorf("failed to validate before removing member: %v", err)
 			failedUserIDs = append(failedUserIDs, member.UserId)
 			if hasUserErr {
 				containUserErr = true
@@ -458,7 +477,7 @@ func (m *PMCManager) RemoveMembers(ctx context.Context, request *pbcenter.Manage
 		updateMemberParam.UserID = member.UserId
 		if err = m.pmcDBModel.UpdateMember(updateMemberParam, updateColNames, updateColValues, false); err != nil {
 			failedUserIDs = append(failedUserIDs, member.UserId)
-			logger.Errorf("failed to remove user %d from %s %v: %s",
+			ctxD.Logger.Errorf("failed to remove user %d from %s %v: %s",
 				member.UserId, orgUnitType, orgUnitID, err)
 			if errors.Is(err, gorm.ErrRecordNotFound) || errors.Is(err, dbmodel.ErrOperationConstraintFailed) {
 				containUserErr = true
@@ -471,12 +490,15 @@ func (m *PMCManager) RemoveMembers(ctx context.Context, request *pbcenter.Manage
 			if err != nil {
 				errMsg := fmt.Sprintf("failed to update user %d keep storage flag in related org-units of %s %v: %s",
 					member.UserId, orgUnitType, orgUnitID, err.Error())
-				logger.Errorf(errMsg)
+				ctxD.Logger.Errorf(errMsg)
 			}
 		}
 	}
 	if len(failedUserIDs) > 0 {
-		return nil, generateErrorForBatchUserOperations(len(request.MemberRolesList), failedUserIDs, containUserErr,
+		return nil, generateErrorForBatchUserOperations(ctxD,
+			len(request.MemberRolesList),
+			failedUserIDs,
+			containUserErr,
 			apicommon.RemoveMemberOperation)
 	}
 
@@ -514,7 +536,7 @@ func (m *PMCManager) UpdateMember(ctx context.Context, request *pbcenter.ManageM
 ) {
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	logger := trace.GetLogger(ctx)
+	ctxD := internalapi.GenCtxData(ctx, request.Header, m.pmDBModel.GetDB())
 
 	memberRole := request.MemberRolesList[0]
 	if len(memberRole.RoleIdList) > 1 {
@@ -529,19 +551,27 @@ func (m *PMCManager) UpdateMember(ctx context.Context, request *pbcenter.ManageM
 	}
 
 	if err := m.pmcDBModel.UpdateMemberRole(orgUnitType, orgUnitID, memberRole.UserId, memberRole.RoleIdList); err != nil {
-		logger.Errorf("failed to update member role: %s", err)
+		ctxD.Logger.Errorf("failed to update member role: %s", err)
 
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, errorrpc.NewRPCError(codes.NoMemberFound,
-				fmt.Sprintf("the user %d does not exist in the %s %v",
-					memberRole.UserId, orgUnitType, orgUnitID))
+				i18n.TWithData(request.Header.AcceptLanguage,
+					i18n.InvalidMemberID.ID,
+					map[string]interface{}{
+						"id": memberRole.UserId,
+					}))
 		}
 		if errors.Is(err, dbmodel.ErrOperationConstraintFailed) {
-			return nil, errorrpc.NewRPCError(codes.InvalidParams, err.Error())
+			return nil, errorrpc.NewRPCError(codes.InvalidParams,
+				i18n.TWithData(request.Header.AcceptLanguage,
+					i18n.InvalidParams.ID,
+					map[string]interface{}{
+						"err": err.Error(),
+					}))
 		}
 
 		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
-			fmt.Sprintf("failed on update member role DB operations: %s", err))
+			internalapi.GetDBOpFailI18nMsg(ctxD, err))
 	}
 
 	if orgUnitType == types.OrganizationLevel {
@@ -554,7 +584,8 @@ func (m *PMCManager) UpdateMember(ctx context.Context, request *pbcenter.ManageM
 		ID:   orgUnitID,
 	})
 	if err != nil {
-		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations, err.Error())
+		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
+			internalapi.GetDBOpFailI18nMsg(ctxD, err))
 	}
 
 	// if failed on quota update, returns related failure but do not rollback the updated roles anymore
@@ -563,7 +594,7 @@ func (m *PMCManager) UpdateMember(ctx context.Context, request *pbcenter.ManageM
 		UserStorageQuota: buildUserStorageQuota(request, ancestorOrgUnits[0].ID.String()),
 	})
 	if err != nil {
-		logger.Errorf("failed to update storage quota for updated member %d in %s %v: %s",
+		ctxD.Logger.Errorf("failed to update storage quota for updated member %d in %s %v: %s",
 			memberRole.UserId,
 			request.OrgUnitType,
 			request.OrgUnitId,
@@ -579,40 +610,46 @@ func (m *PMCManager) UpdateMember(ctx context.Context, request *pbcenter.ManageM
 func (m *PMCManager) Freeze(ctx context.Context, request *pb.FreezeUnFreezeRequest) (*pbcommon.SuccessResponse, error) {
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	logger := trace.GetLogger(ctx)
+	ctxD := internalapi.GenCtxData(ctx, request.Header, m.pmDBModel.GetDB())
 
-	logger.Debugf("start freeze %s %v", request.OrgUnitType, request.OrgUnitId)
+	ctxD.Logger.Debugf("start freeze %s %v", request.OrgUnitType, request.OrgUnitId)
 
 	var err error
+	var i18nMsgID string
 	switch request.OrgUnitType {
 	case types.OrganizationLevel:
 		err = m.pmcDBModel.UpdateOrganizationStatus(
 			types.MustParseUUIDContainEmptyStr(request.OrgUnitId),
 			apicommon.FROZEN,
 			[]string{apicommon.ACTIVE, apicommon.FROZEN})
+		i18nMsgID = i18n.OrganizationCannotBeFrozen.ID
 	case types.ProjectLevel:
 		err = m.pmcDBModel.UpdateProjectStatus(
 			types.MustParseUUIDContainEmptyStr(request.OrgUnitId),
 			apicommon.FROZEN,
 			[]string{apicommon.ACTIVE, apicommon.FROZEN})
+		i18nMsgID = i18n.ProjectCannotBeFrozen.ID
 	case types.QueueLevel:
 		err = m.pmcDBModel.UpdateQueueStatus(
 			types.MustParseUUIDContainEmptyStr(request.OrgUnitId),
 			apicommon.FROZEN,
 			[]string{apicommon.ACTIVE, apicommon.FROZEN})
+		i18nMsgID = i18n.QueueCannotBeFrozen.ID
 	}
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			errMsg := fmt.Sprintf("the %s %v does not exist or is in status that cannot be freezed",
+			errMsg := fmt.Sprintf("the %s %v does not exist or is in status that cannot be frozen",
 				request.OrgUnitType, request.OrgUnitId)
-			logger.Errorf(errMsg)
+			ctxD.Logger.Errorf(errMsg)
 
-			return nil, errorrpc.NewRPCError(codes.FailDeleteOnStatusFailure, errMsg)
+			return nil, errorrpc.NewRPCError(codes.FailFreezeOnStatusFailure,
+				i18n.T(request.Header.AcceptLanguage, i18nMsgID))
 		}
 		errMsg := fmt.Sprintf("failed on freeze %s %v DB operations: %s", request.OrgUnitType, request.OrgUnitId, err)
-		logger.Errorf(errMsg)
+		ctxD.Logger.Errorf(errMsg)
 
-		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
+		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
+			internalapi.GetDBOpFailI18nMsg(ctxD, err))
 	}
 	return &pbcommon.SuccessResponse{}, nil
 }
@@ -624,40 +661,46 @@ func (m *PMCManager) Unfreeze(
 ) (*pbcommon.SuccessResponse, error) {
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	logger := trace.GetLogger(ctx)
+	ctxD := internalapi.GenCtxData(ctx, request.Header, m.pmDBModel.GetDB())
 
-	logger.Debugf("start unfreeze %s %v", request.OrgUnitType, request.OrgUnitId)
+	ctxD.Logger.Debugf("start unfreeze %s %v", request.OrgUnitType, request.OrgUnitId)
 
 	var err error
+	var i18nMsgID string
 	switch request.OrgUnitType {
 	case types.OrganizationLevel:
 		err = m.pmcDBModel.UpdateOrganizationStatus(
 			types.MustParseUUIDContainEmptyStr(request.OrgUnitId),
 			apicommon.ACTIVE,
 			[]string{apicommon.FROZEN})
+		i18nMsgID = i18n.OrganizationCannotBeUnfrozen.ID
 	case types.ProjectLevel:
 		err = m.pmcDBModel.UpdateProjectStatus(
 			types.MustParseUUIDContainEmptyStr(request.OrgUnitId),
 			apicommon.ACTIVE,
 			[]string{apicommon.FROZEN})
+		i18nMsgID = i18n.ProjectCannotBeUnfrozen.ID
 	case types.QueueLevel:
 		err = m.pmcDBModel.UpdateQueueStatus(
 			types.MustParseUUIDContainEmptyStr(request.OrgUnitId),
 			apicommon.ACTIVE,
 			[]string{apicommon.FROZEN})
+		i18nMsgID = i18n.QueueCannotBeUnfrozen.ID
 	}
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			errMsg := fmt.Sprintf("the %s %v does not exist or is in status that cannot be unfreezed",
+			errMsg := fmt.Sprintf("the %s %v does not exist or is in status that cannot be unfrozen",
 				request.OrgUnitType, request.OrgUnitId)
-			logger.Errorf(errMsg)
+			ctxD.Logger.Errorf(errMsg)
 
-			return nil, errorrpc.NewRPCError(codes.FailDeleteOnStatusFailure, errMsg)
+			return nil, errorrpc.NewRPCError(codes.FailUnFreezeOnStatusFailure,
+				i18n.T(request.Header.AcceptLanguage, i18nMsgID))
 		}
 		errMsg := fmt.Sprintf("failed on unfreeze %s %v DB operations: %s", request.OrgUnitType, request.OrgUnitId, err)
-		logger.Errorf(errMsg)
+		ctxD.Logger.Errorf(errMsg)
 
-		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
+		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
+			internalapi.GetDBOpFailI18nMsg(ctxD, err))
 	}
 	return &pbcommon.SuccessResponse{}, nil
 }
@@ -669,9 +712,9 @@ func (m *PMCManager) UpdateOrgUnit(
 ) (*pbcommon.SuccessResponse, error) {
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	logger := trace.GetLogger(ctx)
+	ctxD := internalapi.GenCtxData(ctx, request.Header, m.pmDBModel.GetDB())
 
-	logger.Debugf("start update %s %v", request.OrgUnitType, request.OrgUnitId)
+	ctxD.Logger.Debugf("start update %s %v", request.OrgUnitType, request.OrgUnitId)
 
 	var err error
 	var projectSnapshot *api.Project
@@ -692,9 +735,9 @@ func (m *PMCManager) UpdateOrgUnit(
 	case api.OrgUnitTypeProjects:
 		isOwnerAnOldMember, err = internalapi.IsMemberOfOrgUnit(m.pmDBModel.GetDB(), request.OwnerId, orgUnit)
 		if err != nil {
-			logger.Errorf("failed on query owner %d membership with project %v", request.OwnerId, orgUnit.ID)
+			ctxD.Logger.Errorf("failed on query owner %d membership with project %v", request.OwnerId, orgUnit.ID)
 			return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
-				fmt.Sprintf("failed on query membership DB operations: %s", err))
+				internalapi.GetDBOpFailI18nMsg(ctxD, err))
 		}
 		if !isOwnerAnOldMember {
 			// get project's snapshot before update, in case needs roll back later
@@ -703,7 +746,7 @@ func (m *PMCManager) UpdateOrgUnit(
 			})
 			if err != nil || len(projects) == 0 {
 				return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
-					fmt.Sprintf("failed on query project snapshot DB operations: %s", err))
+					internalapi.GetDBOpFailI18nMsg(ctxD, err))
 			}
 			projectSnapshot = projects[0]
 		}
@@ -713,20 +756,23 @@ func (m *PMCManager) UpdateOrgUnit(
 	if err != nil {
 		if errors.Is(err, dbmodel.ErrOperationConstraintFailed) {
 			return nil, errorrpc.NewRPCError(codes.InvalidParams,
-				fmt.Sprintf("failed to update %s %v: %s",
-					request.OrgUnitType, request.OrgUnitId, err))
+				i18n.TWithData(request.Header.AcceptLanguage,
+					i18n.InvalidParams.ID,
+					map[string]interface{}{
+						"err": err.Error(),
+					}))
 		}
 
 		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
-			fmt.Sprintf("failed on update %s %v DB operations: %s",
-				request.OrgUnitType, request.OrgUnitId, err))
+			internalapi.GetDBOpFailI18nMsg(ctxD, err))
 	}
 
 	if !isOwnerAnOldMember {
 		// the new owner is a new member in the project, need to create storage quota item
 		ancestorOrgUnits, err := internalapi.GetAncestorOrgUnits(m.pmDBModel.GetDB(), &orgUnit)
 		if err != nil {
-			return nil, errorrpc.NewRPCError(codes.FailOnDBOperations, err.Error())
+			return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
+				internalapi.GetDBOpFailI18nMsg(ctxD, err))
 		}
 
 		_, rpcErr := m.qmcClient.SaveUserStorageQuota(ctx, &pbqm.UserStorageQuotaRequest{
@@ -740,10 +786,10 @@ func (m *PMCManager) UpdateOrgUnit(
 			},
 		})
 		if rpcErr != nil {
-			logger.Errorf("failed to add storage quota for new owner %d of project %v: %s",
+			ctxD.Logger.Errorf("failed to add storage quota for new owner %d of project %v: %s",
 				request.OwnerId, orgUnit.ID, rpcErr)
 
-			m.rollBackUpdatedProject(logger, projectSnapshot)
+			m.rollBackUpdatedProject(ctxD.Logger, projectSnapshot)
 			return nil, rpcErr
 		}
 	}
@@ -759,7 +805,7 @@ func (m *PMCManager) DeleteOrgUnitStorageQuota(
 ) (response *pbcommon.SuccessResponse, err error) {
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	logger := trace.GetLogger(ctx)
+	ctxD := internalapi.GenCtxData(ctx, request.Header, m.pmDBModel.GetDB())
 
 	// call QM to delete the storage quota firstly
 	deleteReq := &pbcommon.DeleteWithScopeRequest{
@@ -769,9 +815,14 @@ func (m *PMCManager) DeleteOrgUnitStorageQuota(
 	}
 	err = m.DelScopedQuotaOrgUnit(ctx, deleteReq, true, false)
 	if err != nil {
-		logger.Errorf("failed to delete storage quota of org-unit %s:%v, err: %s",
+		ctxD.Logger.Errorf("failed to delete storage quota of org-unit %s:%v, err: %s",
 			request.Type, request.Id, err)
-		return nil, errorrpc.NewRPCError(codes.FailDeleteStorageQuota, err.Error())
+		i18nMsgID := i18n.FailDeleteOrganizationStorageQuota.ID
+		if request.Type == types.ProjectLevel {
+			i18nMsgID = i18n.FailDeleteProjectStorageQuota.ID
+		}
+		return nil, errorrpc.NewRPCError(codes.FailDeleteStorageQuota,
+			i18n.T(ctxD.Lang, i18nMsgID))
 	}
 
 	// update storage-kept to false
@@ -787,8 +838,9 @@ func (m *PMCManager) DeleteOrgUnitStorageQuota(
 	}
 	if err != nil {
 		errMsg := fmt.Sprintf("failed on update %s columns DB operations: %s", dbmodel.KeepStorageOnDelete, err)
-		logger.Errorf(errMsg)
-		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
+		ctxD.Logger.Errorf(errMsg)
+		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
+			internalapi.GetDBOpFailI18nMsg(ctxD, err))
 	}
 
 	return &pbcommon.SuccessResponse{}, nil
@@ -802,7 +854,7 @@ func (m *PMCManager) DeleteMemberStorageQuota(
 ) (response *pbcommon.SuccessResponse, err error) {
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	logger := trace.GetLogger(ctx)
+	ctxD := internalapi.GenCtxData(ctx, request.Header, m.pmDBModel.GetDB())
 
 	// call QM to delete the user's storage quota firstly
 	memberID, _ := strconv.ParseInt(request.Id, 10, 64)
@@ -819,9 +871,13 @@ func (m *PMCManager) DeleteMemberStorageQuota(
 		DeleteStorageQuota: true,
 	})
 	if err != nil {
-		logger.Errorf("failed to delete storage quota of user %d, projectID %s, organizatinoID %s, err: %s",
+		ctxD.Logger.Errorf("failed to delete storage quota of user %d, projectID %s, organizatinoID %s, err: %s",
 			memberID, request.ProjectId, request.OrganizationId, err)
-		return nil, errorrpc.NewRPCError(codes.FailDeleteStorageQuota, err.Error())
+		return nil, errorrpc.NewRPCError(codes.FailDeleteStorageQuota,
+			i18n.TWithData(ctxD.Lang, i18n.FailDeleteMemberStorageQuota.ID,
+				map[string]interface{}{
+					"id": memberID,
+				}))
 	}
 
 	// update storage-kept to false
@@ -834,9 +890,10 @@ func (m *PMCManager) DeleteMemberStorageQuota(
 
 	err = m.updateMemberKeepStorageFlagToFalse(orgUnitType, orgUnitID, memberID)
 	if err != nil {
-		logger.Errorf("failed to remove user %d storage quota from %s %v: %s",
+		ctxD.Logger.Errorf("failed to remove user %d storage quota from %s %v: %s",
 			memberID, orgUnitType, orgUnitID, err)
-		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations, err.Error())
+		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
+			internalapi.GetDBOpFailI18nMsg(ctxD, err))
 	}
 
 	return &pbcommon.SuccessResponse{}, nil
@@ -844,7 +901,10 @@ func (m *PMCManager) DeleteMemberStorageQuota(
 
 // updateMemberKeepStorageFlagToFalse update the memberID's keepStorage flag in the org-unit to "false", including both
 // deleted and not-deleted items
-func (m *PMCManager) updateMemberKeepStorageFlagToFalse(orgUnitType string, orgUnitID types.UUID, memberID int64,
+func (m *PMCManager) updateMemberKeepStorageFlagToFalse(
+	orgUnitType string,
+	orgUnitID types.UUID,
+	memberID int64,
 ) error {
 	updateMemberParam := &dbmodel.UpdMemberParam{
 		OrgUnitType: orgUnitType,
@@ -856,10 +916,10 @@ func (m *PMCManager) updateMemberKeepStorageFlagToFalse(orgUnitType string, orgU
 	var updateColValues []interface{}
 	updateColValues = append(updateColValues, false)
 	if err := m.pmcDBModel.UpdateMember(updateMemberParam, updateColNames, updateColValues, false); err != nil {
-		return errorrpc.NewRPCError(codes.FailOnDBOperations, err.Error())
+		return err
 	}
 	if err := m.pmcDBModel.UpdateMember(updateMemberParam, updateColNames, updateColValues, true); err != nil {
-		return errorrpc.NewRPCError(codes.FailOnDBOperations, err.Error())
+		return err
 	}
 
 	return nil
@@ -1092,6 +1152,7 @@ func (m *PMCManager) rollBackAddedMember(userID int64, orgUnitType string, orgUn
 }
 
 func generateErrorForBatchUserOperations(
+	ctxD *internalapi.CtxData,
 	requestedUserNum int,
 	failedUserIDs []int64,
 	containUserErr bool,
@@ -1109,17 +1170,16 @@ func generateErrorForBatchUserOperations(
 			} else {
 				rpcErrCode = codes.FailAddSomeMembers
 			}
-			errMsg = fmt.Sprintf(
-				"failed to add users '%v': "+
-					"some user(s) already exist or user(s) are not active "+
-					"or user(s) roles in parent level cannot be added in current level or "+
-					"user(s) have kept storage not cleaned up.",
-				failedUserIDs,
-			)
+			errMsg = i18n.TWithData(ctxD.Lang, i18n.FailAddMembers.ID,
+				map[string]interface{}{
+					"ids": failedUserIDs,
+				})
 		case false:
 			rpcErrCode = codes.FailOnDBOperations
-			errMsg = fmt.Sprintf("failed to add users '%v' due to failed DB operation",
-				failedUserIDs)
+			errMsg = i18n.TWithData(ctxD.Lang, i18n.FailAddMembersOnDBFail.ID,
+				map[string]interface{}{
+					"ids": failedUserIDs,
+				})
 		}
 
 	case apicommon.RemoveMemberOperation:
@@ -1130,14 +1190,16 @@ func generateErrorForBatchUserOperations(
 			} else {
 				rpcErrCode = codes.FailRemoveSomeMembers
 			}
-			errMsg = fmt.Sprintf(
-				"failed to remove users '%v': "+
-					"some user(s) does not exist or cannot be removed as the owner of current level or lower levels",
-				failedUserIDs,
-			)
+			errMsg = i18n.TWithData(ctxD.Lang, i18n.FailRemoveMembers.ID,
+				map[string]interface{}{
+					"ids": failedUserIDs,
+				})
 		case false:
 			rpcErrCode = codes.FailOnDBOperations
-			errMsg = fmt.Sprintf("failed to remove users '%v' due to failed DB operation", failedUserIDs)
+			errMsg = i18n.TWithData(ctxD.Lang, i18n.FailRemoveMembersOnDBFail.ID,
+				map[string]interface{}{
+					"ids": failedUserIDs,
+				})
 		}
 	}
 
@@ -1148,16 +1210,16 @@ func generateErrorForBatchUserOperations(
 func (m *PMCManager) DeleteUserFromAllOrgUnits(ctx context.Context, request *pb.DeleteUserRequest) {
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	logger := trace.GetLogger(ctx)
+	ctxD := internalapi.GenCtxData(ctx, request.Header, m.pmDBModel.GetDB())
 
-	logger.Infof("start delete user %d from all org-units", request.UserId)
+	ctxD.Logger.Infof("start delete user %d from all org-units", request.UserId)
 	m.orgUnitsDelHandler.AddOrgMemberDelItem(types.PlatformLevel, apicommon.GetPlatformID(), request.UserId, false)
 
 	err := m.updateUserRelatedKeepStorage(types.PlatformLevel, apicommon.GetPlatformID(), request.UserId)
 	if err != nil {
 		errMsg := fmt.Sprintf("failed to update user %d keep storage flag in all related org-units: %s",
 			request.UserId, err.Error())
-		logger.Errorf(errMsg)
+		ctxD.Logger.Errorf(errMsg)
 	}
 }
 

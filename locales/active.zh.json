@@ -99,9 +99,209 @@
     "hash": "sha1-4737a1d8000bf9b99b238ffcc7d071a1502c222f",
     "other": "检查镜像可见性失败：{{.err}}"
   },
-  "project.status.inactive": {
-    "hash": "sha1-c39b7a256506b57ae86547b5a1ac904d8dff2b0a",
-    "other": "创建队列失败，因为项目 {{.id}}（或其任何父级）处于非活跃状态"
+  "pm.db.operation.fail": {
+    "hash": "sha1-be7f308f292659c4920345d63b6ae21edccd4532",
+    "other": "数据库操作失败：{{.err}}"
+  },
+  "pm.duplicated.organization.name": {
+    "hash": "sha1-e4c9b8cc66f2cc730f9ab622c91372b907b372d3",
+    "other": "已存在同名组织"
+  },
+  "pm.duplicated.project.name": {
+    "hash": "sha1-1eb34bf3f5e62029b522cedeeb46b1b8ae3e32a5",
+    "other": "该组织中已存在同名项目"
+  },
+  "pm.duplicated.queue.name": {
+    "hash": "sha1-cad9b7b31cdedd600453fe333141bfbe1317c423",
+    "other": "该项目中已存在同名队列"
+  },
+  "pm.fail.add.members": {
+    "hash": "sha1-64901cf15199dd10ed23250d094661215e046fd8",
+    "other": "添加成员（IDs: {{.ids}}) 失败：部分成员已存在，或处于非活跃状态，或其在父级组织单元中为报表观察员角色，或仍保留未清理的存储资源"
+  },
+  "pm.fail.add.members.on.db": {
+    "hash": "sha1-5a46b71ca3cc2557f69cd246be9913562177406e",
+    "other": "因数据库操作失败，无法添加成员（IDs: {{.ids}})"
+  },
+  "pm.fail.create.queue": {
+    "hash": "sha1-f7d00d443d077e3582f448a7bac60401813e9232",
+    "other": "创建队列失败：项目（ID: {{.id}}) 或其任意祖先处于非活跃状态"
+  },
+  "pm.fail.delete.member.storage.quota": {
+    "hash": "sha1-b993963de4aa22f2222f7740e2632a1e782f9a5b",
+    "other": "删除成员（ID: {{.id}}）的存储配额失败"
+  },
+  "pm.fail.delete.organization.storage.quota": {
+    "hash": "sha1-ada52c92183b3497153ced1f5e317eea8ac966c4",
+    "other": "删除组织（ID: {{.id}}）的存储配额失败"
+  },
+  "pm.fail.delete.project.storage.quota": {
+    "hash": "sha1-b9ae2fce1f7d796bd8814906e2dff36e7af125c4",
+    "other": "删除项目（ID: {{.id}}）的存储配额失败"
+  },
+  "pm.fail.query.jobs.in.project": {
+    "hash": "sha1-2e8f9c39177244f6289dfcf400d2827a3d6fcf74",
+    "other": "查询项目中的作业失败：{{.err}}"
+  },
+  "pm.fail.query.jobs.in.queue": {
+    "hash": "sha1-313a8620f290f6bab97e859eb1589227e50a3a20",
+    "other": "查询队列中的作业失败：{{.err}}"
+  },
+  "pm.fail.remove.members": {
+    "hash": "sha1-e7fa57dddc039c1a62a86954fb24e9c368bb7eac",
+    "other": "移除成员（IDs: {{.ids}}) 失败：部分成员不存在，或因其为当前或下级组织单元的所有者而无法移除"
+  },
+  "pm.fail.remove.members.on.db": {
+    "hash": "sha1-d98a726003a3cdad889a8af7a2e643e43cc41013",
+    "other": "因数据库操作失败，无法移除成员（IDs: {{.ids}})"
+  },
+  "pm.get.platform.statistics.denied": {
+    "hash": "sha1-b959fb3d904693fa949c702b016981817db6d1e4",
+    "other": "无权访问平台级组织单元统计信息"
+  },
+  "pm.get.scoped.users.denied": {
+    "hash": "sha1-883e2a6f6d39e46a38d9cbac5d6019d3f2a0ada2",
+    "other": "无权获取指定范围的用户列表"
+  },
+  "pm.internal.server.err": {
+    "hash": "sha1-afb805f32e78b0de0fbdc4080f959d65a7f19e07",
+    "other": "内部服务器错误"
+  },
+  "pm.invalid.member.id": {
+    "hash": "sha1-1650a1698cb120c8c8c7f6d8efdff2a5712aa663",
+    "other": "请求的成员（ID: {{.id}}）无效或不存在"
+  },
+  "pm.invalid.org-unit.type": {
+    "hash": "sha1-8c7166ab38bc47061608cde010901c28fec8e14a",
+    "other": "无效的组织单元类型：{{.type}}"
+  },
+  "pm.invalid.user": {
+    "hash": "sha1-7ef3285bd55c1cebcf810172d4402fd5f18e77c1",
+    "other": "用户（ID: {{.uid}}）无效"
+  },
+  "pm.mandatory.param.not.specified": {
+    "hash": "sha1-1dc3393c0b67a0181c3fb3e5b49dbf1c21473a78",
+    "other": "必须指定必填参数 {{.param}}"
+  },
+  "pm.member.updated.analyst.denied": {
+    "hash": "sha1-8f4b78ef8ff0c3c1d7037e202a49bb534b249ef4",
+    "other": "成员在下级组织单元中存在时，不能将其更新为报表观察员角色"
+  },
+  "pm.member.with.invalid.roles": {
+    "hash": "sha1-ca988886198f179da9c6f3d43eee2a110b8ec620",
+    "other": "添加的成员包含无效角色"
+  },
+  "pm.no.member.in.queue": {
+    "hash": "sha1-66d7d6207ccf0b9cacb82a201d7c91f4911de307",
+    "other": "在队列（ID: {{.id}}）中未找到成员"
+  },
+  "pm.nonempty.org-unit.id.required": {
+    "hash": "sha1-69119955d8e32b2593c6749a64c1336856830b74",
+    "other": "必须指定组织或项目ID"
+  },
+  "pm.nonempty.organization.cannot.be.deleted": {
+    "hash": "sha1-7a79743dc70471520d5586024112e9ffacb7f804",
+    "other": "包含项目的组织不允许删除"
+  },
+  "pm.one.member.added.once": {
+    "hash": "sha1-ed6aec53ce7a49468901603e3dbf901ab02d5c29",
+    "other": "每次只能添加一个成员"
+  },
+  "pm.one.member.updated.once": {
+    "hash": "sha1-819382551b09837836f13385b793e63d6272685c",
+    "other": "每次只能更新一个成员"
+  },
+  "pm.organization.cannot.be.deleted": {
+    "hash": "sha1-eb8ea6a0411bb6a38beef26d3ad639e5d75a5953",
+    "other": "组织不存在，或其状态不允许删除"
+  },
+  "pm.organization.cannot.be.frozen": {
+    "hash": "sha1-9b6dc9d0ca0a4280df2a68f30382d6fd9503750d",
+    "other": "组织不存在，或其状态不允许冻结"
+  },
+  "pm.organization.cannot.be.unfrozen": {
+    "hash": "sha1-f122167a7412d13827cde0e0fc193d67340e8240",
+    "other": "组织不存在，或其状态不允许解冻"
+  },
+  "pm.organization.not.found": {
+    "hash": "sha1-163fb56ce2a0800de08777fc5b9b2328c877f9b9",
+    "other": "未找到符合查询条件的组织"
+  },
+  "pm.organization.status.inactive": {
+    "hash": "sha1-75faeebaecac0914fc7a9eda485277936f16bc1f",
+    "other": "创建项目失败：组织（ID: {{.id}}）处于非活跃状态"
+  },
+  "pm.owner.not.exist.in.parent": {
+    "hash": "sha1-02ff7d73d635d121864edbe26a8d46023bac3318",
+    "other": "负责人不是父级组织单元的成员"
+  },
+  "pm.owner.role.update.denied": {
+    "hash": "sha1-aa55d22b25420b1b4b89c63123ff22168db2b6c6",
+    "other": "负责人的角色不可更新"
+  },
+  "pm.param.value.invalid": {
+    "hash": "sha1-2463a2f7d1986ce9020c7f73353659f2ef2f9348",
+    "other": "参数 {{.param}} 的值无效"
+  },
+  "pm.params.invalid": {
+    "hash": "sha1-3e6269072bdb4f703d591c91a861901f38d5b985",
+    "other": "参数无效：{{.err}}"
+  },
+  "pm.permission.denied.non-management.mode": {
+    "hash": "sha1-28ac1795479b5d0d2174a796606a60394fe56f3f",
+    "other": "非管理模式下不允许执行此操作"
+  },
+  "pm.project.cannot.be.deleted": {
+    "hash": "sha1-a4e52dd1a247399fa4748a3842d20df5d0cc101a",
+    "other": "项目不存在，或其状态不允许删除"
+  },
+  "pm.project.cannot.be.frozen": {
+    "hash": "sha1-7a7fb9eff2424fc386e5a727766d8165fbdc949f",
+    "other": "项目不存在，或其状态不允许冻结"
+  },
+  "pm.project.cannot.be.unfrozen": {
+    "hash": "sha1-61874aec4c421c50b64c68a47dd1a1ba6eda8839",
+    "other": "项目不存在，或其状态不允许解冻"
+  },
+  "pm.project.not.found": {
+    "hash": "sha1-06c4149f91bead9a0cb2973accd2e1cd21debedd",
+    "other": "未找到符合查询条件的项目"
+  },
+  "pm.project.with.active.jobs.cannot.be.deleted": {
+    "hash": "sha1-14d2f46aec519aa1bec06f20aa8d5a67117329f5",
+    "other": "包含活跃作业的项目不允许删除"
+  },
+  "pm.query.project.member.quota.fail": {
+    "hash": "sha1-9437d3f44499c5388cd9fefa40224f589a96ae1f",
+    "other": "查询项目（ID: {{.id}}）中的成员配额失败"
+  },
+  "pm.queue.cannot.be.deleted": {
+    "hash": "sha1-ef43249fe75fea458e58adaeea45a6922cf91f56",
+    "other": "队列不存在，或其状态不允许删除"
+  },
+  "pm.queue.cannot.be.frozen": {
+    "hash": "sha1-6ae583c41abb9a10b05aac61196e4ad7caee9a1f",
+    "other": "队列不存在，或其状态不允许冻结"
+  },
+  "pm.queue.cannot.be.unfrozen": {
+    "hash": "sha1-3733739dbc2fe497e5b7538f7b4cd4de135baa30",
+    "other": "队列不存在，或其状态不允许解冻"
+  },
+  "pm.queue.not.found": {
+    "hash": "sha1-6f4e40fe1bd60b8c01290af83f24e24d415f3788",
+    "other": "未找到符合查询条件的队列"
+  },
+  "pm.queue.with.active.jobs.cannot.be.deleted": {
+    "hash": "sha1-885848d90ccd97617cce2e7eadb4d2afdb1ff5b0",
+    "other": "包含活跃作业的队列不允许删除"
+  },
+  "pm.unexpected.org-unit.status": {
+    "hash": "sha1-671675d0ac9e1e096e16e280c8d011d0821eab24",
+    "other": "组织单元或其祖先的状态 {{.status}} 不允许执行当前操作"
+  },
+  "pm.user.permission.denied.for.operations": {
+    "hash": "sha1-9cd56886eec94d8595ab7b513cd612aaaa80a3b4",
+    "other": "用户（ID: {{.uid}}) 缺少执行此操作所需的权限：{{.names}}"
   },
   "quota.list.permission": {
     "hash": "sha1-a9d12ad0e5a737fb37f4b1e26c49962385b83aad",

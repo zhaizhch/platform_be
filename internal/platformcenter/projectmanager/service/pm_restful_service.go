@@ -29,7 +29,6 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/redis/go-redis/v9"
-	"go.uber.org/zap"
 	"google.golang.org/grpc"
 	"gorm.io/gorm"
 )
@@ -88,6 +87,10 @@ func (s *PlatformPMService) GetServiceHandlerRegisterFn() server.ServiceHandlerR
 
 type operationOnOrgUnit string
 
+func (operation operationOnOrgUnit) String() string {
+	return string(operation)
+}
+
 const (
 	// Freeze operation "freeze"
 	Freeze operationOnOrgUnit = "freeze"
@@ -122,20 +125,25 @@ func (s *PlatformPMService) CreateOrgUnit(
 ) (*common.SuccessResponse, error) {
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	logger := trace.GetLogger(ctx)
+	ctxD := internalapi.GenCtxData(ctx, request.Header, s.pmDBModel.GetDB())
+
 	inManagementMode := request.Header.GetContext().GetInManagementMode()
 	if !inManagementMode {
 		return nil, errorrpc.NewRPCError(codes.PermissionDenied,
-			"no permission")
+			i18n.T(ctxD.Lang,
+				i18n.NonManagementModeDenied.ID))
 	}
 
 	if request.OrgUnitType == api.OrgUnitTypeProjects {
 		// when creating project, must specify parentId
 		if request.ParentId == "" {
-			logger.Errorf("failed to create project due to orgnizaiton id is not specified")
+			ctxD.Logger.Errorf("failed to create project due to orgnizaiton id is not specified")
 
 			return nil, errorrpc.NewRPCError(codes.FailCreateProject,
-				"failed to create project, the organization id must be specified in the request's parentId")
+				i18n.TWithData(ctxD.Lang, i18n.MandatoryParamNotSpecified.ID,
+					map[string]interface{}{
+						"param": "parent_id",
+					}))
 		}
 
 		parentOrgUnit := internalapi.OrgUnit{
@@ -147,18 +155,20 @@ func (s *PlatformPMService) CreateOrgUnit(
 			parentOrgUnit)
 		if err != nil {
 			return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
-				"failed on query organization's status DB operations")
+				internalapi.GetDBOpFailI18nMsg(ctxD, err),
+			)
 		}
 		if !pass {
-			errMsg := fmt.Sprintf(
-				"failed to create project because the user %d is inactive or the organization %v is inactive",
-				userID, request.ParentId)
-			logger.Error(errMsg)
+			errMsg := i18n.TWithData(ctxD.Lang, i18n.FailCreateProjectInInactiveOrganization.ID,
+				map[string]interface{}{
+					"id": request.ParentId,
+				})
+			ctxD.Logger.Error(errMsg)
 
 			return nil, errorrpc.NewRPCError(codes.InactiveUserOrOrgUnit, errMsg)
 		}
 
-		err = s.validateOwnerInParent(parentOrgUnit.Type, parentOrgUnit.ID, request.OwnerId, logger)
+		err = s.validateOwnerInParent(ctxD, parentOrgUnit.Type, parentOrgUnit.ID, request.OwnerId)
 		if err != nil {
 			return nil, err
 		}
@@ -192,8 +202,7 @@ func (s *PlatformPMService) CreateOrgUnit(
 		}
 
 		err := verifyPermissionInternal(
-			s.pmDBModel.GetDB(),
-			logger,
+			ctxD,
 			permissionItem)
 		if err != nil {
 			return nil, err
@@ -210,16 +219,18 @@ func (s *PlatformPMService) UpdateOrgUnit(
 ) (*common.SuccessResponse, error) {
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	logger := trace.GetLogger(ctx)
+	ctxD := internalapi.GenCtxData(ctx, request.Header, s.pmDBModel.GetDB())
+
 	inManagementMode := request.Header.GetContext().GetInManagementMode()
 	if !inManagementMode {
 		return nil, errorrpc.NewRPCError(codes.PermissionDenied,
-			"no permission")
+			i18n.T(ctxD.Lang,
+				i18n.NonManagementModeDenied.ID),
+		)
 	}
 
 	orgUnitType := ConvertOrgUnitType(request.OrgUnitType)
 	orgUnitID := types.MustParseUUID(request.OrgUnitId)
-
 	if !isGlobalAdmin(s.pmDBModel.GetDB(), userID) {
 		// do permission check for update meta (do not includes permission check for owner change which will be
 		// covered in checkOwnerOnChange)
@@ -245,15 +256,14 @@ func (s *PlatformPMService) UpdateOrgUnit(
 		}
 
 		err := verifyPermissionInternal(
-			s.pmDBModel.GetDB(),
-			logger,
+			ctxD,
 			permissionItem)
 		if err != nil {
 			return nil, err
 		}
 	}
 
-	if err := s.checkOwnerOnChange(orgUnitType, orgUnitID, request.OwnerId, userID, logger); err != nil {
+	if err := s.checkOwnerOnChange(ctxD, orgUnitType, orgUnitID, request.OwnerId, userID); err != nil {
 		return nil, err
 	}
 	return s.PMCClient.UpdateOrgUnit(ctx, request)
@@ -264,47 +274,7 @@ func (s *PlatformPMService) Freeze(
 	ctx context.Context,
 	request *pb.FreezeUnFreezeRequest,
 ) (reply *common.SuccessResponse, err error) {
-	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
-	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	logger := trace.GetLogger(ctx)
-	inManagementMode := request.Header.GetContext().GetInManagementMode()
-	if !inManagementMode {
-		return nil, errorrpc.NewRPCError(codes.PermissionDenied,
-			"no permission")
-	}
-
-	orgUnitType := ConvertOrgUnitType(request.OrgUnitType)
-	orgUnitID := types.MustParseUUID(request.OrgUnitId)
-
-	// do permission check for freeze organization / project
-	err = freezeUnfreezePermissionCheck(
-		s.pmDBModel.GetDB(), logger, userID, orgUnitType, orgUnitID, "freeze")
-	if err != nil {
-		return nil, err
-	}
-
-	status, err := s.preCheckOrgUnitStatus(
-		orgUnitType,
-		orgUnitID,
-		Freeze,
-		[]string{apicommon.ACTIVE, apicommon.FROZEN},
-		false,
-		logger,
-	)
-	if err != nil {
-		return nil, err
-	}
-	if status == apicommon.FROZEN {
-		// it has been at frozen status, do nothing
-		return &common.SuccessResponse{}, nil
-	}
-
-	return s.PMCClient.FreezeUnfreeze(ctx, &pbpmc.FreezeUnFreezeRequest{
-		Header:      request.Header,
-		OrgUnitType: orgUnitType,
-		OrgUnitId:   orgUnitID.String(),
-		Operation:   "freeze",
-	})
+	return s.freezeUnfreeze(ctx, request, Freeze)
 }
 
 // Unfreeze organization or project
@@ -312,37 +282,49 @@ func (s *PlatformPMService) Unfreeze(
 	ctx context.Context,
 	request *pb.FreezeUnFreezeRequest,
 ) (reply *common.SuccessResponse, err error) {
+	return s.freezeUnfreeze(ctx, request, Unfreeze)
+}
+
+func (s *PlatformPMService) freezeUnfreeze(
+	ctx context.Context,
+	request *pb.FreezeUnFreezeRequest,
+	operation operationOnOrgUnit,
+) (reply *common.SuccessResponse, err error) {
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	logger := trace.GetLogger(ctx)
+	ctxD := internalapi.GenCtxData(ctx, request.Header, s.pmDBModel.GetDB())
+
 	inManagementMode := request.Header.GetContext().GetInManagementMode()
 	if !inManagementMode {
 		return nil, errorrpc.NewRPCError(codes.PermissionDenied,
-			"no permission")
+			i18n.T(ctxD.Lang, i18n.NonManagementModeDenied.ID))
 	}
 
 	orgUnitType := ConvertOrgUnitType(request.OrgUnitType)
 	orgUnitID := types.MustParseUUID(request.OrgUnitId)
 
-	// do permission check for unfreeze organization / project
-	err = freezeUnfreezePermissionCheck(
-		s.pmDBModel.GetDB(), logger, userID, orgUnitType, orgUnitID, "unfreeze")
+	// do permission check for freeze / unfreeze organization / project
+	err = freezeUnfreezePermissionCheck(ctxD, userID, orgUnitType, orgUnitID, operation.String())
 	if err != nil {
 		return nil, err
 	}
 
-	status, err := s.preCheckOrgUnitStatus(
+	status, err := s.preCheckOrgUnitStatus(ctxD,
 		orgUnitType,
 		orgUnitID,
-		Unfreeze,
-		[]string{apicommon.FROZEN, apicommon.ACTIVE},
-		false,
-		logger)
+		operation,
+		[]string{apicommon.ACTIVE, apicommon.FROZEN},
+		false)
 	if err != nil {
 		return nil, err
 	}
-	if status == apicommon.ACTIVE {
-		// it has been at active status, do nothing
+
+	expectResultStatus := apicommon.FROZEN
+	if operation == Unfreeze {
+		expectResultStatus = apicommon.ACTIVE
+	}
+	if status == expectResultStatus {
+		// it has been at expected status, do nothing
 		return &common.SuccessResponse{}, nil
 	}
 
@@ -350,15 +332,15 @@ func (s *PlatformPMService) Unfreeze(
 		Header:      request.Header,
 		OrgUnitType: orgUnitType,
 		OrgUnitId:   orgUnitID.String(),
-		Operation:   "unfreeze",
+		Operation:   operation.String(),
 	})
 }
 
 func freezeUnfreezePermissionCheck(
-	db *gorm.DB, logger *zap.SugaredLogger, userID int64, orgUnitType string, orgUnitID types.UUID, operation string,
+	ctxD *internalapi.CtxData, userID int64, orgUnitType string, orgUnitID types.UUID, operation string,
 ) error {
 	// do permission check for freeze / unfreeze organization / project
-	if isGlobalAdmin(db, userID) {
+	if isGlobalAdmin(ctxD.Db, userID) {
 		return nil
 	}
 	permissionItem := &permissionItemInternal{
@@ -390,8 +372,7 @@ func freezeUnfreezePermissionCheck(
 		}
 	}
 	err := verifyPermissionOnParent(
-		db,
-		logger,
+		ctxD,
 		&internalapi.OrgUnit{
 			Type: orgUnitType,
 			ID:   orgUnitID,
@@ -411,11 +392,14 @@ func (s *PlatformPMService) ManageMembers(ctx context.Context, request *pb.Manag
 ) {
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	logger := trace.GetLogger(ctx)
+	ctxD := internalapi.GenCtxData(ctx, request.Header, s.pmDBModel.GetDB())
+
 	inManagementMode := request.Header.GetContext().GetInManagementMode()
 	if !inManagementMode {
 		return nil, errorrpc.NewRPCError(codes.PermissionDenied,
-			"no permission")
+			i18n.T(ctxD.Lang,
+				i18n.NonManagementModeDenied.ID),
+		)
 	}
 
 	orgUnitType := ConvertOrgUnitType(request.OrgUnitType)
@@ -437,8 +421,7 @@ func (s *PlatformPMService) ManageMembers(ctx context.Context, request *pb.Manag
 			FailOnNoneActive: false,
 		}
 		err := verifyPermissionInternal(
-			s.pmDBModel.GetDB(),
-			logger,
+			ctxD,
 			permissionItem)
 		if err != nil {
 			return nil, err
@@ -446,29 +429,31 @@ func (s *PlatformPMService) ManageMembers(ctx context.Context, request *pb.Manag
 	}
 
 	if err := validateMemberReq(request); err != nil {
-		logger.Errorf("validateMemberReq fails: %s", err)
-		return nil, errorrpc.NewRPCError(codes.InvalidParams, err.Error())
+		ctxD.Logger.Errorf("validateMemberReq fails: %s", err)
+		return nil, err
 	}
 
 	var err error
 	operation := convertToOperation(request.Operation)
 	if request.Operation == apicommon.RemoveMemberOperation {
 		_, err = s.preCheckOrgUnitStatus(
+			ctxD,
 			orgUnitType,
 			orgUnitID,
 			operation,
 			[]string{apicommon.ACTIVE, apicommon.FROZEN},
 			false, // there is no case to operate members of a project when its organization is deleting
-			logger)
+		)
 	} else {
 		// for adding / updating member, it is only allowed on "active" status
 		_, err = s.preCheckOrgUnitStatus(
+			ctxD,
 			orgUnitType,
 			orgUnitID,
 			operation,
 			[]string{apicommon.ACTIVE},
 			true,
-			logger)
+		)
 	}
 	if err != nil {
 		return nil, err
@@ -476,7 +461,7 @@ func (s *PlatformPMService) ManageMembers(ctx context.Context, request *pb.Manag
 
 	// for update, only one user is updated once, ensure the user is not the owner
 	if request.Operation == apicommon.ModifyMemberOperation {
-		err = s.checkForMemberUpdate(orgUnitType, orgUnitID, request, logger)
+		err = s.checkForMemberUpdate(ctxD, request, orgUnitType, orgUnitID)
 		if err != nil {
 			return nil, err
 		}
@@ -492,11 +477,14 @@ func (s *PlatformPMService) DeleteOrgUnit(
 ) (*common.SuccessResponse, error) {
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	logger := trace.GetLogger(ctx)
+	ctxD := internalapi.GenCtxData(ctx, request.Header, s.pmDBModel.GetDB())
+
 	inManagementMode := request.Header.GetContext().GetInManagementMode()
 	if !inManagementMode {
 		return nil, errorrpc.NewRPCError(codes.PermissionDenied,
-			"no permission")
+			i18n.T(ctxD.Lang,
+				i18n.NonManagementModeDenied.ID),
+		)
 	}
 
 	orgUnitType := ConvertOrgUnitType(request.OrgUnitType)
@@ -521,8 +509,7 @@ func (s *PlatformPMService) DeleteOrgUnit(
 		}
 
 		err := verifyPermissionOnParent(
-			s.pmDBModel.GetDB(),
-			logger,
+			ctxD,
 			&internalapi.OrgUnit{
 				Type: orgUnitType,
 				ID:   orgUnitID,
@@ -535,12 +522,13 @@ func (s *PlatformPMService) DeleteOrgUnit(
 
 	// check the delete organization/project's status at API server side firstly
 	_, err := s.preCheckOrgUnitStatus(
+		ctxD,
 		orgUnitType,
 		orgUnitID,
 		Delete,
 		[]string{apicommon.ACTIVE, apicommon.FROZEN},
 		false,
-		logger)
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -555,11 +543,14 @@ func (s *PlatformPMService) CreateQueue(ctx context.Context, request *pb.CreateQ
 ) {
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	logger := trace.GetLogger(ctx)
+	ctxD := internalapi.GenCtxData(ctx, request.Header, s.pmDBModel.GetDB())
+
 	inManagementMode := request.Header.GetContext().GetInManagementMode()
 	if !inManagementMode {
 		return nil, errorrpc.NewRPCError(codes.PermissionDenied,
-			"no permission")
+			i18n.T(ctxD.Lang,
+				i18n.NonManagementModeDenied.ID),
+		)
 	}
 
 	if !isGlobalAdmin(s.pmDBModel.GetDB(), userID) {
@@ -577,8 +568,7 @@ func (s *PlatformPMService) CreateQueue(ctx context.Context, request *pb.CreateQ
 			FailOnNoneActive: false,
 		}
 		err := verifyPermissionInternal(
-			s.pmDBModel.GetDB(),
-			logger,
+			ctxD,
 			permissionItem)
 		if err != nil {
 			return nil, err
@@ -593,16 +583,18 @@ func (s *PlatformPMService) CreateQueue(ctx context.Context, request *pb.CreateQ
 			ID:   types.MustParseUUID(request.ProjectId),
 		})
 	if err != nil {
+		ctxD.Logger.Errorf("failed on query project's status DB operations, err: %s", err)
 		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
-			"failed on query project's status DB operations")
+			internalapi.GetDBOpFailI18nMsg(ctxD, err),
+		)
 	}
 	if !pass {
-		errMsg := i18n.TWithData(request.Header.AcceptLanguage,
-			i18n.ProjectStatusInactive.ID,
+		errMsg := i18n.TWithData(ctxD.Lang,
+			i18n.FailCreateQueueInInactiveProject.ID,
 			map[string]interface{}{
 				"id": request.ProjectId,
 			})
-		logger.Error(errMsg)
+		ctxD.Logger.Error(errMsg)
 
 		return nil, errorrpc.NewRPCError(codes.InactiveUserOrOrgUnit, errMsg)
 	}
@@ -617,11 +609,14 @@ func (s *PlatformPMService) UpdateQueue(
 ) (*common.SuccessResponse, error) {
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	logger := trace.GetLogger(ctx)
+	ctxD := internalapi.GenCtxData(ctx, request.Header, s.pmDBModel.GetDB())
+
 	inManagementMode := request.Header.GetContext().GetInManagementMode()
 	if !inManagementMode {
 		return nil, errorrpc.NewRPCError(codes.PermissionDenied,
-			"no permission")
+			i18n.T(ctxD.Lang,
+				i18n.NonManagementModeDenied.ID),
+		)
 	}
 
 	if !isGlobalAdmin(s.pmDBModel.GetDB(), userID) {
@@ -639,8 +634,7 @@ func (s *PlatformPMService) UpdateQueue(
 			FailOnNoneActive: false,
 		}
 		err := verifyPermissionInternal(
-			s.pmDBModel.GetDB(),
-			logger,
+			ctxD,
 			permissionItem)
 		if err != nil {
 			return nil, err
@@ -657,19 +651,25 @@ func (s *PlatformPMService) ManageQueueMembers(
 ) (*common.SuccessResponse, error) {
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	logger := trace.GetLogger(ctx)
+	ctxD := internalapi.GenCtxData(ctx, request.Header, s.pmDBModel.GetDB())
+
 	inManagementMode := request.Header.GetContext().GetInManagementMode()
 	if !inManagementMode {
 		return nil, errorrpc.NewRPCError(codes.PermissionDenied,
-			"no permission")
+			i18n.T(ctxD.Lang,
+				i18n.NonManagementModeDenied.ID),
+		)
 	}
 
 	if request.Operation == apicommon.ModifyMemberOperation &&
 		len(request.MemberList) != 1 {
 		errMsg := "only one member can be updated once"
-		logger.Error(errMsg)
+		ctxD.Logger.Error(errMsg)
 
-		return nil, errorrpc.NewRPCError(codes.InvalidParams, errMsg)
+		return nil, errorrpc.NewRPCError(codes.InvalidParams,
+			i18n.T(ctxD.Lang,
+				i18n.OneMemberUpdatedOnce.ID),
+		)
 	}
 	queueID := types.MustParseUUID(request.QueueId)
 
@@ -689,8 +689,7 @@ func (s *PlatformPMService) ManageQueueMembers(
 			FailOnNoneActive: false,
 		}
 		err := verifyPermissionInternal(
-			s.pmDBModel.GetDB(),
-			logger,
+			ctxD,
 			permissionItem)
 		if err != nil {
 			return nil, err
@@ -701,21 +700,23 @@ func (s *PlatformPMService) ManageQueueMembers(
 	operation := convertToOperation(request.Operation)
 	if request.Operation == apicommon.RemoveMemberOperation {
 		_, err = s.preCheckOrgUnitStatus(
+			ctxD,
 			types.QueueLevel,
 			queueID,
 			operation,
 			[]string{apicommon.ACTIVE, apicommon.FROZEN},
 			true,
-			logger)
+		)
 	} else {
 		// for adding / updating member, it is only allowed on "active" status
 		_, err = s.preCheckOrgUnitStatus(
+			ctxD,
 			types.QueueLevel,
 			queueID,
 			operation,
 			[]string{apicommon.ACTIVE},
 			true,
-			logger)
+		)
 	}
 	if err != nil {
 		return nil, err
@@ -744,11 +745,14 @@ func (s *PlatformPMService) freezeOrUnFreezeQueue(
 	}
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	logger := trace.GetLogger(ctx)
+	ctxD := internalapi.GenCtxData(ctx, request.Header, s.pmDBModel.GetDB())
+
 	inManagementMode := request.Header.GetContext().GetInManagementMode()
 	if !inManagementMode {
 		return nil, errorrpc.NewRPCError(codes.PermissionDenied,
-			"no permission")
+			i18n.T(ctxD.Lang,
+				i18n.NonManagementModeDenied.ID),
+		)
 	}
 
 	queueID := types.MustParseUUID(request.QueueId)
@@ -764,8 +768,7 @@ func (s *PlatformPMService) freezeOrUnFreezeQueue(
 			FailOnNoneActive: false,
 		}
 		err = verifyPermissionOnParent(
-			s.pmDBModel.GetDB(),
-			logger,
+			ctxD,
 			&internalapi.OrgUnit{
 				Type: types.QueueLevel,
 				ID:   queueID,
@@ -777,12 +780,13 @@ func (s *PlatformPMService) freezeOrUnFreezeQueue(
 	}
 
 	status, err := s.preCheckOrgUnitStatus(
+		ctxD,
 		types.QueueLevel,
 		queueID,
 		targetOperation,
 		statTransformMap,
 		false,
-		logger)
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -822,11 +826,14 @@ func (s *PlatformPMService) DeleteQueue(
 ) (*common.SuccessResponse, error) {
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	logger := trace.GetLogger(ctx)
+	ctxD := internalapi.GenCtxData(ctx, request.Header, s.pmDBModel.GetDB())
+
 	inManagementMode := request.Header.GetContext().GetInManagementMode()
 	if !inManagementMode {
 		return nil, errorrpc.NewRPCError(codes.PermissionDenied,
-			"no permission")
+			i18n.T(ctxD.Lang,
+				i18n.NonManagementModeDenied.ID),
+		)
 	}
 
 	queueID := types.MustParseUUID(request.QueueId)
@@ -842,8 +849,7 @@ func (s *PlatformPMService) DeleteQueue(
 			FailOnNoneActive: false,
 		}
 		err := verifyPermissionOnParent(
-			s.pmDBModel.GetDB(),
-			logger,
+			ctxD,
 			&internalapi.OrgUnit{
 				Type: types.QueueLevel,
 				ID:   queueID,
@@ -856,11 +862,12 @@ func (s *PlatformPMService) DeleteQueue(
 
 	// check the delete queue's status at API server side firstly
 	_, err := s.preCheckOrgUnitStatus(
+		ctxD,
 		types.QueueLevel,
 		queueID, Delete,
 		[]string{apicommon.ACTIVE, apicommon.FROZEN},
 		true,
-		logger)
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -875,11 +882,14 @@ func (s *PlatformPMService) DeleteStorageKeptItem(
 ) (response *common.SuccessResponse, err error) {
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	logger := trace.GetLogger(ctx)
+	ctxD := internalapi.GenCtxData(ctx, request.Header, s.pmDBModel.GetDB())
+
 	inManagementMode := request.Header.GetContext().GetInManagementMode()
 	if !inManagementMode {
 		return nil, errorrpc.NewRPCError(codes.PermissionDenied,
-			"no permission in non-management mode")
+			i18n.T(ctxD.Lang,
+				i18n.NonManagementModeDenied.ID),
+		)
 	}
 
 	// validate the request params
@@ -913,7 +923,9 @@ func (s *PlatformPMService) DeleteStorageKeptItem(
 				apicommon.PermissionDeleteProject,
 			}
 		}
-		err = verifyPermissionInternal(s.pmDBModel.GetDB(), logger, permissionItem)
+		err = verifyPermissionInternal(
+			ctxD,
+			permissionItem)
 		if err != nil {
 			return nil, err
 		}
@@ -934,14 +946,22 @@ func validateDelStorageReq(request *pb.DeleteStorageKeptRequest) (
 		memberID, err = strconv.ParseInt(request.Id, 10, 64)
 		if err != nil || memberID <= 0 {
 			return "", types.UUID{}, errorrpc.NewRPCError(codes.InvalidParams,
-				"the requested id (member's id) must be an integer greater than 0")
+				i18n.TWithData(request.Header.AcceptLanguage,
+					i18n.InvalidMemberID.ID,
+					map[string]interface{}{
+						"id": request.Id,
+					}),
+			)
 		}
 
 		projectID = types.MustParseUUIDContainEmptyStr(request.ProjectId)
 		organizationID = types.MustParseUUIDContainEmptyStr(request.OrganizationId)
 		if projectID.IsEmpty() && organizationID.IsEmpty() {
 			return "", types.UUID{}, errorrpc.NewRPCError(codes.InvalidParams,
-				"organization_id or project_id cannot be empty")
+				i18n.T(request.Header.AcceptLanguage,
+					i18n.NonEmptyOrgUnitIDRequired.ID,
+				),
+			)
 		}
 		if !projectID.IsEmpty() {
 			return types.ProjectLevel, projectID, nil
@@ -952,7 +972,10 @@ func validateDelStorageReq(request *pb.DeleteStorageKeptRequest) (
 	orgUnitID = types.MustParseUUIDContainEmptyStr(request.Id)
 	if orgUnitID.IsEmpty() {
 		return "", types.UUID{}, errorrpc.NewRPCError(codes.InvalidParams,
-			fmt.Sprintf("the requested id (%s's id) must be valid uuid", request.Type))
+			i18n.TWithData(request.Header.AcceptLanguage, i18n.InvalidParamValue.ID,
+				map[string]interface{}{
+					"param": "id",
+				}))
 	}
 
 	if request.Type == types.OrganizationLevel {
@@ -967,18 +990,30 @@ func validateMemberReq(req *pb.ManageMembersRequest) error {
 	case req.Operation == apicommon.ModifyMemberOperation:
 		if len(req.MemberRolesList) != 1 {
 			// update member - only support adding one once
-			return errors.New("only one member can be updated at a time")
+			return errorrpc.NewRPCError(codes.InvalidParams,
+				i18n.T(req.Header.AcceptLanguage,
+					i18n.OneMemberUpdatedOnce.ID,
+				),
+			)
 		}
 	case req.Operation == apicommon.AddMemberOperation &&
 		orgUnitType == types.ProjectLevel &&
 		len(req.MemberRolesList) != 1:
 		// add member into project -  only support adding one once
-		return errors.New("only one member can be added to project at a time")
+		return errorrpc.NewRPCError(codes.InvalidParams,
+			i18n.T(req.Header.AcceptLanguage,
+				i18n.OneMemberAddedOnce.ID,
+			),
+		)
 	}
 
 	for _, memberRoles := range req.MemberRolesList {
 		if !validateRoleTypes(orgUnitType, memberRoles.RoleIdList) {
-			return fmt.Errorf("the roles are not valid in %s", orgUnitType)
+			return errorrpc.NewRPCError(codes.InvalidParams,
+				i18n.T(req.Header.AcceptLanguage,
+					i18n.MemberWithInvalidRoles.ID,
+				),
+			)
 		}
 	}
 
@@ -1000,10 +1035,10 @@ func validateRoleTypes(orgUnitType string, roleIDs []int64) bool {
 // check if the updated user is the owner of the request org-unit. If it is owner,
 // check if roles get updated in the request
 func (s *PlatformPMService) checkForMemberUpdate(
+	ctxD *internalapi.CtxData,
+	request *pb.ManageMembersRequest,
 	orgUnitType string,
 	orgUnitID types.UUID,
-	request *pb.ManageMembersRequest,
-	logger *zap.SugaredLogger,
 ) error {
 	userIDs := []int64{request.MemberRolesList[0].UserId}
 	orgUnit := internalapi.OrgUnit{
@@ -1013,9 +1048,11 @@ func (s *PlatformPMService) checkForMemberUpdate(
 	hasOwner, err := internalapi.HasOwnerOfOrgUnit(s.pmDBModel.GetDB(), userIDs, orgUnit, false)
 	if err != nil {
 		errMsg := fmt.Sprintf("failed on query %s DB operations: %s", orgUnitType, err)
-		logger.Error(errMsg)
+		ctxD.Logger.Error(errMsg)
 
-		return errorrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
+		return errorrpc.NewRPCError(codes.FailOnDBOperations,
+			internalapi.GetDBOpFailI18nMsg(ctxD, err),
+		)
 	}
 
 	newRoles := request.MemberRolesList[0].RoleIdList
@@ -1035,12 +1072,15 @@ func (s *PlatformPMService) checkForMemberUpdate(
 		oldMemberInfo, _, err = s.pmDBModel.GetMemberList(orgUnitType, orgUnitID, queryParams)
 		if err != nil {
 			errMsg := fmt.Sprintf("failed on member query DB operations: %s", err)
-			logger.Errorf(errMsg)
-			return errorrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
+			ctxD.Logger.Errorf(errMsg)
+			return errorrpc.NewRPCError(codes.FailOnDBOperations,
+				internalapi.GetDBOpFailI18nMsg(ctxD, err),
+			)
 		}
 		if len(oldMemberInfo) == 0 || !slices.Equal(oldMemberInfo[0].RoleIDs, roleIDs) {
 			return errorrpc.NewRPCError(codes.InvalidParams,
-				"cannot update owner's roles")
+				i18n.T(ctxD.Lang, i18n.OwnerRoleUpdateDenied.ID),
+			)
 		}
 	}
 
@@ -1050,13 +1090,15 @@ func (s *PlatformPMService) checkForMemberUpdate(
 			request.MemberRolesList[0].UserId, orgUnit)
 		if err != nil {
 			errMsg := fmt.Sprintf("failed on member query DB operations: %s", err)
-			logger.Errorf(errMsg)
+			ctxD.Logger.Errorf(errMsg)
 
-			return errorrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
+			return errorrpc.NewRPCError(codes.FailOnDBOperations,
+				internalapi.GetDBOpFailI18nMsg(ctxD, err),
+			)
 		}
 		if existInChildren {
 			return errorrpc.NewRPCError(codes.InvalidParams,
-				"cannot update a member to analyst when it exists in underlying org-units")
+				i18n.T(ctxD.Lang, i18n.MemberUpdatedAnalystDenied.ID))
 		}
 	}
 
@@ -1064,17 +1106,17 @@ func (s *PlatformPMService) checkForMemberUpdate(
 }
 
 func (s *PlatformPMService) preCheckOrgUnitStatus(
+	ctxD *internalapi.CtxData,
 	orgUnitType string,
 	orgUnitID types.UUID,
 	operation operationOnOrgUnit,
 	expectedStatus []string,
 	checkAncestorOrgUnit bool,
-	logger *zap.SugaredLogger,
 ) (string, error) {
 	// check the org-Unit's status at API server side firstly
-	status, err := s.GetAndCheckInStatus(orgUnitType, orgUnitID, expectedStatus, checkAncestorOrgUnit)
+	status, err := s.GetAndCheckInStatus(ctxD, orgUnitType, orgUnitID, expectedStatus, checkAncestorOrgUnit)
 	if err != nil {
-		logger.Errorf("failed to check %s %v status: %s", orgUnitType, orgUnitID, err)
+		ctxD.Logger.Errorf("failed to check %s %v status: %s", orgUnitType, orgUnitID, err)
 
 		if errorrpc.IsRPCError(err) {
 			return "", err
@@ -1087,40 +1129,45 @@ func (s *PlatformPMService) preCheckOrgUnitStatus(
 		} else {
 			errMsg = fmt.Sprintf("cannot do '%s' operation on %s in status %s", operation, orgUnitType, status)
 		}
-		logger.Error(errMsg)
+		ctxD.Logger.Error(errMsg)
+
+		i18nMsg := i18n.TWithData(ctxD.Lang, i18n.UnexpectedOrgUnitStatus.ID,
+			map[string]interface{}{
+				"status": status,
+			})
 
 		switch operation {
 		case Freeze:
-			return "", errorrpc.NewRPCError(codes.FailFreezeOnStatusFailure, errMsg)
+			return "", errorrpc.NewRPCError(codes.FailFreezeOnStatusFailure, i18nMsg)
 		case Unfreeze:
-			return "", errorrpc.NewRPCError(codes.FailUnFreezeOnStatusFailure, errMsg)
+			return "", errorrpc.NewRPCError(codes.FailUnFreezeOnStatusFailure, i18nMsg)
 		case Delete:
-			return "", errorrpc.NewRPCError(codes.FailDeleteOnStatusFailure, errMsg)
+			return "", errorrpc.NewRPCError(codes.FailDeleteOnStatusFailure, i18nMsg)
 		case AddMember:
-			return "", errorrpc.NewRPCError(codes.FailAddMemberOnStatusFailure, errMsg)
+			return "", errorrpc.NewRPCError(codes.FailAddMemberOnStatusFailure, i18nMsg)
 		case RemoveMember:
-			return "", errorrpc.NewRPCError(codes.FailRemoveMemberOnStatusFailure, errMsg)
+			return "", errorrpc.NewRPCError(codes.FailRemoveMemberOnStatusFailure, i18nMsg)
 		case ModifyMember:
-			return "", errorrpc.NewRPCError(codes.FailModifyMemberOnStatusFailure, errMsg)
+			return "", errorrpc.NewRPCError(codes.FailModifyMemberOnStatusFailure, i18nMsg)
 		}
 	}
 	return status, nil
 }
 
 func (s *PlatformPMService) checkOwnerOnChange(
+	ctxD *internalapi.CtxData,
 	orgUnitType string,
 	orgUnitID types.UUID,
 	newOwnerID int64,
 	userID int64,
-	logger *zap.SugaredLogger,
 ) error {
-	orgUnit, err := s.GetOrgUnit(orgUnitType, orgUnitID)
+	orgUnit, err := s.GetOrgUnit(ctxD, orgUnitType, orgUnitID)
 	if err != nil {
 		return err
 	}
 
 	if orgUnit.OwnerID != newOwnerID && userID != orgUnit.OwnerID {
-		logger.Debugf("owner is changed, old owner %d new owner %d current user %d",
+		ctxD.Logger.Debugf("owner is changed, old owner %d new owner %d current user %d",
 			orgUnit.OwnerID, newOwnerID, userID)
 
 		// do permission check for owner update
@@ -1142,8 +1189,7 @@ func (s *PlatformPMService) checkOwnerOnChange(
 			}
 		}
 		err = verifyPermissionOnParent(
-			s.pmDBModel.GetDB(),
-			logger,
+			ctxD,
 			&internalapi.OrgUnit{
 				Type: orgUnitType,
 				ID:   orgUnitID,
@@ -1158,7 +1204,7 @@ func (s *PlatformPMService) checkOwnerOnChange(
 	parentOrgUnitID := orgUnit.ParentID
 
 	if parentOrgUnitType == types.OrganizationLevel {
-		err = s.validateOwnerInParent(parentOrgUnitType, parentOrgUnitID, newOwnerID, logger)
+		err = s.validateOwnerInParent(ctxD, parentOrgUnitType, parentOrgUnitID, newOwnerID)
 		if err != nil {
 			return err
 		}
@@ -1174,22 +1220,31 @@ func (s *PlatformPMService) checkOwnerOnChange(
 	)
 	if err != nil {
 		errMsg := fmt.Sprintf("failed to query the new owner %d: %s", newOwnerID, err)
-		logger.Error(errMsg)
-		return errorrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
+		ctxD.Logger.Error(errMsg)
+		return errorrpc.NewRPCError(codes.FailOnDBOperations,
+			internalapi.GetDBOpFailI18nMsg(ctxD, err),
+		)
 	}
 	if userMap == nil || len(userMap) == 0 {
 		errMsg := fmt.Sprintf("the new owner %d is not a valid user on the platform",
 			newOwnerID)
-		logger.Error(errMsg)
-		return errorrpc.NewRPCError(codes.InvalidParams, errMsg)
+		ctxD.Logger.Error(errMsg)
+		return errorrpc.NewRPCError(codes.InvalidParams,
+			i18n.TWithData(ctxD.Lang, i18n.InvalidUser.ID,
+				map[string]interface{}{
+					"id": newOwnerID,
+				}),
+		)
 	}
 
 	return nil
 }
 
 // validateOwnerInParent validate the owner is a member in parent org-unit
-func (s *PlatformPMService) validateOwnerInParent(parentOrgUnitType string, parentOrgUnitID types.UUID,
-	newOwnerID int64, logger *zap.SugaredLogger,
+func (s *PlatformPMService) validateOwnerInParent(
+	ctxD *internalapi.CtxData, parentOrgUnitType string,
+	parentOrgUnitID types.UUID,
+	newOwnerID int64,
 ) error {
 	if parentOrgUnitType == types.OrganizationLevel {
 		_, err := s.pmDBModel.GetMemberRelation(parentOrgUnitType, parentOrgUnitID, newOwnerID)
@@ -1197,13 +1252,16 @@ func (s *PlatformPMService) validateOwnerInParent(parentOrgUnitType string, pare
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				errMsg := fmt.Sprintf("the new owner %d is not a member of organization %s",
 					newOwnerID, parentOrgUnitID)
-				logger.Error(errMsg)
-				return errorrpc.NewRPCError(codes.InvalidParams, errMsg)
+				ctxD.Logger.Error(errMsg)
+				return errorrpc.NewRPCError(codes.InvalidParams,
+					i18n.T(ctxD.Lang, i18n.OwnerNotExistInParent.ID))
 			}
 			errMsg := fmt.Sprintf("failed on query the new owner %d from organization %v: %s",
 				newOwnerID, parentOrgUnitID, err)
-			logger.Error(errMsg)
-			return errorrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
+			ctxD.Logger.Error(errMsg)
+			return errorrpc.NewRPCError(codes.FailOnDBOperations,
+				internalapi.GetDBOpFailI18nMsg(ctxD, err),
+			)
 		}
 	}
 	return nil
@@ -1216,19 +1274,28 @@ func (s *PlatformPMService) GetScopedUsersInRoles(
 ) (*pb.ScopedUserListInRoles, error) {
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	logger := trace.GetLogger(ctx)
+	ctxD := internalapi.GenCtxData(ctx, request.Header, s.pmDBModel.GetDB())
+
 	inManagementMode := request.Header.GetContext().GetInManagementMode()
 	if !inManagementMode {
 		return nil, errorrpc.NewRPCError(codes.PermissionDenied,
-			"no permission in non-management mode")
+			i18n.T(ctxD.Lang,
+				i18n.NonManagementModeDenied.ID),
+		)
 	}
 
 	var scopeID types.UUID
 	if request.ScopeType != types.PlatformLevel {
 		scopeID = types.MustParseUUIDContainEmptyStr(request.ScopeId)
 		if scopeID.IsEmpty() {
+			ctxD.Logger.Errorf("scope_id must be specified for %s type", request.ScopeType)
 			return nil, errorrpc.NewRPCError(codes.InvalidParams,
-				fmt.Sprintf("scope_id must be specified for %s type", request.ScopeType))
+				i18n.TWithData(ctxD.Lang,
+					i18n.MandatoryParamNotSpecified.ID,
+					map[string]interface{}{
+						"param": "scope_id",
+					}),
+			)
 		}
 	} else {
 		scopeID = apicommon.GetPlatformID()
@@ -1238,7 +1305,9 @@ func (s *PlatformPMService) GetScopedUsersInRoles(
 	if !isGlobalAdmin(s.pmDBModel.GetDB(), userID) {
 		if request.ScopeType == types.PlatformLevel {
 			return nil, errorrpc.NewRPCError(codes.PermissionDenied,
-				"no permission")
+				i18n.T(ctxD.Lang,
+					i18n.GetScopedUsersDenied.ID),
+			)
 		}
 		// do permission check
 		permissionItem := &permissionItemInternal{
@@ -1255,8 +1324,7 @@ func (s *PlatformPMService) GetScopedUsersInRoles(
 			FailOnNoneActive: false,
 		}
 		err := verifyPermissionInternal(
-			s.pmDBModel.GetDB(),
-			logger,
+			ctxD,
 			permissionItem)
 		if err != nil {
 			return nil, err
@@ -1275,8 +1343,10 @@ func (s *PlatformPMService) GetScopedUsersInRoles(
 	}
 	if err != nil {
 		errMsg := fmt.Sprintf("failed on user query DB operations: %s", err)
-		logger.Errorf(errMsg)
-		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
+		ctxD.Logger.Errorf(errMsg)
+		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
+			internalapi.GetDBOpFailI18nMsg(ctxD, err),
+		)
 	}
 	if len(userInfoList) == 0 && len(memberInfoList) == 0 {
 		return nil, nil

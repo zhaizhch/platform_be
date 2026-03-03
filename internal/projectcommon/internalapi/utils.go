@@ -1,13 +1,19 @@
 package internalapi
 
 import (
+	"context"
+	"errors"
 	"fmt"
 
 	apicommon "gitlab.bjuci.io/platform-be/internal/api"
+	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/i18n"
 	"gitlab.bjuci.io/platform-be/internal/projectcommon/api"
 	"gitlab.bjuci.io/platform-be/internal/projectcommon/dbmodel"
+	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
+	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
 
@@ -448,4 +454,40 @@ func getDeletedOrgUnit(db *gorm.DB, orgUnitType string, orgUnitID types.UUID) (i
 		return queues[0], nil
 	}
 	return nil, nil
+}
+
+// CtxData the struct defines the internal context
+type CtxData struct {
+	Ctx    context.Context
+	Db     *gorm.DB
+	Logger *zap.SugaredLogger
+	Lang   string
+}
+
+// GenCtxData build the internal context
+func GenCtxData(ctx context.Context, header *common.Header, db *gorm.DB) *CtxData {
+	return &CtxData{
+		Ctx:    ctx,
+		Db:     db,
+		Logger: trace.GetLogger(ctx),
+		Lang:   header.AcceptLanguage,
+	}
+}
+
+func getUnderlyingError(err error) error {
+	for {
+		unwrapped := errors.Unwrap(err)
+		if unwrapped == nil {
+			return err
+		}
+		err = unwrapped
+	}
+}
+
+// GetDBOpFailI18nMsg generate the i18n string for ProjectDBOperationFail failure
+func GetDBOpFailI18nMsg(ctxD *CtxData, err error) string {
+	return i18n.TWithData(ctxD.Lang, i18n.ProjectDBOperationFail.ID,
+		map[string]interface{}{
+			"err": getUnderlyingError(err).Error(),
+		})
 }
