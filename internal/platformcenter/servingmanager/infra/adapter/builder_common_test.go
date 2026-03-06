@@ -540,6 +540,33 @@ func TestGenerateVLLMParams(t *testing.T) {
 			},
 		},
 		{
+			name: "Success - with RuntimeParams (prefer runtime_params over vllm_params)",
+			ctx: &ServingContext{
+				Task: &api.ServingTaskPO{
+					ServingConfig: &api.ServingConfig{
+						RuntimeParams: map[string]any{
+							"tensor_parallel_size": 4,
+							"max_model_len":        8192,
+						},
+						VllmParams: map[string]any{
+							"tensor_parallel_size": 2,
+						},
+					},
+				},
+			},
+			validate: func(t *testing.T, result string) {
+				decoded, err := base64.RawStdEncoding.DecodeString(result)
+				assert.NoError(t, err)
+				var wrapped map[string]any
+				err = json.Unmarshal(decoded, &wrapped)
+				assert.NoError(t, err)
+				params, ok := wrapped["params"].(map[string]any)
+				assert.True(t, ok)
+				assert.Equal(t, float64(4), params["tensor_parallel_size"])
+				assert.Equal(t, float64(8192), params["max_model_len"])
+			},
+		},
+		{
 			name: "Success - with kv-transfer-config as string with single quotes (already wrapped)",
 			ctx: &ServingContext{
 				Task: &api.ServingTaskPO{

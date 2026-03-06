@@ -523,6 +523,9 @@ func generateVLLMParams(ctx *ServingContext) (string, error) {
 
 	sc := ctx.Task.ServingConfig
 	vllmParams := sc.VllmParams
+	if len(sc.RuntimeParams) > 0 {
+		vllmParams = sc.RuntimeParams
+	}
 
 	// 如果没有参数，返回空字符串
 	if len(vllmParams) == 0 {
