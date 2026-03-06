@@ -22,7 +22,7 @@ func TestUtil(t *testing.T) {
 	msg = "请指定有效的层级"
 	ast.Equal(msg, T("zh", id))
 
-	id = "project.status.inactive"
-	msg = "failed to create queue because the project 1 (or any of its ancestors) is inactive"
+	id = "pm.fail.create.queue"
+	msg = "failed to create queue because project 1 (or any of its ancestors) is inactive"
 	ast.Equal(msg, TWithData("en", id, map[string]any{"id": 1}))
 }

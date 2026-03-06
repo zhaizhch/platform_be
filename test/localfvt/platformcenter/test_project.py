@@ -1245,6 +1245,24 @@ class TestProjectManager:
         assert status == 400
 
 
+    @pytest.mark.smoke
+    def test_i18n(self, ctx, platform_auth_headers):
+        client,header_admin,header_guest = start_and_init(ctx,platform_auth_headers)
+
+        print(f"✅ [1] 无权限用户创建组织并检查返回message")
+        status, res_body = create_simple_orgunit(ctx, header_guest,"test-org",1,1,0,1,0)
+        assert status == 403
+        expected_msg = "lacks permissions [CreateOrganization]"
+        assert expected_msg in res_body.message, \
+            f"期望消息包含 '{expected_msg}', 实际得到: '{res_body.message}'"
+
+        header_guest["Accept-Language"] = "zh"
+        status, res_body = create_simple_orgunit(ctx, header_guest,"test-org",1,1,0,1,0)
+        assert status == 403
+        expected_msg = "缺少执行此操作所需的权限：[CreateOrganization]"
+        assert expected_msg in res_body.message, \
+            f"期望消息包含 '{expected_msg}', 实际得到: '{res_body.message}'"
+
 def validate_my_projects(got_org_projs, expected_data):
     # 验证组织信息
     organization_info = got_org_projs.organization_info

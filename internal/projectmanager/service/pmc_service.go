@@ -11,6 +11,7 @@ import (
 	errorrpc "gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/i18n"
 	"gitlab.bjuci.io/platform-be/internal/projectmanager/manager"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbcenter "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/projectmanager"
@@ -107,7 +108,12 @@ func (s *PMCService) ManageMembers(
 	case apicommon.ModifyMemberOperation:
 		return s.pmcManager.UpdateMember(ctx, request)
 	default:
-		return nil, errorrpc.NewRPCError(codes.InvalidParams, "the operation is not supported")
+		return nil, errorrpc.NewRPCError(codes.InvalidParams,
+			i18n.TWithData(request.Header.AcceptLanguage, i18n.InvalidParamValue.ID,
+				map[string]interface{}{
+					"param": "operation",
+				}),
+		)
 	}
 }
 
@@ -148,7 +154,12 @@ func (s *PMCService) ManageQueueMembers(
 	case apicommon.ModifyMemberOperation:
 		return s.pmcManager.UpdateQueueMember(ctx, request)
 	default:
-		return nil, errorrpc.NewRPCError(codes.InvalidParams, "the operation is not supported")
+		return nil, errorrpc.NewRPCError(codes.InvalidParams,
+			i18n.TWithData(request.Header.AcceptLanguage, i18n.InvalidParamValue.ID,
+				map[string]interface{}{
+					"param": "operation",
+				}),
+		)
 	}
 }
 

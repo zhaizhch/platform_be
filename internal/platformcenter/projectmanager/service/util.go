@@ -11,6 +11,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/env"
 	errorrpc "gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/i18n"
 	iamapi "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/api"
 	iaminternal "gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/projectcommon/api"
@@ -323,8 +324,7 @@ type permissionItemInternal struct {
 }
 
 func verifyPermissionInternal(
-	db *gorm.DB,
-	logger *zap.SugaredLogger,
+	ctxD *internalapi.CtxData,
 	permissionItem *permissionItemInternal,
 ) error {
 	permissionIDs := make([]int64, len(permissionItem.Permissions))
@@ -332,7 +332,7 @@ func verifyPermissionInternal(
 		permissionIDs[index] = apicommon.PermissionIDMap[permission]
 	}
 	isAllowed, lackedPermissions, err := iaminternal.VerifyPermissions(
-		db,
+		ctxD.Db,
 		permissionItem.UserID,
 		[]iaminternal.VerifyPermissionItem{
 			{
@@ -348,9 +348,7 @@ func verifyPermissionInternal(
 			permissionItem.OrgUnit.ID,
 			err.Error())
 
-		return errorrpc.NewRPCError(codes.FailCheckPermissions,
-			fmt.Sprintf("failed on permission check for operation %s", permissionItem.Operation))
-
+		return errorrpc.NewRPCError(codes.FailCheckPermissions, internalapi.GetDBOpFailI18nMsg(ctxD, err))
 	}
 	if !isAllowed {
 		logger.Infof("User %d doesn't have specified permissions %v on %s %v, lacked permissions: %v",
@@ -360,31 +358,36 @@ func verifyPermissionInternal(
 			permissionItem.OrgUnit.ID,
 			lackedPermissions,
 		)
-		lackedPermissionsNames := []string{}
+		var lackedPermissionsNames []string
 		for _, lackedPermission := range lackedPermissions {
 			lackedPermissionsNames = append(lackedPermissionsNames, lackedPermission.PermissionNames...)
 		}
 		return errorrpc.NewRPCError(codes.PermissionDenied,
-			fmt.Sprintf("user %d doesn't have permissions '%v'", permissionItem.UserID, lackedPermissionsNames))
+			i18n.TWithData(ctxD.Lang, i18n.PermissionsLackedForOperations.ID,
+				map[string]interface{}{
+					"uid":   permissionItem.UserID,
+					"names": lackedPermissionsNames,
+				}),
+		)
 
 	}
 	return nil
 }
 
 func verifyPermissionOnParent(
-	db *gorm.DB,
-	logger *zap.SugaredLogger,
+	ctxD *internalapi.CtxData,
 	orgUnit *internalapi.OrgUnit,
 	permissionItem *permissionItemInternal,
 ) error {
-	orgUnit, err := internalapi.GetParentOrgUnit(db, orgUnit, false)
+	orgUnit, err := internalapi.GetParentOrgUnit(ctxD.Db, orgUnit, false)
 	if err != nil {
-		return errorrpc.NewRPCError(codes.FailCheckPermissions, err.Error())
+		return errorrpc.NewRPCError(codes.FailCheckPermissions,
+			internalapi.GetDBOpFailI18nMsg(ctxD, err),
+		)
 	}
 	permissionItem.OrgUnit = orgUnit
 	err = verifyPermissionInternal(
-		db,
-		logger,
+		ctxD,
 		permissionItem)
 	if err != nil {
 		return err
@@ -481,15 +484,13 @@ type memberPermCheckReq struct {
 }
 
 func getOrgUnitListUserHasPermission(
-	db *gorm.DB,
-	logger *zap.SugaredLogger,
+	ctxD *internalapi.CtxData,
 	checkReq *orgUnitListPermCheckReq,
 ) ([]types.UUID, error) {
 	if !checkReq.orgUnit.ID.IsEmpty() {
 		// verify permission on a specific orgUnit
 		err := verifyPermissionInternal(
-			db,
-			logger,
+			ctxD,
 			&permissionItemInternal{
 				UserID:  checkReq.userID,
 				OrgUnit: checkReq.orgUnit,
@@ -506,7 +507,7 @@ func getOrgUnitListUserHasPermission(
 		return []types.UUID{checkReq.orgUnit.ID}, nil
 	}
 	orgUnitIDs, err := getOrgUnitIDsWithPermission(
-		db,
+		ctxD.Db,
 		&permissionQuery{
 			userID:           checkReq.userID,
 			permissionID:     apicommon.PermissionIDMap[checkReq.permissionID],
@@ -518,23 +519,23 @@ func getOrgUnitListUserHasPermission(
 			"unable to get %s list with userID %d and permission %v: %s",
 			checkReq.orgUnit.Type, checkReq.userID, checkReq.permissionID.String(), err)
 		logger.Errorf(logMsg)
-		return nil, errorrpc.NewRPCError(codes.PermissionDenied, logMsg)
+		return nil, errorrpc.NewRPCError(codes.PermissionDenied,
+			internalapi.GetDBOpFailI18nMsg(ctxD, err),
+		)
 	}
 	return orgUnitIDs, nil
 }
 
 func getMembersPermissionCheck(
-	db *gorm.DB,
-	logger *zap.SugaredLogger,
+	ctxD *internalapi.CtxData,
 	checkReq *memberPermCheckReq,
 ) error {
-	if isGlobalAdmin(db, checkReq.userID) {
+	if isGlobalAdmin(ctxD.Db, checkReq.userID) {
 		return nil
 	}
 
 	err := verifyPermissionInternal(
-		db,
-		logger,
+		ctxD,
 		&permissionItemInternal{
 			UserID:           checkReq.userID,
 			OrgUnit:          checkReq.orgUnit,
@@ -551,13 +552,12 @@ func getMembersPermissionCheck(
 	if !errorrpc.IsError(err, codes.PermissionDenied) {
 		return err
 	}
-	locatedChildOrg := getChildOrgUnitForMemberView(db, checkReq)
+	locatedChildOrg := getChildOrgUnitForMemberView(ctxD.Db, checkReq)
 	if locatedChildOrg == nil {
 		return err
 	}
 	err = verifyPermissionInternal(
-		db,
-		logger,
+		ctxD,
 		&permissionItemInternal{
 			UserID:           checkReq.userID,
 			OrgUnit:          locatedChildOrg,
@@ -600,8 +600,7 @@ func getChildOrgUnitForMemberView(db *gorm.DB, checkReq *memberPermCheckReq) *in
 //   - for querying projects items, need check the project management permissions (using delete project permission as
 //     the list&cleanup storage-kept items are part of deleting projects)
 func getStorageKeptPermissionCheck(
-	db *gorm.DB,
-	logger *zap.SugaredLogger,
+	ctxD *internalapi.CtxData,
 	userID int64,
 	queryType string,
 ) (orgUnitIDs []types.UUID, err error) {
@@ -618,7 +617,7 @@ func getStorageKeptPermissionCheck(
 
 	for _, orgUnitType := range checkPermissionOnType {
 		orgUnitIDWithPermission, err := getOrgUnitIDsWithPermission(
-			db,
+			ctxD.Db,
 			&permissionQuery{
 				userID:           userID,
 				permissionID:     apicommon.PermissionIDMap[permissionID],
@@ -630,8 +629,10 @@ func getStorageKeptPermissionCheck(
 			logMsg := fmt.Sprintf(
 				"unable to get %s list with userID %d and permission %v: %s",
 				queryType, userID, permissionID.String(), err)
-			logger.Errorf(logMsg)
-			return nil, errorrpc.NewRPCError(codes.PermissionDenied, logMsg)
+			ctxD.Logger.Errorf(logMsg)
+			return nil, errorrpc.NewRPCError(codes.PermissionDenied,
+				internalapi.GetDBOpFailI18nMsg(ctxD, err),
+			)
 		}
 		orgUnitIDs = append(orgUnitIDs, orgUnitIDWithPermission...)
 	}
@@ -642,7 +643,7 @@ func getStorageKeptPermissionCheck(
 // queryAndFillStorageDetail query the specified usersIDs correspond user basic info and orgUnits correspond org-unit's info
 // and fill the info into the storageItems
 func queryAndFillStorageDetail(
-	db *gorm.DB,
+	ctxD *internalapi.CtxData,
 	storageItems []*pb.StorageKeptItem,
 	userIDs []int64,
 	orgUnits []*internalapi.OrgUnit,
@@ -657,31 +658,33 @@ func queryAndFillStorageDetail(
 	if len(orgUnits) > 0 {
 		queryAndFillOrgUnits = true
 
-		orgUnitsMap, badIDs, err = internalapi.GetOrgUnitsWithIDs(db, orgUnits, false)
+		orgUnitsMap, badIDs, err = internalapi.GetOrgUnitsWithIDs(ctxD.Db, orgUnits, false)
 		if err != nil {
 			return errorrpc.NewRPCError(
 				codes.FailOnDBOperations,
-				fmt.Sprintf("failed on query org-units DB operations: %s", err),
+				internalapi.GetDBOpFailI18nMsg(ctxD, err),
 			)
 		}
 		if len(badIDs) > 0 {
-			err = queryAndFillDeletedOrgUnits(db, orgUnits, badIDs, orgUnitsMap)
+			err = queryAndFillDeletedOrgUnits(ctxD.Db, orgUnits, badIDs, orgUnitsMap)
 			if err != nil {
 				return errorrpc.NewRPCError(
 					codes.FailOnDBOperations,
-					fmt.Sprintf("failed on query deleted org-units DB operations: %s", err),
+					internalapi.GetDBOpFailI18nMsg(ctxD, err),
 				)
 			}
 		}
 	}
 	if len(userIDs) > 0 {
 		queryAndFillUsers = true
-		userInfoMap, err = iaminternal.GetUsersSimplifiedInfo(db, userIDs, false)
+		userInfoMap, err = iaminternal.GetUsersSimplifiedInfo(ctxD.Db, userIDs, false)
 		if err != nil {
 			errMsg := fmt.Sprintf("failed on query users DB operations: %s", err)
-			logger.Errorf(errMsg)
+			ctxD.Logger.Errorf(errMsg)
 
-			return errorrpc.NewRPCError(codes.FailOnDBOperations, errMsg)
+			return errorrpc.NewRPCError(codes.FailOnDBOperations,
+				internalapi.GetDBOpFailI18nMsg(ctxD, err),
+			)
 		}
 	}
 
@@ -722,7 +725,7 @@ const (
 // the org-unit can be project or organization.
 // when the org-unit is organization, the quota should be the user's total of all located projects under that organization
 func getUserQuotaInOrgUnits(
-	ctx context.Context,
+	ctxD *internalapi.CtxData,
 	header *common.Header,
 	qmClient pbqmc.QuotaManagerServiceClient,
 	db *gorm.DB,
@@ -736,9 +739,11 @@ func getUserQuotaInOrgUnits(
 			orgID := userOrgUnit.orgUnit.ID
 			projectIDs, exist := projsInOrg[orgID]
 			if !exist {
-				projIDMap, err := internalapi.GetProjectIDsByOrganization(ctx, db, orgID)
+				projIDMap, err := internalapi.GetProjectIDsByOrganization(ctxD.Ctx, db, orgID)
 				if err != nil {
-					return nil, errorrpc.NewRPCError(codes.FailOnDBOperations, err.Error())
+					return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
+						internalapi.GetDBOpFailI18nMsg(ctxD, err),
+					)
 				}
 				for projectID := range projIDMap {
 					projsInOrg[orgID] = append(projsInOrg[orgID], projectID)
@@ -762,7 +767,7 @@ func getUserQuotaInOrgUnits(
 	if len(userStorageInfoList) == 0 {
 		return nil, nil
 	}
-	quotaMap, rpcErr := qmClient.ListUserStorageQuota(ctx, &pbqmc.ListStorageQuotaRequest{
+	quotaMap, rpcErr := qmClient.ListUserStorageQuota(ctxD.Ctx, &pbqmc.ListStorageQuotaRequest{
 		Header:              header,
 		UserStorageInfoList: userStorageInfoList,
 	})
@@ -790,7 +795,7 @@ func getUserQuotaInOrgUnits(
 
 // getOrgUnitsQuota get multiple org-unit's storage quota
 func getOrgUnitsQuota(
-	ctx context.Context,
+	ctxD *internalapi.CtxData,
 	header *common.Header,
 	qmClient pbqmc.QuotaManagerServiceClient,
 	orgUnits []*internalapi.OrgUnit,
@@ -798,7 +803,7 @@ func getOrgUnitsQuota(
 	requestHeader := header
 	requestHeader.Token = env.GetServiceTokenWithPrefix()
 	// get the whole quota tree using service token
-	quotaTree, rpcErr := qmClient.ListQuotaTree(ctx, &quotamanager.GetQuotaRequest{
+	quotaTree, rpcErr := qmClient.ListQuotaTree(ctxD.Ctx, &quotamanager.GetQuotaRequest{
 		Header:          requestHeader,
 		EntityType:      types.PlatformLevel,
 		EntityId:        apicommon.GetPlatformID().String(),
@@ -966,10 +971,7 @@ func queryAndFillDeletedOrgUnits(
 	var deletedOrgUnits map[string]*internalapi.OrgUnitInTree
 	deletedOrgUnits, err = queryDeletedOrgUnits(db, badOrgUnits)
 	if err != nil {
-		return errorrpc.NewRPCError(
-			codes.FailOnDBOperations,
-			fmt.Sprintf("failed on query deleted org-units DB operations: %s", err),
-		)
+		return err
 	}
 	for _, orgUnit := range deletedOrgUnits {
 		orgUnitsMap[orgUnit.ID.String()] = orgUnit
@@ -980,7 +982,7 @@ func queryAndFillDeletedOrgUnits(
 // buildManageableTreeWithOrgs generate the organization-project trees based on the user manageable subtress
 // the input manageableTrees can include standalone projects and need fill its organization info in the result
 func buildManageableTreeWithOrgs(
-	db *gorm.DB,
+	ctxD *internalapi.CtxData,
 	manageableTrees []*internalapi.OrgUnitInTree,
 ) ([]*pb.UserOrganizationProjectList, error) {
 	standaloneProjects := make([]*internalapi.OrgUnit, 0, len(manageableTrees))
@@ -995,9 +997,11 @@ func buildManageableTreeWithOrgs(
 	}
 
 	// get projects' parents info
-	orgUnitMap, _, err := internalapi.GetOrgUnitsWithIDs(db, standaloneProjects, true)
+	orgUnitMap, _, err := internalapi.GetOrgUnitsWithIDs(ctxD.Db, standaloneProjects, true)
 	if err != nil {
-		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations, err.Error())
+		return nil, errorrpc.NewRPCError(codes.FailOnDBOperations,
+			internalapi.GetDBOpFailI18nMsg(ctxD, err),
+		)
 	}
 
 	// build the full subtree based on the full user located tree and manageable IDs
