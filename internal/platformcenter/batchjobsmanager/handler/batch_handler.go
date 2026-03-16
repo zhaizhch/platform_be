@@ -642,7 +642,9 @@ func (h *BatchHandler) CreateBatchJob(
 	}
 	zap.S().Infof("task %s with ID %v created successfully", req.GetJobType(), jobID)
 
-	return &commonpb.SuccessResponse{}, nil
+	return &commonpb.SuccessResponse{
+		Id: jobID.String(),
+	}, nil
 }
 
 // checkExternalResource
