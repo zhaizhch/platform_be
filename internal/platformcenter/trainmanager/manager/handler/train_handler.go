@@ -645,7 +645,9 @@ func (h *TrainHandler) CreateFineTuneTask(
 	}
 	logger.Infof("[train-service] task %s with ID %v created successfully", jobType, trainID)
 
-	return &commonpb.SuccessResponse{}, nil
+	return &commonpb.SuccessResponse{
+		Id: trainID.String(),
+	}, nil
 }
 
 // CreateTrainTask 创建训练任务
@@ -752,7 +754,9 @@ func (h *TrainHandler) CreateTrainTask(
 
 	logger.Infof("[train-service] task %s with ID %v created successfully", jobType, trainID)
 
-	return &commonpb.SuccessResponse{}, nil
+	return &commonpb.SuccessResponse{
+		Id: trainID.String(),
+	}, nil
 }
 
 // CheckFineTuneResource 检查微调涉及资源是否可用
