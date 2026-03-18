@@ -157,7 +157,8 @@ type ServingTaskInfo struct {
 	DesiredReplicas int32      `gorm:"column:desired_replicas"      json:"desired_replicas"`     // 期望副本数
 	StartedAt       time.Time  `gorm:"column:started_at"            json:"started_at"`           // 服务启动时间
 	StoppedAt       time.Time  `gorm:"column:stopped_at"            json:"stopped_at"`           // 服务停止时间
-	DeployMode      int32      `gorm:"column:deploy_mode"           json:"deploy_mode"`          // 部署模式
+	DeployMode      int32      `gorm:"column:deploy_mode"           json:"deploy_mode"`          // 部署模式（硬件拓扑）
+	TaskType        int32      `gorm:"column:task_type"             json:"task_type"`            // 任务类型+子类型（范围编码: 100=LLM推理, 300=App, 301=Agent, 302=MCP）
 	ModelInfo       *ModelInfo `gorm:"column:model_info;type:jsonb" json:"model_info,omitempty"` // 模型信息（JSON 格式）
 	OngoingStatus   int32      `gorm:"column:ongoing_status"        json:"ongoing_status"`       // 操作中状态
 	// 下面字段为查询的冗余字段，查询时填充
@@ -451,8 +452,22 @@ type CustomBackendConfig struct {
 	MetricsPort int32  `json:"metrics_port,omitempty"` // Metrics 端口（0 或不设置则使用 service_port）
 	MetricsPath string `json:"metrics_path,omitempty"` // Metrics 路径（默认 "/metrics"）
 
+	// === Prometheus 开关 ===
+	// 控制是否注入 prometheus.io/scrape 注解。
+	// nil 表示使用 task_type 默认（INFERENCE=true, APP=false）
+	ExposeMetrics *bool `json:"expose_metrics,omitempty"`
+
 	// === 自定义注解 ===
 	Annotations map[string]string `json:"annotations,omitempty"` // Pod 注解（自动加前缀 custom.bjuci.io/）
+
+	// === ConfigMap 挂载（APP 类型专用）===
+	// 自动为文件内容生成一个 ConfigMap 并挂载。
+	// 配置文件内容（最大 1MB）
+	ConfigFileContent string `json:"config_file_content,omitempty"`
+
+	// 配置文件的挂载全路径（包含文件名），如果 ConfigFileContent 非空，则必填。
+	// 文件会被挂载到这个路径下。必须以 / 开头。
+	ConfigMountPath string `json:"config_mount_path,omitempty"`
 }
 
 // Custom backend protocol constants.
@@ -579,10 +594,13 @@ func (s *ServingConfig) IsZero() bool {
 // RuntimeNameCustom 表示使用自定义后端的特殊 runtime_name 值
 const RuntimeNameCustom = "custom"
 
+// RuntimeNameAppDefault 表示 APP 大类使用的内置默认运行时定义名称
+const RuntimeNameAppDefault = "app-default"
+
 // IsCustomBackend 判断是否使用自定义后端
-// 当 runtime_name = "custom" 时，认为是自定义后端
+// 当 runtime_name = "custom" 或 "app-default" 时，认为是自定义后端
 func (s *ServingConfig) IsCustomBackend() bool {
-	return s.RuntimeName == RuntimeNameCustom
+	return s.RuntimeName == RuntimeNameCustom || s.RuntimeName == RuntimeNameAppDefault
 }
 
 // GetEffectiveProtocol 获取有效的协议类型

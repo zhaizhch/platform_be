@@ -243,12 +243,14 @@ func NewBuilder(
 		}
 	}
 
-	// 创建模型存储
-	ms, err := createModelStorage(task)
-	if err != nil {
-		return nil, nil, err
+	// 创建模型存储（仅 INFERENCE 类型需要，APP 类型只有 placeholder ServedName，无须模型存储）
+	if api.ServingTaskType(task.TaskType).NeedsModelStorage() {
+		ms, err := createModelStorage(task)
+		if err != nil {
+			return nil, nil, err
+		}
+		ctx.ModelStorage = ms
 	}
-	ctx.ModelStorage = ms
 
 	// select adapter by deploy mode
 	switch api.ServingDeployMode(task.DeployMode) {

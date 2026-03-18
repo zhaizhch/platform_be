@@ -111,6 +111,52 @@ const (
 	ServingOngoingStatusInProgress
 )
 
+// ServingTaskType 任务顶层类型 + 子类型（范围编码）
+// 通过数值段同时表达主类型和子类型，支持直接 SQL 过滤和排序，无需独立 sub_type 列。
+// 0:   向后兼容（等同 100）
+// 1xx: INFERENCE 大类（必须绑定 model_id）
+// 3xx: APP 大类（禁止 model_id，必须 custom_backend）
+type ServingTaskType int32
+
+const (
+	// ServingTaskTypeUnspecified keeps backward compatibility and is treated as inference.
+	ServingTaskTypeUnspecified ServingTaskType = 0 // 向后兼容，等同 Inference
+	// ServingTaskTypeInference is the default LLM inference task type.
+	ServingTaskTypeInference ServingTaskType = 100 // LLM 模型推理（默认）
+	// ServingTaskTypeInferenceFunction reserves a model-backed function inference type.
+	ServingTaskTypeInferenceFunction ServingTaskType = 101 // 带模型的函数推理（预留，暂不实现）
+
+	// ServingTaskTypeAppGeneral is the generic application task type.
+	ServingTaskTypeAppGeneral ServingTaskType = 300 // 通用自定义应用
+	// ServingTaskTypeAppAgent reserves the AI agent application type.
+	ServingTaskTypeAppAgent ServingTaskType = 301 // AI Agent
+	// ServingTaskTypeAppMCPServer reserves the MCP server application type.
+	ServingTaskTypeAppMCPServer ServingTaskType = 302 // MCP 协议服务器
+)
+
+// IsInference 是否属于 INFERENCE 大类（1xx 或历史兼容 0）
+func (t ServingTaskType) IsInference() bool {
+	return t == ServingTaskTypeUnspecified || (t >= 100 && t < 200)
+}
+
+// IsApp 是否属于 APP 大类（3xx）
+func (t ServingTaskType) IsApp() bool { return t >= 300 && t < 400 }
+
+// RequiresModel model_id 是否为必填（INFERENCE 大类）
+func (t ServingTaskType) RequiresModel() bool { return t.IsInference() }
+
+// ForbidsModel model_id 是否被禁止（APP 大类传了 model_id 返回 400）
+func (t ServingTaskType) ForbidsModel() bool { return t.IsApp() }
+
+// RequiresCustomBackend custom_backend 是否为必须（APP 大类）
+func (t ServingTaskType) RequiresCustomBackend() bool { return t.IsApp() }
+
+// NeedsModelStorage 是否需要挂载模型存储卷
+func (t ServingTaskType) NeedsModelStorage() bool { return t.IsInference() }
+
+// ShouldExposeMetrics 是否默认暴露 Prometheus /metrics（INFERENCE 默认开，APP 默认关）
+func (t ServingTaskType) ShouldExposeMetrics() bool { return t.IsInference() }
+
 // AcceleratorCacheSize 加速卡资源元信息缓存大小
 const AcceleratorCacheSize int32 = 20
 

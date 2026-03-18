@@ -37,6 +37,8 @@ func BuildServingConfig(config *pb.ServingConfig) *ServingConfig {
 			MetricsPort:       config.CustomBackend.MetricsPort,
 			MetricsPath:       config.CustomBackend.MetricsPath,
 			Annotations:       config.CustomBackend.Annotations,
+			ConfigFileContent: config.CustomBackend.ConfigFileContent,
+			ConfigMountPath:   config.CustomBackend.ConfigMountPath,
 		}
 		// 处理 oneof command_mode
 		switch cmd := config.CustomBackend.CommandMode.(type) {
@@ -252,6 +254,8 @@ func (sc *ServingConfig) ToDTO() *pb.ServingConfig {
 			MetricsPort:       sc.CustomBackend.MetricsPort,
 			MetricsPath:       sc.CustomBackend.MetricsPath,
 			Annotations:       sc.CustomBackend.Annotations,
+			ConfigFileContent: sc.CustomBackend.ConfigFileContent,
+			ConfigMountPath:   sc.CustomBackend.ConfigMountPath,
 		}
 		// 处理 command_mode
 		if sc.CustomBackend.UserCommand != "" {
@@ -376,6 +380,7 @@ func (s *ServingTaskInfo) ToDTO() *pb.ServingTaskInfo {
 		HealthStatus:    s.HealthStatus,
 		JobId:           s.JobID.String(),
 		EndpointUrl:     s.EndpointURL,
+		TaskType:        s.TaskType, // 任务类型（范围编码）
 	}
 	if !s.StartedAt.IsZero() {
 		taskInfo.StartedAt = s.StartedAt.Format(time.RFC3339)

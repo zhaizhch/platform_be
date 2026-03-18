@@ -55,6 +55,12 @@ message ListServingTaskRequest {
     items: {string: {in: ["high", "medium", "low"]}},
     ignore_empty: true
   }]; // 多个优先级，用于按任务优先级过滤
+  // 任务类型过滤（范围编码，支持多值）
+  // 例如：[100] 只看 LLM 推理；[300,301,302] 只看 APP 大类
+  repeated int32 task_type = 17 [(validate.rules).repeated = {
+    items: {int32: {gte: 0}},
+    ignore_empty: true
+  }];
 }
 
 // ListServingTaskResponse 查询在线推理任务列表响应消息
@@ -101,6 +107,8 @@ message ServingTaskInfo {
   int32 health_status = 22;     // 健康状态
   string job_id = 23;        // 关联的Job ID
   string endpoint_url = 24;    // 推理服务的实际访问端点URL
+  // 任务类型+子类型（范围编码: 0=兼容, 100=LLM推理, 300=App, 301=Agent, 302=MCPServer）
+  int32 task_type = 25;
 }
 
 // ModelInfo 模型信息定义
@@ -273,6 +281,19 @@ message CustomBackendConfig {
             values: {string: {max_len: 256}}
         }
     ];
+
+    // 是否暴露 Prometheus /metrics（nil=按 task_type 默认: INFERENCE=true, APP=false）
+    optional bool expose_metrics = 15;
+
+    // === ConfigMap 挂载（APP 类型专用）===
+
+    // 自动为文件内容生成一个 ConfigMap 并挂载。
+    // 配置文件内容（最大 1MB）
+    string config_file_content = 21 [(validate.rules).string = {max_len: 1048576, ignore_empty: true}];
+
+    // 配置文件的挂载全路径（包含文件名），如果提供了文件内容，则必填。
+    // 文件会被挂载到这个路径下，例如 "/workspace/config.yaml"。必须以 / 开头。
+    string config_mount_path = 22 [(validate.rules).string = {max_len: 255, ignore_empty: true}];
 }
 
 // Entrypoint 容器入口点配置（对应 K8s 容器的 command 和 args）
@@ -341,14 +362,17 @@ message CreateServingTaskRequest {
   int32 desired_replicas = 13 [(validate.rules).int32 = {gte: 1, lte: 1000}];
   // 服务部署模式：1-非分布式(CPU/GPU)，2-普通分布式，3-P/D分离
   int32 deploy_mode = 14 [(validate.rules).int32 = {gte: 1, lte: 5}];
-  // 模型ID
-  string model_id = 15 [(validate.rules).string = {uuid: true}];
-  // 模型版本
-  string model_rev = 16 [(validate.rules).string = {uuid: true}];
+  // 模型ID（INFERENCE 类型必填，APP 类型禁止填写）
+  string model_id = 15 [(validate.rules).string = {uuid: true, ignore_empty: true}];
+  // 模型版本（INFERENCE 类型必填，APP 类型禁止填写）
+  string model_rev = 16 [(validate.rules).string = {uuid: true, ignore_empty: true}];
   // 每个实例需要的资源，CPU、GPU、内存等
   ServingResourceDemand demand = 17 [(validate.rules).message = {required: true}];
   // 服务配置参数，运行时、环境变量等
   ServingConfig serving_config = 18 [(validate.rules).message = {required: true}];
+  // 任务类型+子类型（范围编码，创建后不可修改）
+  // 0/未填: 向后兼容等同 100; 100: LLM推理; 300: App; 301: Agent; 302: MCPServer
+  int32 task_type = 19 [(validate.rules).int32 = {ignore_empty: true, gte: 0}];
 }
 
 // UpdateServingTaskRequest 更新在线推理任务请求

@@ -2,12 +2,15 @@ package adapter
 
 import (
 	"fmt"
+	"path/filepath"
 
 	"gitlab.bjuci.io/platform-be/internal/common/runtime"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
 
 	k8sapps "k8s.io/api/apps/v1"
 	k8score "k8s.io/api/core/v1"
+	k8smeta "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 // SingleNodeBuilder implements ServingTaskBuilder for single-node deployments.
@@ -42,6 +45,9 @@ func (a *SingleNodeBuilder) BuildObjects(ctx *ServingContext) ([]types.WrappedK8
 		return nil, err
 	}
 
+	// 添加 ConfigMap 并给 Deployment 配置 Volume 挂载
+	a.appendConfigMapAndVolume(ctx, &k8sObjs, deployment)
+
 	return k8sObjs, nil
 }
 
@@ -75,6 +81,12 @@ func (a *SingleNodeBuilder) buildDeployment(ctx *ServingContext) (*k8sapps.Deplo
 
 // selectTemplatePath 选择模板路径
 func (a *SingleNodeBuilder) selectTemplatePath(ctx *ServingContext) string {
+	taskType := api.ServingTaskType(ctx.Task.TaskType)
+	// APP 大类使用独立的应用模板目录
+	if taskType.IsApp() {
+		return "application/default"
+	}
+	// INFERENCE：根据是否使用了 custom_backend 选择模板
 	if ctx.Task.ServingConfig != nil && ctx.Task.ServingConfig.IsCustomBackend() {
 		return "dl-inference/custom"
 	}
@@ -122,11 +134,11 @@ func (a *SingleNodeBuilder) setPriorityClass(ctx *ServingContext, deployment *k8
 func (a *SingleNodeBuilder) configureVolumes(ctx *ServingContext, deployment *k8sapps.Deployment) error {
 	container := &deployment.Spec.Template.Spec.Containers[0]
 
-	if err := addModelStorage(ctx, container); err != nil {
-		return fmt.Errorf("failed to fill model storage: %w", err)
-	}
-
+	// 仅 INFERENCE 类型需要模型存储（APP 类型 ModelStorage 为 nil）
 	if ctx.ModelStorage != nil {
+		if err := addModelStorage(ctx, container); err != nil {
+			return fmt.Errorf("failed to fill model storage: %w", err)
+		}
 		deployment.Spec.Template.Spec.Volumes = append(
 			deployment.Spec.Template.Spec.Volumes,
 			ctx.ModelStorage.GetVolume(),
@@ -188,4 +200,67 @@ func (a *SingleNodeBuilder) buildTemplateParams(ctx *ServingContext) (map[string
 	}
 
 	return params, nil
+}
+
+// appendConfigMapAndVolume 添加 ConfigMap 并给 Deployment 配置 Volume 挂载
+func (a *SingleNodeBuilder) appendConfigMapAndVolume(
+	ctx *ServingContext, k8sObjs *[]types.WrappedK8sObject, deployment *k8sapps.Deployment,
+) {
+	config := ctx.Task.ServingConfig
+	if config == nil || config.CustomBackend == nil {
+		return
+	}
+	content := config.CustomBackend.ConfigFileContent
+	mountPath := config.CustomBackend.ConfigMountPath
+	if content == "" || mountPath == "" {
+		return
+	}
+
+	// 从 mountPath 中解析出目录名和文件名
+	fileName := filepath.Base(mountPath)
+
+	configMapName := deployment.Name + "-cfg"
+
+	// 1. 生成 ConfigMap
+	cm := &k8score.ConfigMap{
+		TypeMeta: k8smeta.TypeMeta{
+			APIVersion: "v1",
+			Kind:       "ConfigMap",
+		},
+		ObjectMeta: k8smeta.ObjectMeta{
+			Name:      configMapName,
+			Namespace: ctx.Namespace,
+			Labels:    deployment.Labels,
+		},
+		Data: map[string]string{
+			fileName: content,
+		},
+	}
+
+	*k8sObjs = append(*k8sObjs, types.WrappedK8sObject{
+		Type:      types.JobK8sObjectTypeConfigMap,
+		IsCrucial: false,
+		K8sObject: cm,
+	})
+
+	// 2. 将 ConfigMap 挂载到 Deployment 的容器中
+	volName := "app-config-vol"
+	deployment.Spec.Template.Spec.Volumes = append(deployment.Spec.Template.Spec.Volumes, k8score.Volume{
+		Name: volName,
+		VolumeSource: k8score.VolumeSource{
+			ConfigMap: &k8score.ConfigMapVolumeSource{
+				LocalObjectReference: k8score.LocalObjectReference{Name: configMapName},
+			},
+		},
+	})
+
+	if len(deployment.Spec.Template.Spec.Containers) > 0 {
+		container := &deployment.Spec.Template.Spec.Containers[0]
+		container.VolumeMounts = append(container.VolumeMounts, k8score.VolumeMount{
+			Name:      volName,
+			MountPath: mountPath,
+			SubPath:   fileName,
+			ReadOnly:  true,
+		})
+	}
 }

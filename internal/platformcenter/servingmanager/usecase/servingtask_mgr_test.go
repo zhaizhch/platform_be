@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/infra/client"
@@ -114,6 +115,18 @@ func (m *MockServingTaskRepo) UpdateStatus(
 ) error {
 	args := m.Called(ctx, tx, taskID, updates)
 	return args.Error(0)
+}
+
+func (m *MockServingTaskRepo) GetByJobID(
+	ctx context.Context,
+	tx *gorm.DB,
+	jobID string,
+) (*api.ServingTaskPO, error) {
+	args := m.Called(ctx, tx, jobID)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).(*api.ServingTaskPO), args.Error(1)
 }
 
 func TestServingTaskMgr_ReportScopedServingTasks(t *testing.T) {
@@ -225,6 +238,54 @@ func createMockServingTaskMgr(mockRepo *MockServingTaskRepo) *servingTaskMgr {
 		taskRepo: mockRepo,
 		// Other fields would be set as needed for testing
 	}
+}
+
+func TestServingTaskMgr_ValidateAndCompleteApp_DefaultRuntimeName(t *testing.T) {
+	mgr := &servingTaskMgr{
+		client: client.NewFakeExternalClient(),
+	}
+	task := &api.ServingTaskPO{
+		ServingTaskInfo: api.ServingTaskInfo{
+			BaseModel:       types.BaseModel{ID: types.NewUUID()},
+			TaskType:        int32(api.ServingTaskTypeAppGeneral),
+			DesiredReplicas: 1,
+			DeployMode:      int32(api.ServingDeployModeSingleCPU),
+		},
+		ServingConfig: &api.ServingConfig{
+			CustomBackend: &api.CustomBackendConfig{
+				RuntimeImage: "python:3.10-slim",
+				UserCommand:  "python /app/main.py",
+				Protocol:     api.ProtocolCustom,
+				InferPath:    "/api/v1/predict",
+				ServicePort:  8080,
+			},
+		},
+		Resources: &api.ServingResourceDemand{
+			QueueID:  types.NewUUID(),
+			Priority: "medium",
+			Resource: &api.InstanceResourceDemand{
+				Nodes: 1,
+				ResourcePerNode: &commonapi.ComputingResourceSpec{
+					MachineModel:     "CPU-1",
+					CpuCores:         2,
+					HostMemMiB:       1024,
+					AcceleratorCount: 0,
+				},
+			},
+		},
+	}
+	ctx := types.WithHeader(context.Background(), &commonpb.Header{
+		User: &commonpb.User{Id: 1, Username: "tester"},
+		Context: &commonpb.Context{
+			OrganizationId: types.NewUUID().String(),
+			ProjectId:      types.NewUUID().String(),
+		},
+	})
+
+	err := mgr.validateAndCompleteApp(ctx, task)
+
+	require.NoError(t, err)
+	assert.Equal(t, api.RuntimeNameAppDefault, task.ServingConfig.RuntimeName)
 }
 
 // Test edge cases

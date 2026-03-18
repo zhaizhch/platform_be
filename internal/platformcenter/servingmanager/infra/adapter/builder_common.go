@@ -24,6 +24,23 @@ import (
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 )
 
+// shouldExposeMetrics determines whether the task should expose prometheus metrics
+func shouldExposeMetrics(ctx *ServingContext) bool {
+	if ctx == nil || ctx.Task == nil {
+		return false
+	}
+	taskType := api.ServingTaskType(ctx.Task.TaskType)
+
+	// If the user explicitly configured exposing metrics, respect that
+	if ctx.Task.ServingConfig != nil && ctx.Task.ServingConfig.CustomBackend != nil &&
+		ctx.Task.ServingConfig.CustomBackend.ExposeMetrics != nil {
+		return *ctx.Task.ServingConfig.CustomBackend.ExposeMetrics
+	}
+
+	// Otherwise return the default for the given task type
+	return taskType.ShouldExposeMetrics()
+}
+
 // buildPrometheusLabels 构建 Prometheus 相关的通用 labels
 // 注意: workload-id 和 job-id 会被JM自动注入
 func buildPrometheusLabels(ctx *ServingContext) map[string]string {
@@ -41,21 +58,31 @@ func buildPrometheusLabels(ctx *ServingContext) map[string]string {
 func BuildService(ctx *ServingContext) *k8score.Service {
 	svcName := servedModelName(ctx.Task) // AIbrix limitation (名字必须和模型一致)
 
-	// 构建 labels（包含 Prometheus 相关的 workload-id 和 job-id）
+	// 构建 labels（包含 Prometheus 相关的 workload-id 和 job-id，如果需要的话）
 	labels := buildPrometheusLabels(ctx)
+	if !shouldExposeMetrics(ctx) {
+		// 如果不需要 expose metrics，则移除 prometheus discovery label
+		delete(labels, types.PrometheusDiscoveryLabel)
+	}
 	labels[types.ServedModelIDLabel] = svcName
 	labels[types.ServedModelAibrixLabel] = svcName
 
+	// 根据是否暴露 metrics 来决定是否添加 annotations
+	var annotations map[string]string
+	if shouldExposeMetrics(ctx) {
+		annotations = map[string]string{
+			AnnotationPrometheusPort:   fmt.Sprintf("%d", DefaultServicePort),
+			AnnotationPrometheusPath:   DefaultMetricsPath,
+			AnnotationPrometheusScheme: "http",
+		}
+	}
+
 	return &k8score.Service{
 		ObjectMeta: k8smeta.ObjectMeta{
-			Name:      svcName,
-			Namespace: ctx.Namespace,
-			Labels:    labels,
-			Annotations: map[string]string{
-				AnnotationPrometheusPort:   fmt.Sprintf("%d", DefaultServicePort),
-				AnnotationPrometheusPath:   DefaultMetricsPath,
-				AnnotationPrometheusScheme: "http",
-			},
+			Name:        svcName,
+			Namespace:   ctx.Namespace,
+			Labels:      labels,
+			Annotations: annotations,
 		},
 		Spec: k8score.ServiceSpec{
 			Ports: []k8score.ServicePort{
@@ -89,6 +116,10 @@ func BuildCustomService(ctx *ServingContext) *k8score.Service {
 
 	// 构建 labels（包含 Prometheus 相关的 workload-id 和 job-id）
 	labels := buildPrometheusLabels(ctx)
+	if !shouldExposeMetrics(ctx) {
+		// 如果不需要 expose metrics，则移除 prometheus discovery label
+		delete(labels, types.PrometheusDiscoveryLabel)
+	}
 	labels[types.ServedModelIDLabel] = svcName
 	labels[types.ServedModelAibrixLabel] = svcName
 
@@ -123,16 +154,22 @@ func BuildCustomService(ctx *ServingContext) *k8score.Service {
 		}
 	}
 
+	// 根据是否暴露 metrics 来决定是否添加 annotations
+	var annotations map[string]string
+	if shouldExposeMetrics(ctx) {
+		annotations = map[string]string{
+			AnnotationPrometheusPort:   fmt.Sprintf("%d", metricsPort),
+			AnnotationPrometheusPath:   metricsPath,
+			AnnotationPrometheusScheme: "http",
+		}
+	}
+
 	return &k8score.Service{
 		ObjectMeta: k8smeta.ObjectMeta{
-			Name:      svcName,
-			Namespace: ctx.Namespace,
-			Labels:    labels,
-			Annotations: map[string]string{
-				AnnotationPrometheusPort:   fmt.Sprintf("%d", metricsPort),
-				AnnotationPrometheusPath:   metricsPath,
-				AnnotationPrometheusScheme: "http",
-			},
+			Name:        svcName,
+			Namespace:   ctx.Namespace,
+			Labels:      labels,
+			Annotations: annotations,
 		},
 		Spec: k8score.ServiceSpec{
 			Ports: ports,

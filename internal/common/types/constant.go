@@ -177,6 +177,8 @@ type RuntimeType = string
 const (
 	// RuntimeTypeInfer is the type of runtime for inference
 	RuntimeTypeInfer RuntimeType = "dl-inference"
+	// RuntimeTypeApplication is the type of runtime for generic applications
+	RuntimeTypeApplication RuntimeType = "application"
 	// RuntimeTypeTrain is the type of runtime for training
 	RuntimeTypeTrain RuntimeType = "dl-training"
 	// RuntimeTypePreProcess is the type of runtime for pre-processing

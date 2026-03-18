@@ -31,6 +31,12 @@ func (s *platformCommonServer) extractMetaFromHeader(_ context.Context, request 
 		}
 	}
 
+	// Always expose the original HTTP path to gRPC handlers so they can
+	// distinguish aliases like /api/v2/apps vs /api/v2/onlineinference.
+	if _, exists := keptMeta["x-original-uri"]; !exists && request != nil && request.URL != nil {
+		keptMeta["x-original-uri"] = request.URL.Path
+	}
+
 	return metadata.New(keptMeta)
 }
 

@@ -18,18 +18,28 @@ service OnlineInferenceService {
   rpc ListServingTask(ListServingTaskRequest) returns (ListServingTaskResponse) {
     option (google.api.http) = {
       get: "/api/v2/onlineinference"
+      // APP 任务（3xx task_type）推荐通过 /api/v2/apps 访问，同复用此 RPC
+      additional_bindings {
+        get: "/api/v2/apps"
+      }
     };
   }
   // 获取指定ID的在线推理任务详细信息
   rpc GetServingTask(InferenceResourceOpRequest) returns (ServingTask) {
     option (google.api.http) = {
       get: "/api/v2/onlineinference/{id}"
+      additional_bindings {
+        get: "/api/v2/apps/{id}"
+      }
     };
   }
   // 删除指定ID的在线推理任务
   rpc DeleteServingTask(InferenceResourceOpRequest) returns (aipilot.v2.common.SuccessResponse) {
     option (google.api.http) = {
       delete: "/api/v2/onlineinference/{id}"
+      additional_bindings {
+        delete: "/api/v2/apps/{id}"
+      }
     };
   }
   // 更新在线推理任务
@@ -37,6 +47,10 @@ service OnlineInferenceService {
     option (google.api.http) = {
       put: "/api/v2/onlineinference/{id}"
       body: "*"
+      additional_bindings {
+        put: "/api/v2/apps/{id}"
+        body: "*"
+      }
     };
   }
   // 创建在线推理任务
@@ -44,6 +58,10 @@ service OnlineInferenceService {
     option (google.api.http) = {
       post: "/api/v2/onlineinference"
       body: "*"
+      additional_bindings {
+        post: "/api/v2/apps"
+        body: "*"
+      }
     };
   }
   // 扩缩容在线推理任务
@@ -51,6 +69,10 @@ service OnlineInferenceService {
     option (google.api.http) = {
       post: "/api/v2/onlineinference/{id}/scale"
       body: "*"
+      additional_bindings {
+        post: "/api/v2/apps/{id}/scale"
+        body: "*"
+      }
     };
   }
   // 取消扩缩容在线推理任务
@@ -58,6 +80,10 @@ service OnlineInferenceService {
     option (google.api.http) = {
       post: "/api/v2/onlineinference/{id}/cancel_scale"
       body: "*"
+      additional_bindings {
+        post: "/api/v2/apps/{id}/cancel_scale"
+        body: "*"
+      }
     };
   }
   // 启动在线推理任务
@@ -65,6 +91,10 @@ service OnlineInferenceService {
     option (google.api.http) = {
       post: "/api/v2/onlineinference/{id}/start"
       body: "*"
+      additional_bindings {
+        post: "/api/v2/apps/{id}/start"
+        body: "*"
+      }
     };
   }
   // 停止在线推理任务
@@ -72,6 +102,10 @@ service OnlineInferenceService {
     option (google.api.http) = {
       post: "/api/v2/onlineinference/{id}/stop"
       body: "*"
+      additional_bindings {
+        post: "/api/v2/apps/{id}/stop"
+        body: "*"
+      }
     };
   }
   // 批量停止在线推理任务
@@ -79,6 +113,10 @@ service OnlineInferenceService {
     option (google.api.http) = {
       post: "/api/v2/onlineinference/batch_stop"
       body: "*"
+      additional_bindings {
+        post: "/api/v2/apps/batch_stop"
+        body: "*"
+      }
     };
   }
   // 批量删除在线推理任务
@@ -86,12 +124,18 @@ service OnlineInferenceService {
   rpc BatchDeleteServingTask(BatchDeleteServingTaskRequest) returns (aipilot.v2.common.BatchResponse) {
     option (google.api.http) = {
       delete: "/api/v2/onlineinference"
+      additional_bindings {
+        delete: "/api/v2/apps"
+      }
     };
   }
   // 按状态统计scope内的在线推理任务
   rpc ReportScopedServingTaskByState(ScopedInferenceResourceOpRequest) returns (ScopedResourceReportResponse) {
     option (google.api.http) = {
       get: "/api/v2/onlineinference/report_by_state"
+      additional_bindings {
+        get: "/api/v2/apps/report_by_state"
+      }
     };
   }
 

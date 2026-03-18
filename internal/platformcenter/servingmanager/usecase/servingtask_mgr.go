@@ -96,17 +96,79 @@ func (s *servingTaskMgr) InitResourceMap(ctx context.Context) error {
 
 // validateAndComplete 新建或更新在线推理任务时，检查和完善配置
 func (s *servingTaskMgr) validateAndComplete(ctx context.Context, task *api.ServingTaskPO) error {
+	taskType := api.ServingTaskType(task.TaskType)
+
+	if taskType.IsApp() {
+		// APP 大类：禁止 model_id，要求 custom_backend
+		return s.validateAndCompleteApp(ctx, task)
+	}
+
+	// INFERENCE 大类（含兼容 0 值）：保持原有逻辑
+	return s.validateAndCompleteInference(ctx, task)
+}
+
+// validateAndCompleteInference INFERENCE 大类的校验与补全（原有逻辑）
+func (s *servingTaskMgr) validateAndCompleteInference(ctx context.Context, task *api.ServingTaskPO) error {
 	// 必须先获得模型类型,并填充到task中
 	if err := s.preCheckModel(ctx, task); err != nil {
 		return err
 	}
-
 	// 适配运行时
 	if err := s.preCheckRuntime(ctx, task); err != nil {
 		return err
 	}
+	// INFERENCE 场景同样允许使用 custom_backend 的配置文件挂载
+	servingConfig := s.ensureServingConfig(task)
+	return validateCustomBackendConfigFile(servingConfig)
+}
 
-	return nil
+// validateAndCompleteApp APP 大类的校验与补全
+func (s *servingTaskMgr) validateAndCompleteApp(ctx context.Context, task *api.ServingTaskPO) error {
+	// 1. APP 禁止传 model_id
+	if task.ModelInfo != nil && !task.ModelInfo.IsZero() {
+		return api.NewErrValidation("model_id", "model_id is not allowed for APP task type")
+	}
+	// 确保 ModelInfo 为 nil（handler 层已做条件初始化，但防御性置空）
+	task.ModelInfo = nil
+
+	// 2. APP 必须有 custom_backend
+	servingConfig := s.ensureServingConfig(task)
+	if servingConfig.RuntimeName == "" {
+		servingConfig.RuntimeName = api.RuntimeNameAppDefault
+	}
+	if servingConfig.CustomBackend == nil || servingConfig.CustomBackend.RuntimeImage == "" {
+		return api.NewErrValidation(
+			"serving_config.custom_backend",
+			"custom_backend with runtime_image is required for APP task type",
+		)
+	}
+
+	// 3. 生成 placeholder ServedName（用于 K8s 资源命名）
+	taskIDStr := task.ID.String()
+	suffix := taskIDStr
+	if len(taskIDStr) >= 8 {
+		suffix = taskIDStr[len(taskIDStr)-8:]
+	}
+	task.ModelInfo = &api.ModelInfo{
+		ServedName: "app-" + suffix,
+	}
+
+	// 4. 校验 ConfigFileContent 和 ConfigMountPath（APP/Serving 通用逻辑）
+	if err := validateCustomBackendConfigFile(servingConfig); err != nil {
+		return err
+	}
+
+	// 5. 校验 deploy_mode 和资源（APP 也可以有分布式部署，但暂时限制为单节点）
+	if err := s.preCheckDeployModeAndResources(task); err != nil {
+		return err
+	}
+
+	// 6. 校验 custom_backend 镜像（如果是平台内部 UUID，则验证存在性）
+	header, err := s.mustHeaderFromContext(ctx)
+	if err != nil {
+		return err
+	}
+	return s.validateCustomBackendImageUUID(ctx, header, servingConfig)
 }
 
 // preCheckModel 校验modelID,modelRevision
@@ -209,9 +271,10 @@ func (s *servingTaskMgr) isSupportedDeployMode(mode int32) bool {
 	}
 }
 
-// validateRuntime 校验运行时定义是否符合推理任务的要求
+// validateRuntime 校验运行时定义是否符合任务类型要求
 func (s *servingTaskMgr) validateRuntime(
 	ctx context.Context,
+	taskType api.ServingTaskType,
 	config *api.ServingConfig,
 ) (*runtimemanager.RuntimeDefinition, error) {
 	runtime, err := helper.GetRuntimeByName(ctx, s.db, config.RuntimeName)
@@ -226,10 +289,17 @@ func (s *servingTaskMgr) validateRuntime(
 		)
 	}
 
-	if runtime.RuntimeType != types.RuntimeTypeInfer {
+	expectedRuntimeType := types.RuntimeTypeInfer
+	expectedRuntimeTypeName := "inference"
+	if taskType.IsApp() {
+		expectedRuntimeType = types.RuntimeTypeApplication
+		expectedRuntimeTypeName = "application"
+	}
+
+	if runtime.RuntimeType != expectedRuntimeType {
 		return nil, api.NewErrValidation(
 			"runtime",
-			fmt.Sprintf("runtime %s is not an inference runtime", config.RuntimeName),
+			fmt.Sprintf("runtime %s is not an %s runtime", config.RuntimeName, expectedRuntimeTypeName),
 		)
 	}
 
@@ -246,7 +316,7 @@ func (s *servingTaskMgr) validateRuntimeImageAndLauncher(
 	config *api.ServingConfig,
 	runtime *runtimemanager.RuntimeDefinition,
 ) error {
-	if config.RuntimeName == api.RuntimeNameCustom {
+	if config != nil && config.IsCustomBackend() {
 		return s.validateCustomRuntimeConfig(config)
 	}
 	return s.validatePredefinedRuntimeConfig(config, runtime)
@@ -318,7 +388,7 @@ func (s *servingTaskMgr) preCheckRuntime(ctx context.Context, task *api.ServingT
 	}
 
 	// 如果使用预定义运行时，校验运行时定义
-	if err := s.validateRuntimeIfNeeded(ctx, servingConfig); err != nil {
+	if err := s.validateRuntimeIfNeeded(ctx, api.ServingTaskType(task.TaskType), servingConfig); err != nil {
 		return err
 	}
 
@@ -374,6 +444,42 @@ func (s *servingTaskMgr) ensureServingConfig(task *api.ServingTaskPO) *api.Servi
 	return task.ServingConfig
 }
 
+// validateCustomBackendConfigFile 校验 CustomBackend 的配置文件挂载字段（Serving 与 APP 共用）
+func validateCustomBackendConfigFile(servingConfig *api.ServingConfig) error {
+	if servingConfig == nil || servingConfig.CustomBackend == nil {
+		return nil
+	}
+
+	hasContent := servingConfig.CustomBackend.ConfigFileContent != ""
+	hasMountPath := servingConfig.CustomBackend.ConfigMountPath != ""
+
+	if !hasContent && !hasMountPath {
+		// 完全未使用配置文件挂载，直接通过
+		return nil
+	}
+
+	if !hasContent {
+		return api.NewErrValidation(
+			"serving_config.custom_backend.config_file_content",
+			"config_file_content is required when config_mount_path is provided",
+		)
+	}
+	if !hasMountPath {
+		return api.NewErrValidation(
+			"serving_config.custom_backend.config_mount_path",
+			"config_mount_path is required when config_file_content is provided",
+		)
+	}
+	if !strings.HasPrefix(servingConfig.CustomBackend.ConfigMountPath, "/") {
+		return api.NewErrValidation(
+			"serving_config.custom_backend.config_mount_path",
+			"config_mount_path must be an absolute path starting with '/'",
+		)
+	}
+
+	return nil
+}
+
 func validateServingConfigParams(config *api.ServingConfig) error {
 	// 验证 runtime_params 和 vllm_params 不能同时提供（二选一）
 	if config == nil {
@@ -413,11 +519,15 @@ func (s *servingTaskMgr) autoSelectRuntimeIfNeeded(
 	return nil
 }
 
-func (s *servingTaskMgr) validateRuntimeIfNeeded(ctx context.Context, config *api.ServingConfig) error {
+func (s *servingTaskMgr) validateRuntimeIfNeeded(
+	ctx context.Context,
+	taskType api.ServingTaskType,
+	config *api.ServingConfig,
+) error {
 	if config == nil || config.RuntimeName == "" {
 		return nil
 	}
-	_, err := s.validateRuntime(ctx, config)
+	_, err := s.validateRuntime(ctx, taskType, config)
 	return err
 }
 
@@ -1810,7 +1920,7 @@ func (s *servingTaskMgr) validateTaskForOperation(
 	}
 
 	// 验证运行时配置 (目前这里是查数据库，新起一个context)
-	rt, err := s.validateRuntime(context.Background(), task.ServingConfig)
+	rt, err := s.validateRuntime(context.Background(), api.ServingTaskType(task.TaskType), task.ServingConfig)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -2371,6 +2481,24 @@ func (s *servingTaskMgr) HandleJobReplicasChanged(ctx context.Context, event *co
 	logger.Infow("Successfully updated instance actual replicas",
 		"servingId", servingID, "actualReplicas", readyReplicas)
 
+	// 尝试获取任务，如果是APP类型则继续更新健康状态
+	task, err := s.taskRepo.Get(ctx, s.db, servingID)
+	if err != nil {
+		logger.Warnw("Failed to get serving task for K8s readiness health update",
+			"servingId", servingID, "error", err)
+		return nil // 忽略错误，不阻断主流程
+	}
+
+	if task != nil && api.ServingTaskType(task.TaskType).IsApp() {
+		// 调用新方法更新健康状态
+		err = s.UpdateHealthByK8sReadiness(ctx, event.JobId, readyReplicas, task.DesiredReplicas)
+		if err != nil {
+			logger.Warnw("Failed to UpdateHealthByK8sReadiness",
+				"servingId", servingID, "jobId", event.JobId, "error", err)
+			return nil // 忽略错误
+		}
+	}
+
 	return nil
 }
 
@@ -2599,4 +2727,83 @@ func (s *servingTaskMgr) checkAllRolesHealthy(containerHealth map[string]*api.Co
 	}
 
 	return true
+}
+
+// UpdateHealthByK8sReadiness 根据 JobManager 传来的 K8s Readiness 回调更新健康状态
+func (s *servingTaskMgr) UpdateHealthByK8sReadiness(
+	ctx context.Context,
+	jobID string,
+	readyReplicas int32,
+	desiredReplicas int32,
+) error {
+	logger := trace.GetLogger(ctx)
+
+	// 1. 根据 jobID 找到对应的 Task
+	// 先根据 jobID 查询 Task
+	task, err := s.taskRepo.GetByJobID(ctx, s.db, jobID)
+	if err != nil {
+		logger.Errorw("Failed to get serving task by job_id",
+			"jobID", jobID,
+			"error", err,
+		)
+		return fmt.Errorf("failed to get serving task by job_id: %w", err)
+	}
+
+	if task == nil {
+		logger.Warnw("Serving task not found for job_id", "jobID", jobID)
+		return nil
+	}
+
+	// 2. 检查 TaskType 是否是 APP，目前只给 APP 启用这个回调
+	taskType := api.ServingTaskType(task.TaskType)
+	if !taskType.IsApp() {
+		logger.Debugw("Task is not an APP type, ignore k8s readiness callback",
+			"servingID", task.ID,
+			"jobID", jobID,
+			"taskType", task.TaskType,
+		)
+		return nil
+	}
+
+	// 3. 计算健康状态
+	// 规则：
+	// - ready == 0: Unhealthy (2)
+	// - 0 < ready < desired: Degraded (3)
+	// - ready >= desired: Healthy (1)
+	var healthStatus int32
+	if desiredReplicas <= 0 || readyReplicas == 0 {
+		healthStatus = int32(api.ServingHealthStatusUnhealthy)
+	} else if readyReplicas < desiredReplicas {
+		healthStatus = int32(api.ServingHealthStatusDegraded)
+	} else {
+		healthStatus = int32(api.ServingHealthStatusHealthy)
+	}
+
+	// 4. 更新数据库
+	updates := map[string]interface{}{
+		"health_status":     healthStatus,
+		"last_health_check": time.Now(),
+	}
+
+	if err := s.instanceRepo.UpdateStatus(ctx, s.db, task.ID, updates); err != nil {
+		logger.Errorw("Failed to update instance health status by K8s Readiness",
+			"servingID", task.ID,
+			"healthStatus", healthStatus,
+			"readyReplicas", readyReplicas,
+			"desiredReplicas", desiredReplicas,
+			"jobID", jobID,
+			"error", err,
+		)
+		return fmt.Errorf("failed to update instance health status: %w", err)
+	}
+
+	logger.Debugw("Updated instance health status by K8s Readiness",
+		"servingID", task.ID,
+		"healthStatus", healthStatus,
+		"readyReplicas", readyReplicas,
+		"desiredReplicas", desiredReplicas,
+		"jobID", jobID,
+	)
+
+	return nil
 }

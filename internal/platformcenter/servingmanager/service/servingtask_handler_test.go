@@ -19,6 +19,85 @@ import (
 	"github.com/stretchr/testify/mock"
 )
 
+func buildHeaderWithOriginalURI(path string) *commonpb.Header {
+	return &commonpb.Header{
+		User: &commonpb.User{Id: 123, Username: "testuser"},
+		Context: &commonpb.Context{
+			ProjectId:      types.NewUUID().String(),
+			OrganizationId: types.NewUUID().String(),
+		},
+		Upload: &commonpb.Upload{
+			XOriginalUri: path,
+		},
+	}
+}
+
+func TestApplyServingTaskCreatePathPolicy(t *testing.T) {
+	t.Run("apps path defaults unspecified task type to generic app", func(t *testing.T) {
+		req := &pb.CreateServingTaskRequest{
+			Header: buildHeaderWithOriginalURI("/api/v2/apps"),
+		}
+
+		err := applyServingTaskCreatePathPolicy(context.Background(), req.Header, req)
+
+		assert.NoError(t, err)
+		assert.Equal(t, int32(api.ServingTaskTypeAppGeneral), req.TaskType)
+	})
+
+	t.Run("apps path rejects inference task type", func(t *testing.T) {
+		req := &pb.CreateServingTaskRequest{
+			Header:   buildHeaderWithOriginalURI("/api/v2/apps"),
+			TaskType: int32(api.ServingTaskTypeInference),
+		}
+
+		err := applyServingTaskCreatePathPolicy(context.Background(), req.Header, req)
+
+		assert.Error(t, err)
+		rpcErr := &errors.RPCError{}
+		assert.True(t, stderrors.As(err, &rpcErr))
+		assert.Equal(t, codes.InvalidArguments, rpcErr.ErrorCode)
+	})
+
+	t.Run("onlineinference path rejects app task type", func(t *testing.T) {
+		req := &pb.CreateServingTaskRequest{
+			Header:   buildHeaderWithOriginalURI("/api/v2/onlineinference"),
+			TaskType: int32(api.ServingTaskTypeAppGeneral),
+		}
+
+		err := applyServingTaskCreatePathPolicy(context.Background(), req.Header, req)
+
+		assert.Error(t, err)
+		rpcErr := &errors.RPCError{}
+		assert.True(t, stderrors.As(err, &rpcErr))
+		assert.Equal(t, codes.InvalidArguments, rpcErr.ErrorCode)
+	})
+}
+
+func TestEnforceServingTaskFamilyForPath(t *testing.T) {
+	t.Run("apps path rejects inference task", func(t *testing.T) {
+		err := enforceServingTaskFamilyForPath(
+			context.Background(),
+			buildHeaderWithOriginalURI("/api/v2/apps"),
+			api.ServingTaskTypeInference,
+		)
+		assert.Error(t, err)
+	})
+
+	t.Run("onlineinference path rejects app task", func(t *testing.T) {
+		err := enforceServingTaskFamilyForPath(
+			context.Background(),
+			buildHeaderWithOriginalURI("/api/v2/onlineinference"),
+			api.ServingTaskTypeAppGeneral,
+		)
+		assert.Error(t, err)
+	})
+
+	t.Run("grpc request without original uri does not enforce", func(t *testing.T) {
+		err := enforceServingTaskFamilyForPath(context.Background(), &commonpb.Header{}, api.ServingTaskTypeAppGeneral)
+		assert.NoError(t, err)
+	})
+}
+
 // TestBuildServingTaskQueryParams 测试构建查询参数函数
 func TestBuildServingTaskQueryParams(t *testing.T) {
 	userID := int64(123)
@@ -531,6 +610,38 @@ func TestListServingTask(t *testing.T) {
 		assert.True(t, ok)
 		assert.Equal(t, codes.PermissionDenied, rpcErr.ErrorCode)
 	})
+
+	t.Run("Apps path injects app family filter", func(t *testing.T) {
+		mockTaskMgr.ExpectedCalls = nil
+		req := &pb.ListServingTaskRequest{
+			Header: &commonpb.Header{
+				User: &commonpb.User{Id: userID, Username: "testuser"},
+				Context: &commonpb.Context{
+					ProjectId:        projectID,
+					OrganizationId:   orgID,
+					InManagementMode: true,
+				},
+				Upload: &commonpb.Upload{
+					XOriginalUri: "/api/v2/apps",
+				},
+			},
+			Paging: &commonpb.PagingRequest{Page: 1, PageSize: 10},
+		}
+
+		mockTaskMgr.On(
+			"ListServingTask",
+			mock.Anything,
+			mock.MatchedBy(func(params *api.ServingTaskQueryParams) bool {
+				return params != nil && params.TaskTypeFamily == requestPathFamilyApp
+			}),
+		).Return([]*usecase.ServingTaskListItem{}, int64(0), nil).Once()
+
+		resp, err := s.ListServingTask(context.Background(), req)
+
+		assert.NoError(t, err)
+		assert.NotNil(t, resp)
+		mockTaskMgr.AssertExpectations(t)
+	})
 }
 
 // TestGetServingTask 测试获取单个推理任务详情
@@ -635,6 +746,34 @@ func TestGetServingTask(t *testing.T) {
 		ok := stderrors.As(err, &rpcErr)
 		assert.True(t, ok)
 		assert.Equal(t, codes.PermissionDenied, rpcErr.ErrorCode)
+		mockTaskMgr.AssertExpectations(t)
+	})
+
+	t.Run("Apps path rejects inference task", func(t *testing.T) {
+		mockTaskMgr.ExpectedCalls = nil
+		req := &pb.InferenceResourceOpRequest{
+			Header: buildHeaderWithOriginalURI("/api/v2/apps/" + taskID.String()),
+			Id:     taskID.String(),
+		}
+
+		mockTask := &usecase.ServingTask{
+			ServingTaskPO: api.ServingTaskPO{
+				ServingTaskInfo: api.ServingTaskInfo{
+					BaseModel: types.BaseModel{ID: taskID},
+					TaskType:  int32(api.ServingTaskTypeInference),
+				},
+			},
+		}
+
+		mockTaskMgr.On("GetServingTask", mock.Anything, taskID).Return(mockTask, nil).Once()
+
+		resp, err := s.GetServingTask(context.Background(), req)
+
+		assert.Error(t, err)
+		assert.Nil(t, resp)
+		rpcErr := &errors.RPCError{}
+		assert.True(t, stderrors.As(err, &rpcErr))
+		assert.Equal(t, codes.InvalidArguments, rpcErr.ErrorCode)
 		mockTaskMgr.AssertExpectations(t)
 	})
 }
@@ -1037,6 +1176,34 @@ func TestService_ReportScopedServingTaskByState(t *testing.T) {
 				"scaling":       0,
 				"stopping":      0,
 			},
+		},
+		{
+			name: "apps path injects app family filter",
+			req: &pb.ScopedInferenceResourceOpRequest{
+				Header: &commonpb.Header{
+					User: &commonpb.User{Id: 123, Username: "testuser"},
+					Context: &commonpb.Context{
+						ProjectId:        types.NewUUID().String(),
+						OrganizationId:   types.NewUUID().String(),
+						InManagementMode: false,
+					},
+					Upload: &commonpb.Upload{
+						XOriginalUri: "/api/v2/apps/report_by_state",
+					},
+				},
+				ScopeType: 3,
+			},
+			setupMocks: func(m *MockServingTaskUsecase) {
+				m.On(
+					"ReportScopedServingTasks",
+					mock.Anything,
+					mock.MatchedBy(func(params *api.ServingTaskReportParams) bool {
+						return params != nil && params.TaskTypeFamily == requestPathFamilyApp
+					}),
+				).Return(map[string]int64{"total": 1}, nil).Once()
+			},
+			expectError: false,
+			expectStats: map[string]int64{"total": 1},
 		},
 		{
 			name: "invalid header",

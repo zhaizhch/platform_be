@@ -2,6 +2,7 @@ package repo
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -207,6 +208,7 @@ func (r *ServingTaskRepo) List(
 			s.started_at,
 			s.stopped_at,
 			s.deploy_mode,
+			s.task_type,
 			s.model_info,
 			s.ongoing_status,
 			COALESCE(s.resources->>'queue_id', '') as queue_id,
@@ -317,6 +319,17 @@ func applyServingTaskFilters(q *gorm.DB, params *api.ServingTaskQueryParams) *go
 		q = q.Where("s.deploy_mode IN ?", params.DeployModes)
 	}
 
+	if len(params.TaskTypes) > 0 {
+		q = q.Where("s.task_type IN ?", params.TaskTypes)
+	}
+
+	// 支持按大类过滤（如所有 APP 子类型）
+	if params.TaskTypeFamily == "inference" {
+		q = q.Where("s.task_type = 0 OR (s.task_type >= 100 AND s.task_type < 200)")
+	} else if params.TaskTypeFamily == "app" {
+		q = q.Where("s.task_type >= 300 AND s.task_type < 400")
+	}
+
 	if len(params.HealthStatuses) > 0 {
 		// 直接使用JOIN后的字段进行过滤
 		q = q.Where("COALESCE(i.health_status, 0) IN ?", params.HealthStatuses)
@@ -340,7 +353,7 @@ func applyServingTaskFilters(q *gorm.DB, params *api.ServingTaskQueryParams) *go
 func sanitizeSortField(input string) string {
 	switch input {
 	case "name", "state", "organization_id", "project_id", "user_id",
-		"deploy_mode", "created_at", "updated_at", "started_at":
+		"deploy_mode", "task_type", "created_at", "updated_at", "started_at":
 		return "s." + input
 	case "queue_id", "priority":
 		return "s.resources->>'" + input + "'"
@@ -475,6 +488,12 @@ func (r *ServingTaskRepo) buildVisibilityQuery(
 		q = q.Where("state IN ?", param.States)
 	}
 
+	if param.TaskTypeFamily == "inference" {
+		q = q.Where("task_type = 0 OR (task_type >= 100 AND task_type < 200)")
+	} else if param.TaskTypeFamily == "app" {
+		q = q.Where("task_type >= 300 AND task_type < 400")
+	}
+
 	return q
 }
 
@@ -520,4 +539,21 @@ func (r *ServingTaskRepo) UpdateStatus(
 	}
 
 	return nil
+}
+
+// GetByJobID 获取指定JobID的推理任务数据库对象。
+func (r *ServingTaskRepo) GetByJobID(ctx context.Context, tx *gorm.DB, jobID string) (*api.ServingTaskPO, error) {
+	if tx == nil {
+		return nil, gorm.ErrInvalidDB
+	}
+
+	var task api.ServingTaskPO
+	err := tx.WithContext(ctx).Where("job_id = ?", jobID).Take(&task).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil // Not found returns nil without error
+		}
+		return nil, err
+	}
+	return &task, nil
 }

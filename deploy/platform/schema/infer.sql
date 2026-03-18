@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS infer_serving
     last_replicas JSONB,
     description TEXT,
     epoch INT NOT NULL DEFAULT 0,
+    task_type SMALLINT NOT NULL DEFAULT 0,  -- 任务类型+子类型（范围编码: 0=兼容旧值, 100=LLM推理, 300=App, 301=Agent, 302=MCPServer）
     deleted_at  TIMESTAMP WITH TIME ZONE
 );
 
@@ -34,6 +35,7 @@ CREATE INDEX IF NOT EXISTS idx_infer_serving_proj_creator ON infer_serving (proj
 CREATE INDEX IF NOT EXISTS idx_infer_serving_org_proj_creator ON infer_serving (organization_id, project_id, creator_id) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_infer_serving_state ON infer_serving (state) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_infer_serving_name ON infer_serving (name) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_infer_serving_task_type ON infer_serving (task_type) WHERE deleted_at IS NULL;
 
 
 -- 在线推理服务实例 （实例启动后才会创建，任务停止后删除）

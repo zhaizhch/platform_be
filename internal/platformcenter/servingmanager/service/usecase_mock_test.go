@@ -191,6 +191,11 @@ func (m *MockServingTaskUsecase) UpdateInstanceHealthStatus(
 	return args.Error(0)
 }
 
+func (m *MockServingTaskUsecase) UpdateHealthByK8sReadiness(ctx context.Context, jobID string, readyReplicas int32, desiredReplicas int32) error {
+	args := m.Called(ctx, jobID, readyReplicas, desiredReplicas)
+	return args.Error(0)
+}
+
 // MockInferServiceUsecase 模拟InferServiceUsecase接口
 type MockInferServiceUsecase struct {
 	mock.Mock
