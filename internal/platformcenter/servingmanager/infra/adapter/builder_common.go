@@ -24,6 +24,10 @@ import (
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 )
 
+const (
+	appServiceIDLabel = "aipilot.bjuci.io/id"
+)
+
 // shouldExposeMetrics determines whether the task should expose prometheus metrics
 func shouldExposeMetrics(ctx *ServingContext) bool {
 	if ctx == nil || ctx.Task == nil {
@@ -41,16 +45,37 @@ func shouldExposeMetrics(ctx *ServingContext) bool {
 	return taskType.ShouldExposeMetrics()
 }
 
-// buildPrometheusLabels 构建 Prometheus 相关的通用 labels
-// 注意: workload-id 和 job-id 会被JM自动注入
-func buildPrometheusLabels(ctx *ServingContext) map[string]string {
-	labels := map[string]string{
-		types.PrometheusDiscoveryLabel: "true",
+// resolveTaskRuntimeType 返回任务对应的运行时类型标签
+func resolveTaskRuntimeType(task *api.ServingTaskPO) types.RuntimeType {
+	if task != nil && api.ServingTaskType(task.TaskType).IsApp() {
+		return types.RuntimeTypeApplication
 	}
-	labels[types.ServedModelIDLabel] = servedModelName(ctx.Task)
-	labels[types.PrometheusRuntimeLabel] = types.RuntimeTypeInfer
+	return types.RuntimeTypeInfer
+}
 
+// buildBaseObjectLabels 构建通用对象 labels
+// 注意: workload-id 和 job-id 会被 JM 自动注入
+func buildBaseObjectLabels(ctx *ServingContext) map[string]string {
+	labels := map[string]string{
+		types.PrometheusRuntimeLabel: string(resolveTaskRuntimeType(ctx.Task)),
+	}
+	if shouldExposeMetrics(ctx) {
+		labels[types.PrometheusDiscoveryLabel] = "true"
+	}
 	return labels
+}
+
+// buildCustomServiceSelector 构建 custom backend Service 的 selector
+func buildCustomServiceSelector(ctx *ServingContext, svcName string) map[string]string {
+	if ctx != nil && ctx.Task != nil && api.ServingTaskType(ctx.Task.TaskType).IsApp() {
+		return map[string]string{
+			appServiceIDLabel:            ctx.Task.ID.String(),
+			types.PrometheusRuntimeLabel: string(types.RuntimeTypeApplication),
+		}
+	}
+	return map[string]string{
+		types.ServedModelIDLabel: svcName,
+	}
 }
 
 // BuildService builds a service for AIbrix/vLLM serving tasks.
@@ -59,11 +84,7 @@ func BuildService(ctx *ServingContext) *k8score.Service {
 	svcName := servedModelName(ctx.Task) // AIbrix limitation (名字必须和模型一致)
 
 	// 构建 labels（包含 Prometheus 相关的 workload-id 和 job-id，如果需要的话）
-	labels := buildPrometheusLabels(ctx)
-	if !shouldExposeMetrics(ctx) {
-		// 如果不需要 expose metrics，则移除 prometheus discovery label
-		delete(labels, types.PrometheusDiscoveryLabel)
-	}
+	labels := buildBaseObjectLabels(ctx)
 	labels[types.ServedModelIDLabel] = svcName
 	labels[types.ServedModelAibrixLabel] = svcName
 
@@ -115,13 +136,13 @@ func BuildCustomService(ctx *ServingContext) *k8score.Service {
 	servicePort, metricsPort, metricsPath := resolveCustomBackendPorts(ctx)
 
 	// 构建 labels（包含 Prometheus 相关的 workload-id 和 job-id）
-	labels := buildPrometheusLabels(ctx)
-	if !shouldExposeMetrics(ctx) {
-		// 如果不需要 expose metrics，则移除 prometheus discovery label
-		delete(labels, types.PrometheusDiscoveryLabel)
+	labels := buildBaseObjectLabels(ctx)
+	if api.ServingTaskType(ctx.Task.TaskType).IsApp() {
+		labels[appServiceIDLabel] = ctx.Task.ID.String()
+	} else {
+		labels[types.ServedModelIDLabel] = svcName
+		labels[types.ServedModelAibrixLabel] = svcName
 	}
-	labels[types.ServedModelIDLabel] = svcName
-	labels[types.ServedModelAibrixLabel] = svcName
 
 	// 构建端口列表
 	var ports []k8score.ServicePort
@@ -172,11 +193,9 @@ func BuildCustomService(ctx *ServingContext) *k8score.Service {
 			Annotations: annotations,
 		},
 		Spec: k8score.ServiceSpec{
-			Ports: ports,
-			Selector: map[string]string{
-				types.ServedModelIDLabel: svcName,
-			},
-			Type: k8score.ServiceTypeClusterIP,
+			Ports:    ports,
+			Selector: buildCustomServiceSelector(ctx, svcName),
+			Type:     k8score.ServiceTypeClusterIP,
 		},
 	}
 }
@@ -212,42 +231,22 @@ func resolveCustomBackendPorts(ctx *ServingContext) (servicePort int32, metricsP
 	return servicePort, metricsPort, metricsPath
 }
 
-// BuildHTTPRoute builds an HTTPRoute for custom backend serving tasks.
-// Returns nil if HTTPRoute is not needed (e.g., when using predefined runtime without custom backend).
+// BuildHTTPRoute builds an HTTPRoute for custom backend tasks.
+// Returns nil if HTTPRoute is not needed (for example, predefined runtimes without custom backend).
 //
-// 重要说明：HTTPRoute 路由规则
-// ============================
-// 支持两种协议模式：
+// 路由规则说明：
+// 1. INFERENCE 任务对外暴露为 `/serving/<served_name>/...`
+// 2. APP 任务对外暴露为 `/apps/<task_id>/...`
+// 3. Gateway 入口前缀在转发前会被 rewrite 掉，后端容器看到的仍是原始业务路径
 //
-// 模式1：OpenAI 协议（protocol = "openai"）
-//   - 默认 infer_path: ["/v1"]（覆盖 /v1/chat/completions, /v1/embeddings 等所有 /v1/* 路径）
-//   - Gateway 路径：/apps/serving/{servedModelName}/v1
-//   - URL 重写：/apps/serving/{servedModelName}/v1 -> /v1
-//     示例：请求 /apps/serving/my-model/v1/chat/completions
-//     -> 匹配路径 /apps/serving/my-model/v1
-//     -> 重写为 /v1/chat/completions
+// 协议说明：
+// - OpenAI 协议默认使用 `/v1`
+// - Custom 协议使用 `infer_path` / `extra_infer_paths`
+// - 路径中的 `{model-id}`、`{app-id}` 等占位符会根据当前路由主键替换
 //
-// 模式2：Custom 协议（protocol = "custom"）
-//
-//   - 必须明确指定 infer_paths（支持多个路径）
-//
-//   - 每个 infer_path 创建一个路由规则
-//
-//   - 支持路径占位符 {model-id}，会被替换为实际的 servedModelName
-//     示例1：infer_path = "/api/v1/predict"
-//     -> Gateway 路径：/apps/serving/{servedModelName}/api/v1/predict
-//     -> 重写为 /api/v1/predict
-//
-//     示例2：infer_path = "/v2/models/{model-id}/infer"
-//     -> Gateway 路径：/apps/serving/my-model/v2/models/my-model/infer
-//     -> 重写为 /v2/models/my-model/infer
-//
-// 这样设计的好处：
-// - 统一的 Gateway 路径前缀（/apps/serving/{model-name}）
-// - 支持 OpenAI 兼容后端（默认 /v1 路由）
-// - 支持自定义协议（Triton, KServe, TensorFlow Serving 等）
-// - 支持多路径（一个模型可以有多个推理端点）
-// - 避免不同服务之间的路径冲突
+// 示例：
+// - inference + openai: `/serving/qwen-32b/v1/chat/completions` -> `/v1/chat/completions`
+// - app + custom: `/apps/<task_id>/ui` -> `/ui`
 func BuildHTTPRoute(ctx *ServingContext) (k8smeta.Object, error) {
 	if ctx.Task.ServingConfig == nil || ctx.Task.ServingConfig.CustomBackend == nil {
 		return nil, nil
@@ -272,10 +271,17 @@ func BuildHTTPRoute(ctx *ServingContext) (k8smeta.Object, error) {
 	svcName := servedModelName(ctx.Task)
 	servicePort := cb.GetEffectiveServicePort()
 	gatewayName, gatewayNamespace := getGatewayConfig(ctx)
-	gatewayPathPrefix := getGatewayPathPrefix(ctx)
+	gatewayRouteMeta := resolveGatewayRouteMeta(ctx)
 
 	// 生成路由规则
-	rules, err := buildHTTPRouteRules(cb, svcName, servicePort, gatewayPathPrefix, ctx.Namespace)
+	rules, err := buildHTTPRouteRules(
+		cb,
+		svcName,
+		gatewayRouteMeta.RouteKey,
+		servicePort,
+		gatewayRouteMeta.PathPrefix,
+		ctx.Namespace,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -299,7 +305,7 @@ func BuildHTTPRoute(ctx *ServingContext) (k8smeta.Object, error) {
 			Name:      svcName,
 			Namespace: ctx.Namespace,
 			Labels: map[string]string{
-				types.PrometheusRuntimeLabel: types.RuntimeTypeInfer,
+				types.PrometheusRuntimeLabel: string(resolveTaskRuntimeType(ctx.Task)),
 			},
 		},
 		Spec: gatewayv1.HTTPRouteSpec{
@@ -327,13 +333,33 @@ func getGatewayConfig(ctx *ServingContext) (name, namespace string) {
 	return name, namespace
 }
 
-// getGatewayPathPrefix 获取 Gateway 路径前缀
-func getGatewayPathPrefix(ctx *ServingContext) string {
-	pathPrefix := DefaultGatewayPathPrefix
+type gatewayRouteMeta struct {
+	PathPrefix string
+	RouteKey   string
+}
+
+// resolveGatewayRouteMeta 解析 Gateway 路由元信息
+// - INFERENCE 使用 served_name，对外暴露为 /serving/<served_name>/...
+// - APP 使用 task_id，对外暴露为 /apps/<task_id>/...
+func resolveGatewayRouteMeta(ctx *ServingContext) gatewayRouteMeta {
+	if ctx == nil || ctx.Task == nil {
+		return gatewayRouteMeta{}
+	}
+	if api.ServingTaskType(ctx.Task.TaskType).IsApp() {
+		return gatewayRouteMeta{
+			PathPrefix: DefaultGatewayAppPathPrefix,
+			RouteKey:   ctx.Task.ID.String(),
+		}
+	}
+
+	pathPrefix := DefaultGatewayInferPathPrefix
 	if ctx.CommonCfg != nil && ctx.CommonCfg.Dataplane.InferURLPrefix != "" {
 		pathPrefix = ctx.CommonCfg.Dataplane.InferURLPrefix
 	}
-	return pathPrefix
+	return gatewayRouteMeta{
+		PathPrefix: pathPrefix,
+		RouteKey:   servedModelName(ctx.Task),
+	}
 }
 
 // extractFQDNFromEndpoint 从 endpoint URL 中提取 FQDN（hostname）
@@ -374,6 +400,7 @@ func extractFQDNFromEndpoint(endpoint string) string {
 func buildHTTPRouteRules(
 	cb *api.CustomBackendConfig,
 	svcName string,
+	routeKey string,
 	servicePort int32,
 	gatewayPathPrefix string,
 	namespace string,
@@ -383,13 +410,14 @@ func buildHTTPRouteRules(
 		return nil, fmt.Errorf("no infer paths defined for custom backend")
 	}
 
-	gatewayBasePath := fmt.Sprintf("%s/%s", gatewayPathPrefix, svcName)
+	gatewayBasePath := fmt.Sprintf("%s/%s", gatewayPathPrefix, routeKey)
 	pathMatchType := gatewayv1.PathMatchPathPrefix
 
 	rules := make([]gatewayv1.HTTPRouteRule, 0, len(inferPaths))
 	for _, inferPath := range inferPaths {
 		rule := createHTTPRouteRule(
 			inferPath,
+			routeKey,
 			svcName,
 			servicePort,
 			gatewayBasePath,
@@ -405,13 +433,14 @@ func buildHTTPRouteRules(
 // createHTTPRouteRule 创建单条 HTTPRoute 规则
 func createHTTPRouteRule(
 	inferPath string,
+	routeKey string,
 	svcName string,
 	servicePort int32,
 	gatewayBasePath string,
 	pathMatchType gatewayv1.PathMatchType,
 	namespace string,
 ) gatewayv1.HTTPRouteRule {
-	processedPath := replaceModelIDPlaceholder(inferPath, svcName)
+	processedPath := replaceGatewayPathPlaceholder(inferPath, routeKey)
 	gatewayPath := gatewayBasePath + processedPath
 	rewritePath := processedPath
 
@@ -528,23 +557,29 @@ func servedModelName(task *api.ServingTaskPO) string {
 	return task.ModelInfo.ServedName
 }
 
-// replaceModelIDPlaceholder 将路径中的 model-id 占位符替换为实际的 model-id 值
-func replaceModelIDPlaceholder(path, modelID string) string {
+// replaceGatewayPathPlaceholder 将路径中的 model/app 标识占位符替换为实际值
+func replaceGatewayPathPlaceholder(path, identifier string) string {
 	if path == "" {
 		return path
 	}
 	result := path
-	// 替换各种可能的占位符格式
+	// 同时兼容历史 model-id 占位符与新增的 app-id 占位符
 	replacements := []struct {
 		placeholder string
 		value       string
 	}{
-		{"{model-id}", modelID},
-		{"{modelId}", modelID},
-		{"{MODEL_ID}", modelID},
-		{"{model_id}", modelID},
-		{"{MODEL-ID}", modelID},
-		{"{ModelId}", modelID},
+		{"{model-id}", identifier},
+		{"{modelId}", identifier},
+		{"{MODEL_ID}", identifier},
+		{"{model_id}", identifier},
+		{"{MODEL-ID}", identifier},
+		{"{ModelId}", identifier},
+		{"{app-id}", identifier},
+		{"{appId}", identifier},
+		{"{APP_ID}", identifier},
+		{"{app_id}", identifier},
+		{"{APP-ID}", identifier},
+		{"{AppId}", identifier},
 	}
 	for _, r := range replacements {
 		result = strings.ReplaceAll(result, r.placeholder, r.value)

@@ -71,8 +71,10 @@ const (
 	DefaultHealthPath = "/health"
 	// DefaultStartupTimeoutSec 默认启动超时时间（秒）
 	DefaultStartupTimeoutSec = 300
-	// DefaultGatewayPathPrefix 默认网关路径前缀
-	DefaultGatewayPathPrefix = "/apps/serving"
+	// DefaultGatewayInferPathPrefix 默认推理网关路径前缀
+	DefaultGatewayInferPathPrefix = "/serving"
+	// DefaultGatewayAppPathPrefix 默认应用网关路径前缀
+	DefaultGatewayAppPathPrefix = "/apps"
 )
 
 // ServingContext aggregates required data for building k8s objects

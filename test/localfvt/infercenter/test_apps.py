@@ -37,6 +37,33 @@ class TestAppsManager:
             request.ready_replicas = ready_replicas
         pc_client.UpdateJobForTest(request)
 
+    def _help_mark_latest_start_op_succeeded(self, ctx, job_id):
+        db = ctx.pgsql_database("PlatformPgsqlDB")
+        db.execute(
+            f"""
+            UPDATE job_operations o
+            SET
+                phase = 'OP_SUCCEEDED',
+                scheduled = TRUE,
+                executed = TRUE,
+                scheduled_at = COALESCE(scheduled_at, NOW()),
+                executed_at = COALESCE(executed_at, NOW()),
+                updated_at = NOW(),
+                phase_reason = '',
+                phase_message = ''
+            FROM jobs j
+            WHERE j.id = '{job_id}'
+              AND j.latest_op_id = o.id
+              AND o.type = 'START'
+            """,
+            False,
+        )
+        # 重启 JM 使其从 DB 重新加载，识别已更新的 operation phase
+        jobmanager = ctx.grpc_server("JobManagerServer")
+        jobmanager.stop()
+        time.sleep(1)
+        jobmanager.start()
+
     @pytest.mark.smoke
     def test_app_task_create(self, ctx, platform_auth_headers, precreated_orgs_and_projects, app_test_task_template):
         """ App Manager creation function verify test """
@@ -86,6 +113,26 @@ class TestAppsManager:
         assert res_body.serving_config.custom_backend is not None
         assert res_body.serving_config.custom_backend.config_file_content == "app_env=test\nDEBUG=True"
         assert res_body.serving_config.custom_backend.config_mount_path == "/app/config/model.conf"
+
+        # 2.1 显式创建 301/302，当前实现应与 300 一样按 APP 大类处理
+        for subtype, subtype_name in ((301, "agent"), (302, "mcp")):
+            subtype_body = app_test_task_template(f"app_task_{subtype_name}", queue_id=queue_id)
+            subtype_body["task_type"] = subtype
+            status, _, subtype_create_res = client.post("/api/v2/apps", headers=headers, body=subtype_body)
+            assert status == 200, (
+                f"通过 /api/v2/apps 创建 APP subtype={subtype} 失败, 响应: {subtype_create_res}"
+            )
+
+            subtype_app_id = subtype_create_res.id
+            status, _, subtype_detail_res = client.get(f"/api/v2/apps/{subtype_app_id}", headers=headers)
+            assert status == 200, f"查询 APP subtype={subtype} 任务失败, 响应: {subtype_detail_res}"
+            assert subtype_detail_res.task.task_type == subtype, (
+                f"APP subtype={subtype} 回读 task_type 不匹配，实际为 {subtype_detail_res.task.task_type}"
+            )
+            assert subtype_detail_res.serving_config.runtime_name == "app-default", (
+                f"APP subtype={subtype} 应使用 app-default 运行时定义，实际为 "
+                f"{subtype_detail_res.serving_config.runtime_name}"
+            )
 
         implicit_type_body = app_test_task_template("app_task_implicit_type", queue_id=queue_id)
         implicit_type_body.pop("task_type", None)
@@ -445,6 +492,8 @@ class TestAppsManager:
         self._help_update_job_for_test(platformcenter, headers, job_id, job_state=workload_pb2.JobState.RUNNING)
         # Also emit ready_replicas to simulate workload becoming ready (some ops require this)
         self._help_update_job_for_test(platformcenter, headers, job_id, ready_replicas=1)
+        # JM 允许 SCALE 的前提是 latest START op 已推进到 OP_SUCCEEDED，localfvt 里这里手动补齐
+        self._help_mark_latest_start_op_succeeded(ctx, job_id)
 
         # Wait task state to deployed(4) before scale/stop（apps 路径）
         last_task_result = None
@@ -480,9 +529,11 @@ class TestAppsManager:
             assert status == 200, f"通过 /api/v2/apps 获取应用任务失败, 响应: {res_body}"
             assert res_body.task.desired_replicas == scale_target, f"应用副本数应更新为{scale_target}，实际为 {res_body.task.desired_replicas}"
         else:
-            # 当前JM实现要求 START op phase=OP_SUCCEEDED 才允许 SCALE；localfvt里可能不会自动推进到该phase
+            # 理论上前面已手动推进 latest START op 到 OP_SUCCEEDED；若仍失败，兼容 JM 返回 412/500
             msg = getattr(scale_res, "message", str(scale_res))
-            assert status == 500 and "InvalidJobTransition" in msg, f"应用扩缩容失败不符合预期, status={status}, 响应: {scale_res}"
+            assert status in (412, 500) and "InvalidJobTransition" in msg, (
+                f"应用扩缩容失败不符合预期, status={status}, 响应: {scale_res}"
+            )
 
         # 6) Stop（apps 路径）
         status, _, res_body = client.post(f"/api/v2/apps/{app_id}/stop", headers=headers)

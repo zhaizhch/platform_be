@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
+	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/runtime"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
@@ -17,6 +18,7 @@ import (
 	k8score "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/util/intstr"
+	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 )
 
 // TestBuildService 测试 BuildService 函数
@@ -152,6 +154,8 @@ func TestBuildCustomService(t *testing.T) {
 				assert.Equal(t, "my-model", svc.Name)
 				assert.Equal(t, "prod", svc.Namespace)
 				assert.Equal(t, "my-model", svc.Labels[types.ServedModelAibrixLabel])
+				assert.Equal(t, string(types.RuntimeTypeInfer), svc.Labels[types.PrometheusRuntimeLabel])
+				assert.Equal(t, "my-model", svc.Spec.Selector[types.ServedModelIDLabel])
 				// 检查自定义端口
 				servePort := svc.Spec.Ports[0]
 				assert.Equal(t, int32(9000), servePort.Port)
@@ -183,6 +187,7 @@ func TestBuildCustomService(t *testing.T) {
 			validate: func(t *testing.T, svc *k8score.Service) {
 				assert.NotNil(t, svc)
 				assert.Equal(t, "test-model", svc.Name)
+				assert.Equal(t, string(types.RuntimeTypeInfer), svc.Labels[types.PrometheusRuntimeLabel])
 				// 检查默认端口
 				servePort := svc.Spec.Ports[0]
 				assert.Equal(t, int32(8000), servePort.Port)
@@ -217,6 +222,7 @@ func TestBuildCustomService(t *testing.T) {
 				assert.Equal(t, "my-model", svc.Name)
 				assert.Equal(t, "prod", svc.Namespace)
 				assert.Equal(t, "my-model", svc.Labels[types.ServedModelAibrixLabel])
+				assert.Equal(t, string(types.RuntimeTypeInfer), svc.Labels[types.PrometheusRuntimeLabel])
 
 				// 验证有两个端口
 				assert.Len(t, svc.Spec.Ports, 2)
@@ -246,6 +252,43 @@ func TestBuildCustomService(t *testing.T) {
 
 				// 检查 Prometheus labels
 				assert.Equal(t, "true", svc.Labels[types.PrometheusDiscoveryLabel])
+			},
+		},
+		{
+			name:      "Success - App custom backend uses app selector and application labels",
+			namespace: "app-ns",
+			modelName: "app-11111111",
+			ctx: &ServingContext{
+				Namespace: "app-ns",
+				Task: &api.ServingTaskPO{
+					ServingTaskInfo: api.ServingTaskInfo{
+						BaseModel: types.BaseModel{ID: taskID},
+						ProjectID: projectID,
+						TaskType:  int32(api.ServingTaskTypeAppGeneral),
+						ModelInfo: &api.ModelInfo{
+							ServedName: "app-11111111",
+						},
+					},
+					ServingConfig: &api.ServingConfig{
+						RuntimeName: api.RuntimeNameAppDefault,
+						CustomBackend: &api.CustomBackendConfig{
+							ServicePort: 8080,
+						},
+					},
+				},
+			},
+			validate: func(t *testing.T, svc *k8score.Service) {
+				assert.NotNil(t, svc)
+				assert.Equal(t, "app-11111111", svc.Name)
+				assert.Equal(t, "app-ns", svc.Namespace)
+				assert.Equal(t, string(types.RuntimeTypeApplication), svc.Labels[types.PrometheusRuntimeLabel])
+				assert.Equal(t, taskID.String(), svc.Labels[appServiceIDLabel])
+				assert.Equal(t, taskID.String(), svc.Spec.Selector[appServiceIDLabel])
+				assert.Equal(t, string(types.RuntimeTypeApplication), svc.Spec.Selector[types.PrometheusRuntimeLabel])
+				assert.Empty(t, svc.Labels[types.ServedModelIDLabel])
+				assert.Empty(t, svc.Labels[types.ServedModelAibrixLabel])
+				assert.Empty(t, svc.Labels[types.PrometheusDiscoveryLabel])
+				assert.Nil(t, svc.Annotations)
 			},
 		},
 	}
@@ -1669,6 +1712,142 @@ func TestPrintObjectJSON(t *testing.T) {
 				// 这里只验证函数不会 panic
 				assert.NoError(t, err)
 			}
+		})
+	}
+}
+
+func TestBuildHTTPRoute_PathByTaskFamily(t *testing.T) {
+	inferTaskID := types.MustParseUUID("11111111-1111-1111-1111-111111111111")
+	appTaskID := types.MustParseUUID("22222222-2222-2222-2222-222222222222")
+
+	tests := []struct {
+		name                  string
+		ctx                   *ServingContext
+		expectedHTTPRouteName string
+		expectedMatchPath     string
+		expectedRewritePath   string
+		expectedBackendName   string
+		expectedRuntimeType   string
+	}{
+		{
+			name: "Inference route uses serving prefix and served name",
+			ctx: &ServingContext{
+				Namespace: "ns-infer",
+				CommonCfg: &config.CommonConfig{
+					Dataplane: config.DataplaneConfig{
+						InferURLPrefix: "/serving",
+					},
+				},
+				Task: &api.ServingTaskPO{
+					ServingTaskInfo: api.ServingTaskInfo{
+						BaseModel: types.BaseModel{ID: inferTaskID},
+						TaskType:  int32(api.ServingTaskTypeInference),
+						ModelInfo: &api.ModelInfo{
+							ServedName: "qwen-32b",
+						},
+					},
+					ServingConfig: &api.ServingConfig{
+						CustomBackend: &api.CustomBackendConfig{
+							Protocol:    "custom",
+							ServicePort: 8080,
+							InferPath:   "/v1/chat/completions",
+						},
+					},
+				},
+			},
+			expectedHTTPRouteName: "qwen-32b",
+			expectedMatchPath:     "/serving/qwen-32b/v1/chat/completions",
+			expectedRewritePath:   "/v1/chat/completions",
+			expectedBackendName:   "qwen-32b",
+			expectedRuntimeType:   string(types.RuntimeTypeInfer),
+		},
+		{
+			name: "App route uses apps prefix and task id",
+			ctx: &ServingContext{
+				Namespace: "ns-app",
+				CommonCfg: &config.CommonConfig{
+					Dataplane: config.DataplaneConfig{
+						InferURLPrefix: "/custom-serving",
+					},
+				},
+				Task: &api.ServingTaskPO{
+					ServingTaskInfo: api.ServingTaskInfo{
+						BaseModel: types.BaseModel{ID: appTaskID},
+						TaskType:  int32(api.ServingTaskTypeAppGeneral),
+						ModelInfo: &api.ModelInfo{
+							ServedName: "app-22222222",
+						},
+					},
+					ServingConfig: &api.ServingConfig{
+						CustomBackend: &api.CustomBackendConfig{
+							Protocol:    "custom",
+							ServicePort: 8080,
+							InferPath:   "/ui",
+						},
+					},
+				},
+			},
+			expectedHTTPRouteName: "app-22222222",
+			expectedMatchPath:     "/apps/22222222-2222-2222-2222-222222222222/ui",
+			expectedRewritePath:   "/ui",
+			expectedBackendName:   "app-22222222",
+			expectedRuntimeType:   string(types.RuntimeTypeApplication),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			obj, err := BuildHTTPRoute(tt.ctx)
+			assert.NoError(t, err)
+
+			route, ok := obj.(*gatewayv1.HTTPRoute)
+			if !assert.True(t, ok) {
+				return
+			}
+			assert.Equal(t, tt.expectedHTTPRouteName, route.Name)
+			assert.Equal(t, tt.expectedRuntimeType, route.Labels[types.PrometheusRuntimeLabel])
+			if assert.Len(t, route.Spec.Rules, 1) {
+				rule := route.Spec.Rules[0]
+				if assert.Len(t, rule.Matches, 1) && assert.NotNil(t, rule.Matches[0].Path) {
+					assert.Equal(t, tt.expectedMatchPath, *rule.Matches[0].Path.Value)
+				}
+				if assert.Len(t, rule.Filters, 1) && assert.NotNil(t, rule.Filters[0].URLRewrite) &&
+					assert.NotNil(t, rule.Filters[0].URLRewrite.Path) &&
+					assert.NotNil(t, rule.Filters[0].URLRewrite.Path.ReplacePrefixMatch) {
+					assert.Equal(t, tt.expectedRewritePath, *rule.Filters[0].URLRewrite.Path.ReplacePrefixMatch)
+				}
+				if assert.Len(t, rule.BackendRefs, 1) {
+					assert.Equal(t, gatewayv1.ObjectName(tt.expectedBackendName), rule.BackendRefs[0].Name)
+				}
+			}
+		})
+	}
+}
+
+func TestReplaceGatewayPathPlaceholder(t *testing.T) {
+	tests := []struct {
+		name       string
+		path       string
+		identifier string
+		expected   string
+	}{
+		{
+			name:       "Replaces legacy model placeholder",
+			path:       "/serving/{model-id}/predict",
+			identifier: "qwen-32b",
+			expected:   "/serving/qwen-32b/predict",
+		},
+		{
+			name:       "Replaces app placeholder",
+			path:       "/apps/{app-id}/ui",
+			identifier: "task-uuid",
+			expected:   "/apps/task-uuid/ui",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.expected, replaceGatewayPathPlaceholder(tt.path, tt.identifier))
 		})
 	}
 }
