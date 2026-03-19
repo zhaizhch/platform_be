@@ -154,7 +154,7 @@ func TestBuildCustomService(t *testing.T) {
 				assert.Equal(t, "my-model", svc.Name)
 				assert.Equal(t, "prod", svc.Namespace)
 				assert.Equal(t, "my-model", svc.Labels[types.ServedModelAibrixLabel])
-				assert.Equal(t, string(types.RuntimeTypeInfer), svc.Labels[types.PrometheusRuntimeLabel])
+				assert.Equal(t, types.RuntimeTypeInfer, svc.Labels[types.PrometheusRuntimeLabel])
 				assert.Equal(t, "my-model", svc.Spec.Selector[types.ServedModelIDLabel])
 				// 检查自定义端口
 				servePort := svc.Spec.Ports[0]
@@ -187,7 +187,7 @@ func TestBuildCustomService(t *testing.T) {
 			validate: func(t *testing.T, svc *k8score.Service) {
 				assert.NotNil(t, svc)
 				assert.Equal(t, "test-model", svc.Name)
-				assert.Equal(t, string(types.RuntimeTypeInfer), svc.Labels[types.PrometheusRuntimeLabel])
+				assert.Equal(t, types.RuntimeTypeInfer, svc.Labels[types.PrometheusRuntimeLabel])
 				// 检查默认端口
 				servePort := svc.Spec.Ports[0]
 				assert.Equal(t, int32(8000), servePort.Port)
@@ -222,7 +222,7 @@ func TestBuildCustomService(t *testing.T) {
 				assert.Equal(t, "my-model", svc.Name)
 				assert.Equal(t, "prod", svc.Namespace)
 				assert.Equal(t, "my-model", svc.Labels[types.ServedModelAibrixLabel])
-				assert.Equal(t, string(types.RuntimeTypeInfer), svc.Labels[types.PrometheusRuntimeLabel])
+				assert.Equal(t, types.RuntimeTypeInfer, svc.Labels[types.PrometheusRuntimeLabel])
 
 				// 验证有两个端口
 				assert.Len(t, svc.Spec.Ports, 2)
@@ -281,10 +281,10 @@ func TestBuildCustomService(t *testing.T) {
 				assert.NotNil(t, svc)
 				assert.Equal(t, "app-11111111", svc.Name)
 				assert.Equal(t, "app-ns", svc.Namespace)
-				assert.Equal(t, string(types.RuntimeTypeApplication), svc.Labels[types.PrometheusRuntimeLabel])
+				assert.Equal(t, types.RuntimeTypeApplication, svc.Labels[types.PrometheusRuntimeLabel])
 				assert.Equal(t, taskID.String(), svc.Labels[appServiceIDLabel])
 				assert.Equal(t, taskID.String(), svc.Spec.Selector[appServiceIDLabel])
-				assert.Equal(t, string(types.RuntimeTypeApplication), svc.Spec.Selector[types.PrometheusRuntimeLabel])
+				assert.Equal(t, types.RuntimeTypeApplication, svc.Spec.Selector[types.PrometheusRuntimeLabel])
 				assert.Empty(t, svc.Labels[types.ServedModelIDLabel])
 				assert.Empty(t, svc.Labels[types.ServedModelAibrixLabel])
 				assert.Empty(t, svc.Labels[types.PrometheusDiscoveryLabel])
@@ -1759,7 +1759,7 @@ func TestBuildHTTPRoute_PathByTaskFamily(t *testing.T) {
 			expectedMatchPath:     "/serving/qwen-32b/v1/chat/completions",
 			expectedRewritePath:   "/v1/chat/completions",
 			expectedBackendName:   "qwen-32b",
-			expectedRuntimeType:   string(types.RuntimeTypeInfer),
+			expectedRuntimeType:   types.RuntimeTypeInfer,
 		},
 		{
 			name: "App route uses apps prefix and task id",
@@ -1791,7 +1791,7 @@ func TestBuildHTTPRoute_PathByTaskFamily(t *testing.T) {
 			expectedMatchPath:     "/apps/22222222-2222-2222-2222-222222222222/ui",
 			expectedRewritePath:   "/ui",
 			expectedBackendName:   "app-22222222",
-			expectedRuntimeType:   string(types.RuntimeTypeApplication),
+			expectedRuntimeType:   types.RuntimeTypeApplication,
 		},
 	}
 

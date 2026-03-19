@@ -202,6 +202,66 @@ func (s *Service) AuthorizeInferenceService(
 	return &pb.AuthorizeInferenceServiceResponse{Success: true, DefaultHeaders: defaultHeaders}, nil
 }
 
+// AuthorizeAppService 验证用户是否可以访问 APP 数据面。
+// inferproxy 通过 gRPC 调用此方法（无 HTTP binding）。
+// 根据 APP 的 auth_mode 决定:
+//   - "platform": 平台统一鉴权，返回身份 headers
+//   - "passthrough": 透传给 APP 自行鉴权，直接放行
+func (s *Service) AuthorizeAppService(
+	ctx context.Context,
+	req *pb.AuthorizeAppServiceRequest,
+) (*pb.AuthorizeAppServiceResponse, error) {
+	userID, _, _, traceID := types.GetHeaderInfo(req.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	// 1. CheckAuth
+	if err := s.client.CheckAuth(ctx, req.Header, "ViewService", nil); err != nil {
+		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "permission denied")
+	}
+
+	// 2. Fetch task
+	taskID, err := types.ParseUUID(req.TaskId)
+	if err != nil {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid task_id: %v", err)
+	}
+
+	task, err := s.taskMgr.GetServingTaskPO(ctx, taskID)
+	if err != nil {
+		logger.Errorf("AuthorizeAppService: failed to get task %s: %v", req.TaskId, err)
+		return nil, errors.NewRPCErrorf(codes.ListServingTaskFailed, "task not found: %v", err)
+	}
+
+	// 3. Determine auth_mode
+	authMode := "platform"
+	if task.ServingConfig != nil && task.ServingConfig.CustomBackend != nil &&
+		task.ServingConfig.CustomBackend.AuthMode != "" {
+		authMode = task.ServingConfig.CustomBackend.AuthMode
+	}
+
+	userIDStr := strconv.Itoa(int(userID))
+
+	if authMode == "passthrough" {
+		return &pb.AuthorizeAppServiceResponse{
+			Success:  true,
+			AuthMode: "passthrough",
+			UserId:   userIDStr,
+		}, nil
+	}
+
+	// auth_mode == "platform": return identity headers
+	identityHeaders := []*pb.HeaderValue{
+		{Key: "x-platform-user-id", Value: userIDStr},
+	}
+
+	return &pb.AuthorizeAppServiceResponse{
+		Success:         true,
+		AuthMode:        "platform",
+		UserId:          userIDStr,
+		IdentityHeaders: identityHeaders,
+	}, nil
+}
+
 // GetInferenceService 处理发布的推理服务的详情查询请求（包括共享）。
 // 权限：需要指定组织单元下的 ViewService 操作权限。
 //

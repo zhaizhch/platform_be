@@ -195,4 +195,6 @@ service OnlineInferenceService {
   }
   // 推理模型权限校验
   rpc AuthorizeInferenceService(AuthorizeInferenceServiceRequest) returns (AuthorizeInferenceServiceResponse) {}
+  // APP 数据面鉴权（inferproxy 调用，仅 gRPC，无 HTTP binding）
+  rpc AuthorizeAppService(AuthorizeAppServiceRequest) returns (AuthorizeAppServiceResponse) {}
 }

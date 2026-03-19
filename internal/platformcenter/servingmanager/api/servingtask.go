@@ -468,6 +468,11 @@ type CustomBackendConfig struct {
 	// 配置文件的挂载全路径（包含文件名），如果 ConfigFileContent 非空，则必填。
 	// 文件会被挂载到这个路径下。必须以 / 开头。
 	ConfigMountPath string `json:"config_mount_path,omitempty"`
+
+	// AuthMode 鉴权模式（仅 APP 类型生效）
+	// "platform" (默认): 由平台统一鉴权
+	// "passthrough": 透传给 APP 自行鉴权
+	AuthMode string `json:"auth_mode,omitempty"`
 }
 
 // Custom backend protocol constants.

@@ -57,7 +57,7 @@ func resolveTaskRuntimeType(task *api.ServingTaskPO) types.RuntimeType {
 // 注意: workload-id 和 job-id 会被 JM 自动注入
 func buildBaseObjectLabels(ctx *ServingContext) map[string]string {
 	labels := map[string]string{
-		types.PrometheusRuntimeLabel: string(resolveTaskRuntimeType(ctx.Task)),
+		types.PrometheusRuntimeLabel: resolveTaskRuntimeType(ctx.Task),
 	}
 	if shouldExposeMetrics(ctx) {
 		labels[types.PrometheusDiscoveryLabel] = "true"
@@ -70,7 +70,7 @@ func buildCustomServiceSelector(ctx *ServingContext, svcName string) map[string]
 	if ctx != nil && ctx.Task != nil && api.ServingTaskType(ctx.Task.TaskType).IsApp() {
 		return map[string]string{
 			appServiceIDLabel:            ctx.Task.ID.String(),
-			types.PrometheusRuntimeLabel: string(types.RuntimeTypeApplication),
+			types.PrometheusRuntimeLabel: types.RuntimeTypeApplication,
 		}
 	}
 	return map[string]string{
@@ -305,7 +305,7 @@ func BuildHTTPRoute(ctx *ServingContext) (k8smeta.Object, error) {
 			Name:      svcName,
 			Namespace: ctx.Namespace,
 			Labels: map[string]string{
-				types.PrometheusRuntimeLabel: string(resolveTaskRuntimeType(ctx.Task)),
+				types.PrometheusRuntimeLabel: resolveTaskRuntimeType(ctx.Task),
 			},
 		},
 		Spec: gatewayv1.HTTPRouteSpec{

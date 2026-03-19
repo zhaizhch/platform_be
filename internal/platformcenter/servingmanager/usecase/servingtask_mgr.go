@@ -153,17 +153,22 @@ func (s *servingTaskMgr) validateAndCompleteApp(ctx context.Context, task *api.S
 		ServedName: "app-" + suffix,
 	}
 
-	// 4. 校验 ConfigFileContent 和 ConfigMountPath（APP/Serving 通用逻辑）
+	// 4. auth_mode 默认值
+	if servingConfig.CustomBackend.AuthMode == "" {
+		servingConfig.CustomBackend.AuthMode = "platform"
+	}
+
+	// 5. 校验 ConfigFileContent 和 ConfigMountPath（APP/Serving 通用逻辑）
 	if err := validateCustomBackendConfigFile(servingConfig); err != nil {
 		return err
 	}
 
-	// 5. 校验 deploy_mode 和资源（APP 也可以有分布式部署，但暂时限制为单节点）
+	// 6. 校验 deploy_mode 和资源（APP 也可以有分布式部署，但暂时限制为单节点）
 	if err := s.preCheckDeployModeAndResources(task); err != nil {
 		return err
 	}
 
-	// 6. 校验 custom_backend 镜像（如果是平台内部 UUID，则验证存在性）
+	// 7. 校验 custom_backend 镜像（如果是平台内部 UUID，则验证存在性）
 	header, err := s.mustHeaderFromContext(ctx)
 	if err != nil {
 		return err

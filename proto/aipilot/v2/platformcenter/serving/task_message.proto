@@ -294,6 +294,11 @@ message CustomBackendConfig {
     // 配置文件的挂载全路径（包含文件名），如果提供了文件内容，则必填。
     // 文件会被挂载到这个路径下，例如 "/workspace/config.yaml"。必须以 / 开头。
     string config_mount_path = 22 [(validate.rules).string = {max_len: 255, ignore_empty: true}];
+
+    // 鉴权模式（仅 APP 类型生效）
+    // - "platform": 由平台统一鉴权（默认）
+    // - "passthrough": 透传给 APP 自行鉴权
+    string auth_mode = 23 [(validate.rules).string = {in: ["platform", "passthrough"], ignore_empty: true}];
 }
 
 // Entrypoint 容器入口点配置（对应 K8s 容器的 command 和 args）

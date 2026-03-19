@@ -114,6 +114,26 @@ class TestAppsManager:
         assert res_body.serving_config.custom_backend.config_file_content == "app_env=test\nDEBUG=True"
         assert res_body.serving_config.custom_backend.config_mount_path == "/app/config/model.conf"
 
+        # 验证 auth_mode 默认值
+        assert res_body.serving_config.custom_backend.auth_mode == "platform", (
+            f"APP 默认 auth_mode 应为 'platform'，实际为 '{res_body.serving_config.custom_backend.auth_mode}'"
+        )
+
+        # 2.0.1 创建 auth_mode=passthrough 的 APP
+        passthrough_body = app_test_task_template("app_task_passthrough", queue_id=queue_id)
+        passthrough_body["serving_config"]["custom_backend"]["auth_mode"] = "passthrough"
+
+        status, _, passthrough_res = client.post("/api/v2/apps", headers=headers, body=passthrough_body)
+        assert status == 200, f"创建 passthrough APP 失败, 响应: {passthrough_res}"
+        passthrough_id = passthrough_res.id
+
+        status, _, passthrough_detail = client.get(f"/api/v2/apps/{passthrough_id}", headers=headers)
+        assert status == 200, f"查询 passthrough APP 失败, 响应: {passthrough_detail}"
+        assert passthrough_detail.serving_config.custom_backend.auth_mode == "passthrough", (
+            f"auth_mode 应为 'passthrough'，实际为 '{passthrough_detail.serving_config.custom_backend.auth_mode}'"
+        )
+        print(f"passthrough auth_mode APP 创建并验证成功: {passthrough_id}")
+
         # 2.1 显式创建 301/302，当前实现应与 300 一样按 APP 大类处理
         for subtype, subtype_name in ((301, "agent"), (302, "mcp")):
             subtype_body = app_test_task_template(f"app_task_{subtype_name}", queue_id=queue_id)
