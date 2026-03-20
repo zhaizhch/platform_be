@@ -44,12 +44,12 @@ func determineLocation(ctx context.Context, orgID, projectID types.UUID) types.L
 
 // checkListModelPermissionBasedOnLocation 根据Location检查权限（仅用于非管理模式）
 //
-// 函数检查原则：
-// 1. 项目级别 (ProjectLevel)：需要 ViewSharedModel 权限
-// 2. 组织级别 (OrganizationLevel)：需要 ViewSharedModel 权限
-// 3. 平台级别 (PlatformLevel)：无权限限制
+// 终版可见性（组织/项目「共享模型」）拆成两步，列表与详情同一套交集语义：
+// 1. 成员：ViewOrganizationMeta / ViewProjectMeta —— 本函数校验 ListModels 等接口的调用上下文是否允许进入该组织/项目视图。
+// 2. 共享资产：ViewSharedModel —— 列表 SQL 通过 enrichScopeSharedModelListVisibility 写入 Visible*ForShared（Visible* ∩ ViewSharedModel 可下发单元）；GetModel 经 checkOrganizationSharedModelRead / checkProjectSharedModelRead 顺序校验 *Meta 与 ViewSharedModel。
+// 平台级共享模型不校验 ViewSharedModel，由 IncludePlatform 与详情平台分支体现。
 //
-// 注意：管理模式下的权限检查已移至 buildScopeConditions 中通过 ResolveAdminScope 处理
+// 管理模式下的权限检查已移至 buildScopeConditions 中通过 ResolveAdminScope 处理。
 //
 // 参数:
 //   - ctx: 上下文
@@ -74,24 +74,24 @@ func checkListModelPermissionBasedOnLocation(
 
 	switch location {
 	case types.ProjectLevel:
-		// 项目级别：需要 ViewSharedModel 权限
+		// 列表入口：须为项目成员；共享模型行另须 ViewSharedModel（见 VisibleProjectIDsForShared 与读路径）
 		return authClient.CheckProjectPermissions(
 			ctx,
 			false, // 非管理模式
 			userID,
 			&orgID,
 			projectID,
-			domain.PermissionViewSharedModel,
+			domain.PermissionViewProjectMeta,
 		)
 
 	case types.OrganizationLevel:
-		// 组织级别：需要 ViewSharedModel 权限
+		// 列表入口：须为组织成员；共享模型行另须 ViewSharedModel（见 VisibleOrgIDsForShared 与读路径）
 		return authClient.CheckOrganizationPermissions(
 			ctx,
 			false, // 非管理模式
 			userID,
 			orgID,
-			domain.PermissionViewSharedModel,
+			domain.PermissionViewOrganizationMeta,
 		)
 
 	case types.PlatformLevel:
@@ -118,7 +118,7 @@ func buildScopeConditions(
 	switch location {
 	case types.ProjectLevel:
 		// 项目级别：构建项目级别的scope conditions
-		return buildProjectScopeConditions(ctx, inManagementMode, userID, orgID, projectID)
+		return buildProjectScopeConditions(ctx, inManagementMode, userID, orgID, projectID, authClient)
 
 	case types.OrganizationLevel:
 		// 组织级别：构建组织级别的scope conditions
@@ -192,14 +192,42 @@ func buildManagementModeScopeConditions(
 	return mScopeConditions, nil
 }
 
+// appendProjectScopeParentOrgIfMember 若用户在 orgID 组织具备 *Meta，或 authClient 为空时退化写入，则把父组织加入可见组织列表（供组织级共享 + enrich 使用）。
+func appendProjectScopeParentOrgIfMember(
+	ctx context.Context,
+	result *types.ScopeConditions,
+	authClient clients.AuthClient,
+	userID int64,
+	orgID types.UUID,
+) {
+	if orgID.IsEmpty() {
+		return
+	}
+	if authClient == nil {
+		result.VisibleOrgIDs = append(result.VisibleOrgIDs, orgID.String())
+		return
+	}
+	userOrgs, err := authClient.GetUserAccessibleOrganizations(ctx, userID)
+	if err != nil {
+		trace.GetLogger(ctx).Warnf("Failed to get user organizations: %v", err)
+		return
+	}
+	for _, o := range userOrgs {
+		if o == orgID {
+			result.VisibleOrgIDs = append(result.VisibleOrgIDs, orgID.String())
+			return
+		}
+	}
+}
+
 // buildProjectScopeConditions 构建项目级别的scope conditions
 func buildProjectScopeConditions(
 	ctx context.Context,
 	inManagementMode bool,
 	userID int64,
 	orgID, projectID types.UUID,
+	authClient clients.AuthClient,
 ) (*types.ScopeConditions, error) {
-	_ = ctx
 	result := &types.ScopeConditions{
 		IncludePlatform:   true, // 项目级别包含平台级模型
 		VisibleOrgIDs:     []string{},
@@ -208,17 +236,14 @@ func buildProjectScopeConditions(
 		InManagementMode:  false,
 	}
 
-	// 项目级别可见范围：
-	// - 平台共享模型（所有用户可见）
-	// - 当前组织共享模型
-	// - 当前项目共享模型
+	// 项目级别可见范围（终版）：enrich 后 Visible*ForShared 为 *Meta∩ViewSharedModel；平台共享 + 私人模型规则见 ScopeConditions。
+	// - 平台共享模型（所有平台用户可见）
+	// - 当前组织共享：须 *Meta 且 VisibleOrgIDsForShared 非空
+	// - 当前项目共享：须 *Meta 且 VisibleProjectIDsForShared 非空
 	// - 如果是管理模式：当前项目所有私人模型
 	// - 如果是非管理模式：当前项目owner是当前用户的模型
 
-	// 添加当前组织ID（用于组织共享模型）
-	if !orgID.IsEmpty() {
-		result.VisibleOrgIDs = append(result.VisibleOrgIDs, orgID.String())
-	}
+	appendProjectScopeParentOrgIfMember(ctx, result, authClient, userID, orgID)
 
 	// 添加当前项目ID（用于项目共享模型和私人模型）
 	if !projectID.IsEmpty() {
@@ -232,7 +257,40 @@ func buildProjectScopeConditions(
 
 	trace.GetLogger(ctx).Infof("Project scope result: %+v, inManagementMode=%v", result, inManagementMode)
 
+	enrichScopeSharedModelListVisibility(ctx, userID, authClient, result)
 	return result, nil
+}
+
+// appendOrganizationScopeMembershipOrgsAndProjects 写入用户可访问组织及「组织内且已加入」的项目 ID。
+func appendOrganizationScopeMembershipOrgsAndProjects(
+	ctx context.Context,
+	result *types.ScopeConditions,
+	authClient clients.AuthClient,
+	userID int64,
+	orgProjSet map[string]struct{},
+) {
+	if authClient == nil {
+		return
+	}
+	userOrgs, err := authClient.GetUserAccessibleOrganizations(ctx, userID)
+	if err != nil {
+		trace.GetLogger(ctx).Warnf("Failed to get user organizations: %v", err)
+		userOrgs = nil
+	}
+	for _, orgUUID := range userOrgs {
+		result.VisibleOrgIDs = append(result.VisibleOrgIDs, orgUUID.String())
+	}
+
+	userProjects, perr := authClient.GetUserAccessibleProjects(ctx, userID)
+	if perr != nil {
+		trace.GetLogger(ctx).Warnf("Failed to get user projects: %v", perr)
+		return
+	}
+	for _, projectUUID := range userProjects {
+		if _, inOrg := orgProjSet[projectUUID.String()]; inOrg {
+			result.VisibleProjectIDs = append(result.VisibleProjectIDs, projectUUID.String())
+		}
+	}
 }
 
 // buildOrganizationScopeConditions 构建组织级别的scope conditions
@@ -259,39 +317,15 @@ func buildOrganizationScopeConditions(
 		// 即使获取项目列表失败，也继续执行，只是项目范围可能不完整
 	}
 
-	// 组织级别可见范围：
-	// - 平台共享模型（所有用户可见）
-	// - 当前组织共享模型
-	// - 组织下各项目的所有项目级共享模型
-	// - 如果是管理模式：组织下所有项目的所有私人模型
-	// - 如果是非管理模式：只能看到所有项目下owner是当前用户的模型
+	// 组织级别可见范围（终版）：列表中组织/项目共享行由 Visible*ForShared（*Meta∩ViewSharedModel）约束；私人模型仅用 VisibleProjectIDs（*Meta）。
 
-	// 使用 authClient 获取用户有权限的组织和项目
-	if authClient != nil {
-		// 获取用户加入的组织
-		userOrgs, err := authClient.GetUserAccessibleOrganizations(ctx, userID)
-		if err != nil {
-			trace.GetLogger(ctx).Warnf("Failed to get user organizations: %v", err)
-		} else {
-			// 添加用户有权限的组织ID
-			for _, orgUUID := range userOrgs {
-				result.VisibleOrgIDs = append(result.VisibleOrgIDs, orgUUID.String())
-			}
-		}
-
-		// 获取用户加入的项目
-		userProjects, err := authClient.GetUserAccessibleProjects(ctx, userID)
-		if err != nil {
-			trace.GetLogger(ctx).Warnf("Failed to get user projects: %v", err)
-		} else {
-			// 添加用户有权限的项目ID
-			for _, projectUUID := range userProjects {
-				result.VisibleProjectIDs = append(result.VisibleProjectIDs, projectUUID.String())
-			}
-		}
+	orgProjSet := make(map[string]struct{}, len(projectIDs))
+	for _, pid := range projectIDs {
+		orgProjSet[pid] = struct{}{}
 	}
 
-	// 添加当前组织ID（如果不在用户权限列表中）
+	appendOrganizationScopeMembershipOrgsAndProjects(ctx, result, authClient, userID, orgProjSet)
+
 	orgIDStr := orgID.String()
 	hasOrgID := false
 	for _, visibleOrgID := range result.VisibleOrgIDs {
@@ -304,20 +338,6 @@ func buildOrganizationScopeConditions(
 		result.VisibleOrgIDs = append(result.VisibleOrgIDs, orgIDStr)
 	}
 
-	// 添加组织下的所有项目ID（如果不在用户权限列表中）
-	for _, projectID := range projectIDs {
-		hasProjectID := false
-		for _, visibleProjectID := range result.VisibleProjectIDs {
-			if visibleProjectID == projectID {
-				hasProjectID = true
-				break
-			}
-		}
-		if !hasProjectID {
-			result.VisibleProjectIDs = append(result.VisibleProjectIDs, projectID)
-		}
-	}
-
 	// 如果不是管理模式，添加owner限制
 	if !inManagementMode {
 		result.OwnerID = &userID
@@ -325,7 +345,52 @@ func buildOrganizationScopeConditions(
 
 	trace.GetLogger(ctx).Infof("Organization scope result: %+v, inManagementMode=%v", result, inManagementMode)
 
+	enrichScopeSharedModelListVisibility(ctx, userID, authClient, result)
 	return result, nil
+}
+
+// enrichScopeSharedModelListVisibility 非管理视图终版：写入 VisibleOrgIDsForShared / VisibleProjectIDsForShared，
+// 为当前 VisibleOrgIDs / VisibleProjectIDs（*Meta 成员范围）与用户具备 ViewSharedModel 的组织/项目 ID 的交集，与 GetModel 对组织/项目共享的检查一致。
+func enrichScopeSharedModelListVisibility(
+	ctx context.Context,
+	userID int64,
+	authClient clients.AuthClient,
+	scope *types.ScopeConditions,
+) {
+	if authClient == nil || scope == nil || scope.InManagementMode {
+		return
+	}
+	sharedOrgs, err := authClient.GetUserOrganizationsWithPermission(ctx, userID, domain.PermissionViewSharedModel)
+	if err != nil {
+		trace.GetLogger(ctx).Warnf("GetUserOrganizationsWithPermission ViewSharedModel: %v", err)
+		return
+	}
+	sharedProjs, err := authClient.GetUserProjectsWithPermission(ctx, userID, domain.PermissionViewSharedModel)
+	if err != nil {
+		trace.GetLogger(ctx).Warnf("GetUserProjectsWithPermission ViewSharedModel: %v", err)
+		return
+	}
+	orgAllow := make(map[string]struct{}, len(sharedOrgs))
+	for _, id := range sharedOrgs {
+		orgAllow[id.String()] = struct{}{}
+	}
+	projAllow := make(map[string]struct{}, len(sharedProjs))
+	for _, id := range sharedProjs {
+		projAllow[id.String()] = struct{}{}
+	}
+	var orgShared, projShared []string
+	for _, oid := range scope.VisibleOrgIDs {
+		if _, ok := orgAllow[oid]; ok {
+			orgShared = append(orgShared, oid)
+		}
+	}
+	for _, pid := range scope.VisibleProjectIDs {
+		if _, ok := projAllow[pid]; ok {
+			projShared = append(projShared, pid)
+		}
+	}
+	scope.VisibleOrgIDsForShared = orgShared
+	scope.VisibleProjectIDsForShared = projShared
 }
 
 // buildPlatformScopeConditions 构建平台级别的scope conditions
@@ -346,22 +411,13 @@ func buildPlatformScopeConditions(
 		InManagementMode:  false,
 	}
 	_ = ctx
-
-	// 平台级别权限检查
-	permission := interapi.PermissionIDMap[interapi.PermissionViewSharedModel]
-
-	// 检查用户是否有平台权限
-	allowedOrgUnits, err := internalapi.GetOrgUnitsUserHasPermission(db, userID, permission, inManagementMode, false)
-	if err != nil {
-		return nil, fmt.Errorf("failed to check platform permission: %w", err)
-	}
+	_ = db
 
 	// 平台级别可见范围：
-	// - 所有可见项目和可见组织下的共享模型
-	// - 如果是管理模式：可以看到所有私有模型
-	// - 如果是非管理模式：只能看到owner是当前用户的模型
+	// - 平台共享：IncludePlatform
+	// - 私人模型：已加入组织/项目（*Meta）对应的 Visible*
+	// - 组织/项目共享列表：由 enrichScopeSharedModelListVisibility 填 Visible*ForShared（*Meta ∩ ViewSharedModel）
 
-	// 使用 authClient 获取用户有权限的组织和项目
 	if authClient != nil {
 		// 获取用户有权限的组织
 		userOrgs, err := authClient.GetUserAccessibleOrganizations(ctx, userID)
@@ -386,40 +442,12 @@ func buildPlatformScopeConditions(
 		}
 	}
 
-	// 保留原有的逻辑作为备用
-	for _, orgUnit := range allowedOrgUnits {
-		switch orgUnit.Type {
-		case types.OrganizationLevel:
-			orgIDStr := orgUnit.ID.String()
-			hasOrgID := false
-			for _, visibleOrgID := range result.VisibleOrgIDs {
-				if visibleOrgID == orgIDStr {
-					hasOrgID = true
-					break
-				}
-			}
-			if !hasOrgID {
-				result.VisibleOrgIDs = append(result.VisibleOrgIDs, orgIDStr)
-			}
-		case types.ProjectLevel:
-			projectIDStr := orgUnit.ID.String()
-			hasProjectID := false
-			for _, visibleProjectID := range result.VisibleProjectIDs {
-				if visibleProjectID == projectIDStr {
-					hasProjectID = true
-					break
-				}
-			}
-			if !hasProjectID {
-				result.VisibleProjectIDs = append(result.VisibleProjectIDs, projectIDStr)
-			}
-		}
-	}
-
 	// 如果不是管理模式，添加owner限制
 	if !inManagementMode {
 		result.OwnerID = &userID
 	}
+
+	enrichScopeSharedModelListVisibility(ctx, userID, authClient, result)
 
 	trace.GetLogger(ctx).Infof("Platform scope result: %+v, inManagementMode=%v", result, inManagementMode)
 
@@ -427,9 +455,10 @@ func buildPlatformScopeConditions(
 }
 
 // buildStatisticsScopeConditions 构建统计专用的scope conditions
-// 与ListModels的buildScopeConditions主要区别：
+// 与 ListModels 的 buildScopeConditions 主要区别（含平台级统计与列表口径分叉，为满足不同业务场景的有意设计）：
 // - 统计不包含上级共享模型（平台级、组织级），只统计当前组织或项目下的模型
-// - 私人模型的处理逻辑与ListModels一致
+// - 私人模型的处理逻辑与 ListModels 一致
+// - 平台级统计仍基于 ViewSharedModel 作用域构建可见单元，与列表侧「*Meta 成员范围」可不一致
 // 在管理模式下使用 ResolveAdminScope 构建 scope
 func buildStatisticsScopeConditions(
 	ctx context.Context,
@@ -448,16 +477,22 @@ func buildStatisticsScopeConditions(
 	// 非管理模式：使用原有逻辑
 	switch location {
 	case types.ProjectLevel:
-		// 项目级别：构建项目级别的统计scope conditions
-		return buildProjectStatisticsScopeConditions(ctx, inManagementMode, userID, projectID)
+		scope := buildProjectStatisticsScopeConditions(ctx, inManagementMode, userID, projectID)
+		enrichScopeSharedModelListVisibility(ctx, userID, authClient, scope)
+		return scope, nil
 
 	case types.OrganizationLevel:
-		// 组织级别：构建组织级别的统计scope conditions
-		return buildOrganizationStatisticsScopeConditions(ctx, inManagementMode, userID, orgID, db)
+		scope := buildOrganizationStatisticsScopeConditions(ctx, inManagementMode, userID, orgID, db, authClient)
+		enrichScopeSharedModelListVisibility(ctx, userID, authClient, scope)
+		return scope, nil
 
 	case types.PlatformLevel:
-		// 平台级别：构建平台级别的统计scope conditions
-		return buildPlatformStatisticsScopeConditions(ctx, inManagementMode, userID, db)
+		scope, err := buildPlatformStatisticsScopeConditions(ctx, inManagementMode, userID, db)
+		if err != nil {
+			return nil, err
+		}
+		enrichScopeSharedModelListVisibility(ctx, userID, authClient, scope)
+		return scope, nil
 
 	default:
 		return nil, fmt.Errorf("unknown location: %s", location)
@@ -557,7 +592,7 @@ func buildProjectStatisticsScopeConditions(
 	inManagementMode bool,
 	userID int64,
 	projectID types.UUID,
-) (*types.ScopeConditions, error) {
+) *types.ScopeConditions {
 	_ = ctx
 	result := &types.ScopeConditions{
 		IncludePlatform:   false, // 统计不包含平台级模型
@@ -584,15 +619,14 @@ func buildProjectStatisticsScopeConditions(
 
 	trace.GetLogger(ctx).Infof("Project statistics scope result: %+v, inManagementMode=%v", result, inManagementMode)
 
-	return result, nil
+	return result
 }
 
 // buildOrganizationStatisticsScopeConditions 构建组织级别的统计scope conditions
 // 组织级别统计范围：
 // - 当前组织共享模型
-// - 组织下各项目的所有项目级共享模型
-// - 如果是管理模式：组织下所有项目的所有私人模型
-// - 如果是非管理模式：只能看到所有项目下owner是当前用户的模型
+// - 仅当前组织内、且用户已加入项目的项目级共享模型（与 buildOrganizationScopeConditions 一致）
+// - 私人模型仍受 OwnerID 与 VisibleProjectIDs 约束
 // 注意：不包含平台级共享模型
 func buildOrganizationStatisticsScopeConditions(
 	ctx context.Context,
@@ -600,7 +634,8 @@ func buildOrganizationStatisticsScopeConditions(
 	userID int64,
 	orgID types.UUID,
 	db *gorm.DB,
-) (*types.ScopeConditions, error) {
+	authClient clients.AuthClient,
+) *types.ScopeConditions {
 	result := &types.ScopeConditions{
 		IncludePlatform:   false, // 统计不包含平台级模型
 		VisibleOrgIDs:     []string{},
@@ -609,26 +644,31 @@ func buildOrganizationStatisticsScopeConditions(
 		InManagementMode:  false,
 	}
 
-	// 获取组织下的所有项目ID
 	projectIDs, err := getProjectIDsByOrganization(ctx, db, orgID)
 	if err != nil {
 		trace.GetLogger(ctx).Warnf("Failed to get projects in organization %s: %v", orgID.String(), err)
-		// 即使获取项目列表失败，也继续执行，只是项目范围可能不完整
 	}
 
-	// 组织级别统计范围：
-	// - 当前组织共享模型
-	// - 组织下各项目的所有项目级共享模型
-	// - 如果是管理模式：组织下所有项目的所有私人模型
-	// - 如果是非管理模式：只能看到所有项目下owner是当前用户的模型
+	orgProjSet := make(map[string]struct{}, len(projectIDs))
+	for _, pid := range projectIDs {
+		orgProjSet[pid] = struct{}{}
+	}
 
-	// 添加组织ID
 	result.VisibleOrgIDs = append(result.VisibleOrgIDs, orgID.String())
 
-	// 添加组织下的所有项目ID
-	result.VisibleProjectIDs = append(result.VisibleProjectIDs, projectIDs...)
+	if authClient != nil {
+		userProjects, perr := authClient.GetUserAccessibleProjects(ctx, userID)
+		if perr != nil {
+			trace.GetLogger(ctx).Warnf("Failed to get user projects for statistics: %v", perr)
+			userProjects = nil
+		}
+		for _, projectUUID := range userProjects {
+			if _, inOrg := orgProjSet[projectUUID.String()]; inOrg {
+				result.VisibleProjectIDs = append(result.VisibleProjectIDs, projectUUID.String())
+			}
+		}
+	}
 
-	// 如果不是管理模式，添加owner限制
 	if !inManagementMode {
 		result.OwnerID = &userID
 	}
@@ -636,7 +676,7 @@ func buildOrganizationStatisticsScopeConditions(
 	trace.GetLogger(ctx).
 		Infof("Organization statistics scope result: %+v, inManagementMode=%v", result, inManagementMode)
 
-	return result, nil
+	return result
 }
 
 // buildPlatformStatisticsScopeConditions 构建平台级别的统计scope conditions
@@ -645,6 +685,8 @@ func buildOrganizationStatisticsScopeConditions(
 // - 如果是管理模式：可以看到所有私有模型
 // - 如果是非管理模式：只能看到owner是当前用户的模型
 // 注意：不包含平台级共享模型
+//
+// 与 ListModels 平台列表的可见集合构建方式有意分叉，参见 buildStatisticsScopeConditions 注释。
 func buildPlatformStatisticsScopeConditions(
 	ctx context.Context,
 	inManagementMode bool,
@@ -747,14 +789,12 @@ func CheckModelAccessPermission(
 		return true, nil
 
 	case types.OwnerTypeOrganization:
-		// 组织级共享模型：检查用户是否有该组织的 view shared model 权限
 		if modelEntity.OrganizationID == nil {
 			return false, commonerrors.NewRPCErrorf(
 				codes.PermissionDenied,
 				"organization model missing organization ID",
 			)
 		}
-		// 检查authClient是否为nil，避免空指针错误
 		if authClient == nil {
 			trace.GetLogger(ctx).Errorf(
 				"CheckModelAccessPermission: authClient is nil for organization model - modelID=%s",
@@ -764,27 +804,18 @@ func CheckModelAccessPermission(
 				"auth client is not configured",
 			)
 		}
-		// 检查用户是否有该组织的 view shared model 权限
-		err := authClient.CheckOrganizationPermissions(
-			ctx,
-			inManagementMode,
-			currentUserID,
-			*modelEntity.OrganizationID,
-			domain.PermissionViewSharedModel,
+		err := checkOrganizationSharedModelRead(
+			ctx, inManagementMode, currentUserID, *modelEntity.OrganizationID, authClient,
 		)
 		if err != nil {
-			// 如果是权限被拒绝，这是正常的业务逻辑，返回 false, nil
-			// 如果是其他系统错误（如数据库错误），需要向上传播
 			if commonerrors.IsError(err, codes.PermissionDenied) {
 				return false, nil
 			}
-			// 系统错误，向上传播
 			return false, err
 		}
 		return true, nil
 
 	case types.OwnerTypeProject:
-		// 项目级共享模型：检查用户是否有该项目的 view shared model 权限
 		if modelEntity.ProjectID == nil {
 			return false, commonerrors.NewRPCErrorf(
 				codes.PermissionDenied,
@@ -797,7 +828,6 @@ func CheckModelAccessPermission(
 				"project model missing organization ID",
 			)
 		}
-		// 检查authClient是否为nil，避免空指针错误
 		if authClient == nil {
 			trace.GetLogger(ctx).Errorf(
 				"CheckModelAccessPermission: authClient is nil for project model - modelID=%s",
@@ -807,22 +837,18 @@ func CheckModelAccessPermission(
 				"auth client is not configured",
 			)
 		}
-		// 检查用户是否有该项目的 view shared model 权限
-		err := authClient.CheckProjectPermissions(
+		err := checkProjectSharedModelRead(
 			ctx,
 			inManagementMode,
 			currentUserID,
-			modelEntity.OrganizationID,
+			*modelEntity.OrganizationID,
 			*modelEntity.ProjectID,
-			domain.PermissionViewSharedModel,
+			authClient,
 		)
 		if err != nil {
-			// 如果是权限被拒绝，这是正常的业务逻辑，返回 false, nil
-			// 如果是其他系统错误（如数据库错误），需要向上传播
 			if commonerrors.IsError(err, codes.PermissionDenied) {
 				return false, nil
 			}
-			// 系统错误，向上传播
 			return false, err
 		}
 		return true, nil
@@ -1141,6 +1167,42 @@ func checkOwnerBelonging(modelEntity *domain.ModelEntity, currentUserID int64, i
 	return nil
 }
 
+// checkOrganizationSharedModelRead 组织级共享模型读路径终版：先 ViewOrganizationMeta 再 ViewSharedModel；与列表 VisibleOrgIDsForShared（二者交集）一致。
+func checkOrganizationSharedModelRead(
+	ctx context.Context,
+	inManagementMode bool,
+	userID int64,
+	orgID types.UUID,
+	authClient clients.AuthClient,
+) error {
+	if err := authClient.CheckOrganizationPermissions(
+		ctx, inManagementMode, userID, orgID, domain.PermissionViewOrganizationMeta,
+	); err != nil {
+		return err
+	}
+	return authClient.CheckOrganizationPermissions(
+		ctx, inManagementMode, userID, orgID, domain.PermissionViewSharedModel,
+	)
+}
+
+// checkProjectSharedModelRead 项目级共享模型读路径终版：先 ViewProjectMeta 再 ViewSharedModel；与列表 VisibleProjectIDsForShared（二者交集）一致。
+func checkProjectSharedModelRead(
+	ctx context.Context,
+	inManagementMode bool,
+	userID int64,
+	orgID, projectID types.UUID,
+	authClient clients.AuthClient,
+) error {
+	if err := authClient.CheckProjectPermissions(
+		ctx, inManagementMode, userID, &orgID, projectID, domain.PermissionViewProjectMeta,
+	); err != nil {
+		return err
+	}
+	return authClient.CheckProjectPermissions(
+		ctx, inManagementMode, userID, &orgID, projectID, domain.PermissionViewSharedModel,
+	)
+}
+
 // batchCheckModelPermissionsBasedOnOwnertype 按OwnerType分类检查用户对指定模型信息的权限
 // 根据不同的OwnerType调用相应的权限检查函数
 //
@@ -1150,7 +1212,6 @@ func checkOwnerBelonging(modelEntity *domain.ModelEntity, currentUserID int64, i
 //   - userID: 用户ID
 //   - orgUUID: 组织UUID
 //   - projectUUID: 项目UUID
-//   - permission: 要检查的权限类型
 //
 // 返回:
 //   - error: 权限检查失败时的错误信息
@@ -1159,7 +1220,6 @@ func batchCheckModelPermissionsBasedOnOwnertype(
 	modelInfosByOwnerType *domain.ModelInfosByOwnerType,
 	userID int64,
 	orgUUID, projectUUID types.UUID,
-	permission domain.ModelPermission,
 	authClient clients.AuthClient,
 ) error {
 	if modelInfosByOwnerType == nil {
@@ -1190,7 +1250,7 @@ func batchCheckModelPermissionsBasedOnOwnertype(
 	if len(modelInfosByOwnerType.ProjectModels) > 0 {
 		trace.GetLogger(ctx).Infof("Checking permissions for %d project models",
 			len(modelInfosByOwnerType.ProjectModels))
-		if err := batchCheckProjectModelPermissions(ctx, modelInfosByOwnerType.ProjectModels, userID, orgUUID, projectUUID, permission, authClient); err != nil {
+		if err := batchCheckProjectModelPermissions(ctx, modelInfosByOwnerType.ProjectModels, userID, orgUUID, projectUUID, authClient); err != nil {
 			return err
 		}
 	}
@@ -1199,7 +1259,7 @@ func batchCheckModelPermissionsBasedOnOwnertype(
 	if len(modelInfosByOwnerType.OrganizationModels) > 0 {
 		trace.GetLogger(ctx).
 			Infof("Checking permissions for %d organization models", len(modelInfosByOwnerType.OrganizationModels))
-		if err := batchCheckOrganizationModelPermissions(ctx, modelInfosByOwnerType.OrganizationModels, userID, orgUUID, permission, authClient); err != nil {
+		if err := batchCheckOrganizationModelPermissions(ctx, modelInfosByOwnerType.OrganizationModels, userID, orgUUID, authClient); err != nil {
 			return err
 		}
 	}
@@ -1255,7 +1315,6 @@ func batchCheckProjectModelPermissions(
 	projectModels []domain.ModelOwnershipInfo,
 	userID int64,
 	orgUUID, projectUUID types.UUID,
-	permission domain.ModelPermission,
 	authClient clients.AuthClient,
 ) error {
 	for i, modelInfo := range projectModels {
@@ -1274,14 +1333,13 @@ func batchCheckProjectModelPermissions(
 			targetProjectID = *modelInfo.ProjectID
 		}
 
-		// 调用 CheckProjectPermissions 检查权限
-		if err := authClient.CheckProjectPermissions(ctx, false, userID, &orgUUID, targetProjectID, permission); err != nil {
+		if err := checkProjectSharedModelRead(ctx, false, userID, orgUUID, targetProjectID, authClient); err != nil {
 			trace.GetLogger(ctx).Errorf("Permission denied for project model %s: %v",
 				modelInfo.ModelID.String(), err)
 			return commonerrors.NewRPCErrorf(
 				codes.PermissionDenied,
-				"user %d does not have %s permission for project model %s: %v",
-				userID, permission, modelInfo.ModelID.String(), err,
+				"user %d cannot read shared project model %s: %v",
+				userID, modelInfo.ModelID.String(), err,
 			)
 		}
 	}
@@ -1295,7 +1353,6 @@ func batchCheckOrganizationModelPermissions(
 	organizationModels []domain.ModelOwnershipInfo,
 	userID int64,
 	orgUUID types.UUID,
-	permission domain.ModelPermission,
 	authClient clients.AuthClient,
 ) error {
 	for i, modelInfo := range organizationModels {
@@ -1314,14 +1371,13 @@ func batchCheckOrganizationModelPermissions(
 			targetOrgID = *modelInfo.OrgID
 		}
 
-		// 调用 CheckOrganizationPermissions 检查权限
-		if err := authClient.CheckOrganizationPermissions(ctx, false, userID, targetOrgID, permission); err != nil {
+		if err := checkOrganizationSharedModelRead(ctx, false, userID, targetOrgID, authClient); err != nil {
 			trace.GetLogger(ctx).Errorf("Permission denied for organization model %s: %v",
 				modelInfo.ModelID.String(), err)
 			return commonerrors.NewRPCErrorf(
 				codes.PermissionDenied,
-				"user %d does not have %s permission for organization model %s: %v",
-				userID, permission, modelInfo.ModelID.String(), err,
+				"user %d cannot read shared organization model %s: %v",
+				userID, modelInfo.ModelID.String(), err,
 			)
 		}
 	}
@@ -1359,14 +1415,13 @@ func checkModelAccessPermission(
 		return nil
 
 	case types.OwnerTypeOrganization:
-		// 组织级公开模型：检查用户在当前组织是否有view shared model权限
+		// 组织级共享模型：成员（ViewOrganizationMeta）+ 查看共享模型（ViewSharedModel），对齐共享数据集敏感级
 		if currentOrgUUID.IsEmpty() {
 			return commonerrors.NewRPCErrorf(
 				codes.PermissionDenied,
 				"you must belong to an organization to access organization models",
 			)
 		}
-		// 检查authClient是否为nil，避免空指针错误
 		if authClient == nil {
 			trace.GetLogger(ctx).Errorf(
 				"checkModelAccessPermission: authClient is nil for organization model - modelID=%s",
@@ -1376,23 +1431,16 @@ func checkModelAccessPermission(
 				"auth client is not configured",
 			)
 		}
-		return authClient.CheckOrganizationPermissions(
-			ctx,
-			inManagementMode,
-			userID,
-			currentOrgUUID,
-			domain.PermissionViewSharedModel,
-		)
+		return checkOrganizationSharedModelRead(ctx, inManagementMode, userID, currentOrgUUID, authClient)
 
 	case types.OwnerTypeProject:
-		// 项目级公开模型：检查用户在当前项目是否有view shared model权限
+		// 项目级共享模型：成员（ViewProjectMeta）+ 查看共享模型（ViewSharedModel）
 		if currentProjectUUID.IsEmpty() {
 			return commonerrors.NewRPCErrorf(
 				codes.PermissionDenied,
 				"you must belong to a project to access project models",
 			)
 		}
-		// 检查authClient是否为nil，避免空指针错误
 		if authClient == nil {
 			trace.GetLogger(ctx).Errorf(
 				"checkModelAccessPermission: authClient is nil for project model - modelID=%s",
@@ -1402,13 +1450,8 @@ func checkModelAccessPermission(
 				"auth client is not configured",
 			)
 		}
-		return authClient.CheckProjectPermissions(
-			ctx,
-			inManagementMode,
-			userID,
-			&currentOrgUUID,
-			currentProjectUUID,
-			domain.PermissionViewSharedModel,
+		return checkProjectSharedModelRead(
+			ctx, inManagementMode, userID, currentOrgUUID, currentProjectUUID, authClient,
 		)
 
 	case types.OwnerTypeUser:

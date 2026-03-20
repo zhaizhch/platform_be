@@ -775,8 +775,8 @@ func (r *modelRepoImpl) applyScopeConditions(
 
 	trace.GetLogger(ctx).Debugw("Applying scope conditions", "scope", scope)
 	trace.GetLogger(ctx).
-		Infof("Scope conditions details: IncludePlatform=%v, VisibleOrgIDs=%v, VisibleProjectIDs=%v, OwnerID=%v, InManagementMode=%v",
-			scope.IncludePlatform, scope.VisibleOrgIDs, scope.VisibleProjectIDs, scope.OwnerID, scope.InManagementMode)
+		Infof("Scope conditions details: IncludePlatform=%v, VisibleOrgIDs=%v, VisibleProjectIDs=%v, VisibleOrgIDsForShared=%v, VisibleProjectIDsForShared=%v, OwnerID=%v, InManagementMode=%v",
+			scope.IncludePlatform, scope.VisibleOrgIDs, scope.VisibleProjectIDs, scope.VisibleOrgIDsForShared, scope.VisibleProjectIDsForShared, scope.OwnerID, scope.InManagementMode)
 
 	// 根据是否为管理模式，调用不同的处理函数
 	if scope.InManagementMode {
@@ -834,6 +834,38 @@ func (r *modelRepoImpl) applyManagementModeScopeConditions(
 	return r.applyConditionsToQuery(ctx, query, conditions, args)
 }
 
+// appendNormalModeProjectSharedAndPersonalScope 拼接项目级共享与私人模型的 OR 条件及占位参数。
+func appendNormalModeProjectSharedAndPersonalScope(
+	conditions []string,
+	args []interface{},
+	scope *types.ScopeConditions,
+) ([]string, []interface{}) {
+	var parts []string
+	var flat []interface{}
+	if len(scope.VisibleProjectIDsForShared) > 0 {
+		parts = append(parts, "(owner_type = ? AND project_id IN ?)")
+		flat = append(flat, int32(types.OwnerTypeProject), scope.VisibleProjectIDsForShared)
+	}
+	if len(scope.VisibleProjectIDs) > 0 {
+		personal := "(owner_type = ? AND project_id IN ?"
+		personalArgs := []interface{}{int32(types.OwnerTypeUser), scope.VisibleProjectIDs}
+		if scope.OwnerID != nil {
+			personal += " AND owner_id = ?"
+			personalArgs = append(personalArgs, *scope.OwnerID)
+		}
+		personal += ")"
+		parts = append(parts, personal)
+		flat = append(flat, personalArgs...)
+	}
+	if len(parts) == 0 {
+		return conditions, args
+	}
+	joined := "(" + strings.Join(parts, " OR ") + ")"
+	conditions = append(conditions, joined)
+	args = append(args, flat...)
+	return conditions, args
+}
+
 // applyNormalModeScopeConditions 应用非管理模式下的可见范围条件
 // 非管理模式特点：
 // 1. 私人模型可以通过 VisibleProjectIDs 或 VisibleOrgIDs 过滤
@@ -852,41 +884,15 @@ func (r *modelRepoImpl) applyNormalModeScopeConditions(
 		args = append(args, int32(types.OwnerTypePlatform))
 	}
 
-	// 2. 组织级共享模型查询条件
-	// 如果有VisibleOrgIDs，则添加org id符合条件的org level的共享模型
-	if len(scope.VisibleOrgIDs) > 0 {
+	// 2. 组织级共享模型（终版）：仅 VisibleOrgIDsForShared，即 *Meta 成员组织 ID 与 ViewSharedModel 的交集
+	if len(scope.VisibleOrgIDsForShared) > 0 {
 		conditions = append(conditions, "(owner_type = ? AND organization_id IN ?)")
-		args = append(args, int32(types.OwnerTypeOrganization), scope.VisibleOrgIDs)
+		args = append(args, int32(types.OwnerTypeOrganization), scope.VisibleOrgIDsForShared)
 	}
 
-	// 3. 项目级共享模型和私人模型查询条件
-	// 如果有VisibleProjectIDs，则添加project id符合条件的project level和私人模型
-	if len(scope.VisibleProjectIDs) > 0 {
-		var projectConditions []string
-		var projectArgs []interface{}
-
-		// 3.1 项目级共享模型
-		projectConditions = append(projectConditions, "(owner_type = ? AND project_id IN ?)")
-		projectArgs = append(projectArgs, int32(types.OwnerTypeProject), scope.VisibleProjectIDs)
-
-		// 3.2 私人模型：显示在可见项目中的私人模型（可能有owner限制）
-		personalCondition := "(owner_type = ? AND project_id IN ?"
-		personalArgs := []interface{}{int32(types.OwnerTypeUser), scope.VisibleProjectIDs}
-
-		// 如果有OwnerID限制，添加owner_id条件
-		if scope.OwnerID != nil {
-			personalCondition += " AND owner_id = ?"
-			personalArgs = append(personalArgs, *scope.OwnerID)
-		}
-
-		personalCondition += ")"
-		projectConditions = append(projectConditions, personalCondition)
-		projectArgs = append(projectArgs, personalArgs...)
-
-		// 合并项目级条件（项目共享模型 OR 私人模型）
-		projectCondition := "(" + strings.Join(projectConditions, " OR ") + ")"
-		conditions = append(conditions, projectCondition)
-		args = append(args, projectArgs...)
+	// 3. 项目级共享（终版：*Meta∩ViewSharedModel）与私人模型（仅 *Meta）分立
+	if len(scope.VisibleProjectIDsForShared) > 0 || len(scope.VisibleProjectIDs) > 0 {
+		conditions, args = appendNormalModeProjectSharedAndPersonalScope(conditions, args, scope)
 	} else if len(scope.VisibleOrgIDs) > 0 {
 		// 如果没有VisibleProjectIDs但有VisibleOrgIDs，可以显示组织下的私人模型
 		personalCondition := "(owner_type = ? AND organization_id IN ?"

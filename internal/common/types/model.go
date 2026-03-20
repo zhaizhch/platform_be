@@ -157,8 +157,12 @@ type ScopeConditions struct {
 	IncludePlatform   bool     // 是否包含平台级模型
 	VisibleOrgIDs     []string // 可见的(管理模式为可管理的)组织ID列表
 	VisibleProjectIDs []string // 可见的(管理模式为可管理的)项目ID列表
-	OwnerID           *int64   // 所有者ID（非管理模式时使用，管理模式时为nil）
-	InManagementMode  bool     // 是否为管理模式（用于区分管理模式和非管理模式的查询逻辑）
+	// VisibleOrgIDsForShared 终版非管理列表/统计：组织级共享模型仅匹配此处，由 enrichScope 写为 VisibleOrgIDs（*Meta）与用户具备 ViewSharedModel 的组织之交集；为空则不命中任何组织级共享模型。管理模式忽略，共享仍走 VisibleOrgIDs。
+	VisibleOrgIDsForShared []string
+	// VisibleProjectIDsForShared 终版非管理列表/统计：项目级共享模型仅匹配此处，为 VisibleProjectIDs（*Meta）与 ViewSharedModel 之交集；私人模型仅用 VisibleProjectIDs。管理模式忽略。
+	VisibleProjectIDsForShared []string
+	OwnerID                    *int64 // 所有者ID（非管理模式时使用，管理模式时为nil）
+	InManagementMode           bool   // 是否为管理模式（用于区分管理模式和非管理模式的查询逻辑）
 }
 
 // ============================================================================
