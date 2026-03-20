@@ -5,16 +5,19 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"strings"
 	"testing"
 
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/config"
+	"gitlab.bjuci.io/platform-be/internal/common/dataplane"
 	"gitlab.bjuci.io/platform-be/internal/common/runtime"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/runtimemanager"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	k8score "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/util/intstr"
@@ -279,7 +282,8 @@ func TestBuildCustomService(t *testing.T) {
 			},
 			validate: func(t *testing.T, svc *k8score.Service) {
 				assert.NotNil(t, svc)
-				assert.Equal(t, "app-11111111", svc.Name)
+				tid := taskID.String()
+				assert.Equal(t, fmt.Sprintf("app-%s", tid[len(tid)-8:]), svc.Name)
 				assert.Equal(t, "app-ns", svc.Namespace)
 				assert.Equal(t, types.RuntimeTypeApplication, svc.Labels[types.PrometheusRuntimeLabel])
 				assert.Equal(t, taskID.String(), svc.Labels[appServiceIDLabel])
@@ -470,6 +474,40 @@ func TestWorkloadName(t *testing.T) {
 				name2 := workloadName(ctx)
 				assert.Equal(t, name1, name2, "workload_name should be deterministic")
 				assert.Equal(t, name, name1)
+			},
+		},
+		{
+			name: "APP workload name without JobID",
+			ctx: &ServingContext{
+				Task: &api.ServingTaskPO{
+					ServingTaskInfo: api.ServingTaskInfo{
+						BaseModel: types.BaseModel{ID: taskID},
+						TaskType:  int32(api.ServingTaskTypeAppGeneral),
+						JobID:     types.UUID{},
+					},
+				},
+			},
+			validate: func(t *testing.T, name string) {
+				matched, _ := regexp.MatchString(`^app-[a-f0-9]{8}$`, name)
+				assert.True(t, matched, "APP workload_name should be app-{8-char}, got: %s", name)
+				assert.Equal(t, fmt.Sprintf("app-%s", expectedTaskSuffix), name)
+			},
+		},
+		{
+			name: "APP workload name with JobID",
+			ctx: &ServingContext{
+				Task: &api.ServingTaskPO{
+					ServingTaskInfo: api.ServingTaskInfo{
+						BaseModel: types.BaseModel{ID: taskID},
+						TaskType:  int32(api.ServingTaskTypeAppGeneral),
+						JobID:     jobID,
+					},
+				},
+			},
+			validate: func(t *testing.T, name string) {
+				matched, _ := regexp.MatchString(`^app-[a-f0-9]{8}-[a-f0-9]{8}$`, name)
+				assert.True(t, matched, "APP workload_name should be app-{8}-{8}, got: %s", name)
+				assert.Equal(t, fmt.Sprintf("app-%s-%s", expectedTaskSuffix, expectedJobSuffix), name)
 			},
 		},
 	}
@@ -1025,6 +1063,14 @@ func TestAddModelStorage(t *testing.T) {
 	}
 }
 
+func envSliceToMap(envs []k8score.EnvVar) map[string]string {
+	m := make(map[string]string, len(envs))
+	for _, e := range envs {
+		m[e.Name] = e.Value
+	}
+	return m
+}
+
 // TestAddRuntimeEnv 测试 addRuntimeEnv 函数
 func TestAddRuntimeEnv(t *testing.T) {
 	taskID := types.NewUUID()
@@ -1243,6 +1289,72 @@ func TestAddRuntimeEnv(t *testing.T) {
 				}
 				assert.Equal(t, "vllm", envMap[RuntimeEnvNameInferBackend])
 				assert.Equal(t, "4", envMap[RuntimeEnvNameInferNunProcs])
+			},
+		},
+		{
+			name: "Success - APP injects AIPILOT_* public URL envs",
+			ctx: &ServingContext{
+				CommonCfg: &config.CommonConfig{
+					Dataplane: config.DataplaneConfig{Endpoint: "https://dev.example.com/"},
+				},
+				Task: &api.ServingTaskPO{
+					ServingTaskInfo: api.ServingTaskInfo{
+						BaseModel: types.BaseModel{ID: taskID},
+						TaskType:  int32(api.ServingTaskTypeAppAgent),
+					},
+					Resources: &api.ServingResourceDemand{
+						Resource: &api.InstanceResourceDemand{
+							ResourcePerNode: &commonapi.ComputingResourceSpec{AcceleratorCount: 0},
+						},
+					},
+					ServingConfig: &api.ServingConfig{
+						RuntimeName:   api.RuntimeNameAppDefault,
+						CustomBackend: &api.CustomBackendConfig{RuntimeImage: "img"},
+						VllmParams:    nil,
+					},
+				},
+				RuntimeSpec: nil,
+			},
+			container: &k8score.Container{Env: []k8score.EnvVar{}},
+			role:      "",
+			expectErr: false,
+			validate: func(t *testing.T, c *k8score.Container) {
+				envMap := envSliceToMap(c.Env)
+				wantPrefix := AppGatewayHTTPPathPrefix(int32(api.ServingTaskTypeAppAgent), taskID.String())
+				assert.Equal(t, wantPrefix, envMap[EnvAIPilotAppHTTPPathPrefix])
+				assert.Equal(t, "https://dev.example.com", envMap[EnvAIPilotGatewayEndpoint])
+				assert.Equal(t, "https://dev.example.com"+wantPrefix, envMap[EnvAIPilotAppPublicBaseURL])
+				assert.Equal(t, "custom", envMap[RuntimeEnvNameInferBackend])
+			},
+		},
+		{
+			name: "Success - APP path prefix only when gateway endpoint missing",
+			ctx: &ServingContext{
+				Task: &api.ServingTaskPO{
+					ServingTaskInfo: api.ServingTaskInfo{
+						BaseModel: types.BaseModel{ID: taskID},
+						TaskType:  int32(api.ServingTaskTypeAppGeneral),
+					},
+					Resources: &api.ServingResourceDemand{
+						Resource: &api.InstanceResourceDemand{
+							ResourcePerNode: &commonapi.ComputingResourceSpec{AcceleratorCount: 0},
+						},
+					},
+					ServingConfig: &api.ServingConfig{
+						RuntimeName:   api.RuntimeNameAppDefault,
+						CustomBackend: &api.CustomBackendConfig{RuntimeImage: "img"},
+					},
+				},
+			},
+			container: &k8score.Container{Env: []k8score.EnvVar{}},
+			role:      "",
+			expectErr: false,
+			validate: func(t *testing.T, c *k8score.Container) {
+				envMap := envSliceToMap(c.Env)
+				wantPrefix := AppGatewayHTTPPathPrefix(int32(api.ServingTaskTypeAppGeneral), taskID.String())
+				assert.Equal(t, wantPrefix, envMap[EnvAIPilotAppHTTPPathPrefix])
+				assert.NotContains(t, envMap, EnvAIPilotGatewayEndpoint)
+				assert.NotContains(t, envMap, EnvAIPilotAppPublicBaseURL)
 			},
 		},
 		{
@@ -1666,6 +1778,23 @@ func TestAddSharedMemoryVolume(t *testing.T) {
 	}
 }
 
+func TestApplyAppTmpVolumeDefaultSizeLimit(t *testing.T) {
+	spec := &k8score.PodSpec{
+		Volumes: []k8score.Volume{
+			{Name: appTmpVolumeName, VolumeSource: k8score.VolumeSource{EmptyDir: &k8score.EmptyDirVolumeSource{}}},
+		},
+	}
+	applyAppTmpVolumeDefaultSizeLimit(spec)
+	var found bool
+	for _, v := range spec.Volumes {
+		if v.Name == appTmpVolumeName && v.EmptyDir != nil && v.EmptyDir.SizeLimit != nil {
+			assert.Equal(t, int64(1024*1024*1024), v.EmptyDir.SizeLimit.Value())
+			found = true
+		}
+	}
+	assert.True(t, found)
+}
+
 // TestPrintObjectJSON 测试 printObjectJSON 函数
 func TestPrintObjectJSON(t *testing.T) {
 	tests := []struct {
@@ -1716,19 +1845,61 @@ func TestPrintObjectJSON(t *testing.T) {
 	}
 }
 
+type buildHTTPRoutePathByTaskFamilyCase struct {
+	name                  string
+	ctx                   *ServingContext
+	expectedHTTPRouteName string
+	expectedMatchPath     string
+	expectedRewritePath   string
+	expectedBackendName   string
+	expectedRuntimeType   string
+	expectedAppExtProc    string // "true" | "false" for APP; empty when not APP
+}
+
+func assertHTTPRouteRulePathByTaskFamily(t *testing.T, tt *buildHTTPRoutePathByTaskFamilyCase, route *gatewayv1.HTTPRoute) {
+	t.Helper()
+	require.Len(t, route.Spec.Rules, 1)
+	rule := route.Spec.Rules[0]
+	require.Len(t, rule.Matches, 1)
+	require.NotNil(t, rule.Matches[0].Path)
+	assert.Equal(t, tt.expectedMatchPath, *rule.Matches[0].Path.Value)
+
+	isApp := tt.ctx.Task != nil && api.ServingTaskType(tt.ctx.Task.TaskType).IsApp()
+	if isApp {
+		if tt.expectedAppExtProc != "" {
+			assert.Equal(t, tt.expectedAppExtProc, route.Labels[types.AppGatewayExtProcLabel])
+		}
+		require.Len(t, rule.Filters, 2)
+		require.Equal(t, gatewayv1.HTTPRouteFilterRequestHeaderModifier, rule.Filters[0].Type)
+		require.NotNil(t, rule.Filters[0].RequestHeaderModifier)
+		require.Len(t, rule.Filters[0].RequestHeaderModifier.Set, 1)
+		proc := ReplaceGatewayPathPlaceholder(
+			tt.ctx.Task.ServingConfig.CustomBackend.InferPath,
+			tt.ctx.Task.ID.String(),
+		)
+		wantPref := strings.TrimSuffix(tt.expectedMatchPath, proc)
+		assert.Equal(t, dataplane.ForwardedPrefixHeader, string(rule.Filters[0].RequestHeaderModifier.Set[0].Name))
+		assert.Equal(t, wantPref, rule.Filters[0].RequestHeaderModifier.Set[0].Value)
+		require.NotNil(t, rule.Filters[1].URLRewrite)
+		require.NotNil(t, rule.Filters[1].URLRewrite.Path)
+		require.NotNil(t, rule.Filters[1].URLRewrite.Path.ReplacePrefixMatch)
+		assert.Equal(t, tt.expectedRewritePath, *rule.Filters[1].URLRewrite.Path.ReplacePrefixMatch)
+	} else {
+		require.Len(t, rule.Filters, 1)
+		require.NotNil(t, rule.Filters[0].URLRewrite)
+		require.NotNil(t, rule.Filters[0].URLRewrite.Path)
+		require.NotNil(t, rule.Filters[0].URLRewrite.Path.ReplacePrefixMatch)
+		assert.Equal(t, tt.expectedRewritePath, *rule.Filters[0].URLRewrite.Path.ReplacePrefixMatch)
+	}
+	require.Len(t, rule.BackendRefs, 1)
+	assert.Equal(t, gatewayv1.ObjectName(tt.expectedBackendName), rule.BackendRefs[0].Name)
+}
+
 func TestBuildHTTPRoute_PathByTaskFamily(t *testing.T) {
 	inferTaskID := types.MustParseUUID("11111111-1111-1111-1111-111111111111")
 	appTaskID := types.MustParseUUID("22222222-2222-2222-2222-222222222222")
 
-	tests := []struct {
-		name                  string
-		ctx                   *ServingContext
-		expectedHTTPRouteName string
-		expectedMatchPath     string
-		expectedRewritePath   string
-		expectedBackendName   string
-		expectedRuntimeType   string
-	}{
+	tests := []buildHTTPRoutePathByTaskFamilyCase{
 		{
 			name: "Inference route uses serving prefix and served name",
 			ctx: &ServingContext{
@@ -1760,6 +1931,41 @@ func TestBuildHTTPRoute_PathByTaskFamily(t *testing.T) {
 			expectedRewritePath:   "/v1/chat/completions",
 			expectedBackendName:   "qwen-32b",
 			expectedRuntimeType:   types.RuntimeTypeInfer,
+			expectedAppExtProc:    "",
+		},
+		{
+			name: "App route platform sets app-ext-proc true",
+			ctx: &ServingContext{
+				Namespace: "ns-app",
+				CommonCfg: &config.CommonConfig{
+					Dataplane: config.DataplaneConfig{
+						InferURLPrefix: "/custom-serving",
+					},
+				},
+				Task: &api.ServingTaskPO{
+					ServingTaskInfo: api.ServingTaskInfo{
+						BaseModel: types.BaseModel{ID: appTaskID},
+						TaskType:  int32(api.ServingTaskTypeAppGeneral),
+						ModelInfo: &api.ModelInfo{
+							ServedName: "app-22222222",
+						},
+					},
+					ServingConfig: &api.ServingConfig{
+						CustomBackend: &api.CustomBackendConfig{
+							Protocol:    "custom",
+							ServicePort: 8080,
+							InferPath:   "/ui",
+							AuthMode:    "platform",
+						},
+					},
+				},
+			},
+			expectedHTTPRouteName: "app-22222222",
+			expectedMatchPath:     "/apps/22222222-2222-2222-2222-222222222222/ui",
+			expectedRewritePath:   "/ui",
+			expectedBackendName:   "app-22222222",
+			expectedRuntimeType:   types.RuntimeTypeApplication,
+			expectedAppExtProc:    "true",
 		},
 		{
 			name: "App route uses apps prefix and task id",
@@ -1783,6 +1989,7 @@ func TestBuildHTTPRoute_PathByTaskFamily(t *testing.T) {
 							Protocol:    "custom",
 							ServicePort: 8080,
 							InferPath:   "/ui",
+							AuthMode:    "passthrough",
 						},
 					},
 				},
@@ -1792,35 +1999,166 @@ func TestBuildHTTPRoute_PathByTaskFamily(t *testing.T) {
 			expectedRewritePath:   "/ui",
 			expectedBackendName:   "app-22222222",
 			expectedRuntimeType:   types.RuntimeTypeApplication,
+			expectedAppExtProc:    "false",
+		},
+		{
+			name: "Internal labelstudio app uses /apps/labelstudio/<task_id>",
+			ctx: &ServingContext{
+				Namespace: "ns-app",
+				CommonCfg: &config.CommonConfig{
+					Dataplane: config.DataplaneConfig{InferURLPrefix: "/serving"},
+				},
+				Task: &api.ServingTaskPO{
+					ServingTaskInfo: api.ServingTaskInfo{
+						BaseModel: types.BaseModel{ID: appTaskID},
+						TaskType:  int32(api.ServingTaskTypeAppInternalDataLabel),
+						ModelInfo: &api.ModelInfo{ServedName: "app-22222222"},
+					},
+					ServingConfig: &api.ServingConfig{
+						CustomBackend: &api.CustomBackendConfig{
+							Protocol: "custom", ServicePort: 8080, InferPath: "/ui",
+						},
+					},
+				},
+			},
+			expectedHTTPRouteName: "app-22222222",
+			expectedMatchPath:     "/apps/labelstudio/22222222-2222-2222-2222-222222222222/ui",
+			expectedRewritePath:   "/ui",
+			expectedBackendName:   "app-22222222",
+			expectedRuntimeType:   types.RuntimeTypeApplication,
+			expectedAppExtProc:    "false",
+		},
+		{
+			name: "Internal jupyter app uses /apps/jupyter/<task_id>",
+			ctx: &ServingContext{
+				Namespace: "ns-app",
+				CommonCfg: &config.CommonConfig{
+					Dataplane: config.DataplaneConfig{InferURLPrefix: "/serving"},
+				},
+				Task: &api.ServingTaskPO{
+					ServingTaskInfo: api.ServingTaskInfo{
+						BaseModel: types.BaseModel{ID: appTaskID},
+						TaskType:  int32(api.ServingTaskTypeAppInternalJupyter),
+						ModelInfo: &api.ModelInfo{ServedName: "app-22222222"},
+					},
+					ServingConfig: &api.ServingConfig{
+						CustomBackend: &api.CustomBackendConfig{
+							Protocol: "custom", ServicePort: 8080, InferPath: "/",
+						},
+					},
+				},
+			},
+			expectedHTTPRouteName: "app-22222222",
+			expectedMatchPath:     "/apps/jupyter/22222222-2222-2222-2222-222222222222/",
+			expectedRewritePath:   "/",
+			expectedBackendName:   "app-22222222",
+			expectedRuntimeType:   types.RuntimeTypeApplication,
+			expectedAppExtProc:    "false",
+		},
+		{
+			name: "Agent app uses /apps/agent/<task_id>",
+			ctx: &ServingContext{
+				Namespace: "ns-app",
+				CommonCfg: &config.CommonConfig{
+					Dataplane: config.DataplaneConfig{InferURLPrefix: "/serving"},
+				},
+				Task: &api.ServingTaskPO{
+					ServingTaskInfo: api.ServingTaskInfo{
+						BaseModel: types.BaseModel{ID: appTaskID},
+						TaskType:  int32(api.ServingTaskTypeAppAgent),
+						ModelInfo: &api.ModelInfo{ServedName: "app-22222222"},
+					},
+					ServingConfig: &api.ServingConfig{
+						CustomBackend: &api.CustomBackendConfig{
+							Protocol: "custom", ServicePort: 8080, InferPath: "/v1",
+						},
+					},
+				},
+			},
+			expectedHTTPRouteName: "app-22222222",
+			expectedMatchPath:     "/apps/agent/22222222-2222-2222-2222-222222222222/v1",
+			expectedRewritePath:   "/v1",
+			expectedBackendName:   "app-22222222",
+			expectedRuntimeType:   types.RuntimeTypeApplication,
+			expectedAppExtProc:    "false",
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			obj, err := BuildHTTPRoute(tt.ctx)
+			objs, err := BuildHTTPRoute(tt.ctx)
 			assert.NoError(t, err)
+			require.Len(t, objs, 1)
 
-			route, ok := obj.(*gatewayv1.HTTPRoute)
-			if !assert.True(t, ok) {
-				return
-			}
+			route, ok := objs[0].(*gatewayv1.HTTPRoute)
+			require.True(t, ok)
 			assert.Equal(t, tt.expectedHTTPRouteName, route.Name)
 			assert.Equal(t, tt.expectedRuntimeType, route.Labels[types.PrometheusRuntimeLabel])
-			if assert.Len(t, route.Spec.Rules, 1) {
-				rule := route.Spec.Rules[0]
-				if assert.Len(t, rule.Matches, 1) && assert.NotNil(t, rule.Matches[0].Path) {
-					assert.Equal(t, tt.expectedMatchPath, *rule.Matches[0].Path.Value)
-				}
-				if assert.Len(t, rule.Filters, 1) && assert.NotNil(t, rule.Filters[0].URLRewrite) &&
-					assert.NotNil(t, rule.Filters[0].URLRewrite.Path) &&
-					assert.NotNil(t, rule.Filters[0].URLRewrite.Path.ReplacePrefixMatch) {
-					assert.Equal(t, tt.expectedRewritePath, *rule.Filters[0].URLRewrite.Path.ReplacePrefixMatch)
-				}
-				if assert.Len(t, rule.BackendRefs, 1) {
-					assert.Equal(t, gatewayv1.ObjectName(tt.expectedBackendName), rule.BackendRefs[0].Name)
-				}
+			if tt.expectedAppExtProc == "" {
+				_, has := route.Labels[types.AppGatewayExtProcLabel]
+				assert.False(t, has, "inference HTTPRoute must not set app-ext-proc")
 			}
+			assertHTTPRouteRulePathByTaskFamily(t, &tt, route)
 		})
+	}
+}
+
+func TestBuildHTTPRoute_AppCustomHostname(t *testing.T) {
+	appTaskID := types.MustParseUUID("22222222-2222-2222-2222-222222222222")
+	ctx := &ServingContext{
+		Namespace: "ns-app",
+		CommonCfg: &config.CommonConfig{
+			Dataplane: config.DataplaneConfig{
+				Endpoint: "https://gw.platform.example",
+			},
+		},
+		Task: &api.ServingTaskPO{
+			ServingTaskInfo: api.ServingTaskInfo{
+				BaseModel: types.BaseModel{ID: appTaskID},
+				TaskType:  int32(api.ServingTaskTypeAppGeneral),
+				ModelInfo: &api.ModelInfo{
+					ServedName: "app-22222222",
+				},
+			},
+			ServingConfig: &api.ServingConfig{
+				CustomBackend: &api.CustomBackendConfig{
+					Protocol:       "custom",
+					ServicePort:    8080,
+					InferPath:      "/ui",
+					CustomHostname: "my-app.example.com",
+				},
+			},
+		},
+	}
+
+	objs, err := BuildHTTPRoute(ctx)
+	require.NoError(t, err)
+	require.Len(t, objs, 2)
+
+	main, ok := objs[0].(*gatewayv1.HTTPRoute)
+	require.True(t, ok)
+	assert.Equal(t, "app-22222222", main.Name)
+	assert.Equal(t, "false", main.Labels[types.AppGatewayExtProcLabel])
+	require.Len(t, main.Spec.Hostnames, 1)
+	assert.Equal(t, gatewayv1.Hostname("gw.platform.example"), main.Spec.Hostnames[0])
+	require.Len(t, main.Spec.Rules, 1)
+	require.Len(t, main.Spec.Rules[0].Filters, 2)
+	require.Equal(t, gatewayv1.HTTPRouteFilterRequestHeaderModifier, main.Spec.Rules[0].Filters[0].Type)
+	require.Len(t, main.Spec.Rules[0].Filters[0].RequestHeaderModifier.Set, 1)
+	wantMainPref := AppGatewayHTTPPathPrefix(int32(api.ServingTaskTypeAppGeneral), appTaskID.String())
+	assert.Equal(t, dataplane.ForwardedPrefixHeader, string(main.Spec.Rules[0].Filters[0].RequestHeaderModifier.Set[0].Name))
+	assert.Equal(t, wantMainPref, main.Spec.Rules[0].Filters[0].RequestHeaderModifier.Set[0].Value)
+
+	custom, ok := objs[1].(*gatewayv1.HTTPRoute)
+	require.True(t, ok)
+	assert.Equal(t, "app-22222222-custom-host", custom.Name)
+	assert.Equal(t, "false", custom.Labels[types.AppGatewayExtProcLabel])
+	require.Len(t, custom.Spec.Hostnames, 1)
+	assert.Equal(t, gatewayv1.Hostname("my-app.example.com"), custom.Spec.Hostnames[0])
+	require.Len(t, custom.Spec.Rules, 1)
+	assert.Len(t, custom.Spec.Rules[0].Filters, 0)
+	if assert.NotNil(t, custom.Spec.Rules[0].Matches[0].Path) {
+		assert.Equal(t, "/ui", *custom.Spec.Rules[0].Matches[0].Path.Value)
 	}
 }
 
@@ -1847,7 +2185,7 @@ func TestReplaceGatewayPathPlaceholder(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.expected, replaceGatewayPathPlaceholder(tt.path, tt.identifier))
+			assert.Equal(t, tt.expected, ReplaceGatewayPathPlaceholder(tt.path, tt.identifier))
 		})
 	}
 }

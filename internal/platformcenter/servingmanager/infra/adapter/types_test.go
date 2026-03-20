@@ -466,3 +466,43 @@ func TestNewBuilder(t *testing.T) {
 		})
 	}
 }
+
+func TestServingContext_RequestsAccelerator(t *testing.T) {
+	queueID := types.NewUUID()
+	specCPU := &commonapi.ComputingResourceSpec{
+		MachineModel:     "CPU-1",
+		AcceleratorCount: 0,
+		CpuCores:         2,
+		HostMemMiB:       4096,
+	}
+	ctx := &ServingContext{
+		Task: &api.ServingTaskPO{
+			Resources: &api.ServingResourceDemand{
+				QueueID: queueID,
+				Resource: &api.InstanceResourceDemand{
+					Nodes:           1,
+					ResourcePerNode: specCPU,
+				},
+			},
+		},
+	}
+	assert.False(t, ctx.RequestsAccelerator(""))
+
+	specGPU := &commonapi.ComputingResourceSpec{
+		MachineModel:     "H100",
+		AcceleratorCount: 1,
+		CpuCores:         8,
+		HostMemMiB:       32768,
+	}
+	ctx.Task.Resources.Resource.ResourcePerNode = specGPU
+	assert.True(t, ctx.RequestsAccelerator(""))
+}
+
+func TestAppGatewayHTTPPathPrefix(t *testing.T) {
+	id := "22222222-2222-2222-2222-222222222222"
+	assert.Equal(t, "/apps/"+id, AppGatewayHTTPPathPrefix(int32(api.ServingTaskTypeAppGeneral), id))
+	assert.Equal(t, "/apps/labelstudio/"+id, AppGatewayHTTPPathPrefix(int32(api.ServingTaskTypeAppInternalDataLabel), id))
+	assert.Equal(t, "/apps/jupyter/"+id, AppGatewayHTTPPathPrefix(int32(api.ServingTaskTypeAppInternalJupyter), id))
+	assert.Equal(t, "/apps/agent/"+id, AppGatewayHTTPPathPrefix(int32(api.ServingTaskTypeAppAgent), id))
+	assert.Equal(t, "", AppGatewayHTTPPathPrefix(int32(api.ServingTaskTypeInference), id))
+}

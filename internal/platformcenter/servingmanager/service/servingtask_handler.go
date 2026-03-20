@@ -85,13 +85,16 @@ func applyServingTaskCreatePathPolicy(
 			return nil
 		}
 		if !taskType.IsApp() {
-			return errors.NewRPCError(codes.InvalidArguments, "/api/v2/apps only accepts app task_type (3xx)")
+			return errors.NewRPCError(
+				codes.InvalidArguments,
+				"/api/v2/apps only accepts app task_type (internal 200/210 or 3xx)",
+			)
 		}
 	case requestPathFamilyInference:
 		if taskType.IsApp() {
 			return errors.NewRPCError(
 				codes.InvalidArguments,
-				"/api/v2/onlineinference does not accept app task_type (3xx)",
+				"/api/v2/onlineinference does not accept app task_type (internal 200/210 or 3xx)",
 			)
 		}
 	}
@@ -104,7 +107,10 @@ func enforceServingTaskFamilyForPath(ctx context.Context, header *common.Header,
 	switch pathFamily {
 	case requestPathFamilyApp:
 		if !taskType.IsApp() {
-			return errors.NewRPCError(codes.InvalidArguments, "/api/v2/apps only operates on app tasks (3xx)")
+			return errors.NewRPCError(
+				codes.InvalidArguments,
+				"/api/v2/apps only operates on app tasks (internal 200/210 or 3xx)",
+			)
 		}
 	case requestPathFamilyInference:
 		if taskType.IsApp() {

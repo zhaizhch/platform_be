@@ -736,6 +736,13 @@ func TestInternalEndpoints_Scan(t *testing.T) {
 	}
 }
 
+func TestServingConfig_IsCustomBackend_InternalRuntimeNames(t *testing.T) {
+	assert.True(t, (&ServingConfig{RuntimeName: RuntimeNameAppInternalDataLabel}).IsCustomBackend())
+	assert.True(t, (&ServingConfig{RuntimeName: RuntimeNameAppInternalJupyter}).IsCustomBackend())
+	assert.False(t, (&ServingConfig{RuntimeName: "unknown-runtime"}).IsCustomBackend())
+	assert.False(t, ((*ServingConfig)(nil)).IsCustomBackend())
+}
+
 func TestInternalEndpoints_Value(t *testing.T) {
 	t.Run("zero value", func(t *testing.T) {
 		var i InternalEndpoints

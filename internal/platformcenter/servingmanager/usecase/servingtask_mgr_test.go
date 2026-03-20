@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
+	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/infra/client"
@@ -240,6 +241,70 @@ func createMockServingTaskMgr(mockRepo *MockServingTaskRepo) *servingTaskMgr {
 	}
 }
 
+func TestServingTaskMgr_buildInstanceEndpointURL_App(t *testing.T) {
+	tid := types.MustParseUUID("22222222-2222-2222-2222-222222222222")
+	cfg := &config.Configuration{
+		Common: config.CommonConfig{
+			Dataplane: config.DataplaneConfig{
+				Endpoint:       "https://dev.example.com",
+				InferURLPrefix: "/apps/serving",
+			},
+		},
+	}
+	mgr := &servingTaskMgr{cfg: cfg}
+	task := &api.ServingTaskPO{
+		ServingTaskInfo: api.ServingTaskInfo{
+			BaseModel: types.BaseModel{ID: tid},
+			TaskType:  int32(api.ServingTaskTypeAppGeneral),
+			ModelInfo: &api.ModelInfo{ServedName: "app-test"},
+		},
+		ServingConfig: &api.ServingConfig{
+			CustomBackend: &api.CustomBackendConfig{
+				InferPath:      "/",
+				CustomHostname: "gogs.example.com",
+			},
+		},
+	}
+	assert.Equal(t, "https://gogs.example.com/", mgr.buildInstanceEndpointURL(task))
+
+	task.ServingConfig.CustomBackend.CustomHostname = ""
+	assert.Equal(t, "https://dev.example.com/apps/22222222-2222-2222-2222-222222222222/", mgr.buildInstanceEndpointURL(task))
+
+	task.ServingConfig.CustomBackend.InferPath = "/ui"
+	assert.Equal(t, "https://dev.example.com/apps/22222222-2222-2222-2222-222222222222/ui", mgr.buildInstanceEndpointURL(task))
+}
+
+func TestServingTaskMgr_buildInstanceEndpointURL_InternalAppSameAsApp(t *testing.T) {
+	tid := types.MustParseUUID("22222222-2222-2222-2222-222222222222")
+	mgr := &servingTaskMgr{cfg: &config.Configuration{
+		Common: config.CommonConfig{
+			Dataplane: config.DataplaneConfig{Endpoint: "https://dev.example.com"},
+		},
+	}}
+	task := &api.ServingTaskPO{
+		ServingTaskInfo: api.ServingTaskInfo{
+			BaseModel: types.BaseModel{ID: tid},
+			TaskType:  int32(api.ServingTaskTypeAppInternalDataLabel),
+			ModelInfo: &api.ModelInfo{ServedName: "app-test"},
+		},
+		ServingConfig: &api.ServingConfig{
+			CustomBackend: &api.CustomBackendConfig{InferPath: "/"},
+		},
+	}
+	assert.Equal(t, "https://dev.example.com/apps/labelstudio/22222222-2222-2222-2222-222222222222/", mgr.buildInstanceEndpointURL(task))
+}
+
+func TestServingTaskMgr_buildRuntimeInfoFromTask_AppNil(t *testing.T) {
+	mgr := &servingTaskMgr{}
+	task := &api.ServingTaskPO{
+		ServingTaskInfo: api.ServingTaskInfo{TaskType: int32(api.ServingTaskTypeAppGeneral)},
+		ServingConfig: &api.ServingConfig{
+			CustomBackend: &api.CustomBackendConfig{RuntimeImage: "x"},
+		},
+	}
+	assert.Nil(t, mgr.buildRuntimeInfoFromTask(task))
+}
+
 func TestServingTaskMgr_ValidateAndCompleteApp_DefaultRuntimeName(t *testing.T) {
 	mgr := &servingTaskMgr{
 		client: client.NewFakeExternalClient(),
@@ -286,6 +351,63 @@ func TestServingTaskMgr_ValidateAndCompleteApp_DefaultRuntimeName(t *testing.T) 
 
 	require.NoError(t, err)
 	assert.Equal(t, api.RuntimeNameAppDefault, task.ServingConfig.RuntimeName)
+	assert.Equal(t, "passthrough", task.ServingConfig.CustomBackend.AuthMode)
+}
+
+func TestServingTaskMgr_ValidateAndCompleteApp_InternalRuntimeNames(t *testing.T) {
+	mgr := &servingTaskMgr{client: client.NewFakeExternalClient()}
+	ctx := types.WithHeader(context.Background(), &commonpb.Header{
+		User: &commonpb.User{Id: 1, Username: "tester"},
+		Context: &commonpb.Context{
+			OrganizationId: types.NewUUID().String(),
+			ProjectId:      types.NewUUID().String(),
+		},
+	})
+
+	newTask := func(taskType int32) *api.ServingTaskPO {
+		return &api.ServingTaskPO{
+			ServingTaskInfo: api.ServingTaskInfo{
+				BaseModel:       types.BaseModel{ID: types.NewUUID()},
+				TaskType:        taskType,
+				DesiredReplicas: 1,
+				DeployMode:      int32(api.ServingDeployModeSingleCPU),
+			},
+			ServingConfig: &api.ServingConfig{
+				CustomBackend: &api.CustomBackendConfig{
+					RuntimeImage: "python:3.10-slim",
+					UserCommand:  "python /app/main.py",
+					Protocol:     api.ProtocolCustom,
+					InferPath:    "/api/v1/predict",
+					ServicePort:  8080,
+				},
+			},
+			Resources: &api.ServingResourceDemand{
+				QueueID:  types.NewUUID(),
+				Priority: "medium",
+				Resource: &api.InstanceResourceDemand{
+					Nodes: 1,
+					ResourcePerNode: &commonapi.ComputingResourceSpec{
+						MachineModel:     "CPU-1",
+						CpuCores:         2,
+						HostMemMiB:       1024,
+						AcceleratorCount: 0,
+					},
+				},
+			},
+		}
+	}
+
+	t.Run("200 data label", func(t *testing.T) {
+		task := newTask(int32(api.ServingTaskTypeAppInternalDataLabel))
+		require.NoError(t, mgr.validateAndCompleteApp(ctx, task))
+		assert.Equal(t, api.RuntimeNameAppInternalDataLabel, task.ServingConfig.RuntimeName)
+	})
+
+	t.Run("210 jupyter", func(t *testing.T) {
+		task := newTask(int32(api.ServingTaskTypeAppInternalJupyter))
+		require.NoError(t, mgr.validateAndCompleteApp(ctx, task))
+		assert.Equal(t, api.RuntimeNameAppInternalJupyter, task.ServingConfig.RuntimeName)
+	})
 }
 
 // Test edge cases

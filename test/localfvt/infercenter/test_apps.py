@@ -115,8 +115,8 @@ class TestAppsManager:
         assert res_body.serving_config.custom_backend.config_mount_path == "/app/config/model.conf"
 
         # 验证 auth_mode 默认值
-        assert res_body.serving_config.custom_backend.auth_mode == "platform", (
-            f"APP 默认 auth_mode 应为 'platform'，实际为 '{res_body.serving_config.custom_backend.auth_mode}'"
+        assert res_body.serving_config.custom_backend.auth_mode == "passthrough", (
+            f"APP 默认 auth_mode 应为 'passthrough'，实际为 '{res_body.serving_config.custom_backend.auth_mode}'"
         )
 
         # 2.0.1 创建 auth_mode=passthrough 的 APP
@@ -527,9 +527,7 @@ class TestAppsManager:
         assert last_task_result is not None
         assert last_task_result.task.state == 4, f"任务未进入deployed(4), 当前state={last_task_result.task.state}"
 
-        status, _, svc_result = client.get(f"/api/v2/inferenceservices/{app_id}", headers=headers)
-        assert status == 200, f"查询推理服务失败: {svc_result}"
-        assert svc_result.service.state == 1, f"任务部署后推理服务状态应该为启用(1)，实际: {svc_result.service.state}"
+        # APP 不写入 inference_service 影子行，状态以 /api/v2/apps/{id} 为准
 
         # 5) Scale after deployed（apps 路径）
         scale_target = 2
@@ -572,10 +570,6 @@ class TestAppsManager:
         assert res_body.task.state == 1, f"停止后任务应回到undeployed(1), 实际: {res_body.task.state}"
         assert not hasattr(res_body.task, "job_id"), f"停止后不应包含 job_id: {res_body}"
         assert not hasattr(res_body.task, "runtime_instance"), f"停止后不应包含 runtime_instance: {res_body}"
-
-        status, _, svc_result = client.get(f"/api/v2/inferenceservices/{app_id}", headers=headers)
-        assert status == 200, f"查询推理服务失败: {svc_result}"
-        assert svc_result.service.state == 2, f"任务停止后推理服务状态应该为停用(2)，实际: {svc_result.service.state}"
 
         # 7) Delete（apps 路径）
         status, _, res_body = client.delete(f"/api/v2/apps/{app_id}", headers=headers)

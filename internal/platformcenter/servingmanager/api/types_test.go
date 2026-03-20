@@ -60,3 +60,22 @@ func TestServingTaskState_String(t *testing.T) {
 		})
 	}
 }
+
+func TestServingTaskType_IsApp_AndInternalRestrictions(t *testing.T) {
+	assert.True(t, ServingTaskTypeAppGeneral.IsApp())
+	assert.True(t, ServingTaskTypeAppInternalDataLabel.IsApp())
+	assert.True(t, ServingTaskTypeAppInternalJupyter.IsApp())
+	assert.False(t, ServingTaskTypeInference.IsApp())
+	assert.False(t, ServingTaskType(199).IsApp())
+	assert.False(t, ServingTaskType(201).IsApp())
+
+	assert.True(t, ServingTaskTypeAppInternalDataLabel.UsesInternalAppControlPlaneRestrictions())
+	assert.True(t, ServingTaskTypeAppInternalJupyter.UsesInternalAppControlPlaneRestrictions())
+	assert.False(t, ServingTaskTypeAppGeneral.UsesInternalAppControlPlaneRestrictions())
+
+	assert.Equal(t, "labelstudio", ServingTaskTypeAppInternalDataLabel.AppGatewayKindSegment())
+	assert.Equal(t, "jupyter", ServingTaskTypeAppInternalJupyter.AppGatewayKindSegment())
+	assert.Equal(t, "agent", ServingTaskTypeAppAgent.AppGatewayKindSegment())
+	assert.Equal(t, "", ServingTaskTypeAppGeneral.AppGatewayKindSegment())
+	assert.Equal(t, "", ServingTaskTypeAppMCPServer.AppGatewayKindSegment())
+}

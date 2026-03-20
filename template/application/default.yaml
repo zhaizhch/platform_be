@@ -77,9 +77,10 @@ spec:
           periodSeconds: 10
           successThreshold: 1
           timeoutSeconds: 2
+        {{- if .readiness_use_http}}
         readinessProbe:
           httpGet:
-            path: {{.readiness_path | default "/healthz"}}
+            path: {{.readiness_path}}
             port: {{.service_port | default 8080}}
             scheme: HTTP
           failureThreshold: 5
@@ -88,10 +89,33 @@ spec:
           timeoutSeconds: 2
         startupProbe:
           httpGet:
-            path: {{.readiness_path | default "/healthz"}}
+            path: {{.readiness_path}}
             port: {{.service_port | default 8080}}
             scheme: HTTP
           failureThreshold: {{.startup_failure_threshold | default 60}}
           periodSeconds: 5
           successThreshold: 1
           timeoutSeconds: 2
+        {{- else}}
+        readinessProbe:
+          tcpSocket:
+            port: {{.service_port | default 8080}}
+          failureThreshold: 5
+          periodSeconds: 5
+          successThreshold: 1
+          timeoutSeconds: 2
+        startupProbe:
+          tcpSocket:
+            port: {{.service_port | default 8080}}
+          failureThreshold: {{.startup_failure_threshold | default 60}}
+          periodSeconds: 5
+          successThreshold: 1
+          timeoutSeconds: 2
+        {{- end}}
+        securityContext:
+          allowPrivilegeEscalation: false
+          seccompProfile:
+            type: RuntimeDefault
+          capabilities:
+            drop:
+              - ALL

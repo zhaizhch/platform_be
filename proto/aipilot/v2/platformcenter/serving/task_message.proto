@@ -296,9 +296,49 @@ message CustomBackendConfig {
     string config_mount_path = 22 [(validate.rules).string = {max_len: 255, ignore_empty: true}];
 
     // 鉴权模式（仅 APP 类型生效）
-    // - "platform": 由平台统一鉴权（默认）
-    // - "passthrough": 透传给 APP 自行鉴权
+    // - "passthrough": 透传给 APP 自行鉴权（服务端对 APP 类型默认）
+    // - "platform": 由平台统一鉴权
     string auth_mode = 23 [(validate.rules).string = {in: ["platform", "passthrough"], ignore_empty: true}];
+
+    // === UI 标记（APP 类型专用）===
+
+    // 是否包含 Web UI，前端据此展示 UI 入口按钮
+    bool has_ui = 24;
+
+    // === 额外端口（APP 类型专用）===
+
+    // 额外的 K8s Service 端口，用于 APP 间集群内部通信
+    // 不经过 Envoy gateway，仅通过 K8s Service ClusterIP 内部访问
+    repeated ExtraPort extra_service_ports = 25 [(validate.rules).repeated = {max_items: 5}];
+
+    // === 持久存储（APP 类型专用）===
+
+    // 启用共享文件系统持久存储
+    // 启用后会在共享存储上自动创建 apps/{taskID} 子目录并挂载到容器内
+    bool enable_storage = 26;
+
+    // 容器内存储挂载路径（默认 "/workspace/app"）
+    // 必须以 / 开头
+    string storage_mount_path = 27 [(validate.rules).string = {max_len: 255, ignore_empty: true}];
+
+    // === 自定义访问域名（仅 APP 类型，最多一个）===
+    //
+    // 为 APP 额外绑定 Gateway HTTPRoute：匹配该 Host 时，按 infer_path / extra_infer_paths
+    // 的原始路径转发到容器（不做 /apps/<task_id>/ 前缀与 URL rewrite）。
+    // 平台默认入口（Dataplane.Endpoint 的 Host）仍使用原有带 rewrite 的 HTTPRoute。
+    string custom_hostname = 28 [(validate.rules).string = {max_len: 253, ignore_empty: true}];
+}
+
+// ExtraPort 额外的 K8s Service 端口定义
+message ExtraPort {
+    // 端口名称（K8s Service port name，不能与 "serve"、"metrics" 冲突）
+    string name = 1 [(validate.rules).string = {min_len: 1, max_len: 15, pattern: "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$"}];
+
+    // 端口号
+    int32 port = 2 [(validate.rules).int32 = {gte: 1, lte: 65535}];
+
+    // 协议: "TCP"（默认）| "UDP"
+    string protocol = 3 [(validate.rules).string = {in: ["TCP", "UDP"], ignore_empty: true}];
 }
 
 // Entrypoint 容器入口点配置（对应 K8s 容器的 command 和 args）

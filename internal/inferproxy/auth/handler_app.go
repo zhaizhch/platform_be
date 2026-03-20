@@ -6,10 +6,18 @@ import (
 
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/serving"
+
+	"github.com/google/uuid"
 )
 
-// AppAuthHandler handles authorization for APP tasks whose data-plane
-// paths follow the pattern /apps/<task-uuid>/...
+// AppHandlerName is the registry name for AppAuthHandler (used by service layer dispatch).
+const AppHandlerName = "app"
+
+// AppAuthHandler handles authorization for APP tasks whose data-plane paths are:
+//   - /apps/<task-uuid>/...
+//   - /apps/labelstudio|jupyter|agent/<task-uuid>/...
+//
+// /apps/serving/... is excluded (legacy inference). Kind segments must match api.ServingTaskType.AppGatewayKindSegment().
 type AppAuthHandler struct {
 	client pb.OnlineInferenceServiceClient
 }
@@ -20,19 +28,36 @@ func NewAppAuthHandler(client pb.OnlineInferenceServiceClient) *AppAuthHandler {
 }
 
 // Name returns the handler identifier for cache keys.
-func (h *AppAuthHandler) Name() string { return "app" }
+func (h *AppAuthHandler) Name() string { return AppHandlerName }
 
-// Match checks if the path matches /apps/<task-id>/... and returns the task-id.
+// Match returns the task UUID from an APP gateway path. Task id must be a valid UUID string.
 func (h *AppAuthHandler) Match(path string) (string, bool) {
 	if !strings.HasPrefix(path, "/apps/") {
 		return "", false
 	}
-	trimmed := strings.TrimPrefix(path, "/apps/")
-	segments := strings.SplitN(trimmed, "/", 2)
-	if len(segments) > 0 && segments[0] != "" {
-		return segments[0], true
+	if strings.HasPrefix(path, "/apps/serving/") {
+		return "", false
 	}
-	return "", false
+	trimmed := strings.TrimPrefix(path, "/apps/")
+	parts := strings.Split(trimmed, "/")
+	if len(parts) == 0 || parts[0] == "" {
+		return "", false
+	}
+	switch parts[0] {
+	case "labelstudio", "jupyter", "agent":
+		if len(parts) < 2 {
+			return "", false
+		}
+		if _, err := uuid.Parse(parts[1]); err != nil {
+			return "", false
+		}
+		return parts[1], true
+	default:
+		if _, err := uuid.Parse(parts[0]); err != nil {
+			return "", false
+		}
+		return parts[0], true
+	}
 }
 
 // Authorize calls the backend AuthorizeAppService RPC and maps the response.

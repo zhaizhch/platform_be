@@ -115,6 +115,7 @@ const (
 // 通过数值段同时表达主类型和子类型，支持直接 SQL 过滤和排序，无需独立 sub_type 列。
 // 0:   向后兼容（等同 100）
 // 1xx: INFERENCE 大类（必须绑定 model_id）
+// 2xx: 内部 APP（与 3xx 同属 APP 语义；控制面可限制 endpoint_url 等，数据面仍走 Gateway HTTPRoute）
 // 3xx: APP 大类（禁止 model_id，必须 custom_backend）
 type ServingTaskType int32
 
@@ -125,6 +126,11 @@ const (
 	ServingTaskTypeInference ServingTaskType = 100 // LLM 模型推理（默认）
 	// ServingTaskTypeInferenceFunction reserves a model-backed function inference type.
 	ServingTaskTypeInferenceFunction ServingTaskType = 101 // 带模型的函数推理（预留，暂不实现）
+
+	// ServingTaskTypeAppInternalDataLabel is an internal data-labeling application (control-plane restrictions apply).
+	ServingTaskTypeAppInternalDataLabel ServingTaskType = 200
+	// ServingTaskTypeAppInternalJupyter is an internal Jupyter dev environment (control-plane restrictions apply).
+	ServingTaskTypeAppInternalJupyter ServingTaskType = 210
 
 	// ServingTaskTypeAppGeneral is the generic application task type.
 	ServingTaskTypeAppGeneral ServingTaskType = 300 // 通用自定义应用
@@ -139,8 +145,30 @@ func (t ServingTaskType) IsInference() bool {
 	return t == ServingTaskTypeUnspecified || (t >= 100 && t < 200)
 }
 
-// IsApp 是否属于 APP 大类（3xx）
-func (t ServingTaskType) IsApp() bool { return t >= 300 && t < 400 }
+// IsApp 是否属于 APP 大类（3xx 或内部 200/210）
+func (t ServingTaskType) IsApp() bool {
+	return (t >= 300 && t < 400) || t == ServingTaskTypeAppInternalDataLabel || t == ServingTaskTypeAppInternalJupyter
+}
+
+// UsesInternalAppControlPlaneRestrictions 内部 APP（200/210）：预留用于控制面策略（如经 Infercenter 的 REST 代理开关等）；数据面仍生成 HTTPRoute。
+func (t ServingTaskType) UsesInternalAppControlPlaneRestrictions() bool {
+	return t == ServingTaskTypeAppInternalDataLabel || t == ServingTaskTypeAppInternalJupyter
+}
+
+// AppGatewayKindSegment 数据面网关下 /apps 后的固定二级路径段（其后再接 task_id）。
+// 空表示通用形态 /apps/<task_id>/...；非空为 /apps/<segment>/<task_id>/...（与 InferProxy 解析一致）。
+func (t ServingTaskType) AppGatewayKindSegment() string {
+	switch t {
+	case ServingTaskTypeAppInternalDataLabel:
+		return "labelstudio"
+	case ServingTaskTypeAppInternalJupyter:
+		return "jupyter"
+	case ServingTaskTypeAppAgent:
+		return "agent"
+	default:
+		return ""
+	}
+}
 
 // RequiresModel model_id 是否为必填（INFERENCE 大类）
 func (t ServingTaskType) RequiresModel() bool { return t.IsInference() }

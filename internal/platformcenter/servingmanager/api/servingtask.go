@@ -445,7 +445,7 @@ type CustomBackendConfig struct {
 	ServicePort int32 `json:"service_port,omitempty"` // 服务端口（默认 8000）
 
 	// === 健康检查与启动配置 ===
-	ReadinessPath     string `json:"readiness_path,omitempty"`      // Readiness 路径（默认 "/health"）
+	ReadinessPath     string `json:"readiness_path,omitempty"`      // APP：留空则 Deployment 使用 TCP 就绪/启动探针；非空则对该路径做 HTTP GET。推理 custom 默认 "/health"
 	StartupTimeoutSec int32  `json:"startup_timeout_sec,omitempty"` // 启动超时时间（秒，默认 300）
 
 	// === Metrics 配置 ===
@@ -470,9 +470,30 @@ type CustomBackendConfig struct {
 	ConfigMountPath string `json:"config_mount_path,omitempty"`
 
 	// AuthMode 鉴权模式（仅 APP 类型生效）
-	// "platform" (默认): 由平台统一鉴权
-	// "passthrough": 透传给 APP 自行鉴权
+	// "passthrough" (默认): 透传给 APP 自行鉴权
+	// "platform": 由平台统一鉴权
 	AuthMode string `json:"auth_mode,omitempty"`
+
+	// === UI 标记（APP 类型专用）===
+	HasUI bool `json:"has_ui,omitempty"` // 是否包含 Web UI，前端据此展示 UI 入口
+
+	// === 额外端口（APP 类型专用）===
+	ExtraServicePorts []ExtraPort `json:"extra_service_ports,omitempty"` // 额外 K8s Service 端口（集群内部访问）
+
+	// === 持久存储（APP 类型专用）===
+	EnableStorage    bool   `json:"enable_storage,omitempty"`     // 启用共享文件系统持久存储
+	StorageMountPath string `json:"storage_mount_path,omitempty"` // 容器内挂载路径（默认 "/data"）
+
+	// === 自定义访问域名（APP 类型专用，最多一个）===
+	// 为 APP 额外生成绑定该 Host 的 HTTPRoute，路径与容器监听路径一致（无 /apps/<id>/ 前缀、无 rewrite）。
+	CustomHostname string `json:"custom_hostname,omitempty"`
+}
+
+// ExtraPort 额外的 K8s Service 端口定义（用于 APP 间内部通信）
+type ExtraPort struct {
+	Name     string `json:"name"`               // 端口名称（K8s Service port name）
+	Port     int32  `json:"port"`               // 端口号
+	Protocol string `json:"protocol,omitempty"` // "TCP"（默认）| "UDP"
 }
 
 // Custom backend protocol constants.
@@ -602,10 +623,25 @@ const RuntimeNameCustom = "custom"
 // RuntimeNameAppDefault 表示 APP 大类使用的内置默认运行时定义名称
 const RuntimeNameAppDefault = "app-default"
 
+// RuntimeNameAppInternalDataLabel 内部数据标记类 APP 使用的 runtime definition 名称（需在配置中定义）
+const RuntimeNameAppInternalDataLabel = "app-internal-data-label"
+
+// RuntimeNameAppInternalJupyter 内部 Jupyter 环境 APP 使用的 runtime definition 名称（需在配置中定义）
+const RuntimeNameAppInternalJupyter = "app-internal-jupyter"
+
 // IsCustomBackend 判断是否使用自定义后端
-// 当 runtime_name = "custom" 或 "app-default" 时，认为是自定义后端
+// 当 runtime_name 为 custom、app-default 或内部 APP 专用名称时，认为是自定义后端
 func (s *ServingConfig) IsCustomBackend() bool {
-	return s.RuntimeName == RuntimeNameCustom || s.RuntimeName == RuntimeNameAppDefault
+	if s == nil {
+		return false
+	}
+	switch s.RuntimeName {
+	case RuntimeNameCustom, RuntimeNameAppDefault,
+		RuntimeNameAppInternalDataLabel, RuntimeNameAppInternalJupyter:
+		return true
+	default:
+		return false
+	}
 }
 
 // GetEffectiveProtocol 获取有效的协议类型

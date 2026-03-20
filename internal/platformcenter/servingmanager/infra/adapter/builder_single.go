@@ -145,8 +145,27 @@ func (a *SingleNodeBuilder) configureVolumes(ctx *ServingContext, deployment *k8
 		)
 	}
 
-	if err := addSharedMemoryVolume(ctx.GetSharedMemorySize(""), &deployment.Spec.Template.Spec); err != nil {
-		return fmt.Errorf("failed to add shared memory volume: %w", err)
+	// APP 持久存储
+	if ctx.Task.ServingConfig != nil && ctx.Task.ServingConfig.CustomBackend != nil &&
+		ctx.Task.ServingConfig.CustomBackend.EnableStorage {
+		vol, mount, err := buildAppStorageVolumeAndMount(ctx)
+		if err != nil {
+			return fmt.Errorf("failed to build app storage volume: %w", err)
+		}
+		if vol != nil && mount != nil {
+			deployment.Spec.Template.Spec.Volumes = append(deployment.Spec.Template.Spec.Volumes, *vol)
+			container.VolumeMounts = append(container.VolumeMounts, *mount)
+		}
+	}
+
+	if ctx.RequestsAccelerator("") {
+		if err := addSharedMemoryVolume(ctx.GetSharedMemorySize(""), &deployment.Spec.Template.Spec); err != nil {
+			return fmt.Errorf("failed to add shared memory volume: %w", err)
+		}
+	}
+
+	if api.ServingTaskType(ctx.Task.TaskType).IsApp() {
+		applyAppTmpVolumeDefaultSizeLimit(&deployment.Spec.Template.Spec)
 	}
 
 	if err := addRuntimeVolumes(ctx, &deployment.Spec.Template.Spec, container); err != nil {
@@ -174,13 +193,16 @@ func (a *SingleNodeBuilder) appendServiceAndRoute(ctx *ServingContext, k8sObjs *
 		K8sObject: svc,
 	})
 
-	// 如果是 custom backend，创建 HTTPRoute
+	// 如果是 custom backend，创建 HTTPRoute（APP 自定义域名时可能多条）
 	if isCustomBackend {
-		httpRoute, err := BuildHTTPRoute(ctx)
+		httpRoutes, err := BuildHTTPRoute(ctx)
 		if err != nil {
 			return fmt.Errorf("failed to build HTTPRoute: %w", err)
 		}
-		if httpRoute != nil {
+		for _, httpRoute := range httpRoutes {
+			if httpRoute == nil {
+				continue
+			}
 			*k8sObjs = append(*k8sObjs, types.WrappedK8sObject{
 				Type:      types.JobK8sObjectTypeHTTPRoute,
 				IsCrucial: false,

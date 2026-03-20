@@ -150,13 +150,6 @@ func getSuccessRequestHeaderResponse(setHeaders []*corev3.HeaderValueOption) *ex
 
 // checkHeaderValue check the value in header.
 func checkHandleRequestHeadersHeaderValue(extProCtx *ExtProcContext) (*extProcPb.ProcessingResponse, error) {
-	if extProCtx.hvalue.Path == "/apps/serving/v1/models" {
-		response := &extProcPb.ProcessingResponse_RequestHeaders{}
-		response.RequestHeaders = &extProcPb.HeadersResponse{}
-		response.RequestHeaders.Response = &extProcPb.CommonResponse{Status: extProcPb.CommonResponse_CONTINUE}
-		return &extProcPb.ProcessingResponse{Response: response}, nil
-	}
-
 	if extProCtx.hvalue.AuthHeader == "" {
 		return generateErrorResponse(
 			envoyTypePb.StatusCode_Unauthorized,
@@ -215,17 +208,12 @@ func (s *Service) tryRegistryAuth(
 		return nil, nil
 	}
 
+	// APP: passthrough tasks use HTTPRoute label app-ext-proc=false and do not attach ext_proc.
+	// Any APP request that reaches here is platform mode (or misconfigured); always AuthorizeAppService.
+
 	// Cookie fallback: only for registry-matched paths, inference untouched.
 	if extProCtx.hvalue.AuthHeader == "" && s.cookieName != "" {
 		extProCtx.hvalue.AuthHeader = extractCookieToken(headers, s.cookieName)
-	}
-
-	if extProCtx.hvalue.AuthHeader == "" {
-		return common.GenerateErrorResponse(
-			envoyTypePb.StatusCode_Unauthorized,
-			"Missing authorization header",
-			common.ErrorCodeInvalidAPIKey,
-		), nil
 	}
 
 	result, err := s.registry.AuthorizeWithCache(ctx, handler, &auth.Request{

@@ -484,6 +484,22 @@ func TestBuildWrappedK8sObjects(t *testing.T) {
 		assert.Equal(t, pb.JobK8SObjectType_SECRET, result[0].Type)
 	})
 
+	t.Run("with ConfigMap type", func(t *testing.T) {
+		cmBytes := []byte(`{"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"test-cm"}}`)
+		objs := types.WrappedK8sObjects{
+			{
+				Type:           types.JobK8sObjectTypeConfigMap,
+				IsCrucial:      false,
+				K8sObjectBytes: cmBytes,
+			},
+		}
+
+		result := buildWrappedK8sObjects(objs)
+		assert.NotNil(t, result)
+		assert.Len(t, result, 1)
+		assert.Equal(t, pb.JobK8SObjectType_CONFIGMAP, result[0].Type)
+	})
+
 	t.Run("with multiple objects", func(t *testing.T) {
 		deploymentBytes := []byte(`{"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"test-deployment"}}`)
 		serviceBytes := []byte(`{"apiVersion":"v1","kind":"Service","metadata":{"name":"test-service"}}`)

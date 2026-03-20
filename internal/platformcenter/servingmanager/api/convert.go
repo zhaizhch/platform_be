@@ -40,6 +40,7 @@ func BuildServingConfig(config *pb.ServingConfig) *ServingConfig {
 			ConfigFileContent: config.CustomBackend.ConfigFileContent,
 			ConfigMountPath:   config.CustomBackend.ConfigMountPath,
 			AuthMode:          config.CustomBackend.AuthMode,
+			CustomHostname:    config.CustomBackend.CustomHostname,
 		}
 		// 处理 oneof command_mode
 		switch cmd := config.CustomBackend.CommandMode.(type) {
@@ -258,6 +259,7 @@ func (sc *ServingConfig) ToDTO() *pb.ServingConfig {
 			ConfigFileContent: sc.CustomBackend.ConfigFileContent,
 			ConfigMountPath:   sc.CustomBackend.ConfigMountPath,
 			AuthMode:          sc.CustomBackend.AuthMode,
+			CustomHostname:    sc.CustomBackend.CustomHostname,
 		}
 		// 处理 command_mode
 		if sc.CustomBackend.UserCommand != "" {

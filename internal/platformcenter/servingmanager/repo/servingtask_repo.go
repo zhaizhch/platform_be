@@ -327,7 +327,13 @@ func applyServingTaskFilters(q *gorm.DB, params *api.ServingTaskQueryParams) *go
 	if params.TaskTypeFamily == "inference" {
 		q = q.Where("s.task_type = 0 OR (s.task_type >= 100 AND s.task_type < 200)")
 	} else if params.TaskTypeFamily == "app" {
-		q = q.Where("s.task_type >= 300 AND s.task_type < 400")
+		q = q.Where(
+			"(s.task_type >= 300 AND s.task_type < 400) OR s.task_type IN ?",
+			[]int32{
+				int32(api.ServingTaskTypeAppInternalDataLabel),
+				int32(api.ServingTaskTypeAppInternalJupyter),
+			},
+		)
 	}
 
 	if len(params.HealthStatuses) > 0 {
@@ -491,7 +497,13 @@ func (r *ServingTaskRepo) buildVisibilityQuery(
 	if param.TaskTypeFamily == "inference" {
 		q = q.Where("task_type = 0 OR (task_type >= 100 AND task_type < 200)")
 	} else if param.TaskTypeFamily == "app" {
-		q = q.Where("task_type >= 300 AND task_type < 400")
+		q = q.Where(
+			"(task_type >= 300 AND task_type < 400) OR task_type IN ?",
+			[]int32{
+				int32(api.ServingTaskTypeAppInternalDataLabel),
+				int32(api.ServingTaskTypeAppInternalJupyter),
+			},
+		)
 	}
 
 	return q
