@@ -258,11 +258,13 @@ func (fm *FailoverManager) processModelFailover(ctx context.Context) {
 
 	// 1. Get revisions with relevant statuses
 	// 注意：这里需要使用 types.RevisionState 而不是 types.ModelState
+	// 注意：不包括 RevisionStateImporting，因为在这个状态下 ticket 可能还没有创建
+	// (见 revision_business.go:703，先更新状态为 IMPORTING，然后才调用 callWorkerOrTicketSystem 创建 ticket)
 	statuses := []types.RevisionState{
 		types.RevisionStateAvailable,
 		types.RevisionStateUnavailable,
 		types.RevisionStateImported,
-		types.RevisionStateImporting,
+		// types.RevisionStateImporting, // 排除：此时 ticket 可能还未创建
 		types.RevisionStateImportCommitting,
 	}
 

@@ -2460,16 +2460,9 @@ class TestTicketManagerStats:
         assert status == 200
         assert ticket_3.status == "TO_BE_ACCEPTED"
         print(f"✓ Scenario 3 ticket verified: {ticket_3.status} (expected: TO_BE_ACCEPTED)")
-
-        # Verify Scenario 4: IMPORTING -> PROCESSING
-        status, _, ticket_4 = client.get(f"/api/v2/tickets/{ticket_id_4}", headers=headers)
-        assert status == 200
-        assert ticket_4.status == "PROCESSING"
-        print(f"✓ Scenario 4 ticket verified: {ticket_4.status} (expected: PROCESSING)")
-
+        
         print("\n✅ Model ticket failover test completed successfully!")
         print("\nSummary of model ticket failover scenarios:")
         print(f"  - Scenario 1: AVAILABLE + PROCESSING -> CLOSE ✓")
         print(f"  - Scenario 2: UNAVAILABLE + PROCESSING -> CLOSE ✓")
         print(f"  - Scenario 3: IMPORTED + PROCESSING -> TO_BE_ACCEPTED ✓")
-        print(f"  - Scenario 4: IMPORTING + TO_BE_PROCESSED -> PROCESSING ✓")

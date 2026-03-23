@@ -324,6 +324,7 @@ class TestPreprocessManager:
         jobmanager = ctx.grpc_server("JobManagerServer")
         jobmanager.start()
 
+        wait_for_services(platformcenter, quotamanager, jobmanager)
         client = platformcenter.client(endpoint="restful")
 
         # 准备请求头
