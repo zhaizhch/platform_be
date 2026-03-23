@@ -138,6 +138,8 @@ enum JobK8sObjectType {
   SVC = 4;
   // "k8s.io/api/batch/v1"
   JOB = 5;
+  // "k8s.io/api/core/v1"包中的ConfigMap
+  CONFIGMAP = 6;
 
   // 以下为CRD对象
   // "volcano.sh/apis/pkg/apis/batch/v1alpha1"

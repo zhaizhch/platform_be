@@ -45,6 +45,7 @@ const (
 	JobK8sObjectTypePod         = "POD"
 	JobK8sObjectTypeDeployment  = "DEPLOYMENT"
 	JobK8sObjectTypeSecret      = "SECRET"
+	JobK8sObjectTypeConfigMap   = "CONFIGMAP"
 	JobK8sObjectTypeService     = "SVC"
 	JobK8sObjectTypeJob         = "JOB"
 
@@ -78,6 +79,8 @@ func newJobK8sObjectTemplate(objType JobK8sObjectType) (k8smeta.Object, error) {
 		template = &k8sapps.Deployment{}
 	case JobK8sObjectTypeSecret:
 		template = &k8score.Secret{}
+	case JobK8sObjectTypeConfigMap:
+		template = &k8score.ConfigMap{}
 	case JobK8sObjectTypeService:
 		template = &k8score.Service{}
 	case JobK8sObjectTypeJob:

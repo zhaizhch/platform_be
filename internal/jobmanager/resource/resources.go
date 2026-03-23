@@ -378,6 +378,7 @@ func doInitRepo(resourceClients client.ResourceClientOperation,
 			types.JobK8sObjectTypeDeployment: newDeploymentRepo(resourceClients.GetKubeClient(), k8sfactory),
 			types.JobK8sObjectTypeService:    newServiceRepo(resourceClients.GetKubeClient(), k8sfactory),
 			types.JobK8sObjectTypeSecret:     newSecretRepo(resourceClients.GetKubeClient(), k8sfactory),
+			types.JobK8sObjectTypeConfigMap:  newConfigMapRepo(resourceClients.GetKubeClient(), k8sfactory),
 			// aibrix
 			types.JobK8sObjectTypeRayClusterFleet: newRayClusterFleetRepo(
 				resourceClients.GetAIBrixClient(),

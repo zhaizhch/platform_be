@@ -74,6 +74,7 @@ func (initializer *eventHandlerInitializer) init() {
 	// kubernetes
 	initializer.forJobResource(controller.GetInformerFactories().Kubernetes().Apps().V1().Deployments().Informer())
 	initializer.forJobResource(controller.GetInformerFactories().Kubernetes().Core().V1().Secrets().Informer())
+	initializer.forJobResource(controller.GetInformerFactories().Kubernetes().Core().V1().ConfigMaps().Informer())
 	initializer.forJobResource(controller.GetInformerFactories().Kubernetes().Core().V1().Services().Informer())
 	initializer.forJobResource(controller.GetInformerFactories().Kubernetes().Batch().V1().Jobs().Informer())
 
