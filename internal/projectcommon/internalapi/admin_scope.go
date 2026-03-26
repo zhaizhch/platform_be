@@ -406,7 +406,7 @@ func (a *AdminScopeInfo) ProjectNames() map[types.UUID]string {
 // GetUserOrgTreeForManagement 查询用户在管理模式下的组织树
 // 等价于从组织顶点返回组织-项目结构，不包含队列信息
 func GetUserOrgTreeForManagement(db *gorm.DB, userID int64) ([]*OrgUnitInTree, error) {
-	return GetUserLocatedOrgUnitTree(db, userID, true, false, true)
+	return GetUserLocatedOrgUnitTree(db, userID, true, false, OrgUnitTreeRoleModeManagement)
 }
 
 // BuildAdminScopeFromOrgTree 根据组织树构建管理员范围信息

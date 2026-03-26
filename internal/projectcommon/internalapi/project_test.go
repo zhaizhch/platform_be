@@ -602,7 +602,7 @@ func (s *ProjectTestSuite) TestGetUserLocatedOrgUnitTree() {
 		userID               int64
 		returnFromTop        bool
 		returnQueues         bool
-		asManagementRoles    bool
+		roleMode             OrgUnitTreeRoleMode
 		expectedOrgUnitsInfo []*OrgUnitInTree
 	}{
 		{
@@ -692,11 +692,11 @@ func (s *ProjectTestSuite) TestGetUserLocatedOrgUnitTree() {
 		},
 
 		{
-			name:              "get tree structure that user-2 locates with queues and as management roles",
-			userID:            2,
-			returnFromTop:     true,
-			returnQueues:      true,
-			asManagementRoles: true,
+			name:          "get tree structure that user-2 locates with queues and as management roles",
+			userID:        2,
+			returnFromTop: true,
+			returnQueues:  true,
+			roleMode:      OrgUnitTreeRoleModeManagement,
 			expectedOrgUnitsInfo: []*OrgUnitInTree{
 				{
 					Type:   types.OrganizationLevel,
@@ -723,10 +723,10 @@ func (s *ProjectTestSuite) TestGetUserLocatedOrgUnitTree() {
 			},
 		},
 		{
-			name:              "get tree structure that user-1 locates and as management roles",
-			userID:            1,
-			returnFromTop:     true,
-			asManagementRoles: true,
+			name:          "get tree structure that user-1 locates and as management roles",
+			userID:        1,
+			returnFromTop: true,
+			roleMode:      OrgUnitTreeRoleModeManagement,
 			expectedOrgUnitsInfo: []*OrgUnitInTree{
 				{
 					Type:   types.ProjectLevel,
@@ -743,10 +743,10 @@ func (s *ProjectTestSuite) TestGetUserLocatedOrgUnitTree() {
 			},
 		},
 		{
-			name:              "get tree structure that user-1 locates and as management roles",
-			userID:            1,
-			returnFromTop:     false,
-			asManagementRoles: true,
+			name:          "get tree structure that user-1 locates and as management roles",
+			userID:        1,
+			returnFromTop: false,
+			roleMode:      OrgUnitTreeRoleModeManagement,
 			expectedOrgUnitsInfo: []*OrgUnitInTree{
 				{
 					Type:   types.ProjectLevel,
@@ -770,7 +770,7 @@ func (s *ProjectTestSuite) TestGetUserLocatedOrgUnitTree() {
 			tt.userID,
 			tt.returnFromTop,
 			tt.returnQueues,
-			tt.asManagementRoles,
+			tt.roleMode,
 		)
 		s.Assert().Equal(nil, gotErr)
 		s.Assert().True(

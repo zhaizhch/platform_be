@@ -3,6 +3,7 @@ import uuid
 import pytest
 
 from test.localfvt.utils import (
+    get_basic_auth_header,
     get_queue_info,
     get_request_header,
     pretty_print_json,
@@ -11,6 +12,63 @@ from test.localfvt.utils import (
     OWNER_TYPE_ORGANIZATION,
     OWNER_TYPE_PLATFORM,
 )
+
+# 推理服务 FVT 专用：不在 00-base.sql 中落库，避免影响其它用例
+_LFVT_INF_REPORTING_USER_ID = 101
+_LFVT_INF_REPORTING_USER = "lfvt_infer_reporting"
+_LFVT_INF_REPORTING_PASSWORD = "lfvt_infer_reporting"
+# bcrypt(lfvt_infer_reporting), cost 10
+_LFVT_INF_REPORTING_PASSWORD_HASH = (
+    "$2a$10$rY/6RNDl1xKjlf/ttwUWCuPqCFdpZWqFE95dB66NClJehuXVZG2pK"
+)
+_LFVT_INF_PEER_ORG = "f0f0f0f0-f0f0-40f0-8a01-000000000001"
+_LFVT_INF_PEER_PROJ = "f0f0f0f0-f0f0-40f0-8a02-000000000001"
+_LFVT_INF_ROLE_ORG_ROW = "f0f0f0f0-f0f0-40f0-8b01-000000000001"
+_LFVT_INF_ROLE_PROJ_ROW = "f0f0f0f0-f0f0-40f0-8b02-000000000001"
+_LFVT_INF_ORG1 = "a1b2c3d4-e5f6-4890-abcd-ef1234567890"
+_LFVT_INF_PROJ_A = "b2c3d4e5-f6a7-4891-bcde-f23456789012"
+# IAM: OrganizationReportingAnalyst=5, ProjectReportingAnalyst=8（与 deploy/platform/init/iam.sql 一致）
+
+
+def _ensure_lfvt_infer_reporting_analyst_user(ctx):
+    """在 Platform DB 中创建仅含报表观察员角色的用户（组织1 + 项目A），与 base 数据隔离。"""
+    db = ctx.pgsql_database("PlatformPgsqlDB")
+    uid = _LFVT_INF_REPORTING_USER_ID
+    db.execute(f"DELETE FROM users WHERE id = {uid}", False)
+    db.execute(
+        f"""
+        INSERT INTO users (id, username, display_name, password_hash, email) VALUES (
+            {uid},
+            '{_LFVT_INF_REPORTING_USER}',
+            'FVT推理报表观察员',
+            '{_LFVT_INF_REPORTING_PASSWORD_HASH}',
+            'lfvt_infer_reporting@test.local'
+        )
+        """,
+        False,
+    )
+    db.execute(
+        f"""
+        INSERT INTO user_peer_relations (id, user_id, peer_type, peer_id, status) VALUES
+        ('{_LFVT_INF_PEER_ORG}', {uid}, 'organization', '{_LFVT_INF_ORG1}', 'active'),
+        ('{_LFVT_INF_PEER_PROJ}', {uid}, 'project', '{_LFVT_INF_PROJ_A}', 'active')
+        """,
+        False,
+    )
+    db.execute(
+        f"""
+        INSERT INTO user_relation_roles (id, user_peer_relation_id, role_id) VALUES
+        ('{_LFVT_INF_ROLE_ORG_ROW}', '{_LFVT_INF_PEER_ORG}', 5),
+        ('{_LFVT_INF_ROLE_PROJ_ROW}', '{_LFVT_INF_PEER_PROJ}', 8)
+        """,
+        False,
+    )
+
+
+def _lfvt_infer_reporting_auth_headers():
+    h = get_basic_auth_header(_LFVT_INF_REPORTING_USER, _LFVT_INF_REPORTING_PASSWORD)
+    h["In-Management-Mode"] = False
+    return h
 
 
 class TestServiceManager:
@@ -477,6 +535,97 @@ class TestServiceManager:
         print(f"✅ 给定过滤条件获取推理服务列表: {pretty_print_json(res_body)}")
 
         print("\n✅ 列表和统计测试全部通过！")
+
+    @pytest.mark.smoke
+    def test_reporting_analyst_inference_visibility(
+        self, ctx, precreated_orgs_and_projects
+    ):
+        """仅 SQL 注入报表观察员用户：列表只能看到平台共享，不能看组织/项目共享（不修改 00-base）。"""
+        _ensure_lfvt_infer_reporting_analyst_user(ctx)
+
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        infercenter = ctx.grpc_server("InferCenter")
+        infercenter.start()
+
+        client = infercenter.client(endpoint="restful")
+        auth = _lfvt_infer_reporting_auth_headers()
+
+        platform_shared_id = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1"
+        org_shared_id = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa2"
+        project_shared_id = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa3"
+
+        platform_headers = get_request_header()
+        platform_headers.update(auth)
+
+        organization, project, _ = get_queue_info("queue111", precreated_orgs_and_projects)
+        project_headers = get_request_header(project=project, organization=organization)
+        project_headers.update(auth)
+
+        org_headers = get_request_header(organization=organization)
+        org_headers.update(auth)
+
+        def _list_items(body):
+            return getattr(body, "list", None) or []
+
+        def _paging_total(body):
+            """列表为空时 API 可能不返回 paging 或不含 total，按 0 处理。"""
+            paging = getattr(body, "paging", None)
+            if paging is None:
+                return 0
+            return int(getattr(paging, "total", 0))
+
+        status, _, res_body = client.get("/api/v2/inferenceservices", headers=platform_headers)
+        assert status == 200, f"报表观察员查询列表失败: {res_body}"
+        assert _paging_total(res_body) == 1, (
+            f"报表观察员在平台上下文应只看到 1 个平台级服务，实际 total={_paging_total(res_body)}"
+        )
+        items = _list_items(res_body)
+        assert len(items) == 1, items
+        assert items[0].id == platform_shared_id
+        assert items[0].owner_type == OWNER_TYPE_PLATFORM
+
+        status, _, res_body = client.get(
+            "/api/v2/inferenceservices?include_ancestor_shared=true", headers=project_headers
+        )
+        assert status == 403, f"报表观察员向上包含共享列表失败: {res_body}"
+
+        status, _, res_body = client.get(
+            f"/api/v2/inferenceservices?owner_type={OWNER_TYPE_PLATFORM}", headers=platform_headers
+        )
+        assert status == 200, res_body
+        assert _paging_total(res_body) == 1
+
+        for ot, expect_total in (
+            (OWNER_TYPE_ORGANIZATION, 0),
+            (OWNER_TYPE_PROJECT, 0),
+            (OWNER_TYPE_USER, 0),
+        ):
+            status, _, res_body = client.get(
+                f"/api/v2/inferenceservices?owner_type={ot}", headers=platform_headers
+            )
+            assert status == 200, res_body
+            assert _paging_total(res_body) == expect_total, (
+                f"owner_type={ot} 时期望 {expect_total} 条，实际 {_paging_total(res_body)}"
+            )
+
+        status, _, res_body = client.get(
+            f"/api/v2/inferenceservices/{platform_shared_id}", headers=platform_headers
+        )
+        assert status == 200, res_body
+        assert res_body.service.owner_type == OWNER_TYPE_PLATFORM
+
+        for sid, hdr, label in (
+            (org_shared_id, org_headers, "组织级共享"),
+            (project_shared_id, project_headers, "项目级共享"),
+        ):
+            status, _, res_body = client.get(f"/api/v2/inferenceservices/{sid}", headers=hdr)
+            assert status in (403, 404), (
+                f"报表观察员不应能查看{label}服务详情，期望 403/404，实际 {status}: {res_body}"
+            )
+
+        print("✅ 报表观察员推理服务可见性测试通过（用户由本用例 SQL 创建）")
 
     @pytest.mark.smoke
     def test_user_basic_operations(

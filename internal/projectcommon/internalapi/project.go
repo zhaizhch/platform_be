@@ -24,6 +24,48 @@ type OrgUnit struct {
 	ID   types.UUID
 }
 
+// OrgUnitTreeRoleMode controls which membership roles are considered when building
+// GetUserLocatedOrgUnitTree results. It replaces the former asManagementRoles bool.
+type OrgUnitTreeRoleMode int
+
+const (
+	// OrgUnitTreeRoleModeAny no role filter; user appears if they have any relation
+	// to the organization or project (same as empty UserAsRoles in db queries).
+	OrgUnitTreeRoleModeAny OrgUnitTreeRoleMode = iota
+	// OrgUnitTreeRoleModeNormalUser only organization/project normal user roles
+	// (OrganizationNormalUser / ProjectNormalUser).
+	OrgUnitTreeRoleModeNormalUser
+	// OrgUnitTreeRoleModeManagement only organization/project admin roles.
+	OrgUnitTreeRoleModeManagement
+)
+
+func userAsRolesForOrgUnitTree(roleMode OrgUnitTreeRoleMode, orgLevel bool) []int64 {
+	switch roleMode {
+	case OrgUnitTreeRoleModeNormalUser:
+		// 资源可见性（如推理列表）需要「所在组织/项目」的完整成员视角：仅查 NormalUser
+		// 会把仅有 ProjectAdmin / OrganizationAdmin 的单元排除在外（例如 testdata 里项目 A 的 owner
+		// 只有 ProjectAdmin）。报表观察员（OrganizationRoleAnalyst / ProjectRoleAnalyst）仍为独立
+		// role id，不会落入下列集合。
+		if orgLevel {
+			return []int64{
+				apicommon.RoleIDMap[apicommon.OrganizationRoleUser],
+				apicommon.RoleIDMap[apicommon.OrganizationRoleAdmin],
+			}
+		}
+		return []int64{
+			apicommon.RoleIDMap[apicommon.ProjectRoleUser],
+			apicommon.RoleIDMap[apicommon.ProjectRoleAdmin],
+		}
+	case OrgUnitTreeRoleModeManagement:
+		if orgLevel {
+			return []int64{apicommon.RoleIDMap[apicommon.OrganizationRoleAdmin]}
+		}
+		return []int64{apicommon.RoleIDMap[apicommon.ProjectRoleAdmin]}
+	default:
+		return nil
+	}
+}
+
 // Hash generate hash key with type and id
 func (t OrgUnit) Hash() string {
 	return t.Type + t.ID.String()
@@ -418,6 +460,9 @@ func GetAncestorOrgUnits(db *gorm.DB, orgUnit *OrgUnit) ([]*OrgUnit, error) {
 // GetUserLocatedOrgUnitTree query the organization-project trees that the user locates
 /*
  input params:
+   - roleMode: OrgUnitTreeRoleModeAny (no role filter), OrgUnitTreeRoleModeNormalUser
+     (OrganizationNormalUser / ProjectNormalUser only), or OrgUnitTreeRoleModeManagement
+     (organization/project admin roles only).
    - returnFromTop: when it is true, return from organization to projects; otherwise, return from projects to organization.
      For example, when the user locates in following organizations and projects
      |--OrganizationA
@@ -499,17 +544,14 @@ func GetUserLocatedOrgUnitTree(
 	userID int64,
 	returnFromTop bool,
 	returnQueues bool,
-	asManagementRoles bool,
+	roleMode OrgUnitTreeRoleMode,
 ) ([]*OrgUnitInTree, error) {
 	if db == nil || userID <= 0 {
 		return nil, errors.New("bad db or user id")
 	}
 
 	dbModel := dbmodel.NewDBModel(db)
-	var userAsRoles []int64
-	if asManagementRoles {
-		userAsRoles = append(userAsRoles, apicommon.RoleIDMap[apicommon.OrganizationRoleAdmin])
-	}
+	userAsRoles := userAsRolesForOrgUnitTree(roleMode, true)
 	userOrganizations, _, err := dbModel.GetUserLocatedOrganizations(userID, &api.UserInOrgUnitQuery{
 		Paging: types.Paging{
 			Page:     -1,
@@ -525,10 +567,7 @@ func GetUserLocatedOrgUnitTree(
 		organizations[index] = &userOrganization.Organization
 	}
 
-	userAsRoles = []int64{}
-	if asManagementRoles {
-		userAsRoles = append(userAsRoles, apicommon.RoleIDMap[apicommon.ProjectRoleAdmin])
-	}
+	userAsRoles = userAsRolesForOrgUnitTree(roleMode, false)
 	userProjects, err := dbModel.GetUserLocatedProjects(userID, &api.UserInOrgUnitQuery{
 		Paging: types.Paging{
 			Page:     -1,

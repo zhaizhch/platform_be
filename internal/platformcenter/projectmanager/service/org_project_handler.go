@@ -792,7 +792,7 @@ func (s *PlatformPMService) GetManageableTree(
 	} else {
 		// get the user assets manageable trees (from top to down,
 		// which can include some standalone project subtrees without organization)
-		orgUnitsManageable, err = internalapi.GetUserLocatedOrgUnitTree(s.pmDBModel.GetDB(), userID, true, false, true)
+		orgUnitsManageable, err = internalapi.GetUserLocatedOrgUnitTree(s.pmDBModel.GetDB(), userID, true, false, internalapi.OrgUnitTreeRoleModeManagement)
 	}
 	if err != nil {
 		ctxD.Logger.Errorf("failed to get user manageable trees, err: %v", err)
