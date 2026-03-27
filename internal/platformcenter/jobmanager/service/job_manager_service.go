@@ -10,7 +10,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/domain"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/jmutil"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/repo"
-	modelinterlnapi "gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/internalapi"
+	modelinternalapi "gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/internalapi"
 	modelsvc "gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/service"
 	projectinternal "gitlab.bjuci.io/platform-be/internal/projectcommon/internalapi"
 	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
@@ -86,7 +86,10 @@ func (s *JobManagerService) fillModelTypes(ctx context.Context, resources []*pb.
 			modelIDs = append(modelIDs, types.MustParseUUID(resource.ResourceId))
 		}
 	}
-	modelResp, err := modelinterlnapi.ListModels(ctx, s.db, modelIDs)
+	if len(modelIDs) == 0 {
+		return nil
+	}
+	modelResp, err := modelinternalapi.ListModels(ctx, s.db, modelIDs)
 	if err != nil {
 		return errors.NewRPCErrorf(codes.CreateJobFailed, "fillModelTypes failed: %v", err)
 	}
@@ -395,7 +398,7 @@ func (s *JobManagerService) ListHotModels(
 	for i := range modelCounts {
 		modelIDs[i] = types.MustParseUUID(modelCounts[i].ModelID)
 	}
-	modelResp, err := modelinterlnapi.ListModels(ctx, s.db, modelIDs)
+	modelResp, err := modelinternalapi.ListModels(ctx, s.db, modelIDs)
 	if err != nil {
 		zap.S().Errorf("ListHotModels.ListModels failed: %v", err)
 		return nil, errors.NewRPCErrorf(codes.ListHotModelsFailed, "ListHotModels.ListModels failed: %v", err)
