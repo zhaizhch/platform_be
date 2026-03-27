@@ -127,9 +127,9 @@ func (s *ModelRepoService) ListModels(ctx context.Context, req *pb.ListModelsReq
 
 	// 第六步：响应转换
 	// 将业务层响应转换为 gRPC protobuf 响应格式
-	pbModels := make([]*pb.Model, len(resp.Models))
+	pbModels := make([]*pb.ModelListItem, len(resp.Models))
 	for i, model := range resp.Models {
-		pbModels[i] = ConvertAPIModelToPB(model)
+		pbModels[i] = ConvertAPIModelListItemToPB(model)
 	}
 
 	return &pb.ListModelsResponse{
@@ -731,9 +731,9 @@ func (s *ModelRepoService) ListModelsInStatistics(
 	}
 
 	// 响应转换：将业务层响应转换为 gRPC protobuf 响应格式
-	pbModels := make([]*pb.Model, len(apiResp.Models))
+	pbModels := make([]*pb.ModelListItem, len(apiResp.Models))
 	for i, model := range apiResp.Models {
-		pbModels[i] = ConvertAPIModelToPB(model)
+		pbModels[i] = ConvertAPIModelListItemToPB(model)
 	}
 
 	return &pb.ListModelsInStatisticsResponse{

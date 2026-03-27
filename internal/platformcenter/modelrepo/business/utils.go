@@ -585,6 +585,40 @@ func (b *modelBusiness) batchEnrichModelsWithAdditionalInfo(
 	return nil
 }
 
+// batchEnrichModelListItemsWithAdditionalInfo 批量补充轻量列表项需要的附加信息
+// 轻量列表只补充 creator_name，避免触发组织/项目名称查询与大对象组装。
+func (b *modelBusiness) batchEnrichModelListItemsWithAdditionalInfo(
+	ctx context.Context,
+	items []*api.ModelListItem,
+) error {
+	if len(items) == 0 {
+		return nil
+	}
+
+	creatorIDs := make(map[int64]bool)
+	ownerIDs := make(map[int64]bool)
+	for _, item := range items {
+		if item.CreatorID != 0 {
+			creatorIDs[item.CreatorID] = true
+		}
+	}
+
+	userNames, err := b.batchGetUserNames(ctx, creatorIDs, ownerIDs)
+	if err != nil {
+		return fmt.Errorf("failed to batch get user names for list items: %w", err)
+	}
+
+	for _, item := range items {
+		if item.CreatorID != 0 {
+			if name, exists := userNames[item.CreatorID]; exists {
+				item.CreatorName = name
+			}
+		}
+	}
+
+	return nil
+}
+
 // batchEnrichNamesWithExternalAPIs 批量补全用户、组织、项目名称
 // 通过调用外部服务的批量接口来优化性能，避免N+1查询问题
 //

@@ -1433,9 +1433,11 @@ func (b *modelBusiness) executeListModelsQuery(
 	ctx context.Context,
 	req *api.ListModelsRequest,
 	scopeConditions *types.ScopeConditions,
-) ([]*api.Model, *common.PagingInfo, error) {
+) ([]*api.ModelListItem, *common.PagingInfo, error) {
 	// 构建查询条件
 	filterConditions := b.buildFilterConditions(ctx, req)
+	// 列表接口仅返回轻量字段，避免读取大文本/JSON字段
+	filterConditions["summary_only"] = true
 
 	// 处理分页参数
 	pageNo, pageSize, sort, order := b.processPagingParams(req.Paging)
@@ -1460,28 +1462,44 @@ func (b *modelBusiness) executeListModelsQuery(
 		)
 	}
 
-	// 将Domain实体列表转换为API响应
-	apiModels, mapperErr := b.modelMapper.ToAPIList(ctx, entities)
+	// 将Domain实体列表转换为轻量API响应
+	apiModels, mapperErr := b.modelMapper.ToAPIListItems(ctx, entities)
 	if mapperErr != nil {
 		return nil, nil, commonerrors.NewRPCErrorf(
 			codes.ModelRepoMapperToAPIFailed,
-			"failed to convert entities to api: %v",
+			"failed to convert entities to list items: %v",
 			mapperErr,
 		)
 	}
 
-	// 批量预加载额外信息，避免N+1查询问题
-	if enrichErr := b.batchEnrichModelsWithAdditionalInfo(ctx, apiModels); enrichErr != nil {
+	// 批量补全轻量列表需要的附加信息
+	if enrichErr := b.batchEnrichModelListItemsWithAdditionalInfo(ctx, apiModels); enrichErr != nil {
 		return nil, nil, commonerrors.NewRPCErrorf(
 			codes.ModelRepoFailOnDBOperations,
-			"failed to batch enrich models with additional info: %v",
+			"failed to batch enrich model list items: %v",
 			enrichErr,
 		)
 	}
 
-	// 如果需要包含版本信息，使用批量查询优化 N+1 问题
+	// include_revisions=true 时，按需加载版本信息
 	if req.IncludeRevisions {
-		b.loadRevisionsForModels(ctx, apiModels)
+		// 复用现有批量版本加载逻辑：构建临时模型数组，仅使用ID字段
+		tempModels := make([]*api.Model, 0, len(apiModels))
+		for _, item := range apiModels {
+			tempModels = append(tempModels, &api.Model{ID: item.ID})
+		}
+		b.loadRevisionsForModels(ctx, tempModels)
+		for i, temp := range tempModels {
+			revisionItems := make([]*api.ModelRevisionListItem, 0, len(temp.Revisions))
+			for _, rev := range temp.Revisions {
+				revisionItems = append(revisionItems, &api.ModelRevisionListItem{
+					ID:    rev.ID,
+					Name:  rev.Name,
+					State: rev.State,
+				})
+			}
+			apiModels[i].Revisions = revisionItems
+		}
 	}
 
 	// 构建分页信息

@@ -315,6 +315,55 @@ func (m *ModelMapper) ToAPI(ctx context.Context, entity *domain.ModelEntity) (*a
 	return apiModel, nil
 }
 
+// ToAPIListItem converts Domain layer ModelEntity to lightweight API list item.
+// This conversion intentionally excludes large fields such as Readme/Specs/ExtraInfo/Revisions.
+func (m *ModelMapper) ToAPIListItem(
+	ctx context.Context,
+	entity *domain.ModelEntity,
+) (*api.ModelListItem, error) {
+	logger := trace.GetLogger(ctx)
+	if entity == nil {
+		logger.Debug("Entity is nil, returning nil list item")
+		return nil, nil
+	}
+
+	return &api.ModelListItem{
+		ID:          entity.ID.String(),
+		Name:        entity.Name,
+		State:       api.ModelState(entity.State),
+		OwnerType:   api.OwnerType(entity.OwnerType),
+		Builtin:     entity.Builtin,
+		CreatorID:   entity.CreatorID,
+		Type:        api.ModelType(entity.Type),
+		Usage:       api.Usage(entity.Usage),
+		Language:    api.Language(entity.Language),
+		Recommended: entity.Recommended,
+		CreatedAt:   entity.CreatedAt,
+		UpdatedAt:   entity.UpdatedAt,
+	}, nil
+}
+
+// ToAPIListItems converts Domain layer ModelEntity list to lightweight API list item list.
+func (m *ModelMapper) ToAPIListItems(
+	ctx context.Context,
+	entities []*domain.ModelEntity,
+) ([]*api.ModelListItem, error) {
+	if entities == nil {
+		return nil, nil
+	}
+
+	items := make([]*api.ModelListItem, 0, len(entities))
+	for _, entity := range entities {
+		item, err := m.ToAPIListItem(ctx, entity)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+
+	return items, nil
+}
+
 // ToEntityList converts API layer Model list to Domain layer ModelEntity list
 // Parameters:
 //   - apiModels: API layer Model object list, can be nil

@@ -674,6 +674,15 @@ func (r *modelRepoImpl) ListModels(
 	// 构建基础查询对象
 	query := db.WithContext(ctx).Model(&domain.ModelEntity{})
 
+	// 轻量列表模式：仅查询列表展示必须字段，避免读取大文本/JSON字段
+	summaryOnly := false
+	if raw, ok := filterConditions["summary_only"]; ok {
+		if enabled, castOK := raw.(bool); castOK && enabled {
+			summaryOnly = true
+		}
+		delete(filterConditions, "summary_only")
+	}
+
 	// 先应用scope conditions（权限范围条件）
 	query = r.applyScopeConditions(ctx, query, scopeConditions)
 
@@ -691,6 +700,23 @@ func (r *modelRepoImpl) ListModels(
 
 	// 应用排序
 	query = r.applySorting(query, sort, order)
+
+	if summaryOnly {
+		query = query.Select(
+			"id",
+			"name",
+			"type",
+			"usage",
+			"language",
+			"creator_id",
+			"owner_type",
+			"builtin",
+			"recommended",
+			"state",
+			"created_at",
+			"updated_at",
+		)
+	}
 
 	// 执行数据查询
 	var models []*domain.ModelEntity

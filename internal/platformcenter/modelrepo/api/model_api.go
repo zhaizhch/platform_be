@@ -133,6 +133,32 @@ type Model struct {
 	Revisions        []*ModelRevision       `json:"revisions"`         // 模型版本列表（可选）
 }
 
+// ModelListItem 模型列表项（轻量结构）
+// 用于列表接口，避免返回 readme/extra_info/specs 等大字段
+type ModelListItem struct {
+	ID          string                   `json:"id"`           // 模型唯一标识符
+	Name        string                   `json:"name"`         // 模型名称
+	State       ModelState               `json:"state"`        // 模型状态
+	OwnerType   OwnerType                `json:"ownertype"`    // 模型共享等级
+	Builtin     bool                     `json:"builtin"`      // 是否内置模型
+	CreatorID   int64                    `json:"creator_id"`   // 创建者用户ID
+	CreatorName string                   `json:"creator_name"` // 创建者用户名称
+	Type        ModelType                `json:"type"`         // 模型类型
+	Usage       Usage                    `json:"usage"`        // 模型用途
+	Language    Language                 `json:"language"`     // 支持语言
+	Recommended bool                     `json:"recommended"`  // 是否推荐模型
+	CreatedAt   time.Time                `json:"created_at"`   // 创建时间
+	UpdatedAt   time.Time                `json:"updated_at"`   // 更新时间
+	Revisions   []*ModelRevisionListItem `json:"revisions"`    // 版本列表（仅 include_revisions=true 时返回）
+}
+
+// ModelRevisionListItem 模型版本列表项（轻量结构）
+type ModelRevisionListItem struct {
+	ID    string        `json:"id"`    // 版本唯一标识符（UUID）
+	Name  string        `json:"name"`  // 版本名称
+	State RevisionState `json:"state"` // 版本状态
+}
+
 // ModelRevision 模型版本实体
 // 表示模型的一个特定版本，包含版本的详细信息和文件管理
 //
@@ -341,7 +367,7 @@ type ListModelsResponse struct {
 	// 分页信息
 	Paging *pbcommon.PagingInfo `json:"paging"` // 分页信息，包含总数、当前页等
 
-	Models []*Model `json:"models"`
+	Models []*ModelListItem `json:"models"`
 }
 
 // BatchDeleteModelsRequest 批量删除模型请求
@@ -401,7 +427,7 @@ type ListModelsInStatisticsResponse struct {
 	// 分页信息
 	Paging *pbcommon.PagingInfo `json:"paging"` // 分页信息，包含总数、当前页等
 
-	Models []*Model `json:"models"`
+	Models []*ModelListItem `json:"models"`
 }
 
 // DeleteWithScopeRequest 根据作用域删除模型请求

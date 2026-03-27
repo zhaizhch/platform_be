@@ -152,6 +152,32 @@ message Model {
   repeated string tags = 30 [(validate.rules).repeated = {max_items: 20, items: {string: {max_len: 100}}}]; // 模型标签列表，最多20个，每个最大100字符
 }
 
+// 模型版本列表项（轻量结构）
+message ModelRevisionListItem {
+  string id = 1 [(google.api.field_behavior) = OUTPUT_ONLY]; // 版本唯一标识符（UUID）
+  string name = 2; // 版本名称
+  RevisionState state = 3 [(google.api.field_behavior) = OUTPUT_ONLY]; // 版本状态
+}
+
+// 模型列表项（轻量结构）
+// 用于列表和统计列表接口，避免返回模型的大字段（readme/extra_info/specs 等）
+message ModelListItem {
+  string id = 1 [(google.api.field_behavior) = OUTPUT_ONLY]; // 模型唯一标识符
+  string name = 2; // 模型名称
+  ModelState state = 3 [(google.api.field_behavior) = OUTPUT_ONLY]; // 模型状态
+  aipilot.v2.common.Ownership ownertype = 4 [(google.api.field_behavior) = OUTPUT_ONLY]; // 模型归属类型
+  bool builtin = 5; // 是否内置
+  int64 creator_id = 6; // 创建者用户ID
+  string creator_name = 7 [(google.api.field_behavior) = OUTPUT_ONLY]; // 创建者用户名称
+  ModelType type = 8; // 模型类型
+  Usage usage = 9; // 模型用途
+  Language language = 10; // 语言
+  bool recommended = 11; // 是否推荐
+  google.protobuf.Timestamp created_at = 12 [(google.api.field_behavior) = OUTPUT_ONLY]; // 创建时间
+  google.protobuf.Timestamp updated_at = 13 [(google.api.field_behavior) = OUTPUT_ONLY]; // 更新时间
+  repeated ModelRevisionListItem revisions = 14 [(google.api.field_behavior) = OUTPUT_ONLY]; // 版本列表（仅 include_revisions=true 时返回）
+}
+
 // 模型版本源信息
 message ModelRevisionSource {
   string id = 1 [(google.api.field_behavior) = OUTPUT_ONLY]; // 版本源唯一标识符
