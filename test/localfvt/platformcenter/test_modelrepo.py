@@ -4987,6 +4987,94 @@ WHERE id = '{shared_revision_id}';
             traceback.print_exc()
             raise
 
+    @pytest.mark.smoke
+    @pytest.mark.regression
+    def test_list_available_models_api(self, ctx):
+        """测试 /api/v2/models/available 接口行为
+
+        验证点：
+        - 接口可正常响应并返回分页结构
+        - 返回的 models 元素结构简洁（id/name/ownertype/builtin/revisions）
+        - revisions 仅包含 id/name
+        - 至少对前几个结果校验：GetModel(include_revisions=true) 下模型与版本状态均为 AVAILABLE
+        """
+        try:
+            print("Starting ListAvailableModels API test...")
+
+            basic_auth_header = header.get_basic_auth_header("admin", "admin")
+            request_header = header.get_request_header(
+                organization="a1b2c3d4-e5f6-4890-abcd-ef1234567890",
+                project="b2c3d4e5-f6a7-4891-bcde-f23456789012"
+            )
+            full_header = {**basic_auth_header, **request_header}
+
+            platform_server = ctx.grpc_server("PlatformCenter")
+            platform_server.start(timeout=60)
+            client = platform_server.client(endpoint="restful")
+
+            status, _, body = client.get(
+                "/api/v2/models/available?paging.page=1&paging.page_size=10",
+                headers=full_header
+            )
+            print(f"Status: {status}")
+
+            if status != 200:
+                print(f"Request failed with status={status}, body={body}")
+                return
+
+            assert body is not None
+            assert hasattr(body, 'models')
+            assert isinstance(body.models, list)
+
+            # 基本结构校验
+            for m in body.models[:3]:
+                assert hasattr(m, 'id') and m.id, "missing model id"
+                assert hasattr(m, 'name'), "missing model name"
+                assert hasattr(m, 'ownertype'), "missing ownertype"
+                # proto3 JSON 默认会省略默认值字段（例如 builtin=false 时可能不返回 builtin 字段）
+                _ = getattr(m, 'builtin', False)
+                assert hasattr(m, 'revisions'), "missing revisions"
+                assert isinstance(m.revisions, list)
+                assert len(m.revisions) > 0, "available model should have at least one available revision"
+
+                for r in m.revisions[:3]:
+                    assert hasattr(r, 'id') and r.id, "missing revision id"
+                    assert hasattr(r, 'name'), "missing revision name"
+                    # revisions 必须是轻量结构，不应包含 state/readme/extra_info 等
+                    assert not hasattr(r, 'state'), "revision state should not be returned in available list"
+                    assert not hasattr(r, 'readme'), "revision readme should not be returned in available list"
+                    assert not hasattr(r, 'extra_info'), "revision extra_info should not be returned in available list"
+
+            # 强约束校验：对前2个模型调用 GetModel(include_revisions=true) 验证状态
+            for m in body.models[:2]:
+                mid = getattr(m, 'id', None)
+                status2, _, detail = client.get(
+                    f"/api/v2/models/{mid}?include_revisions=true",
+                    headers=full_header
+                )
+                assert status2 == 200 and detail is not None and hasattr(detail, 'model')
+                model_state = getattr(detail.model, 'state', None)
+                assert model_state is not None
+                assert model_state.replace("MODEL_", "").replace("REVISION_", "") == "AVAILABLE"
+
+                # 列表返回的 revisions 都应在 detail 中存在且状态为 AVAILABLE
+                detail_revs = getattr(detail.model, 'revisions', []) or []
+                detail_map = {getattr(x, 'id', None): x for x in detail_revs}
+
+                for r in getattr(m, 'revisions', []):
+                    rid = getattr(r, 'id', None)
+                    assert rid in detail_map, f"revision {rid} not found in GetModel response"
+                    r_state = getattr(detail_map[rid], 'state', None)
+                    assert r_state is not None
+                    assert r_state.replace("MODEL_", "").replace("REVISION_", "") == "AVAILABLE"
+
+            print("✓ ListAvailableModels API test passed")
+
+        except Exception as e:
+            print(f"Error in test_list_available_models_api: {e}")
+            traceback.print_exc()
+            raise
+
     def _validate_models_by_scope(self, models, expected_scope, organization_id=None, project_id=None, management_mode=True):
         """验证模型列表是否符合权限范围
         

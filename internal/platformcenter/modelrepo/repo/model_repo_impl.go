@@ -683,11 +683,37 @@ func (r *modelRepoImpl) ListModels(
 		delete(filterConditions, "summary_only")
 	}
 
+	// 可用模型列表（简洁结构）：查询必要字段（含归属信息），避免读取大文本/JSON字段
+	compactOnly := false
+	if raw, ok := filterConditions["compact_only"]; ok {
+		if enabled, castOK := raw.(bool); castOK && enabled {
+			compactOnly = true
+		}
+		delete(filterConditions, "compact_only")
+	}
+
+	// 要求至少存在一个 AVAILABLE revision（用于 count 与 list 保持一致）
+	requireAvailableRevision := false
+	if raw, ok := filterConditions["require_available_revision"]; ok {
+		if enabled, castOK := raw.(bool); castOK && enabled {
+			requireAvailableRevision = true
+		}
+		delete(filterConditions, "require_available_revision")
+	}
+
 	// 先应用scope conditions（权限范围条件）
 	query = r.applyScopeConditions(ctx, query, scopeConditions)
 
 	// 再应用filter conditions（业务过滤条件）
 	query = r.applyQueryConditions(ctx, query, filterConditions)
+
+	if requireAvailableRevision {
+		// models 表别名由 gorm 生成，这里使用显式表名以避免歧义
+		query = query.Where(
+			"EXISTS (SELECT 1 FROM model_revisions mr WHERE mr.model_id = models.id AND mr.state = ? AND mr.deleted_at IS NULL)",
+			string(types.RevisionStateAvailable),
+		)
+	}
 
 	// 统计符合条件的记录总数
 	var total int64
@@ -715,6 +741,19 @@ func (r *modelRepoImpl) ListModels(
 			"state",
 			"created_at",
 			"updated_at",
+		)
+	}
+
+	if compactOnly {
+		query = query.Select(
+			"id",
+			"name",
+			"owner_type",
+			"organization_id",
+			"project_id",
+			"owner_id",
+			"builtin",
+			"state",
 		)
 	}
 

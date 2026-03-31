@@ -178,6 +178,25 @@ message ModelListItem {
   repeated ModelRevisionListItem revisions = 14 [(google.api.field_behavior) = OUTPUT_ONLY]; // 版本列表（仅 include_revisions=true 时返回）
 }
 
+// 可用版本列表项（更简洁，仅用于可用模型列表接口）
+message AvailableRevisionItem {
+  string id = 1 [(google.api.field_behavior) = OUTPUT_ONLY]; // 版本唯一标识符（UUID）
+  string name = 2; // 版本名称
+}
+
+// 可用模型列表项（更简洁，仅用于可用模型列表接口）
+// 仅返回模型与版本都为 AVAILABLE 的记录
+message AvailableModelItem {
+  string id = 1 [(google.api.field_behavior) = OUTPUT_ONLY]; // 模型UUID
+  string name = 2; // 模型名称
+  aipilot.v2.common.Ownership ownertype = 3 [(google.api.field_behavior) = OUTPUT_ONLY]; // 归属类型
+  optional string organization_id = 4 [(validate.rules).string = {uuid: true, ignore_empty: true}]; // 组织ID（如果有）
+  optional string project_id = 5 [(validate.rules).string = {uuid: true, ignore_empty: true}]; // 项目ID（如果有）
+  optional int64 owner_id = 6 [(validate.rules).int64.gt = 0]; // 用户ID（如果有）
+  bool builtin = 7; // 是否内置
+  repeated AvailableRevisionItem revisions = 8 [(google.api.field_behavior) = OUTPUT_ONLY]; // 可用版本列表
+}
+
 // 模型版本源信息
 message ModelRevisionSource {
   string id = 1 [(google.api.field_behavior) = OUTPUT_ONLY]; // 版本源唯一标识符

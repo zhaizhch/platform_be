@@ -127,6 +127,12 @@ message ListModelsInStatisticsResponse {
   repeated ModelListItem models = 2; // 模型列表（轻量结构）
 }
 
+// 查询可用模型列表响应（模型与版本均为 AVAILABLE）
+message ListAvailableModelsResponse {
+  aipilot.v2.common.PagingInfo paging = 1; // 分页信息
+  repeated AvailableModelItem models = 2; // 可用模型列表
+}
+
 // ========================================
 // 版本管理相关消息定义
 // ========================================

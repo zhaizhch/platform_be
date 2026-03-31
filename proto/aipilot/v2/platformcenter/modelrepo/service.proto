@@ -78,6 +78,14 @@ service ModelService {
       get: "/api/v2/models/statistics/list"
     };
   }
+
+  // 查询可用模型列表（模型与版本均为 AVAILABLE）
+  // 复用 ListModelsRequest 的分页与过滤参数，但会强制 state=AVAILABLE 且要求存在 AVAILABLE revision
+  rpc ListAvailableModels(ListModelsRequest) returns (ListAvailableModelsResponse) {
+    option (google.api.http) = {
+      get: "/api/v2/models/available"
+    };
+  }
   
   // 获取指定模型的所有版本列表
   rpc ListModelRevisions(ListModelRevisionsRequest) returns (ListModelRevisionsResponse) {

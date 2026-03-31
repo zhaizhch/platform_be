@@ -430,6 +430,31 @@ type ListModelsInStatisticsResponse struct {
 	Models []*ModelListItem `json:"models"`
 }
 
+// AvailableRevisionItem 可用版本列表项（更简洁）
+type AvailableRevisionItem struct {
+	ID   string `json:"id"`   // 版本UUID
+	Name string `json:"name"` // 版本名称
+}
+
+// AvailableModelItem 可用模型列表项（更简洁）
+// 仅返回模型与版本都为 AVAILABLE 的记录
+type AvailableModelItem struct {
+	ID             string                   `json:"id"` // 模型UUID
+	Name           string                   `json:"name"`
+	OwnerType      OwnerType                `json:"ownertype"`
+	OrganizationID *string                  `json:"organization_id,omitempty"`
+	ProjectID      *string                  `json:"project_id,omitempty"`
+	OwnerID        *int64                   `json:"owner_id,omitempty"`
+	Builtin        bool                     `json:"builtin"`
+	Revisions      []*AvailableRevisionItem `json:"revisions"`
+}
+
+// ListAvailableModelsResponse 查询可用模型列表响应
+type ListAvailableModelsResponse struct {
+	Paging *pbcommon.PagingInfo  `json:"paging"`
+	Models []*AvailableModelItem `json:"models"`
+}
+
 // DeleteWithScopeRequest 根据作用域删除模型请求
 type DeleteWithScopeRequest struct {
 	ScopeType      string `json:"scope_type"       validate:"required,oneof=platform organization project"` // 作用域类型
