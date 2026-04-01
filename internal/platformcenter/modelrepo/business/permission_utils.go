@@ -1415,11 +1415,11 @@ func checkModelAccessPermission(
 		return nil
 
 	case types.OwnerTypeOrganization:
-		// 组织级共享模型：成员（ViewOrganizationMeta）+ 查看共享模型（ViewSharedModel），对齐共享数据集敏感级
-		if currentOrgUUID.IsEmpty() {
+		// 组织级共享模型：按 *模型所属组织* 校验 ViewOrganizationMeta + ViewSharedModel（与 CheckModelBelongsTo 在 header 无 org 时的语义及列表 VisibleOrgIDsForShared 一致；勿用 header org，否则平台级列表可见但 GetModel 误拒）
+		if modelEntity.OrganizationID == nil {
 			return commonerrors.NewRPCErrorf(
 				codes.PermissionDenied,
-				"you must belong to an organization to access organization models",
+				"organization model missing organization ID",
 			)
 		}
 		if authClient == nil {
@@ -1431,14 +1431,14 @@ func checkModelAccessPermission(
 				"auth client is not configured",
 			)
 		}
-		return checkOrganizationSharedModelRead(ctx, inManagementMode, userID, currentOrgUUID, authClient)
+		return checkOrganizationSharedModelRead(ctx, inManagementMode, userID, *modelEntity.OrganizationID, authClient)
 
 	case types.OwnerTypeProject:
-		// 项目级共享模型：成员（ViewProjectMeta）+ 查看共享模型（ViewSharedModel）
-		if currentProjectUUID.IsEmpty() {
+		// 项目级共享模型：按 *模型所属 org/project* 校验 ViewProjectMeta + ViewSharedModel（同上，勿依赖 header project/org）
+		if modelEntity.ProjectID == nil || modelEntity.OrganizationID == nil {
 			return commonerrors.NewRPCErrorf(
 				codes.PermissionDenied,
-				"you must belong to a project to access project models",
+				"project model missing project or organization ID",
 			)
 		}
 		if authClient == nil {
@@ -1451,7 +1451,7 @@ func checkModelAccessPermission(
 			)
 		}
 		return checkProjectSharedModelRead(
-			ctx, inManagementMode, userID, currentOrgUUID, currentProjectUUID, authClient,
+			ctx, inManagementMode, userID, *modelEntity.OrganizationID, *modelEntity.ProjectID, authClient,
 		)
 
 	case types.OwnerTypeUser:
