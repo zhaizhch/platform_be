@@ -48,6 +48,13 @@ type ModelBusiness interface {
 		req *api.ListModelsRequest,
 	) (*api.ListModelsInStatisticsResponse, error)
 
+	// ListAvailableModels 列出可用模型（模型与版本均为 AVAILABLE）
+	// 复用 ListModelsRequest 的分页与过滤参数，但会强制 state=AVAILABLE 且要求存在 AVAILABLE revision
+	ListAvailableModels(
+		ctx context.Context,
+		req *api.ListModelsRequest,
+	) (*api.ListAvailableModelsResponse, error)
+
 	// BatchGetModelUnitWithIDs 根据ID列表获取模型和版本信息
 	BatchGetModelUnitWithIDs(
 		ctx context.Context,

@@ -1434,9 +1434,11 @@ func (b *modelBusiness) executeListModelsQuery(
 	ctx context.Context,
 	req *api.ListModelsRequest,
 	scopeConditions *types.ScopeConditions,
-) ([]*api.Model, *common.PagingInfo, error) {
+) ([]*api.ModelListItem, *common.PagingInfo, error) {
 	// 构建查询条件
 	filterConditions := b.buildFilterConditions(ctx, req)
+	// 列表接口仅返回轻量字段，避免读取大文本/JSON字段
+	filterConditions["summary_only"] = true
 
 	// 处理分页参数
 	pageNo, pageSize, sort, order := b.processPagingParams(req.Paging)
@@ -1461,28 +1463,44 @@ func (b *modelBusiness) executeListModelsQuery(
 		)
 	}
 
-	// 将Domain实体列表转换为API响应
-	apiModels, mapperErr := b.modelMapper.ToAPIList(ctx, entities)
+	// 将Domain实体列表转换为轻量API响应
+	apiModels, mapperErr := b.modelMapper.ToAPIListItems(ctx, entities)
 	if mapperErr != nil {
 		return nil, nil, commonerrors.NewRPCErrorf(
 			codes.ModelRepoMapperToAPIFailed,
-			"failed to convert entities to api: %v",
+			"failed to convert entities to list items: %v",
 			mapperErr,
 		)
 	}
 
-	// 批量预加载额外信息，避免N+1查询问题
-	if enrichErr := b.batchEnrichModelsWithAdditionalInfo(ctx, apiModels); enrichErr != nil {
+	// 批量补全轻量列表需要的附加信息
+	if enrichErr := b.batchEnrichModelListItemsWithAdditionalInfo(ctx, apiModels); enrichErr != nil {
 		return nil, nil, commonerrors.NewRPCErrorf(
 			codes.ModelRepoFailOnDBOperations,
-			"failed to batch enrich models with additional info: %v",
+			"failed to batch enrich model list items: %v",
 			enrichErr,
 		)
 	}
 
-	// 如果需要包含版本信息，使用批量查询优化 N+1 问题
+	// include_revisions=true 时，按需加载版本信息
 	if req.IncludeRevisions {
-		b.loadRevisionsForModels(ctx, apiModels)
+		// 复用现有批量版本加载逻辑：构建临时模型数组，仅使用ID字段
+		tempModels := make([]*api.Model, 0, len(apiModels))
+		for _, item := range apiModels {
+			tempModels = append(tempModels, &api.Model{ID: item.ID})
+		}
+		b.loadRevisionsForModels(ctx, tempModels)
+		for i, temp := range tempModels {
+			revisionItems := make([]*api.ModelRevisionListItem, 0, len(temp.Revisions))
+			for _, rev := range temp.Revisions {
+				revisionItems = append(revisionItems, &api.ModelRevisionListItem{
+					ID:    rev.ID,
+					Name:  rev.Name,
+					State: rev.State,
+				})
+			}
+			apiModels[i].Revisions = revisionItems
+		}
 	}
 
 	// 构建分页信息
@@ -2161,6 +2179,165 @@ func (b *modelBusiness) ListModelsInStatistics(
 	return &api.ListModelsInStatisticsResponse{
 		Paging: pagingInfo,
 		Models: apiModels,
+	}, nil
+}
+
+// ListAvailableModels 列出可用模型（模型与版本均为 AVAILABLE）
+// 复用 ListModels 的 scope/过滤/分页逻辑，但会强制 state=AVAILABLE 且要求存在 AVAILABLE revision。
+//
+//nolint:funlen // Reuse existing list scope/filters + revisions loading logic; keep function for now
+func (b *modelBusiness) ListAvailableModels(
+	ctx context.Context,
+	req *api.ListModelsRequest,
+) (*api.ListAvailableModelsResponse, error) {
+	if req == nil {
+		req = &api.ListModelsRequest{}
+	}
+
+	// 从header context中获取inManagementMode
+	header, ok := types.HeaderFromContext(ctx)
+	if !ok {
+		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
+	}
+
+	userID, orgUUID, projectUUID, _ := types.GetHeaderInfo(header)
+	inManagementMode := false
+	if header.Context != nil {
+		inManagementMode = header.Context.GetInManagementMode()
+	}
+
+	// 构建 scope conditions（逻辑同 ListModels）
+	var scopeConditions *types.ScopeConditions
+	var err error
+	if inManagementMode {
+		scopeConditions, err = buildManagementModeScopeConditions(ctx, userID, b.authClient)
+	} else {
+		location := determineLocation(ctx, orgUUID, projectUUID)
+		err = checkListModelPermissionBasedOnLocation(
+			ctx,
+			location,
+			userID,
+			orgUUID,
+			projectUUID,
+			b.authClient,
+		)
+		if err != nil {
+			return nil, commonerrors.NewRPCErrorf(
+				codes.PermissionDenied,
+				"failed to check permissions: %v",
+				err,
+			)
+		}
+		scopeConditions, err = buildScopeConditions(
+			ctx,
+			location,
+			inManagementMode,
+			userID,
+			orgUUID,
+			projectUUID,
+			b.db,
+			b.authClient,
+		)
+	}
+	if err != nil {
+		return nil, commonerrors.NewRPCErrorf(
+			codes.ModelRepoModelListFailed,
+			"failed to build scope conditions: %v",
+			err,
+		)
+	}
+
+	// 过滤条件：复用 buildFilterConditions，但强制 states=AVAILABLE
+	filterConditions := b.buildFilterConditions(ctx, req)
+	filterConditions["states"] = []string{string(types.ModelStateAvailable)}
+	filterConditions["compact_only"] = true
+	filterConditions["require_available_revision"] = true
+
+	pageNo, pageSize, sort, order := b.processPagingParams(req.Paging)
+
+	entities, total, listErr := b.modelRepo.ListModels(
+		ctx,
+		b.db,
+		scopeConditions,
+		filterConditions,
+		pageNo,
+		pageSize,
+		sort,
+		order,
+	)
+	if listErr != nil {
+		return nil, commonerrors.NewRPCErrorf(
+			codes.ModelRepoFailOnDBOperations,
+			"failed to list available models: %v",
+			listErr,
+		)
+	}
+
+	// 批量查询所有模型的 revisions，然后只保留 AVAILABLE 的 revision（并裁剪为 id/name）
+	modelUUIDs := make([]types.UUID, 0, len(entities))
+	for _, e := range entities {
+		u := e.ID
+		modelUUIDs = append(modelUUIDs, u)
+	}
+
+	revisionsByModelID, batchErr := b.revisionRepo.BatchListModelRevisions(ctx, b.db, modelUUIDs)
+	if batchErr != nil {
+		return nil, commonerrors.NewRPCErrorf(
+			codes.ModelRepoFailOnDBOperations,
+			"failed to batch list revisions: %v",
+			batchErr,
+		)
+	}
+
+	items := make([]*api.AvailableModelItem, 0, len(entities))
+	for _, e := range entities {
+		modelUUID := e.ID
+		revisionEntities := revisionsByModelID[modelUUID]
+		revs := make([]*api.AvailableRevisionItem, 0, len(revisionEntities))
+		for _, r := range revisionEntities {
+			if r.State == string(types.RevisionStateAvailable) {
+				revs = append(revs, &api.AvailableRevisionItem{
+					ID:   r.ID.String(),
+					Name: r.Name,
+				})
+			}
+		}
+
+		// 保险：虽然 repo 已要求存在 AVAILABLE revision，但仍跳过空列表
+		if len(revs) == 0 {
+			continue
+		}
+
+		var orgID *string
+		if e.OrganizationID != nil {
+			s := e.OrganizationID.String()
+			orgID = &s
+		}
+		var projectID *string
+		if e.ProjectID != nil {
+			s := e.ProjectID.String()
+			projectID = &s
+		}
+
+		items = append(items, &api.AvailableModelItem{
+			ID:             e.ID.String(),
+			Name:           e.Name,
+			OwnerType:      api.OwnerType(e.OwnerType),
+			OrganizationID: orgID,
+			ProjectID:      projectID,
+			OwnerID:        e.OwnerID,
+			Builtin:        e.Builtin,
+			Revisions:      revs,
+		})
+	}
+
+	return &api.ListAvailableModelsResponse{
+		Paging: &common.PagingInfo{
+			Page:     pageNo,
+			PageSize: pageSize,
+			Total:    total,
+		},
+		Models: items,
 	}, nil
 }
 

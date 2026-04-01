@@ -127,14 +127,93 @@ func (s *ModelRepoService) ListModels(ctx context.Context, req *pb.ListModelsReq
 
 	// 第六步：响应转换
 	// 将业务层响应转换为 gRPC protobuf 响应格式
-	pbModels := make([]*pb.Model, len(resp.Models))
+	pbModels := make([]*pb.ModelListItem, len(resp.Models))
 	for i, model := range resp.Models {
-		pbModels[i] = ConvertAPIModelToPB(model)
+		pbModels[i] = ConvertAPIModelListItemToPB(model)
 	}
 
 	return &pb.ListModelsResponse{
 		Paging: convertAPIPagingInfoToPB(resp.Paging), // 分页信息，包含总数、当前页等
 		Models: pbModels,                              // 模型列表数据
+	}, nil
+}
+
+// ListAvailableModels 查询可用模型列表（模型与版本均为 AVAILABLE）
+func (s *ModelRepoService) ListAvailableModels(
+	ctx context.Context,
+	req *pb.ListModelsRequest,
+) (*pb.ListAvailableModelsResponse, error) {
+	if req == nil {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "request cannot be empty")
+	}
+
+	if req.Header != nil {
+		ctx = types.WithHeader(ctx, req.Header)
+	} else {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "header is required")
+	}
+
+	header, ok := types.HeaderFromContext(ctx)
+	if !ok {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
+	}
+
+	userID, orgUUID, projectUUID, traceID := types.GetHeaderInfo(header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+
+	inManagementMode := false
+	if header.Context != nil {
+		inManagementMode = header.Context.GetInManagementMode()
+	}
+
+	if err := s.checkListModelsPermissions(userID, orgUUID, projectUUID, inManagementMode); err != nil {
+		return nil, err
+	}
+
+	orgID := orgUUID.String()
+	projectID := projectUUID.String()
+
+	apiReq := &api.ListModelsRequest{
+		Paging: convertPBPagingRequestToPB(req.Paging),
+
+		// 过滤条件（复用 ListModelsRequest）
+		Names:          req.Names,
+		Types:          ConvertModelTypesToAPI(req.Types),
+		States:         req.States,
+		Builtin:        req.Builtin,
+		Recommended:    req.Recommended,
+		ClusterID:      req.ClusterId,
+		OrganizationID: req.OrganizationId,
+		ProjectID:      req.ProjectId,
+		OwnerID:        req.OwnerId,
+		CreatorID:      req.CreatorId,
+		Frameworks:     req.Frameworks,
+		OwnerTypes:     convertOwnerTypesToAPI(req.Ownertypes),
+		Languages:      convertPBLanguagesToAPI(req.Languages),
+		Usages:         convertPBUsagesToAPI(req.Usages),
+		Tags:           req.Tags,
+
+		UserInfo:         map[string]string{"id": fmt.Sprintf("%d", userID)},
+		CurrentOrgID:     orgID,
+		CurrentProjectID: projectID,
+	}
+
+	resp, err := s.modelBusiness.ListAvailableModels(ctx, apiReq)
+	if err != nil {
+		if errors.IsRPCError(err) {
+			return nil, err
+		}
+		return nil, errors.NewRPCErrorf(codes.ModelRepoModelListFailed, "failed to list available models: %v", err)
+	}
+
+	pbModels := make([]*pb.AvailableModelItem, 0, len(resp.Models))
+	for _, m := range resp.Models {
+		pbModels = append(pbModels, ConvertAPIAvailableModelItemToPB(m))
+	}
+
+	return &pb.ListAvailableModelsResponse{
+		Paging: convertAPIPagingInfoToPB(resp.Paging),
+		Models: pbModels,
 	}, nil
 }
 
@@ -731,9 +810,9 @@ func (s *ModelRepoService) ListModelsInStatistics(
 	}
 
 	// 响应转换：将业务层响应转换为 gRPC protobuf 响应格式
-	pbModels := make([]*pb.Model, len(apiResp.Models))
+	pbModels := make([]*pb.ModelListItem, len(apiResp.Models))
 	for i, model := range apiResp.Models {
-		pbModels[i] = ConvertAPIModelToPB(model)
+		pbModels[i] = ConvertAPIModelListItemToPB(model)
 	}
 
 	return &pb.ListModelsInStatisticsResponse{

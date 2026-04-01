@@ -400,6 +400,80 @@ func ConvertAPIModelToPB(apiModel *api.Model) *pb.Model {
 	}
 }
 
+// ConvertAPIModelListItemToPB converts lightweight API model list item to protobuf list item.
+func ConvertAPIModelListItemToPB(item *api.ModelListItem) *pb.ModelListItem {
+	if item == nil {
+		return nil
+	}
+
+	var pbRevisions []*pb.ModelRevisionListItem
+	if item.Revisions != nil {
+		pbRevisions = make([]*pb.ModelRevisionListItem, len(item.Revisions))
+		for i, revision := range item.Revisions {
+			pbRevisions[i] = &pb.ModelRevisionListItem{
+				Id:    revision.ID,
+				Name:  revision.Name,
+				State: convertAPIRevisionStateToPB(revision.State),
+			}
+		}
+	}
+
+	return &pb.ModelListItem{
+		Id:          item.ID,
+		Name:        item.Name,
+		State:       convertAPIModelStateToPB(item.State),
+		Ownertype:   convertAPIOwnerTypeToPB(item.OwnerType),
+		Builtin:     item.Builtin,
+		CreatorId:   item.CreatorID,
+		CreatorName: item.CreatorName,
+		Type:        convertAPIModelTypeToPB(item.Type),
+		Usage:       ConvertAPIUsageToPB(item.Usage),
+		Language:    convertAPILanguageToPB(item.Language),
+		Recommended: item.Recommended,
+		CreatedAt:   timestamppb.New(item.CreatedAt),
+		UpdatedAt:   timestamppb.New(item.UpdatedAt),
+		Revisions:   pbRevisions,
+	}
+}
+
+// ConvertAPIAvailableModelItemToPB converts available model item to protobuf.
+func ConvertAPIAvailableModelItemToPB(item *api.AvailableModelItem) *pb.AvailableModelItem {
+	if item == nil {
+		return nil
+	}
+
+	pbRevs := make([]*pb.AvailableRevisionItem, 0, len(item.Revisions))
+	for _, r := range item.Revisions {
+		if r == nil {
+			continue
+		}
+		pbRevs = append(pbRevs, &pb.AvailableRevisionItem{
+			Id:   r.ID,
+			Name: r.Name,
+		})
+	}
+
+	out := &pb.AvailableModelItem{
+		Id:        item.ID,
+		Name:      item.Name,
+		Ownertype: convertAPIOwnerTypeToPB(item.OwnerType),
+		Builtin:   item.Builtin,
+		Revisions: pbRevs,
+	}
+
+	if item.OrganizationID != nil {
+		out.OrganizationId = item.OrganizationID
+	}
+	if item.ProjectID != nil {
+		out.ProjectId = item.ProjectID
+	}
+	if item.OwnerID != nil {
+		out.OwnerId = item.OwnerID
+	}
+
+	return out
+}
+
 // convertPBPagingRequestToPB 处理分页请求
 // 对 gRPC protobuf 分页请求进行预处理
 // 如果 paging 为 nil 或 pageSize 为 -1，返回原样（nil 或包含 pageSize=-1），表示返回全部数据

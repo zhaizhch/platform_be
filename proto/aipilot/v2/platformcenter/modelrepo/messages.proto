@@ -21,7 +21,7 @@ message ListModelsRequest {
   aipilot.v2.common.PagingRequest paging = 2; // 支持完整的分页和排序参数，支持sort和order
   
   // 查询选项
-  bool include_revisions = 11; // 是否包含模型版本列表
+  bool include_revisions = 11; // 是否包含模型版本列表（轻量列表默认不返回，开启后按需返回）
   
   // 过滤条件（所有条件均为可选，支持多种组合）
   // 统一使用多值查询，移除单值查询字段
@@ -45,7 +45,7 @@ message ListModelsRequest {
 // 查询模型列表响应
 message ListModelsResponse {
   aipilot.v2.common.PagingInfo paging = 1; // 分页信息
-  repeated Model models = 2; // 模型列表
+  repeated ModelListItem models = 2; // 模型列表（轻量结构）
 }
 
 // 创建模型请求
@@ -124,7 +124,13 @@ message GetModelStatisticsResponse {
 // 统计模式下的模型列表响应
 message ListModelsInStatisticsResponse {
   aipilot.v2.common.PagingInfo paging = 1; // 分页信息
-  repeated Model models = 2; // 模型列表
+  repeated ModelListItem models = 2; // 模型列表（轻量结构）
+}
+
+// 查询可用模型列表响应（模型与版本均为 AVAILABLE）
+message ListAvailableModelsResponse {
+  aipilot.v2.common.PagingInfo paging = 1; // 分页信息
+  repeated AvailableModelItem models = 2; // 可用模型列表
 }
 
 // ========================================
