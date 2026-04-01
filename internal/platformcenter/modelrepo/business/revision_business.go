@@ -3541,7 +3541,7 @@ func (b *modelRevisionBusiness) BatchPreCheckRevisionInfo(
 		len(modelInfosByOwnerType.OrganizationModels), len(modelInfosByOwnerType.PlatformModels))
 
 	// 按不同OwnerType批量检查权限
-	if err := batchCheckModelPermissionsBasedOnOwnertype(ctx, modelInfosByOwnerType, userID, orgUUID, projectUUID, domain.PermissionViewSharedModel, b.externalClient); err != nil {
+	if err := batchCheckModelPermissionsBasedOnOwnertype(ctx, modelInfosByOwnerType, userID, orgUUID, projectUUID, b.externalClient); err != nil {
 		trace.GetLogger(ctx).Errorf("Permission check failed: %v", err)
 		return nil, err
 	}

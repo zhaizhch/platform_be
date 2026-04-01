@@ -296,7 +296,7 @@ func (b *modelBusiness) createModelEntity(
 }
 
 // GetModel 根据ID获取模型
-// 根据模型ID查询模型详细信息
+// 非管理模式下组织/项目共享模型须同时具备 *Meta 与 ViewSharedModel（与 ListModels 的 Visible*ForShared 一致）。
 // 参数:
 //   - ctx: 上下文
 //   - req: 获取模型请求，包含模型ID
@@ -1160,7 +1160,8 @@ func (b *modelBusiness) deleteModelInTransaction(
 }
 
 // ListModels 列出模型
-// 根据查询条件分页获取模型列表，支持按名称、标签、所有者等条件过滤
+// 根据查询条件分页获取模型列表，支持按名称、标签、所有者等条件过滤。
+// 非管理模式下：组织/项目级「共享」行仅包含 *Meta 成员范围与 ViewSharedModel 的交集（ScopeConditions.Visible*ForShared），与 GetModel 读校验一致。
 // 参数:
 //   - ctx: 上下文
 //   - req: 列表查询请求，包含过滤条件和分页参数
@@ -2005,8 +2006,7 @@ func (b *modelBusiness) GetModelStatistics(
 	trace.GetLogger(ctx).Infof("GetModelStatistics: location=%s, userID=%d, orgID=%s, projectID=%s",
 		location, userID, orgUUID.String(), projectUUID.String())
 
-	// 权限检查：统计接口不支持管理模式，但需要检查ViewSharedModel权限
-	// 因为统计接口只统计当前组织/项目下的模型，需要确保用户有查看共享模型的权限
+	// 入口：需具备当前上下文的组织/项目成员身份（*Meta）；统计 scope 与列表 ListModels 可分叉，见 buildStatisticsScopeConditions。
 	err := checkListModelPermissionBasedOnLocation(
 		ctx,
 		location,
@@ -2114,8 +2114,7 @@ func (b *modelBusiness) ListModelsInStatistics(
 	trace.GetLogger(ctx).Infof("ListModelsInStatistics: location=%s, userID=%d, orgID=%s, projectID=%s",
 		location, userID, orgUUID.String(), projectUUID.String())
 
-	// 权限检查：统计接口不支持管理模式，但需要检查ViewSharedModel权限
-	// 因为统计接口只统计当前组织/项目下的模型，需要确保用户有查看共享模型的权限
+	// 入口：需具备当前上下文的组织/项目成员身份（*Meta）；统计 scope 与列表 ListModels 可分叉，见 buildStatisticsScopeConditions。
 	err := checkListModelPermissionBasedOnLocation(
 		ctx,
 		location,
