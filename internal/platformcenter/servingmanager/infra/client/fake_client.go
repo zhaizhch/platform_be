@@ -55,6 +55,9 @@ type FakeExternalClient struct {
 	GetImageFQINResult string // GetImageFQIN 返回的 FQIN
 	GetImageFQINError  error  // GetImageFQIN 返回的错误
 
+	// DatasetManager 相关配置
+	PrecheckDatasetVersionsError error // PrecheckDatasetVersions 返回的错误
+
 	// CheckQueueWithParentID 相关配置
 	CheckQueueWithParentIDResult string // CheckQueueWithParentID 返回的队列名称
 	CheckQueueWithParentIDError  error  // CheckQueueWithParentID 返回的错误
@@ -84,6 +87,13 @@ type FakeExternalClient struct {
 	DeleteJobsCalls                 []DeleteJobsCall                 // DeleteJobs 的调用记录
 	GetNamesByUserIDsCalls          []GetNamesByUserIDsCall          // GetNamesByUserIDs 的调用记录
 	ListJobsCalls                   []ListJobsCall                   // ListJobs 的调用记录
+	PrecheckDatasetVersionsCalls    []PrecheckDatasetVersionsCall    // PrecheckDatasetVersions 调用记录
+}
+
+// PrecheckDatasetVersionsCall 调用记录
+type PrecheckDatasetVersionsCall struct {
+	Header *common.Header
+	Refs   []api.DatasetVersionRef
 }
 
 // CheckAuthCall 调用记录结构体定义
@@ -245,6 +255,7 @@ func NewFakeExternalClient() *FakeExternalClient {
 		CheckQueueWithParentIDCalls:     make([]CheckQueueWithParentIDCall, 0),
 		StopJobsCalls:                   make([]StopJobsCall, 0),
 		GetNamesByUserIDsCalls:          make([]GetNamesByUserIDsCall, 0),
+		PrecheckDatasetVersionsCalls:    make([]PrecheckDatasetVersionsCall, 0),
 	}
 }
 
@@ -597,8 +608,21 @@ func (f *FakeExternalClient) ScaleJob(
 }
 
 // ===========================================
-// ModelRepo 客户端接口实现
+// ModelRepo / DatasetManager 客户端接口实现
 // ===========================================
+
+// PrecheckDatasetVersions 预检数据集版本（Fake 实现）：记录调用并可注入错误。
+func (f *FakeExternalClient) PrecheckDatasetVersions(
+	_ context.Context,
+	h *common.Header,
+	refs []api.DatasetVersionRef,
+) error {
+	f.PrecheckDatasetVersionsCalls = append(f.PrecheckDatasetVersionsCalls, PrecheckDatasetVersionsCall{
+		Header: h,
+		Refs:   refs,
+	})
+	return f.PrecheckDatasetVersionsError
+}
 
 // GetModelAndRevision 获取模型和版本信息（Fake 实现）
 func (f *FakeExternalClient) GetModelAndRevision(
@@ -690,6 +714,7 @@ func (f *FakeExternalClient) Reset() {
 	f.PreCheckQuotaError = nil
 	f.SubmitJobError = nil
 	f.GetModelError = nil
+	f.PrecheckDatasetVersionsError = nil
 	f.CheckQueueWithParentIDError = nil
 	f.StopJobsError = nil
 	f.GetNamesByUserIDsError = nil
@@ -706,6 +731,7 @@ func (f *FakeExternalClient) Reset() {
 	f.SubmitJobCalls = f.SubmitJobCalls[:0]
 	f.StopJobCalls = f.StopJobCalls[:0]
 	f.GetModelCalls = f.GetModelCalls[:0]
+	f.PrecheckDatasetVersionsCalls = f.PrecheckDatasetVersionsCalls[:0]
 	f.BatchGetModelUnitCalls = f.BatchGetModelUnitCalls[:0]
 	f.GetAcceleratorResourceMetaCalls = f.GetAcceleratorResourceMetaCalls[:0]
 	f.CheckQueueWithParentIDCalls = f.CheckQueueWithParentIDCalls[:0]
@@ -740,6 +766,8 @@ func (f *FakeExternalClient) GetCallCount(method string) int {
 		return len(f.StopJobCalls)
 	case "GetModelAndRevision":
 		return len(f.GetModelCalls)
+	case "PrecheckDatasetVersions":
+		return len(f.PrecheckDatasetVersionsCalls)
 	case "BatchGetModelUnitWithIDs":
 		return len(f.BatchGetModelUnitCalls)
 	case "GetAcceleratorResourceMeta":

@@ -2223,6 +2223,50 @@ func BenchmarkServedModelName(b *testing.B) {
 	}
 }
 
+func TestBuildAppStorageVolumesAndMounts(t *testing.T) {
+	org := types.NewUUID()
+	proj := types.NewUUID()
+	taskID := types.NewUUID()
+	dsID := types.NewUUID()
+	verID := types.NewUUID()
+
+	ctx := &ServingContext{
+		CommonCfg: &config.CommonConfig{
+			SharefsMethod: "hostpath",
+			SharefsRoot:   "sharefs",
+		},
+		Task: &api.ServingTaskPO{
+			ServingTaskInfo: api.ServingTaskInfo{
+				BaseModel:      types.BaseModel{ID: taskID},
+				OrganizationID: org,
+				ProjectID:      proj,
+				CreatorID:      42,
+			},
+			ServingConfig: &api.ServingConfig{
+				DatasetRefs: []api.DatasetVersionRef{{ID: dsID, Revision: verID}},
+				CustomBackend: &api.CustomBackendConfig{
+					ShareDevMounts: []api.ShareDevMount{{
+						Scope:     "user",
+						SubPath:   "apps/" + taskID.String(),
+						MountPath: "/workspace/app",
+					}},
+				},
+			},
+		},
+	}
+
+	vols, mounts, err := buildAppStorageVolumesAndMounts(ctx)
+	require.NoError(t, err)
+	require.Len(t, vols, 2)
+	require.Len(t, mounts, 2)
+	assert.Equal(t, "app-share-0", vols[0].Name)
+	assert.False(t, mounts[0].ReadOnly)
+	assert.Equal(t, "/workspace/app", mounts[0].MountPath)
+	assert.Equal(t, "app-dataset-0", vols[1].Name)
+	assert.True(t, mounts[1].ReadOnly)
+	assert.Equal(t, "/workspace/datasets/"+verID.String(), mounts[1].MountPath)
+}
+
 // BenchmarkGenerateVLLMParams 基准测试 generateVLLMParams 函数
 func BenchmarkGenerateVLLMParams(b *testing.B) {
 	ctx := &ServingContext{

@@ -17,6 +17,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 )
 
 func buildHeaderWithOriginalURI(path string) *commonpb.Header {
@@ -294,6 +295,7 @@ func TestBuildServingTaskUpdateParams(t *testing.T) {
 			Name:            "old-task",
 			DesiredReplicas: 1,
 			DeployMode:      1,
+			TaskType:        int32(api.ServingTaskTypeInference),
 			ModelInfo: &api.ModelInfo{
 				ID:       types.NewUUID(),
 				Revision: types.NewUUID(),
@@ -315,7 +317,8 @@ func TestBuildServingTaskUpdateParams(t *testing.T) {
 			ModelRev:        types.NewUUID().String(),
 		}
 
-		updatedTask := buildServingTaskUpdateParams(req, oldTask)
+		updatedTask, err := buildServingTaskUpdateParams(req, oldTask)
+		require.NoError(t, err)
 
 		assert.NotNil(t, updatedTask)
 		assert.Equal(t, req.Name, updatedTask.Name)
@@ -338,7 +341,8 @@ func TestBuildServingTaskUpdateParams(t *testing.T) {
 			ModelRev: types.NewUUID().String(),
 		}
 
-		updatedTask := buildServingTaskUpdateParams(req, oldTask)
+		updatedTask, err := buildServingTaskUpdateParams(req, oldTask)
+		require.NoError(t, err)
 
 		assert.NotNil(t, updatedTask)
 		// 验证模型ID保持不变，只更新版本
@@ -351,8 +355,9 @@ func TestBuildServingTaskUpdateParams(t *testing.T) {
 	})
 
 	t.Run("Failure - Nil request", func(t *testing.T) {
-		result := buildServingTaskUpdateParams(nil, oldTask)
+		result, err := buildServingTaskUpdateParams(nil, oldTask)
 		assert.Nil(t, result)
+		assert.NoError(t, err)
 	})
 
 	t.Run("Failure - Nil old task", func(t *testing.T) {
@@ -361,8 +366,30 @@ func TestBuildServingTaskUpdateParams(t *testing.T) {
 			Name: "new-task",
 		}
 
-		result := buildServingTaskUpdateParams(req, nil)
+		result, err := buildServingTaskUpdateParams(req, nil)
 		assert.Nil(t, result)
+		assert.NoError(t, err)
+	})
+
+	t.Run("Failure - general APP rejects model fields", func(t *testing.T) {
+		appOld := &api.ServingTaskPO{
+			ServingTaskInfo: api.ServingTaskInfo{
+				BaseModel:       types.BaseModel{ID: taskID},
+				TaskType:        int32(api.ServingTaskTypeAppGeneral),
+				DesiredReplicas: 1,
+				DeployMode:      1,
+				ModelInfo: &api.ModelInfo{
+					ServedName: "app-xxxx",
+				},
+			},
+		}
+		req := &pb.UpdateServingTaskRequest{
+			Id:       taskID.String(),
+			ModelId:  types.NewUUID().String(),
+			ModelRev: types.NewUUID().String(),
+		}
+		_, err := buildServingTaskUpdateParams(req, appOld)
+		require.Error(t, err)
 	})
 }
 

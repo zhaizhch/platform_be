@@ -88,11 +88,12 @@ flowchart TB
 ```go
 func (t ServingTaskType) IsInference() bool        // == 0 || (>= 100 && < 200)
 func (t ServingTaskType) IsApp() bool              // (>= 300 && < 400) || t == 200 || t == 210
+func (t ServingTaskType) IsGeneralApp() bool       // >= 300 && < 400（通用 APP）
 func (t ServingTaskType) UsesInternalAppControlPlaneRestrictions() bool // 仅 200/210，预留控制面策略（如 REST 代理）；endpoint_url 与 3xx 一致
 func (t ServingTaskType) RequiresModel() bool      // IsInference
-func (t ServingTaskType) ForbidsModel() bool       // IsApp
+func (t ServingTaskType) ForbidsModel() bool       // IsGeneralApp（内部 200/210 可选 model_id）
 func (t ServingTaskType) RequiresCustomBackend() bool // IsApp
-func (t ServingTaskType) NeedsModelStorage() bool  // IsInference
+func (t ServingTaskType) NeedsModelStorage() bool  // IsInference（内部 APP 绑真实模型时由编排层另判）
 func (t ServingTaskType) ShouldExposeMetrics() bool // IsInference
 ```
 
@@ -144,15 +145,28 @@ type CustomBackendConfig struct {
     // 额外端口（APP 类型专用）
     ExtraServicePorts []ExtraPort          // 额外 K8s Service 端口（集群内部访问，最多 5 个）
 
-    // 持久存储（APP 类型专用）
-    EnableStorage    bool                  // 启用共享文件系统持久存储
-    StorageMountPath string                // 容器内挂载路径（默认 "/data"）
+    // 共享开发存储挂载（APP 类型专用，无 type 字段；读写由平台按 scope 推导）
+    ShareDevMounts []ShareDevMount         // scope: user|project|org；sub_path；mount_path
 }
+
+// ServingConfig（节选 APP 相关）还包含：
+//   DatasetRefs []DatasetVersionRef      // id + revision（与 ModelInfo 同形）；容器内固定挂载 /workspace/datasets/<revision>/
 
 type ExtraPort struct {
     Name     string                        // 端口名称（K8s Service port name）
     Port     int32                         // 端口号
     Protocol string                        // "TCP"（默认）| "UDP"
+}
+
+type ShareDevMount struct {
+    Scope     string                        // user（读写）| project | org（后两者只读）
+    SubPath   string                        // 相对该 scope 在 Sharefs 下的根；空或 "/" 表示整根
+    MountPath string                        // 容器内绝对路径；列表内唯一；不得与 dataset 固定路径冲突
+}
+
+type DatasetVersionRef struct {
+    ID       UUID                          // 数据集 ID
+    Revision UUID                          // 版本 ID；提交 JM resource_refs 为 DATASET
 }
 ```
 
@@ -196,28 +210,30 @@ APP 的 `ModelInfo` 为合成的 placeholder（`app-{task_id后8位}`），仅�
 
 ## 4. Inference vs APP 行为差异汇总
 
-| 维度 | Inference (1xx) | APP（3xx 或内部 200/210） |
-|------|----------------|-----------|
-| model_id | 必填 | 禁止 |
-| custom_backend | 可选 | 必填（含 runtime_image） |
-| 模型存储卷 | 挂载 | 不挂载 |
-| ServedName | 从模型元数据生成 | `app-{task_id后8位}` |
-| 网关路径 | `/serving/<served_name>/...` | 通用 APP：`/apps/<task_id>/...`；200→`/apps/labelstudio/<task_id>/...`，210→`/apps/jupyter/...`，301→`/apps/agent/...`。HTTPRoute **RequestHeaderModifier** 仅 **Set** `X-Forwarded-Prefix`（主入口；**自定义域名**路由不设）。`auth_mode` 映射为 HTTPRoute 标签 **`aipilot.bjuci.io/app-ext-proc`**=`true`（platform）或 `false`（passthrough）；**EnvoyExtensionPolicy** 仅对 `app-ext-proc=true` 的 HTTPRoute 挂 ext_proc；passthrough 流量不经过 InferProxy |
-| 控制面 `endpoint_url` | 按推理规则构建 | 与 3xx 相同（含内部 200/210）：优先 `custom_hostname`，否则 `dataplane.endpoint` + `/apps/<task_id>` + infer 路径 |
-| K8s Service selector | `ServedModelIDLabel` | `aipilot.bjuci.io/id` (task ID) |
-| Prometheus 采集 | 默认开启 | 默认关闭（可通过 expose_metrics 覆盖） |
-| Runtime 类型 | `dl-inference` | `application` |
-| K8s 模板路径 | `dl-inference/default` 或 `dl-inference/custom` | `application/default` |
-| 健康状态来源 | Health Poller（主动探测） | K8s Readiness 回调（被动） |
-| 数据面鉴权 | `AuthorizeInferenceService`（按 model_id），**须鉴权**（无免鉴权旁路） | APP: **仅** `app-ext-proc=true` 的路由挂 ext_proc → `AuthorizeAppService`；`app-ext-proc=false`（passthrough）不挂 ext_proc，由应用自管鉴权 |
-| auth_mode | N/A | passthrough（默认）/ platform；**对外路径均为** `/apps/<task_id>/...`，差异在 **HTTPRoute 标签** + 网关是否挂 ext_proc |
-| InferPath 默认值 | OpenAI: `/v1`; Custom: 必填 | `"/"`（catch-all，作为服务路径前缀） |
-| HasUI | N/A | 可选，标记是否包含 Web UI |
-| ExtraServicePorts | N/A | 可选，额外 K8s Service 端口（集群内部访问） |
-| 持久存储 | 不支持 | 可选（`enable_storage`），挂载共享文件系统子目录到容器 |
-| `inference_service` 影子行与市场联动 | 创建任务时写入影子行；部署/停止联动状态 | **不写入**影子行；不联动市场表状态 |
-| Publish 操作 | 支持（进入推理服务市场） | **不支持**本期进入推理服务市场；应用市场后续迭代 |
-| Cookie 认证 | 不支持 | 支持（InferProxy Cookie fallback） |
+| 维度 | Inference (1xx) | 通用 APP（3xx） | 内部 APP（200/210） |
+|------|----------------|----------------|---------------------|
+| model_id | 必填 | 禁止 | 可选（走 ModelRepo 预检，与推理相同） |
+| custom_backend | 可选 | 必填（含 runtime_image） | 必填（含 runtime_image） |
+| 模型存储卷 | 挂载 | 不挂载 | 仅当绑定真实 model 时挂载 |
+| ServedName | 从模型元数据生成 | `app-{task_id后8位}`（无 model） | 有 model 时同推理；否则 placeholder |
+| 网关路径 | `/serving/<served_name>/...` | 见下文「路径说明（APP）」 | 见下文「路径说明（APP）」 |
+| 控制面 `endpoint_url` | 按推理规则构建 | 优先 `custom_hostname`，否则 `dataplane.endpoint` + `/apps/...` + infer 路径 | 同通用 APP |
+| K8s Service selector | `ServedModelIDLabel` | `aipilot.bjuci.io/id` (task ID) | 同左 |
+| Prometheus 采集 | 默认开启 | 默认关闭（可通过 expose_metrics 覆盖） | 同左 |
+| Runtime 类型 | `dl-inference` | `application` | 同左 |
+| K8s 模板路径 | `dl-inference/default` 或 `dl-inference/custom` | `application/default` | 同左 |
+| 健康状态来源 | Health Poller（主动探测） | K8s Readiness 回调（被动） | 同左 |
+| 数据面鉴权 | `AuthorizeInferenceService`（按 model_id），**须鉴权**（无免鉴权旁路） | **仅** `app-ext-proc=true` 的路由挂 ext_proc → `AuthorizeAppService`；passthrough 不挂 ext_proc | 同左 |
+| auth_mode | N/A | passthrough（默认）/ platform；差异在 **HTTPRoute 标签** + 网关是否挂 ext_proc | 同左 |
+| InferPath 默认值 | OpenAI: `/v1`; Custom: 必填 | `"/"`（catch-all） | 同左 |
+| HasUI | N/A | 可选 | 同左 |
+| ExtraServicePorts | N/A | 可选 | 同左 |
+| 持久存储 / 数据集 | 不支持 | `share_dev_mounts[]` 可选；**禁止** `dataset_refs` | `share_dev_mounts[]` 与 `dataset_refs[]` 均可选；`dataset_refs` 创建/更新时经 **DatasetManager `BatchGetVersions`** 做与训练一致的鉴权 |
+| `inference_service` 影子行与市场联动 | 创建任务时写入影子行；部署/停止联动状态 | **不写入**影子行；不联动市场表状态 | 同左 |
+| Publish 操作 | 支持（进入推理服务市场） | **不支持**本期进入推理服务市场；应用市场后续迭代 | 同左 |
+| Cookie 认证 | 不支持 | 支持（InferProxy Cookie fallback） | 同左 |
+
+**路径说明（APP）**：通用 APP：`/apps/<task_id>/...`；200→`/apps/labelstudio/<task_id>/...`，210→`/apps/jupyter/...`，301→`/apps/agent/...`。HTTPRoute **RequestHeaderModifier** 仅 **Set** `X-Forwarded-Prefix`（主入口；**自定义域名**路由不设）。**EnvoyExtensionPolicy** 仅对 `app-ext-proc=true` 的 HTTPRoute 挂 ext_proc；passthrough 流量不经过 InferProxy。
 
 **APP 容器环境变量（对外 URL，首次部署即可用）**：任务 UUID 仅在创建后存在，无法在创建请求里预先填写完整公网 URL。编排构建 Deployment 时（`addAppGatewayPublicEnvs`），对 **APP 类型**自动注入下列变量，供 `user_command` 或镜像入口脚本引用；`user_envs` 若同名则覆盖。
 
@@ -314,7 +330,8 @@ flowchart LR
 ```
 
 校验规则：
-- `model_id` 非空 -> 400 错误（APP 类型禁止传入 model_id）
+- **通用 APP（3xx）**：`model_id` 非空 -> 400；`dataset_refs` 非空 -> 400
+- **内部 APP（200/210）**：`model_id` / `dataset_refs` 均为可选；若提供 `dataset_refs`，创建/更新时调用 DatasetManager **`BatchGetVersions`**（与训练一致）做可见性与版本校验
 - `custom_backend` 为空或 `runtime_image` 为空 -> 400 错误
 - `config_mount_path` 不以 `/` 开头 -> 400 错误
 - `config_file_content` 非空但 `config_mount_path` 为空 -> 400 错误
@@ -323,9 +340,9 @@ flowchart LR
   - 端口名不能与 `serve`/`metrics` 保留名冲突
   - 端口号不能与 `ServicePort`/`MetricsPort` 冲突
   - 端口名和端口号不能有重复
-- `Storage` 校验：
-  - `enable_storage=true` 时，`storage_mount_path` 默认为 `"/data"`
-  - `storage_mount_path` 必须以 `/` 开头（绝对路径）
+- `Storage` / 挂载校验（`validateAppMountsAndDatasets`）：
+  - `dataset_refs`：`id`+`revision` 必填 UUID；最多 16 条；`revision` 不重复；与 `share_dev_mounts[].mount_path` 不得冲突（预留 `/workspace/datasets/<revision>`）
+  - `share_dev_mounts`：`scope` ∈ {user, project, org}；`mount_path` 绝对路径且列表内唯一；`sub_path` 规范化并禁止 `..`
 
 ### 5.4 K8s 资源编排
 
@@ -397,25 +414,22 @@ for _, ep := range customBackend.ExtraServicePorts {
 
 这些端口仅在集群内部通过 `<service-name>.<namespace>:<port>` 可达，不会暴露到 Gateway/HTTPRoute。
 
-#### APP 持久存储
+#### APP 持久存储与数据集挂载
 
-APP 可启用共享文件系统的持久存储，用于保存应用状态（如 SQLite 数据库、上传文件、缓存等）。
+**共享开发目录（`share_dev_mounts`）**：列表项无 `type` 字段；`scope` 决定 Sharefs 逻辑根与 **只读/可写**（用户不可配置 `read_only`）：`user` 可写；`project` / `org` 只读。`sub_path` 为相对该根的路径，禁止 `..`。`mount_path` 为容器内绝对路径，列表内唯一，且不得等于任一数据集挂载路径 `/workspace/datasets/<revision>`。
 
-存储路径结构：
-```
-{SharefsRoot}/development/{org_id}/{project_id}/{user_id}/apps/{task_id}
-```
+Sharefs 下目录与离线训练 `cr_fill` / `hierarchy.GenerateDirectoryPath` 一致：`user` → `development/{org}/{project}/{user}/…`；`project` / `org` → 对应 `DevelopmentShare` 公共子树。
 
-实现位于 `buildAppStorageVolumeAndMount`，根据 `CommonConfig.SharefsMethod` 动态选择：
+**数据集（`serving_config.dataset_refs`）**：仅 **内部 APP** 允许配置。声明 `id` + `revision`（与 `ModelInfo` 同形）；控制面在结构校验通过后调用 DatasetManager **`BatchGetVersions`** 做鉴权（与训练/离线批任务一致）。编排为每条 ref 生成 **只读** Volume，容器内路径固定为 **`/workspace/datasets/<revision>/`**（前缀与训练 `hierarchy.WORKSPACE` + `JobDatasetsPath` 一致）。物理路径按数据集软链约定构造：`platform-assets/datasets/{org}/{project}/{user}/{dataset_id}/{revision}`，经 `ParseStorageURI` 与 `SharefsMethod` 映射为 PVC 或 HostPath。**提交 JM** 时 `buildJobMeta` 为每条 ref 追加 `VersionedResourceType.DATASET`。
+
+实现位于 `buildAppStorageVolumesAndMounts`（`builder_common.go`），`builder_single.go` 注入多卷。
 
 | SharefsMethod | Volume 类型 | 行为 |
 |--------------|------------|------|
-| `hostpath` | `HostPath` (`DirectoryOrCreate`) | 使用完整路径，目录不存在时自动创建 |
-| `pvc` | `PersistentVolumeClaim` + `SubPath` | 使用 `SharefsPVCName` 对应的 PVC，SubPath 为去掉 SharefsRoot 前缀后的相对路径 |
+| `hostpath` | `HostPath` | share_dev：用户可写目录 `DirectoryOrCreate`，只读目录 `Directory`；dataset：目录只读 |
+| `pvc` | `PersistentVolumeClaim` + `SubPath` | SubPath 为相对 PVC 根的路径（与现有推理/训练约定一致） |
 
-容器内挂载路径由 `StorageMountPath` 指定（默认 `/data`）。
-
-> **设计决策**: 存储清理不在 APP 删除时执行，留待后续与存储管理服务交互统一清理，避免 Infercenter 挂载用户目录。
+> **设计决策**: 存储清理不在 APP 删除时执行，留待后续与存储管理服务交互统一清理。
 
 ### 5.5 健康管理双轨机制
 
@@ -618,7 +632,7 @@ service OnlineInferenceService {
 
 ## 8. 测试覆盖分析
 
-`test/localfvt/infercenter/test_apps.py` 包含 4 个完整的 FVT 测试：
+`test/localfvt/infercenter/test_apps.py` 包含多组 FVT 测试，其中包括：
 
 ### 8.1 test_app_task_create
 - 创建普通 APP 任务（task_type=300）
@@ -628,7 +642,7 @@ service OnlineInferenceService {
 - 缺少 custom_backend -> 400
 - 缺少 runtime_image -> 400
 - 非法 config_mount_path -> 400
-- 传入 model_id -> 400
+- 传入 model_id -> 400（通用 APP）；内部 APP 类型下另测（可选 model，依赖环境）
 - 使用 entrypoint 模式创建
 - 多实例应用扩缩容
 
@@ -646,7 +660,10 @@ service OnlineInferenceService {
 - batch_stop 批量停止
 - batch_delete 批量删除及 404 验证
 
-### 8.4 test_app_task_lifecycle
+### 8.4 test_app_share_dev_mounts_and_dataset_refs_create
+- 创建带 `share_dev_mounts` 与 `dataset_refs` 的 APP，校验 GET 回读字段一致
+
+### 8.5 test_app_task_lifecycle
 - 完整生命周期：create -> verify -> start -> deployed -> scale -> stop -> delete
 - 验证 custom_backend 字段完整回读
 - 验证 **ServingTask** 状态与 `/api/v2/apps/{id}` 回读（APP 不写入 `inference_service` 影子行，不以 `/api/v2/inferenceservices/{id}` 断言市场状态）
@@ -768,7 +785,7 @@ APP 部署支持的设计在整体上呈现出良好的工程素质：
 - **关注点分离**: 控制面/数据面/K8s 编排三层清晰
 - **扩展性好**: Auth Handler Registry、ServingTaskType 范围编码都为未来扩展预留了空间
 - **路径统一 + 标签分流**: APP 均为 `/apps/...`；passthrough 依赖 `app-ext-proc=false` 且不挂 ext_proc；platform 挂 ext_proc 并走 `AuthorizeAppService`
-- **APP 能力增强**: 支持 UI 标记（HasUI）、额外内部端口（ExtraServicePorts）、持久存储挂载（EnableStorage），InferPath 统一作为服务路径前缀
+- **APP 能力增强**: 支持 UI 标记（HasUI）、额外内部端口（ExtraServicePorts）、`share_dev_mounts` 多挂载与 `dataset_refs` 数据集挂载（JM `DATASET` ref），InferPath 统一作为服务路径前缀
 
 主要风险点在于：
 

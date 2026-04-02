@@ -226,6 +226,42 @@ func TestBuildJobMeta(t *testing.T) {
 		assert.NotNil(t, result)
 		assert.Equal(t, &pb.JobMeta{}, result)
 	})
+
+	t.Run("with dataset_refs only", func(t *testing.T) {
+		taskID := types.NewUUID()
+		jobID := types.NewUUID()
+		orgID := types.NewUUID()
+		projectID := types.NewUUID()
+		queueID := types.NewUUID()
+		dsID := types.NewUUID()
+		verID := types.NewUUID()
+
+		jobReq := &SubmitJobRequest{
+			Task: &api.ServingTaskPO{
+				ServingTaskInfo: api.ServingTaskInfo{
+					BaseModel:      types.BaseModel{ID: taskID},
+					JobID:          jobID,
+					CreatorID:      1,
+					OrganizationID: orgID,
+					ProjectID:      projectID,
+					ModelInfo:      nil,
+				},
+				Resources: &api.ServingResourceDemand{
+					QueueID:  queueID,
+					Priority: "high",
+				},
+				ServingConfig: &api.ServingConfig{
+					DatasetRefs: []api.DatasetVersionRef{{ID: dsID, Revision: verID}},
+				},
+			},
+		}
+
+		result := buildJobMeta(jobReq)
+		require.Len(t, result.ResourceRefs, 1)
+		assert.Equal(t, pb.VersionedResourceType_DATASET, result.ResourceRefs[0].ResourceType)
+		assert.Equal(t, dsID.String(), result.ResourceRefs[0].ResourceId)
+		assert.Equal(t, verID.String(), result.ResourceRefs[0].VersionId)
+	})
 }
 
 func TestBuildJobQuotaRequest(t *testing.T) {

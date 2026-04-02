@@ -444,6 +444,42 @@ func TestNewBuilder(t *testing.T) {
 				assert.NotNil(t, ctx)
 			},
 		},
+		{
+			name: "Success - internal APP with model gets ModelStorage",
+			factory: func() *runtime.FactoryWithAdapter {
+				f, _ := runtime.NewFactoryWithAdapter("../../../../template")
+				return f
+			}(),
+			runtimeSpec: &runtimemanager.RuntimeSpec{
+				Image: "test-image:latest",
+			},
+			resourceMetaMap: &types.AcceleratorResourceMap{},
+			task: &api.ServingTaskPO{
+				ServingTaskInfo: api.ServingTaskInfo{
+					BaseModel:  types.BaseModel{ID: taskID},
+					ProjectID:  projectID,
+					TaskType:   int32(api.ServingTaskTypeAppInternalJupyter),
+					DeployMode: int32(api.ServingDeployModeSingle),
+					ModelInfo: &api.ModelInfo{
+						ID:         types.NewUUID(),
+						Revision:   types.NewUUID(),
+						ServedName: "bound-model",
+						Attributes: map[string]string{
+							AttrStoragePath: "pvc://my-pvc:models/test",
+						},
+					},
+				},
+				Resources: &api.ServingResourceDemand{
+					QueueID: queueID,
+				},
+			},
+			expectErr: false,
+			validate: func(t *testing.T, builder ServingTaskBuilder, ctx *ServingContext) {
+				assert.NotNil(t, builder)
+				assert.NotNil(t, ctx)
+				assert.NotNil(t, ctx.ModelStorage)
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -496,6 +532,47 @@ func TestServingContext_RequestsAccelerator(t *testing.T) {
 	}
 	ctx.Task.Resources.Resource.ResourcePerNode = specGPU
 	assert.True(t, ctx.RequestsAccelerator(""))
+}
+
+func TestNeedsServingModelStorage(t *testing.T) {
+	mid, mrev := types.NewUUID(), types.NewUUID()
+	assert.True(t, needsServingModelStorage(&api.ServingTaskPO{
+		ServingTaskInfo: api.ServingTaskInfo{
+			TaskType: int32(api.ServingTaskTypeInference),
+			ModelInfo: &api.ModelInfo{
+				ServedName: "x",
+				Attributes: map[string]string{AttrStoragePath: "pvc://x"},
+			},
+		},
+	}))
+	assert.False(t, needsServingModelStorage(&api.ServingTaskPO{
+		ServingTaskInfo: api.ServingTaskInfo{
+			TaskType: int32(api.ServingTaskTypeAppInternalJupyter),
+			ModelInfo: &api.ModelInfo{
+				ServedName: "app-xxxx",
+			},
+		},
+	}))
+	assert.True(t, needsServingModelStorage(&api.ServingTaskPO{
+		ServingTaskInfo: api.ServingTaskInfo{
+			TaskType: int32(api.ServingTaskTypeAppInternalJupyter),
+			ModelInfo: &api.ModelInfo{
+				ID:         mid,
+				Revision:   mrev,
+				ServedName: "m",
+				Attributes: map[string]string{AttrStoragePath: "pvc://x"},
+			},
+		},
+	}))
+	assert.False(t, needsServingModelStorage(&api.ServingTaskPO{
+		ServingTaskInfo: api.ServingTaskInfo{
+			TaskType: int32(api.ServingTaskTypeAppGeneral),
+			ModelInfo: &api.ModelInfo{
+				ID: mid, Revision: mrev,
+				Attributes: map[string]string{AttrStoragePath: "pvc://x"},
+			},
+		},
+	}))
 }
 
 func TestAppGatewayHTTPPathPrefix(t *testing.T) {

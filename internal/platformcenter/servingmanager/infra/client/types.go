@@ -44,16 +44,28 @@ func buildJobMeta(jobReq *SubmitJobRequest) *pb.JobMeta {
 		Name:           task.Name,
 	}
 
-	// 设置模型资源引用
+	var resourceRefs []*pb.VersionedResource
 	if task.ModelInfo != nil && !task.ModelInfo.IsZero() {
-		meta.ResourceRefs = []*pb.VersionedResource{
-			{
-				ResourceId:   task.ModelInfo.ID.String(),
-				VersionId:    task.ModelInfo.Revision.String(),
-				ResourceType: pb.VersionedResourceType_MODEL,
-			},
+		resourceRefs = append(resourceRefs, &pb.VersionedResource{
+			ResourceId:   task.ModelInfo.ID.String(),
+			VersionId:    task.ModelInfo.Revision.String(),
+			ResourceType: pb.VersionedResourceType_MODEL,
+		})
+	}
+	if task.ServingConfig != nil {
+		for i := range task.ServingConfig.DatasetRefs {
+			dr := &task.ServingConfig.DatasetRefs[i]
+			if dr.IsZero() {
+				continue
+			}
+			resourceRefs = append(resourceRefs, &pb.VersionedResource{
+				ResourceId:   dr.ID.String(),
+				VersionId:    dr.Revision.String(),
+				ResourceType: pb.VersionedResourceType_DATASET,
+			})
 		}
 	}
+	meta.ResourceRefs = resourceRefs
 
 	return meta
 }

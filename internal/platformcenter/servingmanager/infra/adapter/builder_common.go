@@ -6,13 +6,18 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"path"
 	"strings"
 
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/dataplane"
+	"gitlab.bjuci.io/platform-be/internal/common/hierarchy"
 	"gitlab.bjuci.io/platform-be/internal/common/runtime"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/common/util"
+	dsconst "gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/constants"
+	quotaapi "gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
 	runtimemanager "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/runtimemanager"
 
@@ -1000,72 +1005,222 @@ func addModelStorage(ctx *ServingContext, c *k8score.Container) error {
 	return nil
 }
 
-const appStorageVolumeName = "app-storage"
-
-// buildAppStorageVolumeAndMount builds a persistent storage Volume and VolumeMount for APP tasks.
-// The storage path is: {SharefsRoot}/development/{orgID}/{projectID}/{userID}/apps/{taskID}
-func buildAppStorageVolumeAndMount(ctx *ServingContext) (*k8score.Volume, *k8score.VolumeMount, error) {
-	cb := ctx.Task.ServingConfig.CustomBackend
-	if !cb.EnableStorage {
-		return nil, nil, nil
+// effectiveShareDevMounts returns share_dev_mounts from custom_backend.
+func effectiveShareDevMounts(ctx *ServingContext) []api.ShareDevMount {
+	sc := ctx.Task.ServingConfig
+	if sc == nil || sc.CustomBackend == nil {
+		return nil
 	}
+	return sc.CustomBackend.ShareDevMounts
+}
 
-	if ctx.CommonCfg == nil {
+func shareDevStorageSubPath(scope, orgID, projectID string, userID int64, normSub string) (string, error) {
+	var base string
+	switch scope {
+	case "user":
+		base = path.Join(hierarchy.DEVELOPMENT, strings.TrimPrefix(
+			hierarchy.GenerateDirectoryPath(quotaapi.StorageQuotaTypeDevelopment, orgID, projectID, userID), "/"))
+	case "project":
+		base = path.Join(hierarchy.DEVELOPMENT, strings.TrimPrefix(
+			hierarchy.GenerateDirectoryPath(quotaapi.StorageQuotaTypeDevelopmentShare, orgID, projectID, 0), "/"))
+	case "org":
+		base = path.Join(hierarchy.DEVELOPMENT, strings.TrimPrefix(
+			hierarchy.GenerateDirectoryPath(quotaapi.StorageQuotaTypeDevelopmentShare, orgID, "", 0), "/"))
+	default:
+		return "", fmt.Errorf("invalid share_dev scope %q", scope)
+	}
+	if normSub == "" {
+		return base, nil
+	}
+	return path.Join(base, normSub), nil
+}
+
+func buildAppDatasetStorageURI(
+	cfg *config.CommonConfig,
+	orgID, projectID string,
+	userID int64,
+	datasetID, versionID types.UUID,
+) (string, error) {
+	if cfg == nil || cfg.SharefsMethod == "" || cfg.SharefsRoot == "" {
+		return "", fmt.Errorf("common config sharefs is not configured")
+	}
+	uidStr := fmt.Sprintf("%d", userID)
+	rel := path.Join(
+		dsconst.DatasetsTargetsPath,
+		orgID, projectID, uidStr, datasetID.String(), versionID.String(),
+	)
+	return fmt.Sprintf(
+		"%s://%s%s/%s",
+		cfg.SharefsMethod, cfg.SharefsRoot, dsconst.PlatformAssetsRoot, rel,
+	), nil
+}
+
+func appendAppStoragePair(
+	cfg *config.CommonConfig,
+	volName, relSubPath, containerMount string,
+	readOnly bool,
+) (*k8score.Volume, *k8score.VolumeMount, error) {
+	if cfg == nil {
 		return nil, nil, fmt.Errorf("common config is nil, cannot build app storage volume")
 	}
-
-	mountPath := cb.StorageMountPath
-	if mountPath == "" {
-		mountPath = "/data"
-	}
-
-	orgID := ctx.Task.OrganizationID.String()
-	projectID := ctx.Task.ProjectID.String()
-	userID := fmt.Sprintf("%d", ctx.Task.CreatorID)
-	taskID := ctx.Task.ID.String()
-
-	sharefsMethod := ctx.CommonCfg.SharefsMethod
-	sharefsRoot := ctx.CommonCfg.SharefsRoot
-	relPath := strings.Join([]string{"development", orgID, projectID, userID, "apps", taskID}, "/")
-
-	var volume k8score.Volume
-	var mount k8score.VolumeMount
-
-	switch sharefsMethod {
+	relSubPath = strings.TrimPrefix(relSubPath, "/")
+	switch strings.ToLower(strings.TrimSpace(cfg.SharefsMethod)) {
 	case "pvc":
-		pvcName := getPVCName(ctx.CommonCfg)
-		volume = k8score.Volume{
-			Name: appStorageVolumeName,
+		pvcName := getPVCName(cfg)
+		vol := &k8score.Volume{
+			Name: volName,
 			VolumeSource: k8score.VolumeSource{
 				PersistentVolumeClaim: &k8score.PersistentVolumeClaimVolumeSource{
 					ClaimName: pvcName,
 				},
 			},
 		}
-		mount = k8score.VolumeMount{
-			Name:      appStorageVolumeName,
-			MountPath: mountPath,
-			SubPath:   relPath,
+		mount := &k8score.VolumeMount{
+			Name:      volName,
+			MountPath: containerMount,
+			ReadOnly:  readOnly,
+			SubPath:   relSubPath,
 		}
+		return vol, mount, nil
 	default:
 		hostPathType := k8score.HostPathDirectoryOrCreate
-		hostPath := "/" + sharefsRoot + "/" + relPath
-		volume = k8score.Volume{
-			Name: appStorageVolumeName,
+		if readOnly {
+			t := k8score.HostPathDirectory
+			hostPathType = t
+		}
+		fullHost := path.Join("/", cfg.SharefsRoot, relSubPath)
+		vol := &k8score.Volume{
+			Name: volName,
 			VolumeSource: k8score.VolumeSource{
 				HostPath: &k8score.HostPathVolumeSource{
-					Path: hostPath,
+					Path: fullHost,
 					Type: &hostPathType,
 				},
 			},
 		}
-		mount = k8score.VolumeMount{
-			Name:      appStorageVolumeName,
-			MountPath: mountPath,
+		mount := &k8score.VolumeMount{
+			Name:      volName,
+			MountPath: containerMount,
+			ReadOnly:  readOnly,
+		}
+		return vol, mount, nil
+	}
+}
+
+func buildAppDatasetVolumeAndMount(
+	ctx *ServingContext,
+	index int,
+	ref api.DatasetVersionRef,
+) (*k8score.Volume, *k8score.VolumeMount, error) {
+	if ctx.CommonCfg == nil {
+		return nil, nil, fmt.Errorf("common config is nil, cannot build dataset volume")
+	}
+	uri, err := buildAppDatasetStorageURI(ctx.CommonCfg,
+		ctx.Task.OrganizationID.String(), ctx.Task.ProjectID.String(), ctx.Task.CreatorID, ref.ID, ref.Revision)
+	if err != nil {
+		return nil, nil, err
+	}
+	proto, claim, innerPath, err := util.ParseStorageURI(uri)
+	if err != nil {
+		return nil, nil, fmt.Errorf("parse dataset storage uri: %w", err)
+	}
+	volName := fmt.Sprintf("app-dataset-%d", index)
+	containerMount := path.Join("/", hierarchy.WORKSPACE, hierarchy.JobDatasetsPath, ref.Revision.String())
+	switch proto {
+	case types.StorageProtocolPVC:
+		vol := &k8score.Volume{
+			Name: volName,
+			VolumeSource: k8score.VolumeSource{
+				PersistentVolumeClaim: &k8score.PersistentVolumeClaimVolumeSource{
+					ClaimName: claim,
+				},
+			},
+		}
+		mount := &k8score.VolumeMount{
+			Name:      volName,
+			MountPath: containerMount,
+			ReadOnly:  true,
+			SubPath:   strings.TrimPrefix(innerPath, "/"),
+		}
+		return vol, mount, nil
+	case types.StorageProtocolHostPath:
+		hostPathType := k8score.HostPathDirectory
+		vol := &k8score.Volume{
+			Name: volName,
+			VolumeSource: k8score.VolumeSource{
+				HostPath: &k8score.HostPathVolumeSource{
+					Path: innerPath,
+					Type: &hostPathType,
+				},
+			},
+		}
+		mount := &k8score.VolumeMount{
+			Name:      volName,
+			MountPath: containerMount,
+			ReadOnly:  true,
+		}
+		return vol, mount, nil
+	default:
+		return nil, nil, fmt.Errorf("unsupported dataset storage protocol %q", proto)
+	}
+}
+
+// buildAppStorageVolumesAndMounts builds share_dev and dataset volumes for APP tasks.
+func buildAppStorageVolumesAndMounts(ctx *ServingContext) ([]k8score.Volume, []k8score.VolumeMount, error) {
+	if ctx.Task.ServingConfig == nil {
+		return nil, nil, nil
+	}
+	sc := ctx.Task.ServingConfig
+	shareList := effectiveShareDevMounts(ctx)
+	nDS := 0
+	for i := range sc.DatasetRefs {
+		d := &sc.DatasetRefs[i]
+		if !d.IsZero() {
+			nDS++
 		}
 	}
+	capacity := len(shareList) + nDS
+	volumes := make([]k8score.Volume, 0, capacity)
+	mounts := make([]k8score.VolumeMount, 0, capacity)
 
-	return &volume, &mount, nil
+	for i, m := range shareList {
+		rel, err := shareDevStorageSubPath(
+			m.Scope,
+			ctx.Task.OrganizationID.String(),
+			ctx.Task.ProjectID.String(),
+			ctx.Task.CreatorID,
+			m.SubPath,
+		)
+		if err != nil {
+			return nil, nil, err
+		}
+		readOnly := m.Scope != "user"
+		vname := fmt.Sprintf("app-share-%d", i)
+		vol, mount, err := appendAppStoragePair(ctx.CommonCfg, vname, rel, m.MountPath, readOnly)
+		if err != nil {
+			return nil, nil, err
+		}
+		volumes = append(volumes, *vol)
+		mounts = append(mounts, *mount)
+	}
+
+	for i := range sc.DatasetRefs {
+		ref := sc.DatasetRefs[i]
+		if ref.IsZero() {
+			continue
+		}
+		vol, mount, err := buildAppDatasetVolumeAndMount(ctx, i, ref)
+		if err != nil {
+			return nil, nil, err
+		}
+		volumes = append(volumes, *vol)
+		mounts = append(mounts, *mount)
+	}
+
+	if len(volumes) == 0 {
+		return nil, nil, nil
+	}
+	return volumes, mounts, nil
 }
 
 // getPVCName returns the PVC name from common config for shared filesystem storage.

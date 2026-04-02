@@ -41,9 +41,6 @@ const (
 	// DefaultModelMountPath is the default mount path for model
 	DefaultModelMountPath = "/workspace/model"
 
-	// DefaultAppMountPath is the default mount path for app
-	DefaultAppMountPath = "/workspace/app"
-
 	// AttrModelMountPath is the attribute name of model mount path
 	AttrModelMountPath = "model_mount_path"
 
@@ -238,6 +235,17 @@ type ServingTaskBuilder interface {
 	BuildObjects(ctx *ServingContext) ([]types.WrappedK8sObject, error)
 }
 
+func needsServingModelStorage(task *api.ServingTaskPO) bool {
+	if task == nil || task.ModelInfo == nil {
+		return false
+	}
+	tt := api.ServingTaskType(task.TaskType)
+	if tt.IsInference() {
+		return true
+	}
+	return tt.UsesInternalAppControlPlaneRestrictions() && !task.ModelInfo.IsZero()
+}
+
 // NewBuilder creates a new builder for the given task.
 func NewBuilder(
 	factory *runtime.FactoryWithAdapter,
@@ -266,8 +274,8 @@ func NewBuilder(
 		}
 	}
 
-	// 创建模型存储（仅 INFERENCE 类型需要，APP 类型只有 placeholder ServedName，无须模型存储）
-	if api.ServingTaskType(task.TaskType).NeedsModelStorage() {
+	// 创建模型存储：INFERENCE；或内部 APP 且绑定了真实 model（id+revision）
+	if needsServingModelStorage(task) {
 		ms, err := createModelStorage(task)
 		if err != nil {
 			return nil, nil, err

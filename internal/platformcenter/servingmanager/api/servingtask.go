@@ -422,6 +422,37 @@ type ServingConfig struct {
 
 	// === 自定义后端扩展配置 ===
 	CustomBackend *CustomBackendConfig `json:"custom_backend,omitempty"` // 自定义后端配置
+
+	// === APP：数据集版本引用（容器内固定挂载 /workspace/datasets/<revision>/）===
+	DatasetRefs []DatasetVersionRef `json:"dataset_refs,omitempty"`
+}
+
+// DatasetVersionRef 数据集版本引用，字段语义与 ModelInfo 的 id/revision 一致。
+type DatasetVersionRef struct {
+	ID       types.UUID `json:"id"`
+	Revision types.UUID `json:"revision"`
+}
+
+// IsZero 是否未填写有效的数据集 id / 版本 id。
+func (d *DatasetVersionRef) IsZero() bool {
+	if d == nil {
+		return true
+	}
+	return d.ID.IsEmpty() || d.Revision.IsEmpty()
+}
+
+const (
+	// MaxDatasetRefsPerServingTask 单任务 dataset_refs 上限
+	MaxDatasetRefsPerServingTask = 16
+	// MaxShareDevMountsPerServingTask 单任务 share_dev_mounts 上限
+	MaxShareDevMountsPerServingTask = 8
+)
+
+// ShareDevMount 共享开发存储挂载；读写由平台根据 scope 决定，用户不可配置 read_only。
+type ShareDevMount struct {
+	Scope     string `json:"scope"`                // user | project | org
+	SubPath   string `json:"sub_path,omitempty"`   // 相对该 scope 根；空或 "/" 表示整根
+	MountPath string `json:"mount_path,omitempty"` // 容器内绝对路径
 }
 
 // CustomBackendConfig 自定义后端扩展配置
@@ -481,8 +512,7 @@ type CustomBackendConfig struct {
 	ExtraServicePorts []ExtraPort `json:"extra_service_ports,omitempty"` // 额外 K8s Service 端口（集群内部访问）
 
 	// === 持久存储（APP 类型专用）===
-	EnableStorage    bool   `json:"enable_storage,omitempty"`     // 启用共享文件系统持久存储
-	StorageMountPath string `json:"storage_mount_path,omitempty"` // 容器内挂载路径（默认 "/data"）
+	ShareDevMounts []ShareDevMount `json:"share_dev_mounts,omitempty"` // 共享开发目录挂载列表
 
 	// === 自定义访问域名（APP 类型专用，最多一个）===
 	// 为 APP 额外生成绑定该 Host 的 HTTPRoute，路径与容器监听路径一致（无 /apps/<id>/ 前缀、无 rewrite）。
@@ -601,6 +631,8 @@ func (s *ServingConfig) Scan(src any) error {
 // Value 实现 driver.Valuer 接口, 转换 Go 结构体到数据库 JSON
 // 1. 避免使用 reflect.DeepEqual，提高性能。
 // 2. 通过一个简单的 IsZero() 方法来判断是否为零值，逻辑更清晰。
+//
+//nolint:gocritic // driver.Valuer 保持值接收者与 GORM 扫描对一致
 func (s ServingConfig) Value() (driver.Value, error) {
 	if s.IsZero() {
 		// 对于零值，返回JSON null以避免nilnil lint警告

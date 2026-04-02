@@ -73,6 +73,16 @@ func TestServingTaskType_IsApp_AndInternalRestrictions(t *testing.T) {
 	assert.True(t, ServingTaskTypeAppInternalJupyter.UsesInternalAppControlPlaneRestrictions())
 	assert.False(t, ServingTaskTypeAppGeneral.UsesInternalAppControlPlaneRestrictions())
 
+	assert.True(t, ServingTaskTypeAppGeneral.IsGeneralApp())
+	assert.True(t, ServingTaskTypeAppAgent.IsGeneralApp())
+	assert.False(t, ServingTaskTypeAppInternalDataLabel.IsGeneralApp())
+	assert.False(t, ServingTaskTypeInference.IsGeneralApp())
+
+	assert.True(t, ServingTaskTypeAppGeneral.ForbidsModel())
+	assert.False(t, ServingTaskTypeAppInternalDataLabel.ForbidsModel())
+	assert.False(t, ServingTaskTypeAppInternalJupyter.ForbidsModel())
+	assert.False(t, ServingTaskTypeInference.ForbidsModel())
+
 	assert.Equal(t, "labelstudio", ServingTaskTypeAppInternalDataLabel.AppGatewayKindSegment())
 	assert.Equal(t, "jupyter", ServingTaskTypeAppInternalJupyter.AppGatewayKindSegment())
 	assert.Equal(t, "agent", ServingTaskTypeAppAgent.AppGatewayKindSegment())

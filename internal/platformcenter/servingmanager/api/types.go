@@ -116,7 +116,7 @@ const (
 // 0:   向后兼容（等同 100）
 // 1xx: INFERENCE 大类（必须绑定 model_id）
 // 2xx: 内部 APP（与 3xx 同属 APP 语义；控制面可限制 endpoint_url 等，数据面仍走 Gateway HTTPRoute）
-// 3xx: APP 大类（禁止 model_id，必须 custom_backend）
+// 3xx: 通用 APP（禁止 model_id / dataset_refs，必须 custom_backend）
 type ServingTaskType int32
 
 const (
@@ -155,6 +155,11 @@ func (t ServingTaskType) UsesInternalAppControlPlaneRestrictions() bool {
 	return t == ServingTaskTypeAppInternalDataLabel || t == ServingTaskTypeAppInternalJupyter
 }
 
+// IsGeneralApp 是否通用 APP（3xx 段，与 list 过滤 task_type >= 300 && < 400 一致）
+func (t ServingTaskType) IsGeneralApp() bool {
+	return t >= 300 && t < 400
+}
+
 // AppGatewayKindSegment 数据面网关下 /apps 后的固定二级路径段（其后再接 task_id）。
 // 空表示通用形态 /apps/<task_id>/...；非空为 /apps/<segment>/<task_id>/...（与 InferProxy 解析一致）。
 func (t ServingTaskType) AppGatewayKindSegment() string {
@@ -173,8 +178,8 @@ func (t ServingTaskType) AppGatewayKindSegment() string {
 // RequiresModel model_id 是否为必填（INFERENCE 大类）
 func (t ServingTaskType) RequiresModel() bool { return t.IsInference() }
 
-// ForbidsModel model_id 是否被禁止（APP 大类传了 model_id 返回 400）
-func (t ServingTaskType) ForbidsModel() bool { return t.IsApp() }
+// ForbidsModel model_id 是否被禁止（仅通用 3xx；内部 200/210 可选绑定模型）
+func (t ServingTaskType) ForbidsModel() bool { return t.IsGeneralApp() }
 
 // RequiresCustomBackend custom_backend 是否为必须（APP 大类）
 func (t ServingTaskType) RequiresCustomBackend() bool { return t.IsApp() }

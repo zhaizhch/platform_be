@@ -145,16 +145,15 @@ func (a *SingleNodeBuilder) configureVolumes(ctx *ServingContext, deployment *k8
 		)
 	}
 
-	// APP 持久存储
-	if ctx.Task.ServingConfig != nil && ctx.Task.ServingConfig.CustomBackend != nil &&
-		ctx.Task.ServingConfig.CustomBackend.EnableStorage {
-		vol, mount, err := buildAppStorageVolumeAndMount(ctx)
+	// APP 持久存储（share_dev_mounts / dataset_refs）
+	if api.ServingTaskType(ctx.Task.TaskType).IsApp() && ctx.Task.ServingConfig != nil {
+		vols, mounts, err := buildAppStorageVolumesAndMounts(ctx)
 		if err != nil {
-			return fmt.Errorf("failed to build app storage volume: %w", err)
+			return fmt.Errorf("failed to build app storage volumes: %w", err)
 		}
-		if vol != nil && mount != nil {
-			deployment.Spec.Template.Spec.Volumes = append(deployment.Spec.Template.Spec.Volumes, *vol)
-			container.VolumeMounts = append(container.VolumeMounts, *mount)
+		for i := range vols {
+			deployment.Spec.Template.Spec.Volumes = append(deployment.Spec.Template.Spec.Volumes, vols[i])
+			container.VolumeMounts = append(container.VolumeMounts, mounts[i])
 		}
 	}
 

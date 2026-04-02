@@ -1,4 +1,5 @@
 import time
+import uuid
 
 import pytest
 
@@ -577,3 +578,74 @@ class TestAppsManager:
 
         status, _, res_body = client.get(f"/api/v2/apps/{app_id}", headers=headers)
         assert status == 404, f"应用任务应已被删除, 但通过 /api/v2/apps 查询状态码: {status}, 响应: {res_body}"
+
+    @pytest.mark.smoke
+    def test_app_share_dev_mounts_and_dataset_refs_create(
+        self, ctx, platform_auth_headers, precreated_orgs_and_projects, app_test_task_template
+    ):
+        """通用 APP 仅 share_dev_mounts；带 dataset_refs 应 400。内部 APP 才允许 dataset_refs（本 FVT 路径仅 3xx）。"""
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+        jobmanager = ctx.grpc_server("JobManagerServer")
+        jobmanager.start()
+        quotamanager = ctx.grpc_server("QuotaManagerServer")
+        quotamanager.start()
+        infercenter = ctx.grpc_server("InferCenter")
+        infercenter.start()
+
+        client = infercenter.client(endpoint="restful")
+        organization, project, queue_id = get_queue_info("queue112", precreated_orgs_and_projects)
+        headers = get_request_header(project=project, organization=organization)
+        headers.update(platform_auth_headers["testuser-4"])
+
+        ds_id = str(uuid.uuid4())
+        ver_id = str(uuid.uuid4())
+        reject_body = app_test_task_template(
+            "app_dataset_reject",
+            queue_id=queue_id,
+            serving_config={
+                "dataset_refs": [{"id": ds_id, "revision": ver_id}],
+                "custom_backend": {
+                    "share_dev_mounts": [
+                        {
+                            "scope": "user",
+                            "sub_path": "experiments/fvt",
+                            "mount_path": "/workspace/scratch",
+                        },
+                    ],
+                },
+            },
+        )
+        status, _, res_body = client.post("/api/v2/apps", headers=headers, body=reject_body)
+        assert status == 400, f"通用 APP 带 dataset_refs 应失败, 状态码: {status}, 响应: {res_body}"
+
+        task_body = app_test_task_template(
+            "app_multi_mount",
+            queue_id=queue_id,
+            serving_config={
+                "custom_backend": {
+                    "share_dev_mounts": [
+                        {
+                            "scope": "user",
+                            "sub_path": "experiments/fvt",
+                            "mount_path": "/workspace/scratch",
+                        },
+                    ],
+                },
+            },
+        )
+
+        status, _, res_body = client.post("/api/v2/apps", headers=headers, body=task_body)
+        assert status == 200, f"创建失败: {res_body}"
+        app_id = res_body.id
+
+        status, _, res_body = client.get(f"/api/v2/apps/{app_id}", headers=headers)
+        assert status == 200, f"获取失败: {res_body}"
+        sc = res_body.serving_config
+        assert sc is not None
+        assert not hasattr(sc, "dataset_refs")
+        assert len(sc.custom_backend.share_dev_mounts) == 1
+        m0 = sc.custom_backend.share_dev_mounts[0]
+        assert m0.scope == "user"
+        assert m0.sub_path == "experiments/fvt"
+        assert m0.mount_path == "/workspace/scratch"

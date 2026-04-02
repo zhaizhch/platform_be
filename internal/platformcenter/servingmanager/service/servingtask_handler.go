@@ -152,6 +152,17 @@ func (s *Service) CreateServingTask(
 
 	task := buildServingTaskCreateParams(req)
 
+	ctt := api.ServingTaskType(task.TaskType)
+	if ctt == api.ServingTaskTypeUnspecified {
+		ctt = api.ServingTaskTypeInference
+	}
+	if ctt.IsGeneralApp() && (strings.TrimSpace(req.ModelId) != "" || strings.TrimSpace(req.ModelRev) != "") {
+		return nil, errors.NewRPCError(
+			codes.CreateFailedByValidation,
+			"model_id is not allowed for general APP task type",
+		)
+	}
+
 	if task == nil || task.Resources == nil || task.Resources.QueueID.IsEmpty() {
 		return nil, errors.NewRPCErrorf(
 			codes.CreateFailedByValidation,
@@ -470,7 +481,10 @@ func (s *Service) UpdateServingTask(
 		return nil, err
 	}
 
-	update := buildServingTaskUpdateParams(req, _taskPO)
+	update, buildErr := buildServingTaskUpdateParams(req, _taskPO)
+	if buildErr != nil {
+		return nil, errors.NewRPCError(codes.UpdateFailedByValidation, buildErr.Error())
+	}
 	if update == nil || update.Resources == nil || update.Resources.QueueID.IsEmpty() {
 		return nil, errors.NewRPCError(
 			codes.UpdateFailedByValidation,
@@ -1152,8 +1166,8 @@ func buildServingTaskCreateParams(req *pb.CreateServingTaskRequest) *api.Serving
 		CreatorID:       req.Header.User.Id,
 	}
 
-	// APP 类型禁止传 model_id；这里内容验证由 usecase 层负责，handler 层只按目标类型初始化
-	if taskType.IsInference() && req.ModelId != "" {
+	// Inference 与内部 APP（200/210）可按请求带入 model_id；通用 3xx 在 usecase 拒绝
+	if req.ModelId != "" && (taskType.IsInference() || taskType.UsesInternalAppControlPlaneRestrictions()) {
 		info.ModelInfo = &api.ModelInfo{
 			ID:       types.MustParseUUID(req.ModelId),
 			Revision: types.MustParseUUID(req.ModelRev),
@@ -1170,10 +1184,63 @@ func buildServingTaskCreateParams(req *pb.CreateServingTaskRequest) *api.Serving
 	return task
 }
 
-// buildServingTaskUpdateParams builds the parameters to create serving task.
-func buildServingTaskUpdateParams(req *pb.UpdateServingTaskRequest, old *api.ServingTaskPO) *api.ServingTaskPO {
-	if req == nil || old == nil {
+func validateServingTaskUpdateModelRequest(oldType api.ServingTaskType, req *pb.UpdateServingTaskRequest) error {
+	if req.ModelId == "" && req.ModelRev == "" {
 		return nil
+	}
+	if oldType.IsGeneralApp() {
+		return fmt.Errorf("model_id and model_rev are not allowed for general APP task type")
+	}
+	if !oldType.IsInference() && !oldType.UsesInternalAppControlPlaneRestrictions() {
+		return fmt.Errorf("model_id cannot be updated for this task type")
+	}
+	return nil
+}
+
+func applyServingTaskUpdateModelInfo(
+	updated *api.ServingTaskPO,
+	req *pb.UpdateServingTaskRequest,
+	old *api.ServingTaskPO,
+	oldType api.ServingTaskType,
+) {
+	if !oldType.IsInference() && !oldType.UsesInternalAppControlPlaneRestrictions() {
+		return
+	}
+	oldMID, oldMRev := "", ""
+	if old.ModelInfo != nil {
+		oldMID = old.ModelInfo.ID.String()
+		oldMRev = old.ModelInfo.Revision.String()
+	}
+	if req.ModelId != "" && req.ModelId != oldMID {
+		updated.ModelInfo = &api.ModelInfo{
+			ID:       types.MustParseUUID(req.ModelId),
+			Revision: types.MustParseUUID(req.ModelRev),
+		}
+		return
+	}
+	if req.ModelRev == "" || req.ModelRev == oldMRev {
+		return
+	}
+	id := types.UUID{}
+	if old.ModelInfo != nil {
+		id = old.ModelInfo.ID
+	}
+	if id.IsEmpty() && req.ModelId != "" {
+		id = types.MustParseUUID(req.ModelId)
+	}
+	updated.ModelInfo = &api.ModelInfo{
+		ID:       id,
+		Revision: types.MustParseUUID(req.ModelRev),
+	}
+}
+
+// buildServingTaskUpdateParams builds the parameters to create serving task.
+func buildServingTaskUpdateParams(
+	req *pb.UpdateServingTaskRequest,
+	old *api.ServingTaskPO,
+) (*api.ServingTaskPO, error) {
+	if req == nil || old == nil {
+		return nil, nil
 	}
 
 	// 创建新的对象，继承旧对象的所有字段
@@ -1200,19 +1267,11 @@ func buildServingTaskUpdateParams(req *pb.UpdateServingTaskRequest, old *api.Ser
 	if req.DeployMode != 0 {
 		updated.DeployMode = req.DeployMode
 	}
-	if req.ModelId != "" && req.ModelId != old.ModelInfo.ID.String() {
-		// model revision must change when model id changes
-		updated.ModelInfo = &api.ModelInfo{
-			ID:       types.MustParseUUID(req.ModelId),
-			Revision: types.MustParseUUID(req.ModelRev),
-		}
-	} else if req.ModelRev != "" && req.ModelRev != old.ModelInfo.Revision.String() {
-		// only change model revision
-		updated.ModelInfo = &api.ModelInfo{
-			ID:       old.ModelInfo.ID,
-			Revision: types.MustParseUUID(req.ModelRev),
-		}
+	oldType := api.ServingTaskType(old.TaskType)
+	if err := validateServingTaskUpdateModelRequest(oldType, req); err != nil {
+		return nil, err
 	}
+	applyServingTaskUpdateModelInfo(updated, req, old, oldType)
 	if req.Demand != nil {
 		updated.Resources = api.BuildServingResourceDemand(req.Demand)
 	}
@@ -1220,7 +1279,7 @@ func buildServingTaskUpdateParams(req *pb.UpdateServingTaskRequest, old *api.Ser
 		updated.ServingConfig = api.BuildServingConfig(req.ServingConfig)
 	}
 
-	return updated
+	return updated, nil
 }
 
 // buildServingTaskScaleParams builds the scale parameters for serving task.

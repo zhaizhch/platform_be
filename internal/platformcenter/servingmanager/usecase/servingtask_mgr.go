@@ -6,11 +6,13 @@ import (
 	"fmt"
 	"maps"
 	"net/url"
+	"path"
 	"strings" // 添加 strings 包导入
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/env"
+	"gitlab.bjuci.io/platform-be/internal/common/hierarchy"
 	"gitlab.bjuci.io/platform-be/internal/common/runtime"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -125,17 +127,18 @@ func (s *servingTaskMgr) validateAndCompleteInference(ctx context.Context, task 
 
 // validateAndCompleteApp APP 大类的校验与补全
 func (s *servingTaskMgr) validateAndCompleteApp(ctx context.Context, task *api.ServingTaskPO) error {
-	// 1. APP 禁止传 model_id
-	if task.ModelInfo != nil && !task.ModelInfo.IsZero() {
-		return api.NewErrValidation("model_id", "model_id is not allowed for APP task type")
-	}
-	// 确保 ModelInfo 为 nil（handler 层已做条件初始化，但防御性置空）
-	task.ModelInfo = nil
-
-	// 2. APP 必须有 custom_backend
+	tt := api.ServingTaskType(task.TaskType)
 	servingConfig := s.ensureServingConfig(task)
+
+	if tt.IsGeneralApp() {
+		if task.ModelInfo != nil && !task.ModelInfo.IsZero() {
+			return api.NewErrValidation("model_id", "model_id is not allowed for general APP task type")
+		}
+		task.ModelInfo = nil
+	}
+
 	if servingConfig.RuntimeName == "" {
-		servingConfig.RuntimeName = defaultAppRuntimeName(api.ServingTaskType(task.TaskType))
+		servingConfig.RuntimeName = defaultAppRuntimeName(tt)
 	}
 	if servingConfig.CustomBackend == nil || servingConfig.CustomBackend.RuntimeImage == "" {
 		return api.NewErrValidation(
@@ -144,41 +147,57 @@ func (s *servingTaskMgr) validateAndCompleteApp(ctx context.Context, task *api.S
 		)
 	}
 
-	// 3. 生成 placeholder ServedName（用于 K8s 资源命名）
-	taskIDStr := task.ID.String()
-	suffix := taskIDStr
-	if len(taskIDStr) >= 8 {
-		suffix = taskIDStr[len(taskIDStr)-8:]
-	}
-	task.ModelInfo = &api.ModelInfo{
-		ServedName: "app-" + suffix,
+	if err := s.resolveAppModelInfoForValidate(ctx, tt, task); err != nil {
+		return err
 	}
 
-	// 4. auth_mode 默认值（APP 默认由应用自行鉴权）
 	if servingConfig.CustomBackend.AuthMode == "" {
 		servingConfig.CustomBackend.AuthMode = "passthrough"
 	}
 
-	// 5. InferPath 默认值: APP 默认 "/" (catch-all)，作为服务路径前缀
 	if servingConfig.CustomBackend.InferPath == "" {
 		servingConfig.CustomBackend.InferPath = "/"
 	}
 
-	if err := validateAppServingConfigExtensions(servingConfig); err != nil {
+	if err := s.validateAppServingConfigExtensions(ctx, servingConfig, task); err != nil {
 		return err
 	}
 
-	// 9. 校验 deploy_mode 和资源（APP 也可以有分布式部署，但暂时限制为单节点）
 	if err := s.preCheckDeployModeAndResources(task); err != nil {
 		return err
 	}
 
-	// 10. 校验 custom_backend 镜像（如果是平台内部 UUID，则验证存在性）
 	header, err := s.mustHeaderFromContext(ctx)
 	if err != nil {
 		return err
 	}
 	return s.validateCustomBackendImageUUID(ctx, header, servingConfig)
+}
+
+func appServedNameSuffixFromTaskID(task *api.ServingTaskPO) string {
+	taskIDStr := task.ID.String()
+	if len(taskIDStr) >= 8 {
+		return taskIDStr[len(taskIDStr)-8:]
+	}
+	return taskIDStr
+}
+
+func (s *servingTaskMgr) resolveAppModelInfoForValidate(
+	ctx context.Context,
+	tt api.ServingTaskType,
+	task *api.ServingTaskPO,
+) error {
+	suffix := appServedNameSuffixFromTaskID(task)
+	name := "app-" + suffix
+	if !tt.UsesInternalAppControlPlaneRestrictions() {
+		task.ModelInfo = &api.ModelInfo{ServedName: name}
+		return nil
+	}
+	if task.ModelInfo != nil && !task.ModelInfo.IsZero() {
+		return s.preCheckModel(ctx, task)
+	}
+	task.ModelInfo = &api.ModelInfo{ServedName: name}
+	return nil
 }
 
 func defaultAppRuntimeName(taskType api.ServingTaskType) string {
@@ -193,12 +212,16 @@ func defaultAppRuntimeName(taskType api.ServingTaskType) string {
 }
 
 // validateAppServingConfigExtensions 校验 APP custom_backend 扩展项（端口、存储、配置文件、自定义域名）。
-func validateAppServingConfigExtensions(servingConfig *api.ServingConfig) error {
+func (s *servingTaskMgr) validateAppServingConfigExtensions(
+	ctx context.Context,
+	servingConfig *api.ServingConfig,
+	task *api.ServingTaskPO,
+) error {
 	cb := servingConfig.CustomBackend
 	if err := validateExtraServicePorts(cb); err != nil {
 		return err
 	}
-	if err := validateAppStorage(cb); err != nil {
+	if err := s.validateAppMountsAndDatasets(ctx, task, servingConfig); err != nil {
 		return err
 	}
 	if err := validateCustomBackendConfigFile(servingConfig); err != nil {
@@ -573,21 +596,179 @@ func validateExtraServicePorts(cb *api.CustomBackendConfig) error {
 	return nil
 }
 
-// validateAppStorage validates persistent storage config for APP tasks.
-func validateAppStorage(cb *api.CustomBackendConfig) error {
-	if !cb.EnableStorage {
+// validateAppMountsAndDatasets 校验 dataset_refs、share_dev_mounts；内部 APP 对 dataset_refs 做 DatasetManager 预检。
+func (s *servingTaskMgr) validateAppMountsAndDatasets(
+	ctx context.Context,
+	task *api.ServingTaskPO,
+	sc *api.ServingConfig,
+) error {
+	if sc == nil || sc.CustomBackend == nil {
 		return nil
 	}
-	if cb.StorageMountPath == "" {
-		cb.StorageMountPath = adapter.DefaultAppMountPath
+	cb := sc.CustomBackend
+	tt := api.ServingTaskType(task.TaskType)
+	if tt.IsGeneralApp() {
+		for _, d := range sc.DatasetRefs {
+			if !d.IsZero() {
+				return api.NewErrValidation(
+					"serving_config.dataset_refs",
+					"dataset_refs are not allowed for general APP task type",
+				)
+			}
+		}
 	}
-	if !strings.HasPrefix(cb.StorageMountPath, "/") {
+	if err := validateAppDatasetRefs(sc); err != nil {
+		return err
+	}
+	if err := validateAppShareDevMounts(sc, cb); err != nil {
+		return err
+	}
+	if !tt.UsesInternalAppControlPlaneRestrictions() {
+		return nil
+	}
+	var dsRefs []api.DatasetVersionRef
+	for i := range sc.DatasetRefs {
+		if !sc.DatasetRefs[i].IsZero() {
+			dsRefs = append(dsRefs, sc.DatasetRefs[i])
+		}
+	}
+	if len(dsRefs) == 0 {
+		return nil
+	}
+	header, err := s.mustHeaderFromContext(ctx)
+	if err != nil {
+		return err
+	}
+	return s.client.PrecheckDatasetVersions(ctx, header, dsRefs)
+}
+
+func validateAppDatasetRefs(sc *api.ServingConfig) error {
+	if len(sc.DatasetRefs) > api.MaxDatasetRefsPerServingTask {
 		return api.NewErrValidation(
-			"serving_config.custom_backend.storage_mount_path",
-			"storage_mount_path must be an absolute path starting with '/'",
+			"serving_config.dataset_refs",
+			fmt.Sprintf("at most %d dataset_refs allowed", api.MaxDatasetRefsPerServingTask),
 		)
 	}
+	seenRevision := make(map[string]struct{})
+	for i := range sc.DatasetRefs {
+		d := &sc.DatasetRefs[i]
+		if d.IsZero() {
+			return api.NewErrValidation(
+				"serving_config.dataset_refs",
+				fmt.Sprintf("dataset_refs[%d]: id and revision are required", i),
+			)
+		}
+		rev := d.Revision.String()
+		if _, ok := seenRevision[rev]; ok {
+			return api.NewErrValidation(
+				"serving_config.dataset_refs",
+				fmt.Sprintf("duplicate dataset revision %s", rev),
+			)
+		}
+		seenRevision[rev] = struct{}{}
+	}
 	return nil
+}
+
+func validateAppShareDevMounts(sc *api.ServingConfig, cb *api.CustomBackendConfig) error {
+	if len(cb.ShareDevMounts) > api.MaxShareDevMountsPerServingTask {
+		return api.NewErrValidation(
+			"serving_config.custom_backend.share_dev_mounts",
+			fmt.Sprintf("at most %d share_dev_mounts allowed", api.MaxShareDevMountsPerServingTask),
+		)
+	}
+	reservedPaths := datasetMountPathsReserved(sc)
+	seenMountPath := make(map[string]struct{})
+	for i := range cb.ShareDevMounts {
+		m := &cb.ShareDevMounts[i]
+		if err := validateOneShareDevMount(m, i, reservedPaths, seenMountPath); err != nil {
+			return err
+		}
+	}
+	if cb.ConfigMountPath != "" {
+		if _, ok := seenMountPath[cb.ConfigMountPath]; ok {
+			return api.NewErrValidation(
+				"serving_config.custom_backend.share_dev_mounts",
+				"share_dev mount_path must not equal config_mount_path",
+			)
+		}
+	}
+	return nil
+}
+
+func datasetMountPathsReserved(sc *api.ServingConfig) map[string]struct{} {
+	reserved := make(map[string]struct{})
+	for _, d := range sc.DatasetRefs {
+		if d.IsZero() {
+			continue
+		}
+		p := path.Join("/", hierarchy.WORKSPACE, hierarchy.JobDatasetsPath, d.Revision.String())
+		reserved[p] = struct{}{}
+	}
+	return reserved
+}
+
+func validateOneShareDevMount(
+	m *api.ShareDevMount,
+	index int,
+	reservedPaths, seenMountPath map[string]struct{},
+) error {
+	if m.MountPath == "" {
+		return api.NewErrValidation(
+			"serving_config.custom_backend.share_dev_mounts",
+			fmt.Sprintf("share_dev_mounts[%d].mount_path is required", index),
+		)
+	}
+	if !strings.HasPrefix(m.MountPath, "/") {
+		return api.NewErrValidation(
+			"serving_config.custom_backend.share_dev_mounts",
+			fmt.Sprintf("share_dev_mounts[%d].mount_path must be an absolute path starting with '/'", index),
+		)
+	}
+	switch m.Scope {
+	case "user", "project", "org":
+	default:
+		return api.NewErrValidation(
+			"serving_config.custom_backend.share_dev_mounts",
+			fmt.Sprintf("share_dev_mounts[%d].scope must be user, project, or org", index),
+		)
+	}
+	normSub, err := normalizeShareDevSubPath(m.SubPath)
+	if err != nil {
+		return api.NewErrValidation("serving_config.custom_backend.share_dev_mounts", err.Error())
+	}
+	m.SubPath = normSub
+	if _, ok := reservedPaths[m.MountPath]; ok {
+		return api.NewErrValidation(
+			"serving_config.custom_backend.share_dev_mounts",
+			fmt.Sprintf("share_dev_mounts[%d].mount_path conflicts with a dataset mount path", index),
+		)
+	}
+	if _, ok := seenMountPath[m.MountPath]; ok {
+		return api.NewErrValidation(
+			"serving_config.custom_backend.share_dev_mounts",
+			fmt.Sprintf("duplicate mount_path %s", m.MountPath),
+		)
+	}
+	seenMountPath[m.MountPath] = struct{}{}
+	return nil
+}
+
+func normalizeShareDevSubPath(s string) (string, error) {
+	s = strings.TrimSpace(s)
+	if s == "" || s == "/" {
+		return "", nil
+	}
+	s = strings.Trim(s, "/")
+	for _, part := range strings.Split(s, "/") {
+		if part == "" {
+			return "", errors.New("sub_path must not contain empty path segments")
+		}
+		if part == "." || part == ".." {
+			return "", errors.New("sub_path must not contain '.' or '..' segments")
+		}
+	}
+	return s, nil
 }
 
 func validateServingConfigParams(config *api.ServingConfig) error {

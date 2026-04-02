@@ -54,6 +54,14 @@ func BuildServingConfig(config *pb.ServingConfig) *ServingConfig {
 				}
 			}
 		}
+		for _, sm := range config.CustomBackend.GetShareDevMounts() {
+			if sm == nil {
+				continue
+			}
+			mount := ShareDevMount{Scope: sm.Scope, SubPath: sm.SubPath, MountPath: sm.MountPath}
+			servingConfig.CustomBackend.ShareDevMounts = append(
+				servingConfig.CustomBackend.ShareDevMounts, mount)
+		}
 	}
 
 	// 处理 runtime_params
@@ -64,6 +72,16 @@ func BuildServingConfig(config *pb.ServingConfig) *ServingConfig {
 	// 处理 vllm_params（向后兼容）
 	if config.VllmParams != nil {
 		servingConfig.VllmParams = config.VllmParams.AsMap()
+	}
+
+	for _, dr := range config.GetDatasetRefs() {
+		if dr == nil {
+			continue
+		}
+		servingConfig.DatasetRefs = append(servingConfig.DatasetRefs, DatasetVersionRef{
+			ID:       types.MustParseUUID(dr.Id),
+			Revision: types.MustParseUUID(dr.Revision),
+		})
 	}
 
 	return servingConfig
@@ -261,6 +279,14 @@ func (sc *ServingConfig) ToDTO() *pb.ServingConfig {
 			AuthMode:          sc.CustomBackend.AuthMode,
 			CustomHostname:    sc.CustomBackend.CustomHostname,
 		}
+		for i := range sc.CustomBackend.ShareDevMounts {
+			sm := sc.CustomBackend.ShareDevMounts[i]
+			cbConfig.ShareDevMounts = append(cbConfig.ShareDevMounts, &pb.ShareDevMount{
+				Scope:     sm.Scope,
+				SubPath:   sm.SubPath,
+				MountPath: sm.MountPath,
+			})
+		}
 		// 处理 command_mode
 		if sc.CustomBackend.UserCommand != "" {
 			cbConfig.CommandMode = &pb.CustomBackendConfig_UserCommand{
@@ -295,6 +321,14 @@ func (sc *ServingConfig) ToDTO() *pb.ServingConfig {
 		} else {
 			info.VllmParams = vllmParams
 		}
+	}
+
+	for i := range sc.DatasetRefs {
+		dr := sc.DatasetRefs[i]
+		info.DatasetRefs = append(info.DatasetRefs, &pb.DatasetVersionRef{
+			Id:       dr.ID.String(),
+			Revision: dr.Revision.String(),
+		})
 	}
 
 	return info

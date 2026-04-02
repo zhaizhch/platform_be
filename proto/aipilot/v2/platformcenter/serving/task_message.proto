@@ -191,6 +191,9 @@ message ServingConfig {
     // vLLM 参数（向后兼容，建议使用 runtime_params）
     // 注意：vllm_params 和 runtime_params 不能同时提供
     google.protobuf.Struct vllm_params = 6 [deprecated = true];
+
+    // APP 挂载的数据集版本引用（id + revision 与 ModelInfo 同形；容器内固定挂载到 /workspace/datasets/<revision>/）
+    repeated DatasetVersionRef dataset_refs = 7 [(validate.rules).repeated = {max_items: 16}];
 }
 
 // CustomBackendConfig 自定义后端扩展配置
@@ -311,22 +314,30 @@ message CustomBackendConfig {
     // 不经过 Envoy gateway，仅通过 K8s Service ClusterIP 内部访问
     repeated ExtraPort extra_service_ports = 25 [(validate.rules).repeated = {max_items: 5}];
 
-    // === 持久存储（APP 类型专用）===
-
-    // 启用共享文件系统持久存储
-    // 启用后会在共享存储上自动创建 apps/{taskID} 子目录并挂载到容器内
-    bool enable_storage = 26;
-
-    // 容器内存储挂载路径（默认 "/workspace/app"）
-    // 必须以 / 开头
-    string storage_mount_path = 27 [(validate.rules).string = {max_len: 255, ignore_empty: true}];
+    // 共享开发存储挂载列表（无 type 字段；读写由平台根据 scope 推导）
+    repeated ShareDevMount share_dev_mounts = 26 [(validate.rules).repeated = {max_items: 8}];
 
     // === 自定义访问域名（仅 APP 类型，最多一个）===
     //
     // 为 APP 额外绑定 Gateway HTTPRoute：匹配该 Host 时，按 infer_path / extra_infer_paths
     // 的原始路径转发到容器（不做 /apps/<task_id>/ 前缀与 URL rewrite）。
     // 平台默认入口（Dataplane.Endpoint 的 Host）仍使用原有带 rewrite 的 HTTPRoute。
-    string custom_hostname = 28 [(validate.rules).string = {max_len: 253, ignore_empty: true}];
+    string custom_hostname = 27 [(validate.rules).string = {max_len: 253, ignore_empty: true}];
+
+
+}
+
+// DatasetVersionRef 数据集版本引用（供 JM resource_refs DATASET）
+message DatasetVersionRef {
+    string id = 1 [(validate.rules).string.uuid = true];
+    string revision = 2 [(validate.rules).string.uuid = true];
+}
+
+// ShareDevMount 共享开发目录挂载：scope + 可选 sub_path + 容器 mount_path
+message ShareDevMount {
+    string scope = 1 [(validate.rules).string = {in: ["user", "project", "org"]}];
+    string sub_path = 2 [(validate.rules).string = {max_len: 512, ignore_empty: true}];
+    string mount_path = 3 [(validate.rules).string = {min_len: 1, max_len: 255, pattern: "^/.*$"}];
 }
 
 // ExtraPort 额外的 K8s Service 端口定义
