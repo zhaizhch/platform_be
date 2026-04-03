@@ -128,8 +128,6 @@ build: ## Build with optional tests (use test=true to enable tests)
 		$(MAKE) quick; \
 	fi
 
-citest: lint ut pack_bins localfvt-all ## For ci test
-
 ut: deps ut-nodeps ## Run unit tests
 
 ut-nodeps: ## Run unit tests without PB generation & tidy
@@ -143,15 +141,19 @@ pbgen: ## Generate protobuf files
 	${BUF} generate buf.build/envoyproxy/protoc-gen-validate
 	@find ${WORKROOT}/output/pb2_py -type d -exec touch {}/__init__.py \;
 
-deps: pbgen ## Update dependencies and generate protobuf files
-	@echo -e "${INFO}running the go mod tidy...${EINFO}"
-	@mkdir -p $(LOCAL_GOCACHE) $(LOCAL_GOMODCACHE)
-	$(GO) mod tidy
-	@echo -e "${INFO}running the go install...${EINFO}"
+tools: ## Install dependent tools
+	@echo -e "${INFO}running the go install for tools...${EINFO}"
 	$(GO) install github.com/grpc-ecosystem/grpc-health-probe@latest
 	$(GO) install github.com/nicksnyder/go-i18n/v2/goi18n@latest
 
-fvt-deps: ## Update dependencies for local FVT
+deps: pbgen ## Update dependencies and generate protobuf files
+	@echo -e "${INFO}running the go mod tidy...${EINFO}"
+	@mkdir -p ${LOCAL_GOCACHE}
+	$(GO) mod tidy
+
+fvt-deps: $(PYTHON_VENV_DIR)/.installed ## Update dependencies for local FVT
+
+$(PYTHON_VENV_DIR)/.installed: requirements.txt
 	@echo -e "${INFO}running pip installing...${EINFO}"
 	@if [ ! -d $(PYTHON_VENV_DIR) ]; then \
 		echo -e "${INFO}initializing python venv at $(PYTHON_VENV_DIR)...${EINFO}"; \
@@ -164,7 +166,8 @@ fvt-deps: ## Update dependencies for local FVT
 	@. $(PYTHON_VENV_DIR)/bin/activate; \
 		pip config set global.index-url https://pypi.tuna.tsinghua.edu.cn/simple; \
 		pip config set global.trusted-host pypi.tuna.tsinghua.edu.cn; \
-		time pip install -r requirements.txt || (echo "pip install failed"; exit 1);
+		pip install -r requirements.txt || (echo "pip install failed"; exit 1);
+	@touch $(PYTHON_VENV_DIR)/.installed
 
 lint-protobuf:  ## Run buf lint
 	@echo -e "${INFO}running buf lint...${EINFO}"
@@ -176,7 +179,7 @@ lint-code: ## Run golangci-lint
 	@echo -e "${INFO}running the golangci-lint (code only)...${EINFO}"
 	time $(GOLINT) || (echo "lint failed"; exit 1);
 
-cmd: pbgen deps ut ## Build platform binaries
+cmd: pbgen deps ## Build platform binaries
 	@echo -e "${INFO}building $@ file...${EINFO}"
 	@mkdir -p ${PLATFORM_DIST_DIR}/bin
 	${GOBUILD} -o ${PLATFORM_DIST_DIR}/bin/ $(PLATFORM_BINARIES_SRCS)
@@ -297,4 +300,4 @@ i18n-merge: ## Merge zh msg file into active zh file
 help: ## Display this help message
 	@awk 'BEGIN {FS = ":.*##"; printf "\nUsage:\n  make \033[36m<target>\033[0m\n"} /^##@/ { printf "\n\033[1m%s\033[0m\n", substr($$0, 5) } /^[a-zA-Z0-9_-]+:.*?##/ { printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2 } ' $(MAKEFILE_LIST)
 
-.PHONY: help local quick build citest deps pbgen cmd ut ut-nodeps lint lint-code lint-protobuf pack_bins localfvt localfvt-smoke localfvt-all manual pre-pr clean clean-build clean-dist clean-localfvt docker-build docker-push serve fvt-deps i18n-extract i18n-merge
+.PHONY: help local quick build tools deps pbgen cmd ut ut-nodeps lint lint-code lint-protobuf pack_bins localfvt localfvt-smoke localfvt-all manual pre-pr clean clean-build clean-dist clean-localfvt docker-build docker-push serve fvt-deps i18n-extract i18n-merge

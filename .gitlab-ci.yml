@@ -1,60 +1,70 @@
 stages:          # List of stages for jobs, and their order of execution
-  - fvt
+  - ci
   - push
-
 variables:
-  GIT_CLONE_PATH: "${CI_BUILDS_DIR}/${CI_PROJECT_NAME}-build-${CI_JOB_ID}-${CI_PIPELINE_ID}"
-  PIP_CACHE_DIR: "${CI_PROJECT_DIR}/.cache/pip"
-  GOLANGCI_LINT_CACHE: "${CI_PROJECT_DIR}/.cache/golangci-lint"
-  GOPATH: ${CI_PROJECT_DIR}/.go
+  PIP_CACHE_DIR: "/opt/ci-cache/pip"
+  GOLANGCI_LINT_CACHE: "/opt/ci-cache/golangci-lint"
+  GOPATH: "/opt/ci-cache/go"
+  CACHE_ROOT: "/opt/ci-cache"
   HARBOR_URL: "hub.bjuci.io"
   PROJECT_NAME: "ai-platform"
   
-fvt-job:
-  stage: fvt
+.ci-jobs-base:
+  stage: ci
   image: hub.bjuci.io/common/golang-builder:v1.25.1
   tags:
-    - docker
+    - k8s
   before_script:
     - mkdir -p .go
-    - |
-      if [ -f venv/pyvenv.cfg ]; then
-        if command -v python3 >/dev/null 2>&1; then
-          python3 -c "import os, pathlib, re; cfg_path = pathlib.Path('venv/pyvenv.cfg'); text = cfg_path.read_text(); root = os.getcwd(); cfg_path.write_text(re.sub(r'/[^ \\n]*/venv', root + '/venv', text))"
-        else
-          echo "python3 not available, skipping venv/pyvenv.cfg rewrite"
-        fi
-      fi
+  rules:
+    - if: $CI_PIPELINE_SOURCE == 'merge_request_event'
+
+ci-lint-job:
+  extends: .ci-jobs-base
   script:
-    - make citest
+    - make lint
+    - echo "Lint completed successfully"
+
+ci-ut-job:
+  extends: .ci-jobs-base
+  script:
+    - make ut
+    - echo "Unit tests completed successfully"
+
+ci-fvt-job:
+  extends: .ci-jobs-base
+  services:
+    - name: docker:24.0.5-dind
+      command: ["--tls=false", "--insecure-registry=hub.bjuci.io"]
+  variables:
+    DOCKER_HOST: "tcp://localhost:2375"
+    DOCKER_TLS_CERTDIR: ""
+  before_script:
+    - mkdir -p ~/.docker
+    - mkdir -p .go
+    - sed -i 's/-n *[0-9]\+/-n 16/' pytest.ini
+    - AUTH_TOKEN=$(echo -n "${DOCKER_USERNAME}:${DOCKER_PASSWORD}" | base64 | tr -d '\n')
+    - |
+      cat <<EOF > ~/.docker/config.json
+      {
+        "auths": {
+          "${HARBOR_URL}": {
+            "auth": "${AUTH_TOKEN}"
+          }
+        }
+      }
+      EOF
+  script:
+    - make localfvt-all
     - echo "FVT test completed successfully"
-  cache:
-    - key:
-        files:
-          - go.sum
-      paths:
-        - .go/pkg/mod/
-    - key:
-        files:
-          - requirements.txt
-      paths:
-        - .cache/pip
-        - venv/
-    - key:
-        files:
-          - .golangci.yaml
-      paths:
-        - .cache/golangci-lint
   artifacts:
     paths:
       - output/localfvt-last/fails/**/logs
     when: on_failure
     access: all
     expire_in: "7 days"
-  rules:
-    - if: $CI_PIPELINE_SOURCE == 'merge_request_event'
 
-.push-job-base: &push-job-base
+.push-job-base:
   stage: push
   tags:
     - build
