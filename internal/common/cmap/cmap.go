@@ -375,7 +375,7 @@ var ComputeFuncParamErr = errors.New("computeFunc param can not be nil")
 
 type ComputeFunc[K comparable, V any] func(key K) (V, error)
 
-// ComputeIfAbsent must be set ComputeFunc before call ComputeIfAbsent
+// ComputeIfAbsent compute and insert value if the key not exist. ComputeFunc should not empty.
 func (m ConcurrentMap[K, V]) ComputeIfAbsent(key K, c ComputeFunc[K, V]) (val V, err error) {
 	if c == nil {
 		return val, ComputeFuncParamErr
