@@ -5,11 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/url"
+	"path"
 	"strings" // 添加 strings 包导入
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/env"
+	"gitlab.bjuci.io/platform-be/internal/common/hierarchy"
 	"gitlab.bjuci.io/platform-be/internal/common/runtime"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -96,16 +99,141 @@ func (s *servingTaskMgr) InitResourceMap(ctx context.Context) error {
 
 // validateAndComplete 新建或更新在线推理任务时，检查和完善配置
 func (s *servingTaskMgr) validateAndComplete(ctx context.Context, task *api.ServingTaskPO) error {
+	taskType := api.ServingTaskType(task.TaskType)
+
+	if taskType.IsApp() {
+		// APP 大类：禁止 model_id，要求 custom_backend
+		return s.validateAndCompleteApp(ctx, task)
+	}
+
+	// INFERENCE 大类（含兼容 0 值）：保持原有逻辑
+	return s.validateAndCompleteInference(ctx, task)
+}
+
+// validateAndCompleteInference INFERENCE 大类的校验与补全（原有逻辑）
+func (s *servingTaskMgr) validateAndCompleteInference(ctx context.Context, task *api.ServingTaskPO) error {
 	// 必须先获得模型类型,并填充到task中
 	if err := s.preCheckModel(ctx, task); err != nil {
 		return err
 	}
-
 	// 适配运行时
 	if err := s.preCheckRuntime(ctx, task); err != nil {
 		return err
 	}
+	// INFERENCE 场景同样允许使用 custom_backend 的配置文件挂载
+	servingConfig := s.ensureServingConfig(task)
+	return validateCustomBackendConfigFile(servingConfig)
+}
 
+// validateAndCompleteApp APP 大类的校验与补全
+func (s *servingTaskMgr) validateAndCompleteApp(ctx context.Context, task *api.ServingTaskPO) error {
+	tt := api.ServingTaskType(task.TaskType)
+	servingConfig := s.ensureServingConfig(task)
+
+	if tt.IsGeneralApp() {
+		if task.ModelInfo != nil && !task.ModelInfo.IsZero() {
+			return api.NewErrValidation("model_id", "model_id is not allowed for general APP task type")
+		}
+		task.ModelInfo = nil
+	}
+
+	if servingConfig.RuntimeName == "" {
+		servingConfig.RuntimeName = defaultAppRuntimeName(tt)
+	}
+	if servingConfig.CustomBackend == nil || servingConfig.CustomBackend.RuntimeImage == "" {
+		return api.NewErrValidation(
+			"serving_config.custom_backend",
+			"custom_backend with runtime_image is required for APP task type",
+		)
+	}
+
+	if err := s.resolveAppModelInfoForValidate(ctx, tt, task); err != nil {
+		return err
+	}
+
+	if servingConfig.CustomBackend.AuthMode == "" {
+		servingConfig.CustomBackend.AuthMode = "passthrough"
+	}
+
+	if servingConfig.CustomBackend.InferPath == "" {
+		servingConfig.CustomBackend.InferPath = "/"
+	}
+
+	if err := s.validateAppServingConfigExtensions(ctx, servingConfig, task); err != nil {
+		return err
+	}
+
+	if err := s.preCheckDeployModeAndResources(task); err != nil {
+		return err
+	}
+
+	header, err := s.mustHeaderFromContext(ctx)
+	if err != nil {
+		return err
+	}
+	return s.validateCustomBackendImageUUID(ctx, header, servingConfig)
+}
+
+func appServedNameSuffixFromTaskID(task *api.ServingTaskPO) string {
+	taskIDStr := task.ID.String()
+	if len(taskIDStr) >= 8 {
+		return taskIDStr[len(taskIDStr)-8:]
+	}
+	return taskIDStr
+}
+
+func (s *servingTaskMgr) resolveAppModelInfoForValidate(
+	ctx context.Context,
+	tt api.ServingTaskType,
+	task *api.ServingTaskPO,
+) error {
+	suffix := appServedNameSuffixFromTaskID(task)
+	name := "app-" + suffix
+	if !tt.UsesInternalAppControlPlaneRestrictions() {
+		task.ModelInfo = &api.ModelInfo{ServedName: name}
+		return nil
+	}
+	if task.ModelInfo != nil && !task.ModelInfo.IsZero() {
+		return s.preCheckModel(ctx, task)
+	}
+	task.ModelInfo = &api.ModelInfo{ServedName: name}
+	return nil
+}
+
+func defaultAppRuntimeName(taskType api.ServingTaskType) string {
+	switch taskType {
+	case api.ServingTaskTypeAppInternalDataLabel:
+		return api.RuntimeNameAppInternalDataLabel
+	case api.ServingTaskTypeAppInternalJupyter:
+		return api.RuntimeNameAppInternalJupyter
+	default:
+		return api.RuntimeNameAppDefault
+	}
+}
+
+// validateAppServingConfigExtensions 校验 APP custom_backend 扩展项（端口、存储、配置文件、自定义域名）。
+func (s *servingTaskMgr) validateAppServingConfigExtensions(
+	ctx context.Context,
+	servingConfig *api.ServingConfig,
+	task *api.ServingTaskPO,
+) error {
+	cb := servingConfig.CustomBackend
+	if err := validateExtraServicePorts(cb); err != nil {
+		return err
+	}
+	if err := s.validateAppMountsAndDatasets(ctx, task, servingConfig); err != nil {
+		return err
+	}
+	if err := validateCustomBackendConfigFile(servingConfig); err != nil {
+		return err
+	}
+	if cb != nil && strings.TrimSpace(cb.CustomHostname) != "" {
+		norm, err := normalizeAppCustomHostname(cb.CustomHostname)
+		if err != nil {
+			return err
+		}
+		cb.CustomHostname = norm
+	}
 	return nil
 }
 
@@ -209,9 +337,10 @@ func (s *servingTaskMgr) isSupportedDeployMode(mode int32) bool {
 	}
 }
 
-// validateRuntime 校验运行时定义是否符合推理任务的要求
+// validateRuntime 校验运行时定义是否符合任务类型要求
 func (s *servingTaskMgr) validateRuntime(
 	ctx context.Context,
+	taskType api.ServingTaskType,
 	config *api.ServingConfig,
 ) (*runtimemanager.RuntimeDefinition, error) {
 	runtime, err := helper.GetRuntimeByName(ctx, s.db, config.RuntimeName)
@@ -226,10 +355,17 @@ func (s *servingTaskMgr) validateRuntime(
 		)
 	}
 
-	if runtime.RuntimeType != types.RuntimeTypeInfer {
+	expectedRuntimeType := types.RuntimeTypeInfer
+	expectedRuntimeTypeName := "inference"
+	if taskType.IsApp() {
+		expectedRuntimeType = types.RuntimeTypeApplication
+		expectedRuntimeTypeName = "application"
+	}
+
+	if runtime.RuntimeType != expectedRuntimeType {
 		return nil, api.NewErrValidation(
 			"runtime",
-			fmt.Sprintf("runtime %s is not an inference runtime", config.RuntimeName),
+			fmt.Sprintf("runtime %s is not an %s runtime", config.RuntimeName, expectedRuntimeTypeName),
 		)
 	}
 
@@ -246,7 +382,7 @@ func (s *servingTaskMgr) validateRuntimeImageAndLauncher(
 	config *api.ServingConfig,
 	runtime *runtimemanager.RuntimeDefinition,
 ) error {
-	if config.RuntimeName == api.RuntimeNameCustom {
+	if config != nil && config.IsCustomBackend() {
 		return s.validateCustomRuntimeConfig(config)
 	}
 	return s.validatePredefinedRuntimeConfig(config, runtime)
@@ -308,7 +444,7 @@ func (s *servingTaskMgr) preCheckRuntime(ctx context.Context, task *api.ServingT
 	}
 
 	// 验证自定义后端配置
-	if err := s.validateCustomBackend(servingConfig, task.DeployMode); err != nil {
+	if err := s.validateCustomBackend(servingConfig, task.DeployMode, task.TaskType); err != nil {
 		return err
 	}
 
@@ -318,7 +454,7 @@ func (s *servingTaskMgr) preCheckRuntime(ctx context.Context, task *api.ServingT
 	}
 
 	// 如果使用预定义运行时，校验运行时定义
-	if err := s.validateRuntimeIfNeeded(ctx, servingConfig); err != nil {
+	if err := s.validateRuntimeIfNeeded(ctx, api.ServingTaskType(task.TaskType), servingConfig); err != nil {
 		return err
 	}
 
@@ -374,6 +510,267 @@ func (s *servingTaskMgr) ensureServingConfig(task *api.ServingTaskPO) *api.Servi
 	return task.ServingConfig
 }
 
+// validateCustomBackendConfigFile 校验 CustomBackend 的配置文件挂载字段（Serving 与 APP 共用）
+func validateCustomBackendConfigFile(servingConfig *api.ServingConfig) error {
+	if servingConfig == nil || servingConfig.CustomBackend == nil {
+		return nil
+	}
+
+	hasContent := servingConfig.CustomBackend.ConfigFileContent != ""
+	hasMountPath := servingConfig.CustomBackend.ConfigMountPath != ""
+
+	if !hasContent && !hasMountPath {
+		// 完全未使用配置文件挂载，直接通过
+		return nil
+	}
+
+	if !hasContent {
+		return api.NewErrValidation(
+			"serving_config.custom_backend.config_file_content",
+			"config_file_content is required when config_mount_path is provided",
+		)
+	}
+	if !hasMountPath {
+		return api.NewErrValidation(
+			"serving_config.custom_backend.config_mount_path",
+			"config_mount_path is required when config_file_content is provided",
+		)
+	}
+	if !strings.HasPrefix(servingConfig.CustomBackend.ConfigMountPath, "/") {
+		return api.NewErrValidation(
+			"serving_config.custom_backend.config_mount_path",
+			"config_mount_path must be an absolute path starting with '/'",
+		)
+	}
+
+	return nil
+}
+
+// validateExtraServicePorts validates extra service ports for APP tasks.
+func validateExtraServicePorts(cb *api.CustomBackendConfig) error {
+	if len(cb.ExtraServicePorts) == 0 {
+		return nil
+	}
+
+	servicePort := cb.GetEffectiveServicePort()
+	metricsPort := servicePort
+	if cb.MetricsPort > 0 {
+		metricsPort = cb.MetricsPort
+	}
+
+	reservedNames := map[string]bool{"serve": true, "metrics": true}
+	seenNames := make(map[string]bool)
+	seenPorts := map[int32]bool{servicePort: true, metricsPort: true}
+
+	for i, ep := range cb.ExtraServicePorts {
+		if ep.Name == "" {
+			return api.NewErrValidation("serving_config.custom_backend.extra_service_ports",
+				fmt.Sprintf("extra_service_ports[%d].name is required", i))
+		}
+		if reservedNames[ep.Name] {
+			return api.NewErrValidation("serving_config.custom_backend.extra_service_ports",
+				fmt.Sprintf("extra_service_ports[%d].name '%s' conflicts with reserved port name", i, ep.Name))
+		}
+		if seenNames[ep.Name] {
+			return api.NewErrValidation("serving_config.custom_backend.extra_service_ports",
+				fmt.Sprintf("extra_service_ports[%d].name '%s' is duplicated", i, ep.Name))
+		}
+		seenNames[ep.Name] = true
+
+		if ep.Port <= 0 || ep.Port > 65535 {
+			return api.NewErrValidation("serving_config.custom_backend.extra_service_ports",
+				fmt.Sprintf("extra_service_ports[%d].port must be between 1 and 65535", i))
+		}
+		if seenPorts[ep.Port] {
+			return api.NewErrValidation(
+				"serving_config.custom_backend.extra_service_ports",
+				fmt.Sprintf(
+					"extra_service_ports[%d].port %d conflicts with service_port or metrics_port or another extra port",
+					i,
+					ep.Port,
+				),
+			)
+		}
+		seenPorts[ep.Port] = true
+	}
+	return nil
+}
+
+// validateAppMountsAndDatasets 校验 dataset_refs、share_dev_mounts；内部 APP 对 dataset_refs 做 DatasetManager 预检。
+func (s *servingTaskMgr) validateAppMountsAndDatasets(
+	ctx context.Context,
+	task *api.ServingTaskPO,
+	sc *api.ServingConfig,
+) error {
+	if sc == nil || sc.CustomBackend == nil {
+		return nil
+	}
+	cb := sc.CustomBackend
+	tt := api.ServingTaskType(task.TaskType)
+	if tt.IsGeneralApp() {
+		for _, d := range sc.DatasetRefs {
+			if !d.IsZero() {
+				return api.NewErrValidation(
+					"serving_config.dataset_refs",
+					"dataset_refs are not allowed for general APP task type",
+				)
+			}
+		}
+	}
+	if err := validateAppDatasetRefs(sc); err != nil {
+		return err
+	}
+	if err := validateAppShareDevMounts(sc, cb); err != nil {
+		return err
+	}
+	if !tt.UsesInternalAppControlPlaneRestrictions() {
+		return nil
+	}
+	var dsRefs []api.DatasetVersionRef
+	for i := range sc.DatasetRefs {
+		if !sc.DatasetRefs[i].IsZero() {
+			dsRefs = append(dsRefs, sc.DatasetRefs[i])
+		}
+	}
+	if len(dsRefs) == 0 {
+		return nil
+	}
+	header, err := s.mustHeaderFromContext(ctx)
+	if err != nil {
+		return err
+	}
+	return s.client.PrecheckDatasetVersions(ctx, header, dsRefs)
+}
+
+func validateAppDatasetRefs(sc *api.ServingConfig) error {
+	if len(sc.DatasetRefs) > api.MaxDatasetRefsPerServingTask {
+		return api.NewErrValidation(
+			"serving_config.dataset_refs",
+			fmt.Sprintf("at most %d dataset_refs allowed", api.MaxDatasetRefsPerServingTask),
+		)
+	}
+	seenRevision := make(map[string]struct{})
+	for i := range sc.DatasetRefs {
+		d := &sc.DatasetRefs[i]
+		if d.IsZero() {
+			return api.NewErrValidation(
+				"serving_config.dataset_refs",
+				fmt.Sprintf("dataset_refs[%d]: id and revision are required", i),
+			)
+		}
+		rev := d.Revision.String()
+		if _, ok := seenRevision[rev]; ok {
+			return api.NewErrValidation(
+				"serving_config.dataset_refs",
+				fmt.Sprintf("duplicate dataset revision %s", rev),
+			)
+		}
+		seenRevision[rev] = struct{}{}
+	}
+	return nil
+}
+
+func validateAppShareDevMounts(sc *api.ServingConfig, cb *api.CustomBackendConfig) error {
+	if len(cb.ShareDevMounts) > api.MaxShareDevMountsPerServingTask {
+		return api.NewErrValidation(
+			"serving_config.custom_backend.share_dev_mounts",
+			fmt.Sprintf("at most %d share_dev_mounts allowed", api.MaxShareDevMountsPerServingTask),
+		)
+	}
+	reservedPaths := datasetMountPathsReserved(sc)
+	seenMountPath := make(map[string]struct{})
+	for i := range cb.ShareDevMounts {
+		m := &cb.ShareDevMounts[i]
+		if err := validateOneShareDevMount(m, i, reservedPaths, seenMountPath); err != nil {
+			return err
+		}
+	}
+	if cb.ConfigMountPath != "" {
+		if _, ok := seenMountPath[cb.ConfigMountPath]; ok {
+			return api.NewErrValidation(
+				"serving_config.custom_backend.share_dev_mounts",
+				"share_dev mount_path must not equal config_mount_path",
+			)
+		}
+	}
+	return nil
+}
+
+func datasetMountPathsReserved(sc *api.ServingConfig) map[string]struct{} {
+	reserved := make(map[string]struct{})
+	for _, d := range sc.DatasetRefs {
+		if d.IsZero() {
+			continue
+		}
+		p := path.Join("/", hierarchy.WORKSPACE, hierarchy.JobDatasetsPath, d.Revision.String())
+		reserved[p] = struct{}{}
+	}
+	return reserved
+}
+
+func validateOneShareDevMount(
+	m *api.ShareDevMount,
+	index int,
+	reservedPaths, seenMountPath map[string]struct{},
+) error {
+	if m.MountPath == "" {
+		return api.NewErrValidation(
+			"serving_config.custom_backend.share_dev_mounts",
+			fmt.Sprintf("share_dev_mounts[%d].mount_path is required", index),
+		)
+	}
+	if !strings.HasPrefix(m.MountPath, "/") {
+		return api.NewErrValidation(
+			"serving_config.custom_backend.share_dev_mounts",
+			fmt.Sprintf("share_dev_mounts[%d].mount_path must be an absolute path starting with '/'", index),
+		)
+	}
+	switch m.Scope {
+	case "user", "project", "org":
+	default:
+		return api.NewErrValidation(
+			"serving_config.custom_backend.share_dev_mounts",
+			fmt.Sprintf("share_dev_mounts[%d].scope must be user, project, or org", index),
+		)
+	}
+	normSub, err := normalizeShareDevSubPath(m.SubPath)
+	if err != nil {
+		return api.NewErrValidation("serving_config.custom_backend.share_dev_mounts", err.Error())
+	}
+	m.SubPath = normSub
+	if _, ok := reservedPaths[m.MountPath]; ok {
+		return api.NewErrValidation(
+			"serving_config.custom_backend.share_dev_mounts",
+			fmt.Sprintf("share_dev_mounts[%d].mount_path conflicts with a dataset mount path", index),
+		)
+	}
+	if _, ok := seenMountPath[m.MountPath]; ok {
+		return api.NewErrValidation(
+			"serving_config.custom_backend.share_dev_mounts",
+			fmt.Sprintf("duplicate mount_path %s", m.MountPath),
+		)
+	}
+	seenMountPath[m.MountPath] = struct{}{}
+	return nil
+}
+
+func normalizeShareDevSubPath(s string) (string, error) {
+	s = strings.TrimSpace(s)
+	if s == "" || s == "/" {
+		return "", nil
+	}
+	s = strings.Trim(s, "/")
+	for _, part := range strings.Split(s, "/") {
+		if part == "" {
+			return "", errors.New("sub_path must not contain empty path segments")
+		}
+		if part == "." || part == ".." {
+			return "", errors.New("sub_path must not contain '.' or '..' segments")
+		}
+	}
+	return s, nil
+}
+
 func validateServingConfigParams(config *api.ServingConfig) error {
 	// 验证 runtime_params 和 vllm_params 不能同时提供（二选一）
 	if config == nil {
@@ -413,11 +810,15 @@ func (s *servingTaskMgr) autoSelectRuntimeIfNeeded(
 	return nil
 }
 
-func (s *servingTaskMgr) validateRuntimeIfNeeded(ctx context.Context, config *api.ServingConfig) error {
+func (s *servingTaskMgr) validateRuntimeIfNeeded(
+	ctx context.Context,
+	taskType api.ServingTaskType,
+	config *api.ServingConfig,
+) error {
 	if config == nil || config.RuntimeName == "" {
 		return nil
 	}
-	_, err := s.validateRuntime(ctx, config)
+	_, err := s.validateRuntime(ctx, taskType, config)
 	return err
 }
 
@@ -446,7 +847,7 @@ func (s *servingTaskMgr) validateCustomBackendImageUUID(
 // 当 runtime_name = "custom" 时，认为是自定义后端
 // 只有非分布式模式（deploy_mode=1 CPU单节点 或 deploy_mode=2 GPU单节点）才允许使用自定义后端
 // 注：runtime_image 和 custom_backend.command 的必填校验在 validateRuntime 中完成
-func (s *servingTaskMgr) validateCustomBackend(config *api.ServingConfig, deployMode int32) error {
+func (s *servingTaskMgr) validateCustomBackend(config *api.ServingConfig, deployMode int32, taskType int32) error {
 	if !config.IsCustomBackend() {
 		return nil
 	}
@@ -469,6 +870,15 @@ func (s *servingTaskMgr) validateCustomBackend(config *api.ServingConfig, deploy
 			"serving_config.custom_backend.infer_path",
 			"infer_path is required when protocol is 'custom'",
 		)
+	}
+
+	if config.CustomBackend != nil && strings.TrimSpace(config.CustomBackend.CustomHostname) != "" {
+		if !api.ServingTaskType(taskType).IsApp() {
+			return api.NewErrValidation(
+				"serving_config.custom_backend.custom_hostname",
+				"custom_hostname is only supported for APP task types",
+			)
+		}
 	}
 
 	return nil
@@ -558,7 +968,7 @@ func (s *servingTaskMgr) extractMachineModels(task *api.ServingTaskPO) []string 
 //   - 检查资源的有效性。
 //   - 检查运行时的有效性。
 //
-// 2. 调用数据库层插入任务 (包括serving_task表和inference_service表)
+// 2. 调用数据库层插入任务（infer_serving；Inference 类型同时插入 inference_service 影子行）
 //
 // 参数：
 // - ctx context.Context：上下文，用于传递请求的上下文信息（如TraceID）。
@@ -579,7 +989,7 @@ func (s *servingTaskMgr) CreateServingTask(ctx context.Context, task *api.Servin
 		return nil, err
 	}
 
-	// 2. 在事务中插入 serving_task 表和 inference_service 表
+	// 2. 在事务中插入 serving_task；Inference 另写 inference_service 影子行
 	err = executeInTx(ctx, s.db, func(tx *gorm.DB) error {
 		// 2.1 插入 serving_task 表
 		if err := s.taskRepo.Add(ctx, tx, task); err != nil {
@@ -593,28 +1003,29 @@ func (s *servingTaskMgr) CreateServingTask(ctx context.Context, task *api.Servin
 		}
 		logger.Infof("inserted serving task: %v", task.ID)
 
-		// 2.2 创建对应的 inference_service 记录，主键使用 serving_task 的 ID
-		service := &api.InferServicePO{
-			BaseModel: types.BaseModel{
-				ID: task.ID, // 直接使用 serving_task 的 ID 作为主键
-			},
-			Name:           task.Name,                  // 使用相同的名称
-			InferServingID: task.ID,                    // 关联的推理服务ID
-			ScopeType:      int32(types.OwnerTypeUser), // 个人级别
-			State:          int32(api.InferServiceStateOff),
-			OrganizationID: task.OrganizationID, // 创属组织ID
-			ProjectID:      task.ProjectID,      // 创属项目ID
-			OwnerID:        task.CreatorID,      // 创属者ID
-			CreatorID:      task.CreatorID,      // 创建者ID
-			Description:    &task.Description,   // 描述信息
-			ModelInfo:      task.ModelInfo,
-		}
+		// 2.2 APP（3xx）仅持久化 infer_serving，不同步推理服务市场影子行（inference_service）
+		if !api.ServingTaskType(task.TaskType).IsApp() {
+			service := &api.InferServicePO{
+				BaseModel: types.BaseModel{
+					ID: task.ID, // 直接使用 serving_task 的 ID 作为主键
+				},
+				Name:           task.Name,                  // 使用相同的名称
+				InferServingID: task.ID,                    // 关联的推理服务ID
+				ScopeType:      int32(types.OwnerTypeUser), // 个人级别
+				State:          int32(api.InferServiceStateOff),
+				OrganizationID: task.OrganizationID, // 创属组织ID
+				ProjectID:      task.ProjectID,      // 创属项目ID
+				OwnerID:        task.CreatorID,      // 创属者ID
+				CreatorID:      task.CreatorID,      // 创建者ID
+				Description:    &task.Description,   // 描述信息
+				ModelInfo:      task.ModelInfo,
+			}
 
-		// 2.3 插入 inference_service 表
-		if err := s.svcRepo.Add(ctx, tx, service); err != nil {
-			return api.NewErrInternal(err)
+			if err := s.svcRepo.Add(ctx, tx, service); err != nil {
+				return api.NewErrInternal(err)
+			}
+			logger.Infof("inserted inference service: %v", service.ID)
 		}
-		logger.Infof("inserted inference service: %v", service.ID)
 
 		return nil
 	})
@@ -1075,23 +1486,9 @@ func (s *servingTaskMgr) UpdateServingTask(ctx context.Context, id types.UUID, u
 			return api.NewErrInternal(err)
 		}
 
-		// 5. 同步更新对应的个人推理服务资产（名字、描述、ModelInfo）
-		// 个人推理服务使用 task.ID 作为主键，创建任务时一定已创建
-		// 使用 UpdateFields 只更新指定字段，保留其他字段（如ScopeType）
-		updates := map[string]interface{}{
-			"name":        update.Name,
-			"description": update.Description,
-			"model_info":  update.ModelInfo,
-		}
-		if err := s.svcRepo.UpdateFields(ctx, tx, id, updates); err != nil {
-			// 如果服务不存在（理论上不应该发生），记录警告但不影响任务更新
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				logger.Warnf("inference service not found for task %v, skipping service update", id)
-			} else {
-				return api.NewErrInternal(err)
-			}
-		} else {
-			logger.Infof("updated inference service (name, description, modelInfo): %v", id)
+		// 5. 同步更新对应的个人推理服务资产（名字、描述、ModelInfo）；APP 无影子 inference_service 行，跳过
+		if err := s.syncInferServiceShadowFieldsOnTaskUpdate(ctx, tx, id, update, task, logger); err != nil {
+			return err
 		}
 
 		// 6. 删除对应的instance记录
@@ -1719,7 +2116,15 @@ func (s *servingTaskMgr) PublishServingTask(
 		return nil, api.ErrPermissionDenied
 	}
 
-	// 5. 检查任务状态是否可发布
+	// 5. APP 任务不进入推理服务市场发布流（应用市场后续单独设计）
+	if api.ServingTaskType(task.TaskType).IsApp() {
+		return nil, api.NewErrValidation(
+			"task_type",
+			"APP tasks cannot be published to inference service marketplace",
+		)
+	}
+
+	// 6. 检查任务状态是否可发布
 	taskState := api.ServingTaskState(task.State)
 	if taskState != api.ServingTaskStateDeployed {
 		return nil, fmt.Errorf(
@@ -1729,12 +2134,12 @@ func (s *servingTaskMgr) PublishServingTask(
 		)
 	}
 
-	// 6. 检查是否有运行时实例信息
+	// 7. 检查是否有运行时实例信息
 	if task.RuntimeInstance == nil {
 		return nil, fmt.Errorf("serving task must have runtime instance information: %w", api.ErrConflict)
 	}
 
-	// 7. 构建 InferServicePO 对象
+	// 8. 构建 InferServicePO 对象
 	servicePO := &api.InferServicePO{
 		BaseModel: types.BaseModel{
 			ID: types.NewUUID(),
@@ -1750,7 +2155,7 @@ func (s *servingTaskMgr) PublishServingTask(
 		ModelInfo:      task.ModelInfo,
 	}
 
-	// 8. 直接插入数据库，依靠repo层检测约束冲突
+	// 9. 直接插入数据库，依靠repo层检测约束冲突
 	if err := s.svcRepo.Add(ctx, s.db, servicePO); err != nil {
 		// 检测repo层返回的约束冲突错误
 		if errors.Is(err, repo.ErrConstraintViolation) {
@@ -1810,7 +2215,7 @@ func (s *servingTaskMgr) validateTaskForOperation(
 	}
 
 	// 验证运行时配置 (目前这里是查数据库，新起一个context)
-	rt, err := s.validateRuntime(context.Background(), task.ServingConfig)
+	rt, err := s.validateRuntime(context.Background(), api.ServingTaskType(task.TaskType), task.ServingConfig)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1943,6 +2348,9 @@ func (s *servingTaskMgr) extractInstanceParams(
 
 // buildRuntimeInfoFromTask 从taskPO的ServingConfig和ResourceDemand构建RuntimeInfo，并设置默认值
 func (s *servingTaskMgr) buildRuntimeInfoFromTask(taskPO *api.ServingTaskPO) *api.RuntimeParams {
+	if api.ServingTaskType(taskPO.TaskType).IsApp() {
+		return nil
+	}
 	// 自定义后端：使用 runtime 嵌套结构，与非自定义后端保持一致
 	if taskPO.ServingConfig != nil && taskPO.ServingConfig.IsCustomBackend() {
 		innerParams := api.RuntimeParams{}
@@ -2151,28 +2559,60 @@ func (s *servingTaskMgr) applyVllmParamsToKey(
 // buildInstanceEndpointURL 构建实例的 EndpointURL
 // 根据是否使用自定义 backend 以及协议类型，动态构建访问端点 URL
 func (s *servingTaskMgr) buildInstanceEndpointURL(task *api.ServingTaskPO) string {
-	baseURL := s.cfg.Common.Dataplane.Endpoint
-
-	// 检查是否使用自定义 backend
-	if task.ServingConfig != nil && task.ServingConfig.CustomBackend != nil {
-		cb := task.ServingConfig.CustomBackend
-		svcName := task.ModelInfo.ServedName // served model name
-
-		// 获取主推理路径
-		primaryPath := cb.GetPrimaryInferPath()
-		if primaryPath != "" {
-			// 替换占位符 {model-id} 为实际的 served model name
-			primaryPath = strings.ReplaceAll(primaryPath, "{model-id}", svcName)
-
-			// 构建完整的 EndpointURL
-			// 格式: {baseURL}{pathPrefix}/{svcName}{primaryPath}
-			// 例如: https://gateway.example.com/apps/serving/my-model/v1
-			return fmt.Sprintf("%s%s/%s%s", baseURL, s.cfg.Common.Dataplane.InferURLPrefix, svcName, primaryPath)
-		}
+	if task == nil || s.cfg == nil {
+		return ""
 	}
+	base := strings.TrimRight(strings.TrimSpace(s.cfg.Common.Dataplane.Endpoint), "/")
+	prefix := s.cfg.Common.Dataplane.InferURLPrefix
+	if task.ServingConfig == nil || task.ServingConfig.CustomBackend == nil {
+		return fmt.Sprintf("%s%s/%s", base, prefix, "v1")
+	}
+	cb := task.ServingConfig.CustomBackend
+	if api.ServingTaskType(task.TaskType).IsApp() {
+		return s.buildAppInstanceEndpointURL(task, base, cb)
+	}
+	svcName := ""
+	if task.ModelInfo != nil {
+		svcName = task.ModelInfo.ServedName
+	}
+	primaryPath := cb.GetPrimaryInferPath()
+	if primaryPath == "" {
+		return fmt.Sprintf("%s%s/%s", base, prefix, "v1")
+	}
+	primaryPath = strings.ReplaceAll(primaryPath, "{model-id}", svcName)
+	primaryPath = adapter.ReplaceGatewayPathPlaceholder(primaryPath, task.ID.String())
+	return fmt.Sprintf("%s%s/%s%s", base, prefix, svcName, primaryPath)
+}
 
-	// 默认：使用配置的 InferURLPrefix（预定义 runtime）
-	return fmt.Sprintf("%s%s/%s", baseURL, s.cfg.Common.Dataplane.InferURLPrefix, "v1")
+// buildAppInstanceEndpointURL APP：优先自定义域名，否则平台入口 + /apps/<task_id> + 业务路径（与 Gateway HTTPRoute 一致）
+func (s *servingTaskMgr) buildAppInstanceEndpointURL(
+	task *api.ServingTaskPO,
+	base string,
+	cb *api.CustomBackendConfig,
+) string {
+	primaryPath := cb.GetPrimaryInferPath()
+	if primaryPath == "" {
+		primaryPath = "/"
+	}
+	processed := adapter.ReplaceGatewayPathPlaceholder(primaryPath, task.ID.String())
+	if processed == "" {
+		processed = "/"
+	}
+	if !strings.HasPrefix(processed, "/") {
+		processed = "/" + processed
+	}
+	if host := strings.TrimSpace(cb.CustomHostname); host != "" {
+		scheme := "https"
+		if u, err := url.Parse(s.cfg.Common.Dataplane.Endpoint); err == nil && u.Scheme != "" {
+			scheme = u.Scheme
+		}
+		return (&url.URL{Scheme: scheme, Host: host, Path: processed}).String()
+	}
+	appPrefix := adapter.AppGatewayHTTPPathPrefix(task.TaskType, task.ID.String())
+	if processed == "/" {
+		return base + appPrefix + "/"
+	}
+	return base + appPrefix + processed
 }
 
 // getTaskProtocol 获取任务的推理协议
@@ -2270,6 +2710,78 @@ func (s *servingTaskMgr) handleInstanceForStateChange(
 	return nil
 }
 
+// syncInferServiceShadowFieldsOnTaskUpdate 在非 APP 任务上同步 inference_service 影子行的名称/描述等；APP 无影子行。
+func (s *servingTaskMgr) syncInferServiceShadowFieldsOnTaskUpdate(
+	ctx context.Context,
+	tx *gorm.DB,
+	id types.UUID,
+	update *api.ServingTaskPO,
+	task *api.ServingTaskPO,
+	logger *zap.SugaredLogger,
+) error {
+	if api.ServingTaskType(task.TaskType).IsApp() {
+		return nil
+	}
+	updates := map[string]interface{}{
+		"name":        update.Name,
+		"description": update.Description,
+		"model_info":  update.ModelInfo,
+	}
+	if err := s.svcRepo.UpdateFields(ctx, tx, id, updates); err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			logger.Warnf("inference service not found for task %v, skipping service update", id)
+			return nil
+		}
+		return api.NewErrInternal(err)
+	}
+	logger.Infof("updated inference service (name, description, modelInfo): %v", id)
+	return nil
+}
+
+// applyInferServicePostProcessForStateChange 在任务状态变更后更新市场表或（APP）仅清理 instance。
+func (s *servingTaskMgr) applyInferServicePostProcessForStateChange(
+	ctx context.Context,
+	tx *gorm.DB,
+	params *api.PostProcessTaskStateChangeParams,
+	newState api.ServingTaskState,
+	isApp bool,
+) error {
+	if isApp {
+		if newState != api.ServingTaskStateNotDeployed {
+			return nil
+		}
+		if err := s.instanceRepo.DeleteByServingID(ctx, tx, params.TaskID); err != nil {
+			return fmt.Errorf("failed to delete instance: %w", err)
+		}
+		return nil
+	}
+	return s.syncInferServiceMarketStateAfterTaskTransition(ctx, tx, params.TaskID, newState)
+}
+
+// syncInferServiceMarketStateAfterTaskTransition 在 Inference 任务上根据新状态更新 inference_service 并清理 instance。
+func (s *servingTaskMgr) syncInferServiceMarketStateAfterTaskTransition(
+	ctx context.Context,
+	tx *gorm.DB,
+	taskID types.UUID,
+	newState api.ServingTaskState,
+) error {
+	switch newState {
+	case api.ServingTaskStateDeployed, api.ServingTaskStateScaling:
+		if err := s.svcRepo.UpdateStateByTaskID(ctx, tx, taskID, api.InferServiceStateOn); err != nil {
+			return fmt.Errorf("failed to update inference service state to On: %w", err)
+		}
+	case api.ServingTaskStateNotDeployed:
+		zap.S().Infow("Updating inference service state to Off and deleting instance", "taskId", taskID)
+		if err := s.svcRepo.UpdateStateByTaskID(ctx, tx, taskID, api.InferServiceStateOff); err != nil {
+			return fmt.Errorf("failed to update inference service state to Off: %w", err)
+		}
+		if err := s.instanceRepo.DeleteByServingID(ctx, tx, taskID); err != nil {
+			return fmt.Errorf("failed to delete instance: %w", err)
+		}
+	}
+	return nil
+}
+
 // PostProcessTaskStateChange 执行任务状态变更后置处理
 func (s *servingTaskMgr) PostProcessTaskStateChange(
 	ctx context.Context,
@@ -2310,6 +2822,12 @@ func (s *servingTaskMgr) PostProcessTaskStateChange(
 		taskUpdates["last_replicas"] = nil
 	}
 
+	taskHead, err := s.taskRepo.Get(ctx, s.db, params.TaskID)
+	if err != nil {
+		return fmt.Errorf("failed to load serving task for post-process: %w", err)
+	}
+	isApp := api.ServingTaskType(taskHead.TaskType).IsApp()
+
 	// 4. 使用事务同时更新多个表
 	return s.db.Transaction(func(tx *gorm.DB) error {
 		// 更新task状态
@@ -2317,20 +2835,8 @@ func (s *servingTaskMgr) PostProcessTaskStateChange(
 			return fmt.Errorf("failed to update task status: %w", err)
 		}
 
-		// 根据任务状态更新推理服务状态
-		switch newState {
-		case api.ServingTaskStateDeployed, api.ServingTaskStateScaling:
-			if err := s.svcRepo.UpdateStateByTaskID(ctx, tx, params.TaskID, api.InferServiceStateOn); err != nil {
-				return fmt.Errorf("failed to update inference service state to On: %w", err)
-			}
-		case api.ServingTaskStateNotDeployed:
-			zap.S().Infow("Updating inference service state to Off and deleting instance", "taskId", params.TaskID)
-			if err := s.svcRepo.UpdateStateByTaskID(ctx, tx, params.TaskID, api.InferServiceStateOff); err != nil {
-				return fmt.Errorf("failed to update inference service state to Off: %w", err)
-			}
-			if err := s.instanceRepo.DeleteByServingID(ctx, tx, params.TaskID); err != nil {
-				return fmt.Errorf("failed to delete instance: %w", err)
-			}
+		if err := s.applyInferServicePostProcessForStateChange(ctx, tx, params, newState, isApp); err != nil {
+			return err
 		}
 
 		// 根据任务状态处理instance
@@ -2370,6 +2876,24 @@ func (s *servingTaskMgr) HandleJobReplicasChanged(ctx context.Context, event *co
 
 	logger.Infow("Successfully updated instance actual replicas",
 		"servingId", servingID, "actualReplicas", readyReplicas)
+
+	// 尝试获取任务，如果是APP类型则继续更新健康状态
+	task, err := s.taskRepo.Get(ctx, s.db, servingID)
+	if err != nil {
+		logger.Warnw("Failed to get serving task for K8s readiness health update",
+			"servingId", servingID, "error", err)
+		return nil // 忽略错误，不阻断主流程
+	}
+
+	if task != nil && api.ServingTaskType(task.TaskType).IsApp() {
+		// 调用新方法更新健康状态
+		err = s.UpdateHealthByK8sReadiness(ctx, event.JobId, readyReplicas, task.DesiredReplicas)
+		if err != nil {
+			logger.Warnw("Failed to UpdateHealthByK8sReadiness",
+				"servingId", servingID, "jobId", event.JobId, "error", err)
+			return nil // 忽略错误
+		}
+	}
 
 	return nil
 }
@@ -2599,4 +3123,134 @@ func (s *servingTaskMgr) checkAllRolesHealthy(containerHealth map[string]*api.Co
 	}
 
 	return true
+}
+
+// UpdateHealthByK8sReadiness 根据 JobManager 传来的 K8s Readiness 回调更新健康状态
+func (s *servingTaskMgr) UpdateHealthByK8sReadiness(
+	ctx context.Context,
+	jobID string,
+	readyReplicas int32,
+	desiredReplicas int32,
+) error {
+	logger := trace.GetLogger(ctx)
+
+	// 1. 根据 jobID 找到对应的 Task
+	// 先根据 jobID 查询 Task
+	task, err := s.taskRepo.GetByJobID(ctx, s.db, jobID)
+	if err != nil {
+		logger.Errorw("Failed to get serving task by job_id",
+			"jobID", jobID,
+			"error", err,
+		)
+		return fmt.Errorf("failed to get serving task by job_id: %w", err)
+	}
+
+	if task == nil {
+		logger.Warnw("Serving task not found for job_id", "jobID", jobID)
+		return nil
+	}
+
+	// 2. 检查 TaskType 是否是 APP，目前只给 APP 启用这个回调
+	taskType := api.ServingTaskType(task.TaskType)
+	if !taskType.IsApp() {
+		logger.Debugw("Task is not an APP type, ignore k8s readiness callback",
+			"servingID", task.ID,
+			"jobID", jobID,
+			"taskType", task.TaskType,
+		)
+		return nil
+	}
+
+	// 3. 计算健康状态
+	// 规则：
+	// - ready == 0: Unhealthy (2)
+	// - 0 < ready < desired: Degraded (3)
+	// - ready >= desired: Healthy (1)
+	var healthStatus int32
+	if desiredReplicas <= 0 || readyReplicas == 0 {
+		healthStatus = int32(api.ServingHealthStatusUnhealthy)
+	} else if readyReplicas < desiredReplicas {
+		healthStatus = int32(api.ServingHealthStatusDegraded)
+	} else {
+		healthStatus = int32(api.ServingHealthStatusHealthy)
+	}
+
+	// 4. 更新数据库
+	updates := map[string]interface{}{
+		"health_status":     healthStatus,
+		"last_health_check": time.Now(),
+	}
+
+	if err := s.instanceRepo.UpdateStatus(ctx, s.db, task.ID, updates); err != nil {
+		logger.Errorw("Failed to update instance health status by K8s Readiness",
+			"servingID", task.ID,
+			"healthStatus", healthStatus,
+			"readyReplicas", readyReplicas,
+			"desiredReplicas", desiredReplicas,
+			"jobID", jobID,
+			"error", err,
+		)
+		return fmt.Errorf("failed to update instance health status: %w", err)
+	}
+
+	logger.Debugw("Updated instance health status by K8s Readiness",
+		"servingID", task.ID,
+		"healthStatus", healthStatus,
+		"readyReplicas", readyReplicas,
+		"desiredReplicas", desiredReplicas,
+		"jobID", jobID,
+	)
+
+	return nil
+}
+
+// normalizeAppCustomHostname trims and validates a single hostname for Gateway HTTPRoute.spec.hostnames.
+func normalizeAppCustomHostname(raw string) (string, error) {
+	h := strings.TrimSpace(raw)
+	if h == "" {
+		return "", nil
+	}
+	if len(h) > 253 {
+		return "", api.NewErrValidation(
+			"serving_config.custom_backend.custom_hostname",
+			"custom_hostname must be at most 253 characters",
+		)
+	}
+	if !isValidHTTPRouteHostname(h) {
+		return "", api.NewErrValidation(
+			"serving_config.custom_backend.custom_hostname",
+			fmt.Sprintf("invalid custom_hostname %q", h),
+		)
+	}
+	return h, nil
+}
+
+func isValidHTTPRouteHostname(s string) bool {
+	if s == "" {
+		return false
+	}
+	rest := s
+	if strings.HasPrefix(rest, "*.") {
+		rest = rest[2:]
+		if rest == "" {
+			return false
+		}
+	}
+	labels := strings.Split(rest, ".")
+	for _, label := range labels {
+		if label == "" || len(label) > 63 {
+			return false
+		}
+		for i, c := range label {
+			isAlnum := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+			if isAlnum {
+				continue
+			}
+			if c == '-' && i > 0 && i < len(label)-1 {
+				continue
+			}
+			return false
+		}
+	}
+	return len(labels) >= 1
 }

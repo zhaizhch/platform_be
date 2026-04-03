@@ -246,6 +246,7 @@ type CommonConfig struct {
 	SharefsRoot      string             `mapstructure:"sharefs_root"`
 	SharefsMethod    string             `mapstructure:"sharefs_method"`
 	SharefsTotalSize int                `mapstructure:"sharefs_total_size"` // in GB
+	SharefsPVCName   string             `mapstructure:"sharefs_pvc_name"`   // PVC name when sharefs_method=pvc
 	RDMA             CommonRDMAConfig   `mapstructure:"rdma"`
 	Dataplane        DataplaneConfig    `mapstructure:"dataplane"`
 	NodeAffinity     NodeAffinityConfig `mapstructure:"node_affinity"`

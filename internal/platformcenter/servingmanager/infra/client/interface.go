@@ -25,8 +25,17 @@ type ExternalClient interface {
 	// ModelRepo 相关接口
 	ModelRepoClient
 
+	// DatasetManager 相关接口
+	DatasetManagerClient
+
 	// ImageManager 相关接口
 	ImageManagerClient
+}
+
+// DatasetManagerClient 数据集服务客户端接口（与训练 CheckDatasetStatus 对齐）
+type DatasetManagerClient interface {
+	// PrecheckDatasetVersions 批量校验版本可见性；Header 透传用于 DatasetManager 鉴权。
+	PrecheckDatasetVersions(ctx context.Context, h *common.Header, refs []api.DatasetVersionRef) error
 }
 
 // AuthClient Auth 服务客户端接口

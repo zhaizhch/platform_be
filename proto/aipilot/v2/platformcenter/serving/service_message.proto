@@ -176,3 +176,17 @@ message HeaderValue {
   string key = 1; // Header name.
   string value = 2; // Header value.
 }
+
+// APP 鉴权请求
+message AuthorizeAppServiceRequest {
+  aipilot.v2.common.Header header = 1;
+  string task_id = 2; // APP 任务 ID
+}
+
+// APP 鉴权响应
+message AuthorizeAppServiceResponse {
+  bool success = 1;                          // 是否验证成功
+  string auth_mode = 2;                      // "platform" | "passthrough"
+  string user_id = 3;                        // 用户 ID (用于限流)
+  repeated HeaderValue identity_headers = 4; // 平台身份 headers (仅 platform 模式)
+}

@@ -4,9 +4,11 @@ import (
 	"context"
 	stderrors "errors"
 	"strconv"
+	"strings"
 
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
+	"gitlab.bjuci.io/platform-be/internal/common/dataplane"
 	"gitlab.bjuci.io/platform-be/internal/common/db"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
@@ -200,6 +202,70 @@ func (s *Service) AuthorizeInferenceService(
 	})
 
 	return &pb.AuthorizeInferenceServiceResponse{Success: true, DefaultHeaders: defaultHeaders}, nil
+}
+
+// AuthorizeAppService 验证用户是否可以访问 APP 数据面。
+// inferproxy 通过 gRPC 调用此方法（无 HTTP binding）；仅当路由头为 platform 时调用。
+// 根据 APP 的 auth_mode 决定:
+//   - "platform": 平台统一鉴权，返回身份 headers
+//   - "passthrough" 或空: 直接放行（与 validateAndCompleteApp 默认一致）
+func (s *Service) AuthorizeAppService(
+	ctx context.Context,
+	req *pb.AuthorizeAppServiceRequest,
+) (*pb.AuthorizeAppServiceResponse, error) {
+	userID, _, _, traceID := types.GetHeaderInfo(req.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	// 1. Fetch task first to determine auth_mode before any auth check.
+	taskID, err := types.ParseUUID(req.TaskId)
+	if err != nil {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid task_id: %v", err)
+	}
+
+	task, err := s.taskMgr.GetServingTaskPO(ctx, taskID)
+	if err != nil {
+		logger.Errorf("AuthorizeAppService: failed to get task %s: %v", req.TaskId, err)
+		return nil, errors.NewRPCErrorf(codes.ListServingTaskFailed, "task not found: %v", err)
+	}
+
+	if !api.ServingTaskType(task.TaskType).IsApp() {
+		return nil, errors.NewRPCErrorf(
+			codes.FailedPrecondition,
+			"task %s is not an APP serving task",
+			req.TaskId,
+		)
+	}
+
+	// 2. Determine auth_mode (empty defaults to passthrough, same as validateAndCompleteApp)
+	authMode := dataplane.AppAuthModePassthrough
+	if task.ServingConfig != nil && task.ServingConfig.CustomBackend != nil {
+		if m := strings.TrimSpace(task.ServingConfig.CustomBackend.AuthMode); m != "" {
+			authMode = m
+		}
+	}
+
+	// 3. passthrough: skip all platform auth; the APP handles authentication itself.
+	if strings.EqualFold(authMode, dataplane.AppAuthModePassthrough) {
+		return &pb.AuthorizeAppServiceResponse{
+			Success:  true,
+			AuthMode: dataplane.AppAuthModePassthrough,
+		}, nil
+	}
+
+	// 4. platform: GetServingTaskPO 已校验 ServingTask 可见范围（项目上下文 + 属主/管理态），此处不再做 ViewService 等市场类 IAM 校验。
+
+	userIDStr := strconv.Itoa(int(userID))
+	identityHeaders := []*pb.HeaderValue{
+		{Key: "x-platform-user-id", Value: userIDStr},
+	}
+
+	return &pb.AuthorizeAppServiceResponse{
+		Success:         true,
+		AuthMode:        dataplane.AppAuthModePlatform,
+		UserId:          userIDStr,
+		IdentityHeaders: identityHeaders,
+	}, nil
 }
 
 // GetInferenceService 处理发布的推理服务的详情查询请求（包括共享）。

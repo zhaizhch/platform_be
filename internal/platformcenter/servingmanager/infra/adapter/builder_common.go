@@ -6,12 +6,18 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"path"
 	"strings"
 
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/config"
+	"gitlab.bjuci.io/platform-be/internal/common/dataplane"
+	"gitlab.bjuci.io/platform-be/internal/common/hierarchy"
 	"gitlab.bjuci.io/platform-be/internal/common/runtime"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/common/util"
+	dsconst "gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/constants"
+	quotaapi "gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
 	runtimemanager "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/runtimemanager"
 
@@ -24,16 +30,65 @@ import (
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 )
 
-// buildPrometheusLabels 构建 Prometheus 相关的通用 labels
-// 注意: workload-id 和 job-id 会被JM自动注入
-func buildPrometheusLabels(ctx *ServingContext) map[string]string {
-	labels := map[string]string{
-		types.PrometheusDiscoveryLabel: "true",
-	}
-	labels[types.ServedModelIDLabel] = servedModelName(ctx.Task)
-	labels[types.PrometheusRuntimeLabel] = types.RuntimeTypeInfer
+const (
+	appServiceIDLabel = "aipilot.bjuci.io/id"
+)
 
+// 注入到 APP 容器的环境变量，便于在 user_command / 启动脚本中拼 ROOT_URL 等（创建任务后即可用，无需先拿到 UUID 再改配）。
+const (
+	EnvAIPilotGatewayEndpoint   = "AIPILOT_GATEWAY_ENDPOINT"     // 如 https://dev.example.com，无末尾 /
+	EnvAIPilotAppHTTPPathPrefix = "AIPILOT_APP_HTTP_PATH_PREFIX" // 如 /apps/agent/<task_id>
+	EnvAIPilotAppPublicBaseURL  = "AIPILOT_APP_PUBLIC_BASE_URL"  // Endpoint + PathPrefix，无末尾 /
+)
+
+// shouldExposeMetrics determines whether the task should expose prometheus metrics
+func shouldExposeMetrics(ctx *ServingContext) bool {
+	if ctx == nil || ctx.Task == nil {
+		return false
+	}
+	taskType := api.ServingTaskType(ctx.Task.TaskType)
+
+	// If the user explicitly configured exposing metrics, respect that
+	if ctx.Task.ServingConfig != nil && ctx.Task.ServingConfig.CustomBackend != nil &&
+		ctx.Task.ServingConfig.CustomBackend.ExposeMetrics != nil {
+		return *ctx.Task.ServingConfig.CustomBackend.ExposeMetrics
+	}
+
+	// Otherwise return the default for the given task type
+	return taskType.ShouldExposeMetrics()
+}
+
+// resolveTaskRuntimeType 返回任务对应的运行时类型标签
+func resolveTaskRuntimeType(task *api.ServingTaskPO) types.RuntimeType {
+	if task != nil && api.ServingTaskType(task.TaskType).IsApp() {
+		return types.RuntimeTypeApplication
+	}
+	return types.RuntimeTypeInfer
+}
+
+// buildBaseObjectLabels 构建通用对象 labels
+// 注意: workload-id 和 job-id 会被 JM 自动注入
+func buildBaseObjectLabels(ctx *ServingContext) map[string]string {
+	labels := map[string]string{
+		types.PrometheusRuntimeLabel: resolveTaskRuntimeType(ctx.Task),
+	}
+	if shouldExposeMetrics(ctx) {
+		labels[types.PrometheusDiscoveryLabel] = "true"
+	}
 	return labels
+}
+
+// buildCustomServiceSelector 构建 custom backend Service 的 selector
+func buildCustomServiceSelector(ctx *ServingContext, svcName string) map[string]string {
+	if ctx != nil && ctx.Task != nil && api.ServingTaskType(ctx.Task.TaskType).IsApp() {
+		return map[string]string{
+			appServiceIDLabel:            ctx.Task.ID.String(),
+			types.PrometheusRuntimeLabel: types.RuntimeTypeApplication,
+		}
+	}
+	return map[string]string{
+		types.ServedModelIDLabel: svcName,
+	}
 }
 
 // BuildService builds a service for AIbrix/vLLM serving tasks.
@@ -41,21 +96,27 @@ func buildPrometheusLabels(ctx *ServingContext) map[string]string {
 func BuildService(ctx *ServingContext) *k8score.Service {
 	svcName := servedModelName(ctx.Task) // AIbrix limitation (名字必须和模型一致)
 
-	// 构建 labels（包含 Prometheus 相关的 workload-id 和 job-id）
-	labels := buildPrometheusLabels(ctx)
+	// 构建 labels（包含 Prometheus 相关的 workload-id 和 job-id，如果需要的话）
+	labels := buildBaseObjectLabels(ctx)
 	labels[types.ServedModelIDLabel] = svcName
 	labels[types.ServedModelAibrixLabel] = svcName
 
+	// 根据是否暴露 metrics 来决定是否添加 annotations
+	var annotations map[string]string
+	if shouldExposeMetrics(ctx) {
+		annotations = map[string]string{
+			AnnotationPrometheusPort:   fmt.Sprintf("%d", DefaultServicePort),
+			AnnotationPrometheusPath:   DefaultMetricsPath,
+			AnnotationPrometheusScheme: "http",
+		}
+	}
+
 	return &k8score.Service{
 		ObjectMeta: k8smeta.ObjectMeta{
-			Name:      svcName,
-			Namespace: ctx.Namespace,
-			Labels:    labels,
-			Annotations: map[string]string{
-				AnnotationPrometheusPort:   fmt.Sprintf("%d", DefaultServicePort),
-				AnnotationPrometheusPath:   DefaultMetricsPath,
-				AnnotationPrometheusScheme: "http",
-			},
+			Name:        svcName,
+			Namespace:   ctx.Namespace,
+			Labels:      labels,
+			Annotations: annotations,
 		},
 		Spec: k8score.ServiceSpec{
 			Ports: []k8score.ServicePort{
@@ -82,15 +143,19 @@ func BuildCustomService(ctx *ServingContext) *k8score.Service {
 	if ctx == nil || ctx.Task == nil {
 		return nil
 	}
-	svcName := servedModelName(ctx.Task)
+	svcName := customBackendGatewayServiceName(ctx.Task)
 
 	// 获取自定义后端的配置
 	servicePort, metricsPort, metricsPath := resolveCustomBackendPorts(ctx)
 
 	// 构建 labels（包含 Prometheus 相关的 workload-id 和 job-id）
-	labels := buildPrometheusLabels(ctx)
-	labels[types.ServedModelIDLabel] = svcName
-	labels[types.ServedModelAibrixLabel] = svcName
+	labels := buildBaseObjectLabels(ctx)
+	if api.ServingTaskType(ctx.Task.TaskType).IsApp() {
+		labels[appServiceIDLabel] = ctx.Task.ID.String()
+	} else {
+		labels[types.ServedModelIDLabel] = svcName
+		labels[types.ServedModelAibrixLabel] = svcName
+	}
 
 	// 构建端口列表
 	var ports []k8score.ServicePort
@@ -123,23 +188,43 @@ func BuildCustomService(ctx *ServingContext) *k8score.Service {
 		}
 	}
 
+	// 追加 ExtraServicePorts（APP 间内部通信端口）
+	if ctx.Task.ServingConfig != nil && ctx.Task.ServingConfig.CustomBackend != nil {
+		for _, ep := range ctx.Task.ServingConfig.CustomBackend.ExtraServicePorts {
+			proto := k8score.ProtocolTCP
+			if ep.Protocol == "UDP" {
+				proto = k8score.ProtocolUDP
+			}
+			ports = append(ports, k8score.ServicePort{
+				Name:       ep.Name,
+				Port:       ep.Port,
+				Protocol:   proto,
+				TargetPort: intstr.FromInt(int(ep.Port)),
+			})
+		}
+	}
+
+	// 根据是否暴露 metrics 来决定是否添加 annotations
+	var annotations map[string]string
+	if shouldExposeMetrics(ctx) {
+		annotations = map[string]string{
+			AnnotationPrometheusPort:   fmt.Sprintf("%d", metricsPort),
+			AnnotationPrometheusPath:   metricsPath,
+			AnnotationPrometheusScheme: "http",
+		}
+	}
+
 	return &k8score.Service{
 		ObjectMeta: k8smeta.ObjectMeta{
-			Name:      svcName,
-			Namespace: ctx.Namespace,
-			Labels:    labels,
-			Annotations: map[string]string{
-				AnnotationPrometheusPort:   fmt.Sprintf("%d", metricsPort),
-				AnnotationPrometheusPath:   metricsPath,
-				AnnotationPrometheusScheme: "http",
-			},
+			Name:        svcName,
+			Namespace:   ctx.Namespace,
+			Labels:      labels,
+			Annotations: annotations,
 		},
 		Spec: k8score.ServiceSpec{
-			Ports: ports,
-			Selector: map[string]string{
-				types.ServedModelIDLabel: svcName,
-			},
-			Type: k8score.ServiceTypeClusterIP,
+			Ports:    ports,
+			Selector: buildCustomServiceSelector(ctx, svcName),
+			Type:     k8score.ServiceTypeClusterIP,
 		},
 	}
 }
@@ -175,43 +260,29 @@ func resolveCustomBackendPorts(ctx *ServingContext) (servicePort int32, metricsP
 	return servicePort, metricsPort, metricsPath
 }
 
-// BuildHTTPRoute builds an HTTPRoute for custom backend serving tasks.
-// Returns nil if HTTPRoute is not needed (e.g., when using predefined runtime without custom backend).
+// BuildHTTPRoute builds HTTPRoute object(s) for custom backend tasks.
+// Returns nil when no HTTPRoute is needed (for example, predefined runtimes without custom backend).
 //
-// 重要说明：HTTPRoute 路由规则
-// ============================
-// 支持两种协议模式：
+// 路由规则说明：
+// 1. INFERENCE 任务对外暴露为 `/serving/<served_name>/...`
+// 2. APP 任务对外暴露为 `/apps/<task_id>/...` 或 `/apps/{labelstudio|jupyter|agent}/<task_id>/...`
+// 3. Gateway 入口前缀在转发前会被 rewrite 掉，后端容器看到的仍是原始业务路径
 //
-// 模式1：OpenAI 协议（protocol = "openai"）
-//   - 默认 infer_path: ["/v1"]（覆盖 /v1/chat/completions, /v1/embeddings 等所有 /v1/* 路径）
-//   - Gateway 路径：/apps/serving/{servedModelName}/v1
-//   - URL 重写：/apps/serving/{servedModelName}/v1 -> /v1
-//     示例：请求 /apps/serving/my-model/v1/chat/completions
-//     -> 匹配路径 /apps/serving/my-model/v1
-//     -> 重写为 /v1/chat/completions
+// 协议说明：
+// - OpenAI 协议默认使用 `/v1`
+// - Custom 协议使用 `infer_path` / `extra_infer_paths`
+// - 路径中的 `{model-id}`、`{app-id}` 等占位符会根据当前路由主键替换
 //
-// 模式2：Custom 协议（protocol = "custom"）
+// 示例：
+// - inference + openai: `/serving/qwen-32b/v1/chat/completions` -> `/v1/chat/completions`
+// - app + custom: `/apps/<task_id>/ui` 或 `/apps/labelstudio/<task_id>/ui` -> `/ui`
 //
-//   - 必须明确指定 infer_paths（支持多个路径）
+// APP 自定义域名（custom_hostname，至多一个）：
+// - 额外生成一条 HTTPRoute，仅匹配该 Host，按 infer 路径前缀直接转发（不做 URL rewrite）
 //
-//   - 每个 infer_path 创建一个路由规则
-//
-//   - 支持路径占位符 {model-id}，会被替换为实际的 servedModelName
-//     示例1：infer_path = "/api/v1/predict"
-//     -> Gateway 路径：/apps/serving/{servedModelName}/api/v1/predict
-//     -> 重写为 /api/v1/predict
-//
-//     示例2：infer_path = "/v2/models/{model-id}/infer"
-//     -> Gateway 路径：/apps/serving/my-model/v2/models/my-model/infer
-//     -> 重写为 /v2/models/my-model/infer
-//
-// 这样设计的好处：
-// - 统一的 Gateway 路径前缀（/apps/serving/{model-name}）
-// - 支持 OpenAI 兼容后端（默认 /v1 路由）
-// - 支持自定义协议（Triton, KServe, TensorFlow Serving 等）
-// - 支持多路径（一个模型可以有多个推理端点）
-// - 避免不同服务之间的路径冲突
-func BuildHTTPRoute(ctx *ServingContext) (k8smeta.Object, error) {
+// APP 鉴权与 ext_proc：HTTPRoute 标签 aipilot.bjuci.io/app-ext-proc=true|false；EnvoyExtensionPolicy 仅对 true 挂 ext_proc。
+// 主入口规则仅 Set X-Forwarded-Prefix（不再注入 X-Aipilot-App-Auth-Mode）。
+func BuildHTTPRoute(ctx *ServingContext) ([]k8smeta.Object, error) {
 	if ctx.Task.ServingConfig == nil || ctx.Task.ServingConfig.CustomBackend == nil {
 		return nil, nil
 	}
@@ -232,38 +303,100 @@ func BuildHTTPRoute(ctx *ServingContext) (k8smeta.Object, error) {
 		return nil, nil
 	}
 
-	svcName := servedModelName(ctx.Task)
+	svcName := customBackendGatewayServiceName(ctx.Task)
 	servicePort := cb.GetEffectiveServicePort()
 	gatewayName, gatewayNamespace := getGatewayConfig(ctx)
-	gatewayPathPrefix := getGatewayPathPrefix(ctx)
+	gatewayRouteMeta := resolveGatewayRouteMeta(ctx)
+	isApp := api.ServingTaskType(ctx.Task.TaskType).IsApp()
+	var gatewayBasePath string
+	if isApp {
+		gatewayBasePath = appGatewayBasePath(gatewayRouteMeta)
+	} else {
+		gatewayBasePath = fmt.Sprintf("%s/%s", gatewayRouteMeta.PathPrefix, gatewayRouteMeta.RouteKey)
+	}
 
-	// 生成路由规则
-	rules, err := buildHTTPRouteRules(cb, svcName, servicePort, gatewayPathPrefix, ctx.Namespace)
+	rules, err := buildHTTPRouteRules(
+		cb,
+		svcName,
+		gatewayRouteMeta.RouteKey,
+		servicePort,
+		gatewayBasePath,
+		ctx.Namespace,
+		isApp,
+	)
 	if err != nil {
 		return nil, err
 	}
 
-	// 从配置中获取 FQDN 并添加到 Hostnames
-	var hostnames []gatewayv1.Hostname
-	if ctx.CommonCfg != nil && ctx.CommonCfg.Dataplane.Endpoint != "" {
-		fqdn := extractFQDNFromEndpoint(ctx.CommonCfg.Dataplane.Endpoint)
-		if fqdn != "" {
-			hostnames = []gatewayv1.Hostname{gatewayv1.Hostname(fqdn)}
+	httpRoute := newHTTPRouteBoundToGateway(
+		svcName, ctx.Namespace, gatewayName, gatewayNamespace,
+		httpRouteGatewayLabels(ctx.Task),
+		httpRouteHostnamesFromDataplane(ctx),
+		rules,
+	)
+	out := []k8smeta.Object{httpRoute}
+
+	if isApp {
+		customObj, err := appCustomHostnameHTTPRouteIfAny(
+			ctx, cb, svcName, gatewayName, gatewayNamespace,
+			gatewayRouteMeta.RouteKey, servicePort,
+		)
+		if err != nil {
+			return nil, err
+		}
+		if customObj != nil {
+			out = append(out, customObj)
 		}
 	}
 
-	// 构造 HTTPRoute 对象
-	httpRoute := &gatewayv1.HTTPRoute{
+	return out, nil
+}
+
+func httpRouteHostnamesFromDataplane(ctx *ServingContext) []gatewayv1.Hostname {
+	if ctx.CommonCfg == nil || ctx.CommonCfg.Dataplane.Endpoint == "" {
+		return nil
+	}
+	fqdn := extractFQDNFromEndpoint(ctx.CommonCfg.Dataplane.Endpoint)
+	if fqdn == "" {
+		return nil
+	}
+	return []gatewayv1.Hostname{gatewayv1.Hostname(fqdn)}
+}
+
+// httpRouteGatewayLabels builds HTTPRoute metadata labels: runtime-type plus app-ext-proc for APP tasks.
+func httpRouteGatewayLabels(task *api.ServingTaskPO) map[string]string {
+	labels := map[string]string{
+		types.PrometheusRuntimeLabel: resolveTaskRuntimeType(task),
+	}
+	if task != nil && api.ServingTaskType(task.TaskType).IsApp() {
+		var cb *api.CustomBackendConfig
+		if task.ServingConfig != nil {
+			cb = task.ServingConfig.CustomBackend
+		}
+		if effectiveAppAuthModeForGateway(cb) == dataplane.AppAuthModePlatform {
+			labels[types.AppGatewayExtProcLabel] = "true"
+		} else {
+			labels[types.AppGatewayExtProcLabel] = "false"
+		}
+	}
+	return labels
+}
+
+func newHTTPRouteBoundToGateway(
+	svcName, namespace, gatewayName, gatewayNamespace string,
+	labels map[string]string,
+	hostnames []gatewayv1.Hostname,
+	rules []gatewayv1.HTTPRouteRule,
+) *gatewayv1.HTTPRoute {
+	return &gatewayv1.HTTPRoute{
 		TypeMeta: k8smeta.TypeMeta{
 			APIVersion: "gateway.networking.k8s.io/v1",
 			Kind:       "HTTPRoute",
 		},
 		ObjectMeta: k8smeta.ObjectMeta{
 			Name:      svcName,
-			Namespace: ctx.Namespace,
-			Labels: map[string]string{
-				types.PrometheusRuntimeLabel: types.RuntimeTypeInfer,
-			},
+			Namespace: namespace,
+			Labels:    labels,
 		},
 		Spec: gatewayv1.HTTPRouteSpec{
 			CommonRouteSpec: gatewayv1.CommonRouteSpec{
@@ -276,8 +409,29 @@ func BuildHTTPRoute(ctx *ServingContext) (k8smeta.Object, error) {
 			Rules:     rules,
 		},
 	}
+}
 
-	return httpRoute, nil
+func appCustomHostnameHTTPRouteIfAny(
+	ctx *ServingContext,
+	cb *api.CustomBackendConfig,
+	svcName, gatewayName, gatewayNamespace, routeKey string,
+	servicePort int32,
+) (k8smeta.Object, error) {
+	customHost := strings.TrimSpace(cb.CustomHostname)
+	if customHost == "" {
+		return nil, nil
+	}
+	directRules, err := buildHTTPRouteRulesNoRewrite(cb, svcName, routeKey, servicePort, ctx.Namespace)
+	if err != nil {
+		return nil, err
+	}
+	route := newHTTPRouteBoundToGateway(
+		svcName+"-custom-host", ctx.Namespace, gatewayName, gatewayNamespace,
+		httpRouteGatewayLabels(ctx.Task),
+		[]gatewayv1.Hostname{gatewayv1.Hostname(customHost)},
+		directRules,
+	)
+	return route, nil
 }
 
 // getGatewayConfig 获取 Gateway 配置
@@ -290,13 +444,43 @@ func getGatewayConfig(ctx *ServingContext) (name, namespace string) {
 	return name, namespace
 }
 
-// getGatewayPathPrefix 获取 Gateway 路径前缀
-func getGatewayPathPrefix(ctx *ServingContext) string {
-	pathPrefix := DefaultGatewayPathPrefix
+type gatewayRouteMeta struct {
+	PathPrefix  string
+	KindSegment string // APP only: labelstudio | jupyter | agent | ""
+	RouteKey    string
+}
+
+func appGatewayBasePath(meta gatewayRouteMeta) string {
+	if meta.KindSegment == "" {
+		return fmt.Sprintf("%s/%s", meta.PathPrefix, meta.RouteKey)
+	}
+	return fmt.Sprintf("%s/%s/%s", meta.PathPrefix, meta.KindSegment, meta.RouteKey)
+}
+
+// resolveGatewayRouteMeta 解析 Gateway 路由元信息
+// - INFERENCE 使用 served_name，对外暴露为 /serving/<served_name>/...
+// - APP 使用 task_id，对外为 /apps/<task_id>/... 或 /apps/<kind>/<task_id>/...
+func resolveGatewayRouteMeta(ctx *ServingContext) gatewayRouteMeta {
+	if ctx == nil || ctx.Task == nil {
+		return gatewayRouteMeta{}
+	}
+	if api.ServingTaskType(ctx.Task.TaskType).IsApp() {
+		tt := api.ServingTaskType(ctx.Task.TaskType)
+		return gatewayRouteMeta{
+			PathPrefix:  DefaultGatewayAppPathPrefix,
+			KindSegment: tt.AppGatewayKindSegment(),
+			RouteKey:    ctx.Task.ID.String(),
+		}
+	}
+
+	pathPrefix := DefaultGatewayInferPathPrefix
 	if ctx.CommonCfg != nil && ctx.CommonCfg.Dataplane.InferURLPrefix != "" {
 		pathPrefix = ctx.CommonCfg.Dataplane.InferURLPrefix
 	}
-	return pathPrefix
+	return gatewayRouteMeta{
+		PathPrefix: pathPrefix,
+		RouteKey:   servedModelName(ctx.Task),
+	}
 }
 
 // extractFQDNFromEndpoint 从 endpoint URL 中提取 FQDN（hostname）
@@ -337,27 +521,34 @@ func extractFQDNFromEndpoint(endpoint string) string {
 func buildHTTPRouteRules(
 	cb *api.CustomBackendConfig,
 	svcName string,
+	routeKey string,
 	servicePort int32,
-	gatewayPathPrefix string,
+	gatewayBasePath string,
 	namespace string,
+	isApp bool,
 ) ([]gatewayv1.HTTPRouteRule, error) {
 	inferPaths := cb.GetEffectiveInferPaths()
 	if len(inferPaths) == 0 {
 		return nil, fmt.Errorf("no infer paths defined for custom backend")
 	}
 
-	gatewayBasePath := fmt.Sprintf("%s/%s", gatewayPathPrefix, svcName)
 	pathMatchType := gatewayv1.PathMatchPathPrefix
+	forwardedPrefix := ""
+	if isApp {
+		forwardedPrefix = gatewayBasePath
+	}
 
 	rules := make([]gatewayv1.HTTPRouteRule, 0, len(inferPaths))
 	for _, inferPath := range inferPaths {
 		rule := createHTTPRouteRule(
 			inferPath,
+			routeKey,
 			svcName,
 			servicePort,
 			gatewayBasePath,
 			pathMatchType,
 			namespace,
+			forwardedPrefix,
 		)
 		rules = append(rules, rule)
 	}
@@ -365,33 +556,65 @@ func buildHTTPRouteRules(
 	return rules, nil
 }
 
-// createHTTPRouteRule 创建单条 HTTPRoute 规则
-func createHTTPRouteRule(
+// effectiveAppAuthModeForGateway maps custom_backend.auth_mode (HTTPRoute label app-ext-proc).
+// Empty defaults to passthrough (same as validateAndCompleteApp). Only explicit platform uses platform.
+func effectiveAppAuthModeForGateway(cb *api.CustomBackendConfig) string {
+	if cb == nil {
+		return dataplane.AppAuthModePassthrough
+	}
+	mode := strings.TrimSpace(cb.AuthMode)
+	if mode == "" {
+		return dataplane.AppAuthModePassthrough
+	}
+	if strings.EqualFold(mode, dataplane.AppAuthModePassthrough) {
+		return dataplane.AppAuthModePassthrough
+	}
+	return dataplane.AppAuthModePlatform
+}
+
+// buildHTTPRouteRulesNoRewrite 构建 HTTPRoute 规则：路径与容器监听路径一致，不使用 URL rewrite（用于 APP 自定义域名）。
+func buildHTTPRouteRulesNoRewrite(
+	cb *api.CustomBackendConfig,
+	svcName string,
+	routeKey string,
+	servicePort int32,
+	namespace string,
+) ([]gatewayv1.HTTPRouteRule, error) {
+	inferPaths := cb.GetEffectiveInferPaths()
+	if len(inferPaths) == 0 {
+		return nil, fmt.Errorf("no infer paths defined for custom backend")
+	}
+
+	pathMatchType := gatewayv1.PathMatchPathPrefix
+	rules := make([]gatewayv1.HTTPRouteRule, 0, len(inferPaths))
+	for _, inferPath := range inferPaths {
+		rules = append(rules, createHTTPRouteRuleNoRewrite(
+			inferPath,
+			routeKey,
+			svcName,
+			servicePort,
+			pathMatchType,
+			namespace,
+		))
+	}
+	return rules, nil
+}
+
+// createHTTPRouteRuleNoRewrite 单条规则：按 infer 路径前缀匹配并原样转发到后端。
+func createHTTPRouteRuleNoRewrite(
 	inferPath string,
+	routeKey string,
 	svcName string,
 	servicePort int32,
-	gatewayBasePath string,
 	pathMatchType gatewayv1.PathMatchType,
 	namespace string,
 ) gatewayv1.HTTPRouteRule {
-	processedPath := replaceModelIDPlaceholder(inferPath, svcName)
-	gatewayPath := gatewayBasePath + processedPath
-	rewritePath := processedPath
-
+	processedPath := ReplaceGatewayPathPlaceholder(inferPath, routeKey)
 	return gatewayv1.HTTPRouteRule{
 		Matches: []gatewayv1.HTTPRouteMatch{{
 			Path: &gatewayv1.HTTPPathMatch{
 				Type:  &pathMatchType,
-				Value: &gatewayPath,
-			},
-		}},
-		Filters: []gatewayv1.HTTPRouteFilter{{
-			Type: gatewayv1.HTTPRouteFilterURLRewrite,
-			URLRewrite: &gatewayv1.HTTPURLRewriteFilter{
-				Path: &gatewayv1.HTTPPathModifier{
-					Type:               gatewayv1.PrefixMatchHTTPPathModifier,
-					ReplacePrefixMatch: &rewritePath,
-				},
+				Value: &processedPath,
 			},
 		}},
 		BackendRefs: []gatewayv1.HTTPBackendRef{{
@@ -403,6 +626,67 @@ func createHTTPRouteRule(
 				},
 			},
 		}},
+	}
+}
+
+// createHTTPRouteRule 创建单条 HTTPRoute 规则
+func createHTTPRouteRule(
+	inferPath string,
+	routeKey string,
+	svcName string,
+	servicePort int32,
+	gatewayBasePath string,
+	pathMatchType gatewayv1.PathMatchType,
+	namespace string,
+	forwardedPrefix string,
+) gatewayv1.HTTPRouteRule {
+	processedPath := ReplaceGatewayPathPlaceholder(inferPath, routeKey)
+	gatewayPath := gatewayBasePath + processedPath
+	rewritePath := processedPath
+
+	filters := make([]gatewayv1.HTTPRouteFilter, 0, 2)
+	if forwardedPrefix != "" {
+		filters = append(filters, appGatewayForwardedPrefixFilter(forwardedPrefix))
+	}
+	filters = append(filters, gatewayv1.HTTPRouteFilter{
+		Type: gatewayv1.HTTPRouteFilterURLRewrite,
+		URLRewrite: &gatewayv1.HTTPURLRewriteFilter{
+			Path: &gatewayv1.HTTPPathModifier{
+				Type:               gatewayv1.PrefixMatchHTTPPathModifier,
+				ReplacePrefixMatch: &rewritePath,
+			},
+		},
+	})
+
+	return gatewayv1.HTTPRouteRule{
+		Matches: []gatewayv1.HTTPRouteMatch{{
+			Path: &gatewayv1.HTTPPathMatch{
+				Type:  &pathMatchType,
+				Value: &gatewayPath,
+			},
+		}},
+		Filters: filters,
+		BackendRefs: []gatewayv1.HTTPBackendRef{{
+			BackendRef: gatewayv1.BackendRef{
+				BackendObjectReference: gatewayv1.BackendObjectReference{
+					Name:      gatewayv1.ObjectName(svcName),
+					Namespace: (*gatewayv1.Namespace)(&namespace),
+					Port:      (*gatewayv1.PortNumber)(&servicePort),
+				},
+			},
+		}},
+	}
+}
+
+func appGatewayForwardedPrefixFilter(forwardedPrefix string) gatewayv1.HTTPRouteFilter {
+	return gatewayv1.HTTPRouteFilter{
+		Type: gatewayv1.HTTPRouteFilterRequestHeaderModifier,
+		RequestHeaderModifier: &gatewayv1.HTTPHeaderFilter{
+			Set: []gatewayv1.HTTPHeader{{
+				Name:  gatewayv1.HTTPHeaderName(dataplane.ForwardedPrefixHeader),
+				Value: forwardedPrefix,
+			}},
+		},
 	}
 }
 
@@ -435,14 +719,26 @@ func buildCommonParams(ctx *ServingContext) (map[string]any, error) {
 		"priority_class_name": types.GetPriorityClassName(ctx.Task.Resources.Priority),
 
 		// 自定义后端配置
-		"service_port":   servicePort,
-		"readiness_path": readinessPath,
+		"service_port": servicePort,
 
 		// 启动配置
 		"is_launcher_mode":  runtimeConfig.IsLauncher,
 		"container_command": runtimeConfig.Command,
 		"container_args":    runtimeConfig.Args,
 		"user_command":      runtimeConfig.UserCommand,
+	}
+
+	// APP：默认 TCP 就绪/启动探针；仅当显式配置 readiness_path 时使用 HTTP
+	if api.ServingTaskType(ctx.Task.TaskType).IsApp() &&
+		ctx.Task.ServingConfig != nil && ctx.Task.ServingConfig.CustomBackend != nil {
+		rp := strings.TrimSpace(ctx.Task.ServingConfig.CustomBackend.ReadinessPath)
+		params["readiness_use_http"] = rp != ""
+		if rp != "" {
+			params["readiness_path"] = rp
+		}
+	} else {
+		params["readiness_path"] = readinessPath
+		params["readiness_use_http"] = true
 	}
 
 	return params, nil
@@ -466,20 +762,41 @@ func resolveCustomBackendProbes(ctx *ServingContext) (servicePort int32, readine
 	return servicePort, readinessPath
 }
 
-// workloadName 生成workload的名称
-// 根据task的id和job的uuid固定一个唯一名字，确保scale时名称一致
+// workloadName 生成 workload（Deployment 等）的名称。
+// - 推理类任务：s{taskID 后 8 位} 或 s{task8}-{job8}（与历史 AIbrix/serving 一致）
+// - APP：app-{task8} 或 app-{task8}-{job8}，与 ConfigMap（deploymentName-cfg）等同源前缀
 func workloadName(ctx *ServingContext) string {
-	taskIDStr := ctx.Task.ID.String()
-	taskIDSuffix := taskIDStr[len(taskIDStr)-8:]
+	if ctx == nil || ctx.Task == nil {
+		return ""
+	}
+	return workloadResourceBaseName(ctx.Task)
+}
 
-	// 如果JobID存在，使用Task ID和Job ID的后8位组合
-	if !ctx.Task.JobID.IsEmpty() {
-		jobIDStr := ctx.Task.JobID.String()
-		jobIDSuffix := jobIDStr[len(jobIDStr)-8:]
-		return fmt.Sprintf("s%s-%s", taskIDSuffix, jobIDSuffix)
+// workloadResourceBaseName 与 workloadName 相同规则，供仅有 *ServingTaskPO 的场景使用（如 Service 命名）。
+func workloadResourceBaseName(task *api.ServingTaskPO) string {
+	if task == nil {
+		return ""
+	}
+	taskIDStr := task.ID.String()
+	taskIDSuffix := taskIDStr[len(taskIDStr)-8:]
+	isApp := api.ServingTaskType(task.TaskType).IsApp()
+
+	hasJob := !task.JobID.IsEmpty()
+	var jobIDSuffix string
+	if hasJob {
+		jobIDStr := task.JobID.String()
+		jobIDSuffix = jobIDStr[len(jobIDStr)-8:]
 	}
 
-	// 如果JobID为空，只使用Task ID（这种情况理论上不应该发生）
+	if isApp {
+		if hasJob {
+			return fmt.Sprintf("app-%s-%s", taskIDSuffix, jobIDSuffix)
+		}
+		return fmt.Sprintf("app-%s", taskIDSuffix)
+	}
+	if hasJob {
+		return fmt.Sprintf("s%s-%s", taskIDSuffix, jobIDSuffix)
+	}
 	return fmt.Sprintf("s%s", taskIDSuffix)
 }
 
@@ -491,23 +808,41 @@ func servedModelName(task *api.ServingTaskPO) string {
 	return task.ModelInfo.ServedName
 }
 
-// replaceModelIDPlaceholder 将路径中的 model-id 占位符替换为实际的 model-id 值
-func replaceModelIDPlaceholder(path, modelID string) string {
+// customBackendGatewayServiceName 是 custom backend 下 Service.metadata.name 与 HTTPRoute 后端引用名。
+// INFERENCE 沿用 AIbrix：与 served model 名一致；APP 与 Deployment/ConfigMap 一致，使用 app-{task8}(-{job8})。
+func customBackendGatewayServiceName(task *api.ServingTaskPO) string {
+	if task == nil {
+		return ""
+	}
+	if api.ServingTaskType(task.TaskType).IsApp() {
+		return workloadResourceBaseName(task)
+	}
+	return servedModelName(task)
+}
+
+// ReplaceGatewayPathPlaceholder 将路径中的 model/app 标识占位符替换为实际值
+func ReplaceGatewayPathPlaceholder(path, identifier string) string {
 	if path == "" {
 		return path
 	}
 	result := path
-	// 替换各种可能的占位符格式
+	// 同时兼容历史 model-id 占位符与新增的 app-id 占位符
 	replacements := []struct {
 		placeholder string
 		value       string
 	}{
-		{"{model-id}", modelID},
-		{"{modelId}", modelID},
-		{"{MODEL_ID}", modelID},
-		{"{model_id}", modelID},
-		{"{MODEL-ID}", modelID},
-		{"{ModelId}", modelID},
+		{"{model-id}", identifier},
+		{"{modelId}", identifier},
+		{"{MODEL_ID}", identifier},
+		{"{model_id}", identifier},
+		{"{MODEL-ID}", identifier},
+		{"{ModelId}", identifier},
+		{"{app-id}", identifier},
+		{"{appId}", identifier},
+		{"{APP_ID}", identifier},
+		{"{app_id}", identifier},
+		{"{APP-ID}", identifier},
+		{"{AppId}", identifier},
 	}
 	for _, r := range replacements {
 		result = strings.ReplaceAll(result, r.placeholder, r.value)
@@ -668,6 +1003,256 @@ func addModelStorage(ctx *ServingContext, c *k8score.Container) error {
 	c.VolumeMounts = append(c.VolumeMounts, ctx.ModelStorage.GetVolumeMount())
 
 	return nil
+}
+
+// effectiveShareDevMounts returns share_dev_mounts from custom_backend.
+func effectiveShareDevMounts(ctx *ServingContext) []api.ShareDevMount {
+	sc := ctx.Task.ServingConfig
+	if sc == nil || sc.CustomBackend == nil {
+		return nil
+	}
+	return sc.CustomBackend.ShareDevMounts
+}
+
+func shareDevStorageSubPath(scope, orgID, projectID string, userID int64, normSub string) (string, error) {
+	var base string
+	switch scope {
+	case "user":
+		base = path.Join(hierarchy.DEVELOPMENT, strings.TrimPrefix(
+			hierarchy.GenerateDirectoryPath(quotaapi.StorageQuotaTypeDevelopment, orgID, projectID, userID), "/"))
+	case "project":
+		base = path.Join(hierarchy.DEVELOPMENT, strings.TrimPrefix(
+			hierarchy.GenerateDirectoryPath(quotaapi.StorageQuotaTypeDevelopmentShare, orgID, projectID, 0), "/"))
+	case "org":
+		base = path.Join(hierarchy.DEVELOPMENT, strings.TrimPrefix(
+			hierarchy.GenerateDirectoryPath(quotaapi.StorageQuotaTypeDevelopmentShare, orgID, "", 0), "/"))
+	default:
+		return "", fmt.Errorf("invalid share_dev scope %q", scope)
+	}
+	if normSub == "" {
+		return base, nil
+	}
+	return path.Join(base, normSub), nil
+}
+
+func buildAppDatasetStorageURI(
+	cfg *config.CommonConfig,
+	orgID, projectID string,
+	userID int64,
+	datasetID, versionID types.UUID,
+) (string, error) {
+	if cfg == nil || cfg.SharefsMethod == "" || cfg.SharefsRoot == "" {
+		return "", fmt.Errorf("common config sharefs is not configured")
+	}
+	uidStr := fmt.Sprintf("%d", userID)
+	rel := path.Join(
+		dsconst.DatasetsTargetsPath,
+		orgID, projectID, uidStr, datasetID.String(), versionID.String(),
+	)
+	return fmt.Sprintf(
+		"%s://%s%s/%s",
+		cfg.SharefsMethod, cfg.SharefsRoot, dsconst.PlatformAssetsRoot, rel,
+	), nil
+}
+
+func appendAppStoragePair(
+	cfg *config.CommonConfig,
+	volName, relSubPath, containerMount string,
+	readOnly bool,
+) (*k8score.Volume, *k8score.VolumeMount, error) {
+	if cfg == nil {
+		return nil, nil, fmt.Errorf("common config is nil, cannot build app storage volume")
+	}
+	relSubPath = strings.TrimPrefix(relSubPath, "/")
+	switch strings.ToLower(strings.TrimSpace(cfg.SharefsMethod)) {
+	case "pvc":
+		pvcName := getPVCName(cfg)
+		vol := &k8score.Volume{
+			Name: volName,
+			VolumeSource: k8score.VolumeSource{
+				PersistentVolumeClaim: &k8score.PersistentVolumeClaimVolumeSource{
+					ClaimName: pvcName,
+				},
+			},
+		}
+		mount := &k8score.VolumeMount{
+			Name:      volName,
+			MountPath: containerMount,
+			ReadOnly:  readOnly,
+			SubPath:   relSubPath,
+		}
+		return vol, mount, nil
+	default:
+		hostPathType := k8score.HostPathDirectoryOrCreate
+		if readOnly {
+			t := k8score.HostPathDirectory
+			hostPathType = t
+		}
+		fullHost := path.Join("/", cfg.SharefsRoot, relSubPath)
+		vol := &k8score.Volume{
+			Name: volName,
+			VolumeSource: k8score.VolumeSource{
+				HostPath: &k8score.HostPathVolumeSource{
+					Path: fullHost,
+					Type: &hostPathType,
+				},
+			},
+		}
+		mount := &k8score.VolumeMount{
+			Name:      volName,
+			MountPath: containerMount,
+			ReadOnly:  readOnly,
+		}
+		return vol, mount, nil
+	}
+}
+
+func buildAppDatasetVolumeAndMount(
+	ctx *ServingContext,
+	index int,
+	ref api.DatasetVersionRef,
+) (*k8score.Volume, *k8score.VolumeMount, error) {
+	if ctx.CommonCfg == nil {
+		return nil, nil, fmt.Errorf("common config is nil, cannot build dataset volume")
+	}
+	uri, err := buildAppDatasetStorageURI(ctx.CommonCfg,
+		ctx.Task.OrganizationID.String(), ctx.Task.ProjectID.String(), ctx.Task.CreatorID, ref.ID, ref.Revision)
+	if err != nil {
+		return nil, nil, err
+	}
+	proto, claim, innerPath, err := util.ParseStorageURI(uri)
+	if err != nil {
+		return nil, nil, fmt.Errorf("parse dataset storage uri: %w", err)
+	}
+	volName := fmt.Sprintf("app-dataset-%d", index)
+	containerMount := path.Join("/", hierarchy.WORKSPACE, hierarchy.JobDatasetsPath, ref.Revision.String())
+	switch proto {
+	case types.StorageProtocolPVC:
+		vol := &k8score.Volume{
+			Name: volName,
+			VolumeSource: k8score.VolumeSource{
+				PersistentVolumeClaim: &k8score.PersistentVolumeClaimVolumeSource{
+					ClaimName: claim,
+				},
+			},
+		}
+		mount := &k8score.VolumeMount{
+			Name:      volName,
+			MountPath: containerMount,
+			ReadOnly:  true,
+			SubPath:   strings.TrimPrefix(innerPath, "/"),
+		}
+		return vol, mount, nil
+	case types.StorageProtocolHostPath:
+		hostPathType := k8score.HostPathDirectory
+		vol := &k8score.Volume{
+			Name: volName,
+			VolumeSource: k8score.VolumeSource{
+				HostPath: &k8score.HostPathVolumeSource{
+					Path: innerPath,
+					Type: &hostPathType,
+				},
+			},
+		}
+		mount := &k8score.VolumeMount{
+			Name:      volName,
+			MountPath: containerMount,
+			ReadOnly:  true,
+		}
+		return vol, mount, nil
+	default:
+		return nil, nil, fmt.Errorf("unsupported dataset storage protocol %q", proto)
+	}
+}
+
+// buildAppStorageVolumesAndMounts builds share_dev and dataset volumes for APP tasks.
+func buildAppStorageVolumesAndMounts(ctx *ServingContext) ([]k8score.Volume, []k8score.VolumeMount, error) {
+	if ctx.Task.ServingConfig == nil {
+		return nil, nil, nil
+	}
+	sc := ctx.Task.ServingConfig
+	shareList := effectiveShareDevMounts(ctx)
+	nDS := 0
+	for i := range sc.DatasetRefs {
+		d := &sc.DatasetRefs[i]
+		if !d.IsZero() {
+			nDS++
+		}
+	}
+	capacity := len(shareList) + nDS
+	volumes := make([]k8score.Volume, 0, capacity)
+	mounts := make([]k8score.VolumeMount, 0, capacity)
+
+	for i, m := range shareList {
+		rel, err := shareDevStorageSubPath(
+			m.Scope,
+			ctx.Task.OrganizationID.String(),
+			ctx.Task.ProjectID.String(),
+			ctx.Task.CreatorID,
+			m.SubPath,
+		)
+		if err != nil {
+			return nil, nil, err
+		}
+		readOnly := m.Scope != "user"
+		vname := fmt.Sprintf("app-share-%d", i)
+		vol, mount, err := appendAppStoragePair(ctx.CommonCfg, vname, rel, m.MountPath, readOnly)
+		if err != nil {
+			return nil, nil, err
+		}
+		volumes = append(volumes, *vol)
+		mounts = append(mounts, *mount)
+	}
+
+	for i := range sc.DatasetRefs {
+		ref := sc.DatasetRefs[i]
+		if ref.IsZero() {
+			continue
+		}
+		vol, mount, err := buildAppDatasetVolumeAndMount(ctx, i, ref)
+		if err != nil {
+			return nil, nil, err
+		}
+		volumes = append(volumes, *vol)
+		mounts = append(mounts, *mount)
+	}
+
+	if len(volumes) == 0 {
+		return nil, nil, nil
+	}
+	return volumes, mounts, nil
+}
+
+// getPVCName returns the PVC name from common config for shared filesystem storage.
+func getPVCName(cfg *config.CommonConfig) string {
+	if cfg.SharefsPVCName != "" {
+		return cfg.SharefsPVCName
+	}
+	return "sharefs-pvc"
+}
+
+const (
+	appTmpVolumeName = "tmp-volume"
+	// defaultAppTmpVolumeBytes APP 模板中 /tmp 对应 emptyDir 的默认上限（1Gi）
+	defaultAppTmpVolumeBytes int64 = 1024 * 1024 * 1024
+)
+
+// applyAppTmpVolumeDefaultSizeLimit 为 APP Deployment 的 tmp-volume emptyDir 设置默认容量上限（未显式配置时）。
+func applyAppTmpVolumeDefaultSizeLimit(podSpec *k8score.PodSpec) {
+	if podSpec == nil {
+		return
+	}
+	for i := range podSpec.Volumes {
+		if podSpec.Volumes[i].Name != appTmpVolumeName {
+			continue
+		}
+		if podSpec.Volumes[i].EmptyDir == nil {
+			podSpec.Volumes[i].EmptyDir = &k8score.EmptyDirVolumeSource{}
+		}
+		if podSpec.Volumes[i].EmptyDir.SizeLimit == nil {
+			podSpec.Volumes[i].EmptyDir.SizeLimit = resource.NewQuantity(defaultAppTmpVolumeBytes, resource.BinarySI)
+		}
+	}
 }
 
 // addSharedMemoryVolume 添加共享内存到容器
@@ -1005,6 +1590,7 @@ func addRuntimeEnv(ctx *ServingContext, c *k8score.Container, role string) error
 		c.Env = []k8score.EnvVar{}
 	}
 
+	addAppGatewayPublicEnvs(ctx, c)
 	addUserEnvs(ctx, c)
 	addCustomBackendEnv(ctx, c)
 	addInferBackendEnv(ctx, c)
@@ -1015,6 +1601,34 @@ func addRuntimeEnv(ctx *ServingContext, c *k8score.Container, role string) error
 	addCondaEnvs(ctx, c)
 
 	return nil
+}
+
+// addAppGatewayPublicEnvs 为 APP 注入对外访问相关环境变量（编排时 task_id 已确定，用户可在 user_command 里引用）。
+func addAppGatewayPublicEnvs(ctx *ServingContext, c *k8score.Container) {
+	if ctx == nil || ctx.Task == nil || c == nil {
+		return
+	}
+	if !api.ServingTaskType(ctx.Task.TaskType).IsApp() {
+		return
+	}
+	pathPrefix := AppGatewayHTTPPathPrefix(ctx.Task.TaskType, ctx.Task.ID.String())
+	if pathPrefix == "" {
+		return
+	}
+	c.Env = append(c.Env, k8score.EnvVar{
+		Name:  EnvAIPilotAppHTTPPathPrefix,
+		Value: pathPrefix,
+	})
+	base := ""
+	if ctx.CommonCfg != nil {
+		base = strings.TrimRight(strings.TrimSpace(ctx.CommonCfg.Dataplane.Endpoint), "/")
+	}
+	if base != "" {
+		c.Env = append(c.Env,
+			k8score.EnvVar{Name: EnvAIPilotGatewayEndpoint, Value: base},
+			k8score.EnvVar{Name: EnvAIPilotAppPublicBaseURL, Value: base + pathPrefix},
+		)
+	}
 }
 
 // addUserEnvs 添加用户环境变量

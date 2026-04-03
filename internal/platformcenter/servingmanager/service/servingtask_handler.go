@@ -4,6 +4,7 @@ import (
 	"context"
 	stderrors "errors"
 	"fmt"
+	"strings"
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
@@ -16,6 +17,7 @@ import (
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/serving"
 
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -23,7 +25,104 @@ import (
 const (
 	// CustomAnnotationPrefix 自定义注解前缀
 	CustomAnnotationPrefix = "custom.bjuci.io/"
+
+	requestPathFamilyUnknown   = ""
+	requestPathFamilyInference = "inference"
+	requestPathFamilyApp       = "app"
 )
+
+func detectServingTaskRequestPathFamily(ctx context.Context, header *common.Header) string {
+	if md, ok := metadata.FromIncomingContext(ctx); ok {
+		switch {
+		case hasServingTaskPathPrefix(md.Get("x-original-uri"), "/api/v2/apps"):
+			return requestPathFamilyApp
+		case hasServingTaskPathPrefix(md.Get("x-original-uri"), "/api/v2/onlineinference"):
+			return requestPathFamilyInference
+		}
+	}
+
+	if header == nil || header.Upload == nil {
+		return requestPathFamilyUnknown
+	}
+
+	path := header.Upload.XOriginalUri
+	switch {
+	case strings.HasPrefix(path, "/api/v2/apps"):
+		return requestPathFamilyApp
+	case strings.HasPrefix(path, "/api/v2/onlineinference"):
+		return requestPathFamilyInference
+	default:
+		return requestPathFamilyUnknown
+	}
+}
+
+func hasServingTaskPathPrefix(paths []string, prefix string) bool {
+	for _, path := range paths {
+		if strings.HasPrefix(path, prefix) {
+			return true
+		}
+	}
+
+	return false
+}
+
+func applyServingTaskCreatePathPolicy(
+	ctx context.Context,
+	header *common.Header,
+	req *pb.CreateServingTaskRequest,
+) error {
+	if req == nil {
+		return nil
+	}
+
+	pathFamily := detectServingTaskRequestPathFamily(ctx, header)
+	taskType := api.ServingTaskType(req.TaskType)
+
+	switch pathFamily {
+	case requestPathFamilyApp:
+		if taskType == api.ServingTaskTypeUnspecified {
+			req.TaskType = int32(api.ServingTaskTypeAppGeneral)
+			return nil
+		}
+		if !taskType.IsApp() {
+			return errors.NewRPCError(
+				codes.InvalidArguments,
+				"/api/v2/apps only accepts app task_type (internal 200/210 or 3xx)",
+			)
+		}
+	case requestPathFamilyInference:
+		if taskType.IsApp() {
+			return errors.NewRPCError(
+				codes.InvalidArguments,
+				"/api/v2/onlineinference does not accept app task_type (internal 200/210 or 3xx)",
+			)
+		}
+	}
+
+	return nil
+}
+
+func enforceServingTaskFamilyForPath(ctx context.Context, header *common.Header, taskType api.ServingTaskType) error {
+	pathFamily := detectServingTaskRequestPathFamily(ctx, header)
+	switch pathFamily {
+	case requestPathFamilyApp:
+		if !taskType.IsApp() {
+			return errors.NewRPCError(
+				codes.InvalidArguments,
+				"/api/v2/apps only operates on app tasks (internal 200/210 or 3xx)",
+			)
+		}
+	case requestPathFamilyInference:
+		if taskType.IsApp() {
+			return errors.NewRPCError(
+				codes.InvalidArguments,
+				"/api/v2/onlineinference only operates on inference tasks",
+			)
+		}
+	}
+
+	return nil
+}
 
 // CreateServingTask 处理创建推理任务的请求。
 // 权限：需要指定项目下的 CreateTask 操作权限, 只在普通用户视角。
@@ -47,7 +146,22 @@ func (s *Service) CreateServingTask(
 
 	userID, _, projID, traceID := types.GetHeaderInfo(req.Header)
 
+	if err := applyServingTaskCreatePathPolicy(ctx, req.Header, req); err != nil {
+		return nil, err
+	}
+
 	task := buildServingTaskCreateParams(req)
+
+	ctt := api.ServingTaskType(task.TaskType)
+	if ctt == api.ServingTaskTypeUnspecified {
+		ctt = api.ServingTaskTypeInference
+	}
+	if ctt.IsGeneralApp() && (strings.TrimSpace(req.ModelId) != "" || strings.TrimSpace(req.ModelRev) != "") {
+		return nil, errors.NewRPCError(
+			codes.CreateFailedByValidation,
+			"model_id is not allowed for general APP task type",
+		)
+	}
 
 	if task == nil || task.Resources == nil || task.Resources.QueueID.IsEmpty() {
 		return nil, errors.NewRPCErrorf(
@@ -117,6 +231,12 @@ func (s *Service) ListServingTask(
 	if err != nil {
 		logger.Errorf("failed to build serving task query params: %v", err)
 		return nil, err
+	}
+	switch detectServingTaskRequestPathFamily(ctx, req.Header) {
+	case requestPathFamilyApp:
+		params.TaskTypeFamily = requestPathFamilyApp
+	case requestPathFamilyInference:
+		params.TaskTypeFamily = requestPathFamilyInference
 	}
 	logger.Debugf("serving task query params:\n%s", params.DebugString())
 
@@ -200,6 +320,9 @@ func (s *Service) GetServingTask(ctx context.Context, req *pb.InferenceResourceO
 		logger.Error(err)
 		return nil, s.handleGetTaskError(err)
 	}
+	if err := enforceServingTaskFamilyForPath(ctx, req.Header, api.ServingTaskType(_task.TaskType)); err != nil {
+		return nil, err
+	}
 	// 4，转换DTO并返回
 	return _task.ToDTO(), nil
 }
@@ -266,6 +389,9 @@ func (s *Service) DeleteServingTask(
 	if err != nil {
 		logger.Error(err)
 		return nil, s.handleGetTaskError(err)
+	}
+	if err := enforceServingTaskFamilyForPath(ctx, req.Header, api.ServingTaskType(_task.TaskType)); err != nil {
+		return nil, err
 	}
 
 	if _task != nil {
@@ -351,8 +477,14 @@ func (s *Service) UpdateServingTask(
 		logger.Error(err)
 		return nil, s.handleGetTaskError(err)
 	}
+	if err := enforceServingTaskFamilyForPath(ctx, req.Header, api.ServingTaskType(_taskPO.TaskType)); err != nil {
+		return nil, err
+	}
 
-	update := buildServingTaskUpdateParams(req, _taskPO)
+	update, buildErr := buildServingTaskUpdateParams(req, _taskPO)
+	if buildErr != nil {
+		return nil, errors.NewRPCError(codes.UpdateFailedByValidation, buildErr.Error())
+	}
 	if update == nil || update.Resources == nil || update.Resources.QueueID.IsEmpty() {
 		return nil, errors.NewRPCError(
 			codes.UpdateFailedByValidation,
@@ -431,6 +563,9 @@ func (s *Service) ScaleServingTask(
 		logger.Error(err)
 		return nil, s.handleGetTaskError(err)
 	}
+	if err := enforceServingTaskFamilyForPath(ctx, req.Header, api.ServingTaskType(_task.TaskType)); err != nil {
+		return nil, err
+	}
 
 	// 3. 对队列进行补充鉴权
 	err = s.client.CheckAuth(ctx, req.Header, getActionForPriority("ScaleTask", _task.Resources.Priority),
@@ -471,55 +606,60 @@ func (s *Service) ScaleServingTask(
 		return nil, handleOperateTaskError(err)
 	}
 
-	// 6. 检查是否为leader节点
+	if err := s.executeScaleServingTask(ctx, req, _task); err != nil {
+		var rpcErr *errors.RPCError
+		if stderrors.As(err, &rpcErr) {
+			return nil, err
+		}
+		return nil, handleOperateTaskError(err)
+	}
+
+	return &common.SuccessResponse{}, nil
+}
+
+func (s *Service) executeScaleServingTask(
+	ctx context.Context,
+	req *pb.ScaleServingTaskRequest,
+	task *api.ServingTaskPO,
+) error {
+	logger := trace.GetLogger(ctx)
+	taskID := task.ID
+
 	if !s.isLeader {
-		// 非leader节点：通过MQ通知leader节点执行扩缩容（不更新状态机，因为非主节点没有状态机）
-		logger.Infow("not leader, publishing scale operation to MQ",
-			"task_id", _id,
-		)
+		logger.Infow("not leader, publishing scale operation to MQ", "task_id", taskID)
 		if err := s.publishScaleOperationEvent(
 			ctx,
 			pb.ScaleOperationType_SCALE,
-			_id,
+			taskID,
 			req.Demand,
 			req.Header,
 		); err != nil {
-			logger.Errorw("failed to publish scale operation event",
-				"error", err,
-				"task_id", _id,
-			)
-			return nil, errors.NewRPCErrorf(
+			logger.Errorw("failed to publish scale operation event", "error", err, "task_id", taskID)
+			return errors.NewRPCErrorf(
 				codes.PublishMQEventFailed,
 				"failed to publish scale operation event: %v",
 				err,
 			)
 		}
-		return &common.SuccessResponse{}, nil
+		return nil
 	}
 
-	// Leader节点：更新内存中的状态机到 scaling+sending，然后执行扩缩容操作（发送JM消息）
-	if !_task.JobID.IsEmpty() {
-		stater := s.getOrCreateServingTaskStater(ctx, _task.JobID, _task.ID)
+	if !task.JobID.IsEmpty() {
+		stater := s.getOrCreateServingTaskStater(ctx, task.JobID, task.ID)
 		newStateStr := fsm.MapTaskStateToFSMState(
 			api.ServingTaskStateScaling,
 			api.ServingOngoingStatusSending,
 		)
 		stater.SetState(newStateStr)
 		logger.Infow("updated state machine to scaling+sending",
-			"task_id", _id,
-			"job_id", _task.JobID,
+			"task_id", taskID,
+			"job_id", task.JobID,
 			"new_state", newStateStr,
 		)
 	}
 
-	logger.Infow("leader node, executing scale operation directly",
-		"task_id", _id,
-	)
-	if err := s.taskMgr.ScaleServingTask(ctx, _task); err != nil {
-		return nil, handleOperateTaskError(err)
-	}
-
-	return &common.SuccessResponse{}, nil
+	logger.Infow("leader node, executing scale operation directly", "task_id", taskID)
+	return s.taskMgr.ScaleServingTask(ctx, task)
 }
 
 // CancelScaleServingTask 处理单个推理任务取消扩缩容的请求。
@@ -557,6 +697,9 @@ func (s *Service) CancelScaleServingTask(
 	if err != nil {
 		logger.Error(err)
 		return nil, s.handleGetTaskError(err)
+	}
+	if err := enforceServingTaskFamilyForPath(ctx, req.Header, api.ServingTaskType(_task.TaskType)); err != nil {
+		return nil, err
 	}
 
 	// 3. 对队列进行鉴权 (取消和扩缩容是同一种权限)
@@ -683,6 +826,9 @@ func (s *Service) StartServingTask(
 		logger.Errorf("failed to get serving task %v: %v", _id, err)
 		return nil, s.handleGetTaskError(err)
 	}
+	if err := enforceServingTaskFamilyForPath(ctx, req.Header, api.ServingTaskType(_task.TaskType)); err != nil {
+		return nil, err
+	}
 	if _task.ProjectID != projID {
 		err := errors.NewRPCError(codes.InvalidArguments, "specified serving task is not in the project")
 		logger.Error(err)
@@ -756,6 +902,9 @@ func (s *Service) StopServingTask(
 		logger.Error(err)
 		return nil, s.handleGetTaskError(err)
 	}
+	if err := enforceServingTaskFamilyForPath(ctx, req.Header, api.ServingTaskType(_task.TaskType)); err != nil {
+		return nil, err
+	}
 
 	// 当任务处于未部署/部署失败/正在停止是不允许停止
 	if api.ServingTaskState(_task.State) == api.ServingTaskStateNotDeployed ||
@@ -819,6 +968,12 @@ func (s *Service) ReportScopedServingTaskByState(
 	if err != nil {
 		logger.Error(err)
 		return nil, err
+	}
+	switch detectServingTaskRequestPathFamily(ctx, req.Header) {
+	case requestPathFamilyApp:
+		param.TaskTypeFamily = requestPathFamilyApp
+	case requestPathFamilyInference:
+		param.TaskTypeFamily = requestPathFamilyInference
 	}
 
 	logger.Debugf("request to report serving task: %+v", param)
@@ -990,36 +1145,102 @@ func buildServingTaskPublishParams(req *pb.PublishServingTaskRequest) (*api.Serv
 
 // buildServingTaskCreateParams builds the parameters to create serving task.
 func buildServingTaskCreateParams(req *pb.CreateServingTaskRequest) *api.ServingTaskPO {
-	task := &api.ServingTaskPO{
-		ServingTaskInfo: api.ServingTaskInfo{
-			BaseModel: types.BaseModel{
-				ID: types.NewUUID(),
-			},
-			ProjectID:       types.MustParseUUID(req.Header.Context.ProjectId),
-			OrganizationID:  types.MustParseUUID(req.Header.Context.OrganizationId),
-			Name:            req.Name,
-			Version:         "v1.0",
-			DeployMode:      req.DeployMode,
-			DesiredReplicas: req.DesiredReplicas,
-			State:           int32(api.ServingTaskStateNotDeployed),
-			ModelInfo: &api.ModelInfo{
-				ID:       types.MustParseUUID(req.ModelId),
-				Revision: types.MustParseUUID(req.ModelRev),
-			},
-			CreatorID: req.Header.User.Id,
+	taskType := api.ServingTaskType(req.TaskType)
+	// 0 向后兼容，不传时默认为 INFERENCE
+	if taskType == api.ServingTaskTypeUnspecified {
+		taskType = api.ServingTaskTypeInference
+	}
+
+	info := api.ServingTaskInfo{
+		BaseModel: types.BaseModel{
+			ID: types.NewUUID(),
 		},
-		Description:   req.Description,
-		ServingConfig: api.BuildServingConfig(req.ServingConfig),
-		Resources:     api.BuildServingResourceDemand(req.Demand),
-		Epoch:         1,
+		ProjectID:       types.MustParseUUID(req.Header.Context.ProjectId),
+		OrganizationID:  types.MustParseUUID(req.Header.Context.OrganizationId),
+		Name:            req.Name,
+		Version:         "v1.0",
+		DeployMode:      req.DeployMode,
+		TaskType:        int32(taskType),
+		DesiredReplicas: req.DesiredReplicas,
+		State:           int32(api.ServingTaskStateNotDeployed),
+		CreatorID:       req.Header.User.Id,
+	}
+
+	// Inference 与内部 APP（200/210）可按请求带入 model_id；通用 3xx 在 usecase 拒绝
+	if req.ModelId != "" && (taskType.IsInference() || taskType.UsesInternalAppControlPlaneRestrictions()) {
+		info.ModelInfo = &api.ModelInfo{
+			ID:       types.MustParseUUID(req.ModelId),
+			Revision: types.MustParseUUID(req.ModelRev),
+		}
+	}
+
+	task := &api.ServingTaskPO{
+		ServingTaskInfo: info,
+		Description:     req.Description,
+		ServingConfig:   api.BuildServingConfig(req.ServingConfig),
+		Resources:       api.BuildServingResourceDemand(req.Demand),
+		Epoch:           1,
 	}
 	return task
 }
 
-// buildServingTaskUpdateParams builds the parameters to create serving task.
-func buildServingTaskUpdateParams(req *pb.UpdateServingTaskRequest, old *api.ServingTaskPO) *api.ServingTaskPO {
-	if req == nil || old == nil {
+func validateServingTaskUpdateModelRequest(oldType api.ServingTaskType, req *pb.UpdateServingTaskRequest) error {
+	if req.ModelId == "" && req.ModelRev == "" {
 		return nil
+	}
+	if oldType.IsGeneralApp() {
+		return fmt.Errorf("model_id and model_rev are not allowed for general APP task type")
+	}
+	if !oldType.IsInference() && !oldType.UsesInternalAppControlPlaneRestrictions() {
+		return fmt.Errorf("model_id cannot be updated for this task type")
+	}
+	return nil
+}
+
+func applyServingTaskUpdateModelInfo(
+	updated *api.ServingTaskPO,
+	req *pb.UpdateServingTaskRequest,
+	old *api.ServingTaskPO,
+	oldType api.ServingTaskType,
+) {
+	if !oldType.IsInference() && !oldType.UsesInternalAppControlPlaneRestrictions() {
+		return
+	}
+	oldMID, oldMRev := "", ""
+	if old.ModelInfo != nil {
+		oldMID = old.ModelInfo.ID.String()
+		oldMRev = old.ModelInfo.Revision.String()
+	}
+	if req.ModelId != "" && req.ModelId != oldMID {
+		updated.ModelInfo = &api.ModelInfo{
+			ID:       types.MustParseUUID(req.ModelId),
+			Revision: types.MustParseUUID(req.ModelRev),
+		}
+		return
+	}
+	if req.ModelRev == "" || req.ModelRev == oldMRev {
+		return
+	}
+	id := types.UUID{}
+	if old.ModelInfo != nil {
+		id = old.ModelInfo.ID
+	}
+	if id.IsEmpty() && req.ModelId != "" {
+		id = types.MustParseUUID(req.ModelId)
+	}
+	updated.ModelInfo = &api.ModelInfo{
+		ID:       id,
+		Revision: types.MustParseUUID(req.ModelRev),
+	}
+}
+
+// buildServingTaskUpdateParams builds the parameters to create serving task.
+func buildServingTaskUpdateParams(
+	req *pb.UpdateServingTaskRequest,
+	old *api.ServingTaskPO,
+) (*api.ServingTaskPO, error) {
+	if req == nil || old == nil {
+		return nil, nil
 	}
 
 	// 创建新的对象，继承旧对象的所有字段
@@ -1046,19 +1267,11 @@ func buildServingTaskUpdateParams(req *pb.UpdateServingTaskRequest, old *api.Ser
 	if req.DeployMode != 0 {
 		updated.DeployMode = req.DeployMode
 	}
-	if req.ModelId != "" && req.ModelId != old.ModelInfo.ID.String() {
-		// model revision must change when model id changes
-		updated.ModelInfo = &api.ModelInfo{
-			ID:       types.MustParseUUID(req.ModelId),
-			Revision: types.MustParseUUID(req.ModelRev),
-		}
-	} else if req.ModelRev != "" && req.ModelRev != old.ModelInfo.Revision.String() {
-		// only change model revision
-		updated.ModelInfo = &api.ModelInfo{
-			ID:       old.ModelInfo.ID,
-			Revision: types.MustParseUUID(req.ModelRev),
-		}
+	oldType := api.ServingTaskType(old.TaskType)
+	if err := validateServingTaskUpdateModelRequest(oldType, req); err != nil {
+		return nil, err
 	}
+	applyServingTaskUpdateModelInfo(updated, req, old, oldType)
 	if req.Demand != nil {
 		updated.Resources = api.BuildServingResourceDemand(req.Demand)
 	}
@@ -1066,7 +1279,7 @@ func buildServingTaskUpdateParams(req *pb.UpdateServingTaskRequest, old *api.Ser
 		updated.ServingConfig = api.BuildServingConfig(req.ServingConfig)
 	}
 
-	return updated
+	return updated, nil
 }
 
 // buildServingTaskScaleParams builds the scale parameters for serving task.
@@ -1244,6 +1457,11 @@ func setFilterConditions(params *api.ServingTaskQueryParams, req *pb.ListServing
 	if len(req.Priority) > 0 {
 		params.Priorities = req.Priority // 直接赋值，因为类型已经是 []string
 	}
+
+	// 设置任务类型过滤（task_type 范围编码）
+	if len(req.TaskType) > 0 {
+		params.TaskTypes = convertToServingTaskTypes(req.TaskType)
+	}
 }
 
 // convertToServingTaskStates 转换状态数组
@@ -1269,6 +1487,15 @@ func convertToServingDeployModes(modes []int32) []api.ServingDeployMode {
 	result := make([]api.ServingDeployMode, 0, len(modes))
 	for _, m := range modes {
 		result = append(result, api.ServingDeployMode(m))
+	}
+	return result
+}
+
+// convertToServingTaskTypes 转换任务类型数组
+func convertToServingTaskTypes(types []int32) []api.ServingTaskType {
+	result := make([]api.ServingTaskType, 0, len(types))
+	for _, t := range types {
+		result = append(result, api.ServingTaskType(t))
 	}
 	return result
 }
@@ -1343,6 +1570,10 @@ func (s *Service) BatchStopServingTask(
 		task, exists := taskMap[id]
 		if !exists {
 			// 任务不存在或不在指定scope
+			failureCount++
+			continue
+		}
+		if enforceServingTaskFamilyForPath(ctx, req.Header, api.ServingTaskType(task.TaskType)) != nil {
 			failureCount++
 			continue
 		}
@@ -1454,6 +1685,10 @@ func (s *Service) BatchDeleteServingTask(
 		task, exists := taskMap[id]
 		if !exists {
 			// 任务不存在或不在指定scope
+			failureCount++
+			continue
+		}
+		if enforceServingTaskFamilyForPath(ctx, req.Header, api.ServingTaskType(task.TaskType)) != nil {
 			failureCount++
 			continue
 		}

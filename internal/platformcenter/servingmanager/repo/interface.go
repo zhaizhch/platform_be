@@ -92,6 +92,13 @@ type ServingTaskRepoInterface interface {
 	// - updates: 需要更新的字段映射
 	// 返回错误信息。
 	UpdateStatus(ctx context.Context, tx *gorm.DB, taskID types.UUID, updates map[string]interface{}) error
+
+	// GetByJobID 获取指定JobID的推理任务数据库对象。
+	// - ctx: 上下文
+	// - tx: 事务/DB句柄
+	// - jobID: 任务在 JM 的 Job ID
+	// 返回任务对象和错误信息。
+	GetByJobID(ctx context.Context, tx *gorm.DB, jobID string) (*api.ServingTaskPO, error)
 }
 
 // InferServiceRepoInterface 发布服务仓库接口

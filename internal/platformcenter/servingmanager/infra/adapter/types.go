@@ -71,9 +71,23 @@ const (
 	DefaultHealthPath = "/health"
 	// DefaultStartupTimeoutSec 默认启动超时时间（秒）
 	DefaultStartupTimeoutSec = 300
-	// DefaultGatewayPathPrefix 默认网关路径前缀
-	DefaultGatewayPathPrefix = "/apps/serving"
+	// DefaultGatewayInferPathPrefix 默认推理网关路径前缀
+	DefaultGatewayInferPathPrefix = "/serving"
+	// DefaultGatewayAppPathPrefix 默认应用网关路径前缀
+	DefaultGatewayAppPathPrefix = "/apps"
 )
+
+// AppGatewayHTTPPathPrefix 返回 APP 在网关上的路径前缀（与 HTTPRoute 匹配前缀一致，不含业务 infer 后缀）。
+func AppGatewayHTTPPathPrefix(taskType int32, taskID string) string {
+	t := api.ServingTaskType(taskType)
+	if !t.IsApp() {
+		return ""
+	}
+	if seg := t.AppGatewayKindSegment(); seg != "" {
+		return fmt.Sprintf("%s/%s/%s", DefaultGatewayAppPathPrefix, seg, taskID)
+	}
+	return fmt.Sprintf("%s/%s", DefaultGatewayAppPathPrefix, taskID)
+}
 
 // ServingContext aggregates required data for building k8s objects
 // for a serving task. It decouples adapters from direct dependencies.
@@ -146,6 +160,12 @@ func (c *ServingContext) GetSharedMemorySize(role string) int64 {
 	return int64(math.Ceil(float64(rtRes.HostMemMiB/2))) * 1024 * 1024 // MiB to Bytes
 }
 
+// RequestsAccelerator 该角色计算规格是否申请至少一张加速卡（无 GPU 时不应挂载 /dev/shm）。
+func (c *ServingContext) RequestsAccelerator(role string) bool {
+	rtRes := c.GetComputingResourceSpec(role)
+	return rtRes != nil && rtRes.AcceleratorCount > 0
+}
+
 // RuntimeConfigResult 运行时配置解析结果
 type RuntimeConfigResult struct {
 	Image       string   // 容器镜像
@@ -215,6 +235,17 @@ type ServingTaskBuilder interface {
 	BuildObjects(ctx *ServingContext) ([]types.WrappedK8sObject, error)
 }
 
+func needsServingModelStorage(task *api.ServingTaskPO) bool {
+	if task == nil || task.ModelInfo == nil {
+		return false
+	}
+	tt := api.ServingTaskType(task.TaskType)
+	if tt.IsInference() {
+		return true
+	}
+	return tt.UsesInternalAppControlPlaneRestrictions() && !task.ModelInfo.IsZero()
+}
+
 // NewBuilder creates a new builder for the given task.
 func NewBuilder(
 	factory *runtime.FactoryWithAdapter,
@@ -243,12 +274,14 @@ func NewBuilder(
 		}
 	}
 
-	// 创建模型存储
-	ms, err := createModelStorage(task)
-	if err != nil {
-		return nil, nil, err
+	// 创建模型存储：INFERENCE；或内部 APP 且绑定了真实 model（id+revision）
+	if needsServingModelStorage(task) {
+		ms, err := createModelStorage(task)
+		if err != nil {
+			return nil, nil, err
+		}
+		ctx.ModelStorage = ms
 	}
-	ctx.ModelStorage = ms
 
 	// select adapter by deploy mode
 	switch api.ServingDeployMode(task.DeployMode) {

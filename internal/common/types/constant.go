@@ -51,6 +51,10 @@ const (
 	ServedModelIDLabel = "aipilot" + BJUCILabelPostfix + "model-id"
 	// PrometheusRuntimeLabel runtime type label
 	PrometheusRuntimeLabel = "aipilot" + BJUCILabelPostfix + "runtime-type"
+	// AppGatewayExtProcLabel selects whether EnvoyExtensionPolicy attaches ext_proc to this HTTPRoute.
+	// "true": platform APP (InferProxy calls AuthorizeAppService). "false": passthrough APP (no ext_proc).
+	// Only set on APP HTTPRoutes; inference routes use runtime-type=dl-inference only.
+	AppGatewayExtProcLabel = "aipilot" + BJUCILabelPostfix + "app-ext-proc"
 	// PrometheusDiscoveryLabel is prometheus discovery label
 	PrometheusDiscoveryLabel = "prometheus-discovery"
 
@@ -177,6 +181,8 @@ type RuntimeType = string
 const (
 	// RuntimeTypeInfer is the type of runtime for inference
 	RuntimeTypeInfer RuntimeType = "dl-inference"
+	// RuntimeTypeApplication is the type of runtime for generic applications
+	RuntimeTypeApplication RuntimeType = "application"
 	// RuntimeTypeTrain is the type of runtime for training
 	RuntimeTypeTrain RuntimeType = "dl-training"
 	// RuntimeTypePreProcess is the type of runtime for pre-processing

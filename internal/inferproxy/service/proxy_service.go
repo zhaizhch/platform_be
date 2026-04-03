@@ -29,8 +29,28 @@ import (
 type Service struct {
 	inferClient pb.OnlineInferenceServiceClient
 
-	// authorize processor
+	// authorize processor (inference, unchanged)
 	authProcessor *auth.Processor
+
+	// registry dispatches non-inference paths (APP, Jupyter, ...) to pluggable handlers
+	registry *auth.Registry
+
+	// cookieName is the platform session cookie name used for browser-based APP auth.
+	// Empty means cookie-based auth is disabled.
+	cookieName string
+}
+
+// Option configures the Service at creation time.
+type Option func(*Service)
+
+// WithRegistry injects an auth handler registry for non-inference paths.
+func WithRegistry(r *auth.Registry) Option {
+	return func(s *Service) { s.registry = r }
+}
+
+// WithCookieName sets the cookie name used to extract platform session tokens.
+func WithCookieName(name string) Option {
+	return func(s *Service) { s.cookieName = name }
 }
 
 // ExtProcContext params and result data context
@@ -43,17 +63,23 @@ type ExtProcContext struct {
 	user        string
 }
 
-// NewService creates a new External Processing service
-func NewService(inferClient pb.OnlineInferenceServiceClient) (*Service, error) {
+// NewService creates a new External Processing service.
+// Existing callers that pass only inferClient keep working unchanged;
+// new callers can pass WithRegistry / WithCookieName options.
+func NewService(inferClient pb.OnlineInferenceServiceClient, opts ...Option) (*Service, error) {
 	authProcessor, err := auth.NewProcessor(inferClient)
 	if err != nil {
 		return nil, err
 	}
 
-	return &Service{
+	svc := &Service{
 		inferClient:   inferClient,
 		authProcessor: authProcessor,
-	}, nil
+	}
+	for _, opt := range opts {
+		opt(svc)
+	}
+	return svc, nil
 }
 
 // Process implements the ExternalProcessor service
@@ -232,4 +258,20 @@ func handleRateLimiter(ctx *ExtProcContext) []*corev3.HeaderValueOption {
 		ratelimiter.SetUserRateLimiter(ctx.user)
 	}
 	return nil
+}
+
+// authResultToHeaderOptions converts an AuthResult from the registry into
+// Envoy HeaderValueOption entries. Used only by the registry branch;
+// the existing generateHeaderValueOptionsByAuthResponse is untouched.
+func authResultToHeaderOptions(result *auth.Result) []*corev3.HeaderValueOption {
+	if len(result.Headers) == 0 {
+		return nil
+	}
+	opts := make([]*corev3.HeaderValueOption, 0, len(result.Headers))
+	for _, h := range result.Headers {
+		opts = append(opts, &corev3.HeaderValueOption{
+			Header: &corev3.HeaderValue{Key: h.Key, RawValue: []byte(h.Value)},
+		})
+	}
+	return opts
 }

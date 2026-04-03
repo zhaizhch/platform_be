@@ -27,6 +27,10 @@ type ServingTaskQueryParams struct {
 	DeployModes    []ServingDeployMode
 	HealthStatuses []ServingHealthStatus
 	Priorities     []string
+	// 精确匹配多个 task_type 值（范围编码）
+	TaskTypes []ServingTaskType
+	// 按大类过滤: "inference"=1xx大类, "app"=3xx大类, ""=不过滤
+	TaskTypeFamily string
 
 	// 当前的查询范围（平台，组织或项目）
 	ScopeType types.OwnerType
@@ -198,8 +202,9 @@ type InferServiceReportParams struct {
 type ServingTaskReportParams struct {
 	BaseReportParams
 
-	ScopeType types.OwnerType
-	States    []ServingTaskState
+	ScopeType      types.OwnerType
+	States         []ServingTaskState
+	TaskTypeFamily string
 }
 
 // VisibilityParams 可见性参数接口，用于统一处理不同参数类型的可见性逻辑

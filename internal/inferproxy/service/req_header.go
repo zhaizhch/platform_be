@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strings"
 
+	"gitlab.bjuci.io/platform-be/internal/inferproxy/auth"
 	"gitlab.bjuci.io/platform-be/internal/inferproxy/common"
 
 	corev3 "github.com/envoyproxy/go-control-plane/envoy/config/core/v3"
@@ -90,6 +91,14 @@ func (s *Service) authorizeInHandleRequestHeaders(
 	// 1.解析header，获取授权/路由/模型名等信息
 	extProCtx.logger.Info("headers", headers.Headers)
 	extProCtx.hvalue = getHandleRequestHeadersHeaderValue(headers.Headers)
+
+	// 1.5 Registry dispatch for non-inference paths (APP, Jupyter, ...).
+	// If no registry is configured or the path doesn't match any handler,
+	// fall through to the existing inference flow below.
+	if resp, opts := s.tryRegistryAuth(ctx, extProCtx, headers); resp != nil || opts != nil {
+		return resp, opts
+	}
+
 	res, err := checkHandleRequestHeadersHeaderValue(extProCtx)
 	if res != nil {
 		if err != nil {
@@ -141,13 +150,6 @@ func getSuccessRequestHeaderResponse(setHeaders []*corev3.HeaderValueOption) *ex
 
 // checkHeaderValue check the value in header.
 func checkHandleRequestHeadersHeaderValue(extProCtx *ExtProcContext) (*extProcPb.ProcessingResponse, error) {
-	if extProCtx.hvalue.Path == "/apps/serving/v1/models" {
-		response := &extProcPb.ProcessingResponse_RequestHeaders{}
-		response.RequestHeaders = &extProcPb.HeadersResponse{}
-		response.RequestHeaders.Response = &extProcPb.CommonResponse{Status: extProcPb.CommonResponse_CONTINUE}
-		return &extProcPb.ProcessingResponse{Response: response}, nil
-	}
-
 	if extProCtx.hvalue.AuthHeader == "" {
 		return generateErrorResponse(
 			envoyTypePb.StatusCode_Unauthorized,
@@ -187,4 +189,77 @@ func getHandleRequestHeadersHeaderValue(headers []*corev3.HeaderValue) *common.H
 	}
 
 	return v
+}
+
+// tryRegistryAuth attempts to authorize the request via a registered AuthHandler.
+// Returns (nil, nil) when the registry is absent or the path doesn't match,
+// allowing the caller to fall through to the existing inference flow.
+func (s *Service) tryRegistryAuth(
+	ctx context.Context,
+	extProCtx *ExtProcContext,
+	headers *corev3.HeaderMap,
+) (*extProcPb.ProcessingResponse, []*corev3.HeaderValueOption) {
+	if s.registry == nil {
+		return nil, nil
+	}
+
+	handler, resourceID, ok := s.registry.Match(extProCtx.hvalue.Path)
+	if !ok {
+		return nil, nil
+	}
+
+	// APP: passthrough tasks use HTTPRoute label app-ext-proc=false and do not attach ext_proc.
+	// Any APP request that reaches here is platform mode (or misconfigured); always AuthorizeAppService.
+
+	// Cookie fallback: only for registry-matched paths, inference untouched.
+	if extProCtx.hvalue.AuthHeader == "" && s.cookieName != "" {
+		extProCtx.hvalue.AuthHeader = extractCookieToken(headers, s.cookieName)
+	}
+
+	result, err := s.registry.AuthorizeWithCache(ctx, handler, &auth.Request{
+		Token:          extProCtx.hvalue.AuthHeader,
+		ResourceID:     resourceID,
+		ProjectID:      extProCtx.hvalue.ProjectID,
+		OrganizationID: extProCtx.hvalue.OrganizationID,
+		Path:           extProCtx.hvalue.Path,
+	})
+	if err != nil {
+		extProCtx.logger.Warn("registry auth failed", zap.Error(err))
+		return common.GenerateErrorResponse(
+			envoyTypePb.StatusCode_ServiceUnavailable,
+			"Authorization failed",
+			common.ErrorCodeServiceUnavailable,
+		), nil
+	}
+	if !result.Success {
+		return common.GenerateErrorResponse(
+			envoyTypePb.StatusCode_Unauthorized,
+			"Authorization denied",
+			common.ErrorCodeAuthentication,
+		), nil
+	}
+
+	extProCtx.authAlready = true
+	extProCtx.user = result.User
+	return nil, authResultToHeaderOptions(result)
+}
+
+// extractCookieToken scans the raw Cookie header for a named cookie value.
+// Only called from the registry branch; inference paths never reach here.
+func extractCookieToken(headers *corev3.HeaderMap, cookieName string) string {
+	for _, h := range headers.Headers {
+		if !strings.EqualFold(h.Key, "cookie") {
+			continue
+		}
+		raw := h.Value
+		if raw == "" && h.RawValue != nil {
+			raw = string(h.RawValue)
+		}
+		for _, part := range strings.Split(raw, "; ") {
+			if k, v, ok := strings.Cut(part, "="); ok && k == cookieName {
+				return v
+			}
+		}
+	}
+	return ""
 }

@@ -124,9 +124,11 @@ func (a *MultiNodeBuilder) configureGroup(
 		podSpec.Volumes = append(podSpec.Volumes, ctx.ModelStorage.GetVolume())
 	}
 
-	// 添加共享内存volume
-	if err := addSharedMemoryVolume(ctx.GetSharedMemorySize(group), podSpec); err != nil {
-		return fmt.Errorf("failed to add shared memory volume: %w", err)
+	// 仅申请 GPU 时挂载 /dev/shm（CPU 推理无需 dshm）
+	if ctx.RequestsAccelerator(group) {
+		if err := addSharedMemoryVolume(ctx.GetSharedMemorySize(group), podSpec); err != nil {
+			return fmt.Errorf("failed to add shared memory volume: %w", err)
+		}
 	}
 
 	// 添加节点亲和性

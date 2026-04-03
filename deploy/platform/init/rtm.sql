@@ -340,3 +340,36 @@ INSERT INTO runtime_definitions (
           }
         }'::jsonb
     ) ON CONFLICT (name) DO NOTHING;
+
+-- 通用 APP 默认运行时（占位符，用于 generic APP 的自定义后端）
+-- 当 serving_config.runtime_name = "app-default" 时使用此运行时定义
+INSERT INTO runtime_definitions (
+    name, display_name, description, runtime_type, author, builtin, deprecated, project_id, tags, definition
+) VALUES
+    (
+        'app-default',
+        'Application Default Runtime',
+        '通用 APP 自定义运行时，用户需要提供自定义镜像和启动命令/entrypoint',
+        'application',
+        'UCI',
+        true,
+        false,
+        NULL,
+        '{
+          "frameworks": [],
+          "machine_type": ["x86_64", "aarch64"]
+        }'::jsonb,
+        '{
+          "labels": {},
+          "annotations": {},
+          "image": "",
+          "envs": {},
+          "launcher": "",
+          "conda_home": "",
+          "conda_envname": "",
+          "resources": {
+            "cpu":  1,
+            "memory": 4096
+          }
+        }'::jsonb
+    ) ON CONFLICT (name) DO NOTHING;

@@ -37,6 +37,10 @@ func BuildServingConfig(config *pb.ServingConfig) *ServingConfig {
 			MetricsPort:       config.CustomBackend.MetricsPort,
 			MetricsPath:       config.CustomBackend.MetricsPath,
 			Annotations:       config.CustomBackend.Annotations,
+			ConfigFileContent: config.CustomBackend.ConfigFileContent,
+			ConfigMountPath:   config.CustomBackend.ConfigMountPath,
+			AuthMode:          config.CustomBackend.AuthMode,
+			CustomHostname:    config.CustomBackend.CustomHostname,
 		}
 		// 处理 oneof command_mode
 		switch cmd := config.CustomBackend.CommandMode.(type) {
@@ -50,6 +54,14 @@ func BuildServingConfig(config *pb.ServingConfig) *ServingConfig {
 				}
 			}
 		}
+		for _, sm := range config.CustomBackend.GetShareDevMounts() {
+			if sm == nil {
+				continue
+			}
+			mount := ShareDevMount{Scope: sm.Scope, SubPath: sm.SubPath, MountPath: sm.MountPath}
+			servingConfig.CustomBackend.ShareDevMounts = append(
+				servingConfig.CustomBackend.ShareDevMounts, mount)
+		}
 	}
 
 	// 处理 runtime_params
@@ -60,6 +72,16 @@ func BuildServingConfig(config *pb.ServingConfig) *ServingConfig {
 	// 处理 vllm_params（向后兼容）
 	if config.VllmParams != nil {
 		servingConfig.VllmParams = config.VllmParams.AsMap()
+	}
+
+	for _, dr := range config.GetDatasetRefs() {
+		if dr == nil {
+			continue
+		}
+		servingConfig.DatasetRefs = append(servingConfig.DatasetRefs, DatasetVersionRef{
+			ID:       types.MustParseUUID(dr.Id),
+			Revision: types.MustParseUUID(dr.Revision),
+		})
 	}
 
 	return servingConfig
@@ -252,6 +274,18 @@ func (sc *ServingConfig) ToDTO() *pb.ServingConfig {
 			MetricsPort:       sc.CustomBackend.MetricsPort,
 			MetricsPath:       sc.CustomBackend.MetricsPath,
 			Annotations:       sc.CustomBackend.Annotations,
+			ConfigFileContent: sc.CustomBackend.ConfigFileContent,
+			ConfigMountPath:   sc.CustomBackend.ConfigMountPath,
+			AuthMode:          sc.CustomBackend.AuthMode,
+			CustomHostname:    sc.CustomBackend.CustomHostname,
+		}
+		for i := range sc.CustomBackend.ShareDevMounts {
+			sm := sc.CustomBackend.ShareDevMounts[i]
+			cbConfig.ShareDevMounts = append(cbConfig.ShareDevMounts, &pb.ShareDevMount{
+				Scope:     sm.Scope,
+				SubPath:   sm.SubPath,
+				MountPath: sm.MountPath,
+			})
 		}
 		// 处理 command_mode
 		if sc.CustomBackend.UserCommand != "" {
@@ -287,6 +321,14 @@ func (sc *ServingConfig) ToDTO() *pb.ServingConfig {
 		} else {
 			info.VllmParams = vllmParams
 		}
+	}
+
+	for i := range sc.DatasetRefs {
+		dr := sc.DatasetRefs[i]
+		info.DatasetRefs = append(info.DatasetRefs, &pb.DatasetVersionRef{
+			Id:       dr.ID.String(),
+			Revision: dr.Revision.String(),
+		})
 	}
 
 	return info
@@ -376,6 +418,7 @@ func (s *ServingTaskInfo) ToDTO() *pb.ServingTaskInfo {
 		HealthStatus:    s.HealthStatus,
 		JobId:           s.JobID.String(),
 		EndpointUrl:     s.EndpointURL,
+		TaskType:        s.TaskType, // 任务类型（范围编码）
 	}
 	if !s.StartedAt.IsZero() {
 		taskInfo.StartedAt = s.StartedAt.Format(time.RFC3339)

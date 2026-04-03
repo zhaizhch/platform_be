@@ -19,6 +19,10 @@ type Arguments struct {
 
 	EnableUnixSocket bool   `json:"enableUnixSocket"`
 	UnixSocketPath   string `json:"unixSocketPath"`
+
+	// PlatformCookieName is the cookie name used to extract platform session
+	// tokens for browser-based APP auth. Empty means cookie auth is disabled.
+	PlatformCookieName string `json:"platformCookieName"`
 }
 
 // NewServerOptions creates a new Arguments instance with default values
@@ -46,4 +50,7 @@ func (args *Arguments) AddFlags(fs *pflag.FlagSet) {
 
 	fs.BoolVar(&args.EnableUnixSocket, "enable-unix-socket", false, "enable Unix socket server on this server.")
 	fs.StringVar(&args.UnixSocketPath, "unix-socket-path", "/var/run/inferproxy/extproc.sock", "Unix socket path.")
+
+	fs.StringVar(&args.PlatformCookieName, "platform-cookie-name", "",
+		"Cookie name for platform session token (empty = disabled).")
 }

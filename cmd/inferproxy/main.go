@@ -7,6 +7,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/grpcdial"
 	"gitlab.bjuci.io/platform-be/internal/common/interceptor/timeout"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
+	"gitlab.bjuci.io/platform-be/internal/inferproxy/auth"
 	"gitlab.bjuci.io/platform-be/internal/inferproxy/service"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/serving"
 
@@ -36,8 +37,19 @@ func main() {
 	// Create inference service client
 	inferClient := pb.NewOnlineInferenceServiceClient(inferConn)
 
+	// Build auth handler registry for non-inference paths (APP, Jupyter, ...)
+	registry, err := auth.NewRegistry()
+	if err != nil {
+		zap.S().Panicf("Failed to create auth registry: %v", err)
+	}
+	registry.Register(auth.NewAppAuthHandler(inferClient))
+
 	// Create extprocess service
-	extProcessService, err := service.NewService(inferClient)
+	extProcessService, err := service.NewService(
+		inferClient,
+		service.WithRegistry(registry),
+		service.WithCookieName(args.PlatformCookieName),
+	)
 	if err != nil {
 		zap.S().Panicf("Failed to create ext_proc services: %v", err)
 	}

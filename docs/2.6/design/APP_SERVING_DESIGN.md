@@ -6,7 +6,7 @@
 
 系统由两个核心组件构成，共同支撑在线推理（Inference）和应用部署（APP）两大类场景：
 
-- **Infercenter**（`internal/platformcenter/servingmanager/`）：控制面核心服务，负责 ServingTask 全生命周期管理（创建/启动/扩缩容/停止/删除）、InferService 发布管理、K8s 资源编排。
+- **Infercenter**（`internal/platformcenter/servingmanager/`）：控制面核心服务，负责 ServingTask 全生命周期管理（创建/启动/扩缩容/停止/删除）、K8s 资源编排；推理服务市场（`inference_service` / InferService API）与通用 APP 部署解耦，见 §3.3。
 - **InferProxy**（`internal/inferproxy/`）：数据面网关组件，作为 Envoy External Processor 运行，负责请求鉴权、路由分发、限流。
 
 ---
@@ -47,7 +47,7 @@ flowchart TB
     IC --> Route
     IC --> CM
 
-    WebUI -->|"Data-plane request<br/>/apps/... or /openapps/... or /serving/..."| Envoy
+    WebUI -->|"Data-plane request<br/>/apps/... or /serving/..."| Envoy
     Envoy -->|ext_proc stream| IP
     IP -->|"AuthorizeAppService<br/>AuthorizeInferenceService"| IC
     Envoy --> Svc
@@ -58,7 +58,7 @@ flowchart TB
 
 | 组件 | 端口 | 职责 |
 |------|------|------|
-| Infercenter | gRPC:22111 / HTTP:22113 | 控制面：ServingTask/InferService 全生命周期管理，K8s 资源编排 |
+| Infercenter | gRPC:22111 / HTTP:22113 | 控制面：ServingTask 全生命周期管理；推理服务市场（InferService）仅面向 Inference 发布流，通用 APP 见 §3.3 |
 | InferProxy | ExtProc gRPC:22121 / Monitor:22122 | 数据面：Envoy 外部处理器，请求鉴权、路由分发、限流 |
 | JobManager | - | 作业管理：接收 Infercenter 下发的作业请求，管理 K8s workload 生命周期 |
 | QuotaManager | - | 配额管理：资源配额校验与扣减 |
@@ -77,6 +77,8 @@ flowchart TB
 | 0 | INFERENCE | Unspecified | 向后兼容（等同 100） |
 | 100 | INFERENCE | Inference | LLM 模型推理（默认） |
 | 101 | INFERENCE | InferenceFunction | 带模型的函数推理（预留） |
+| 200 | APP（内部） | AppInternalDataLabel | 数据标记类应用；默认 `runtime_name=app-internal-data-label`；控制面默认不返回 `endpoint_url`（见 §4） |
+| 210 | APP（内部） | AppInternalJupyter | Jupyter 开发环境；默认 `runtime_name=app-internal-jupyter`；控制面默认不返回 `endpoint_url` |
 | 300 | APP | AppGeneral | 通用自定义应用 |
 | 301 | APP | AppAgent | AI Agent |
 | 302 | APP | AppMCPServer | MCP 协议服务器 |
@@ -85,15 +87,17 @@ flowchart TB
 
 ```go
 func (t ServingTaskType) IsInference() bool        // == 0 || (>= 100 && < 200)
-func (t ServingTaskType) IsApp() bool              // >= 300 && < 400
+func (t ServingTaskType) IsApp() bool              // (>= 300 && < 400) || t == 200 || t == 210
+func (t ServingTaskType) IsGeneralApp() bool       // >= 300 && < 400（通用 APP）
+func (t ServingTaskType) UsesInternalAppControlPlaneRestrictions() bool // 仅 200/210，预留控制面策略（如 REST 代理）；endpoint_url 与 3xx 一致
 func (t ServingTaskType) RequiresModel() bool      // IsInference
-func (t ServingTaskType) ForbidsModel() bool       // IsApp
+func (t ServingTaskType) ForbidsModel() bool       // IsGeneralApp（内部 200/210 可选 model_id）
 func (t ServingTaskType) RequiresCustomBackend() bool // IsApp
-func (t ServingTaskType) NeedsModelStorage() bool  // IsInference
+func (t ServingTaskType) NeedsModelStorage() bool  // IsInference（内部 APP 绑真实模型时由编排层另判）
 func (t ServingTaskType) ShouldExposeMetrics() bool // IsInference
 ```
 
-**Review 评价**：范围编码设计优雅，一个 int32 字段同时承载主类型和子类型信息，支持 SQL 范围过滤（`WHERE task_type >= 300 AND task_type < 400`），扩展性好（200-299 可预留给未来新大类）。方法族覆盖了所有类型差异化行为，使得上层逻辑无需硬编码 if/else。
+**Review 评价**：范围编码设计优雅，一个 int32 字段同时承载主类型和子类型信息；APP 族列表/报表 SQL 使用 `(task_type >= 300 AND task_type < 400) OR task_type IN (200, 210)`。方法族覆盖了类型差异化行为，使得上层逻辑无需硬编码 if/else。
 
 ### 3.2 CustomBackendConfig
 
@@ -133,7 +137,7 @@ type CustomBackendConfig struct {
     ConfigMountPath   string               // 挂载全路径（含文件名，必须以 / 开头）
 
     // 鉴权模式（仅 APP 类型生效）
-    AuthMode string                        // "platform"（默认）| "passthrough"
+    AuthMode string                        // "passthrough"（默认）| "platform"
 
     // UI 标记（APP 类型专用）
     HasUI bool                             // 是否包含 Web UI，前端据此展示 UI 入口
@@ -141,15 +145,28 @@ type CustomBackendConfig struct {
     // 额外端口（APP 类型专用）
     ExtraServicePorts []ExtraPort          // 额外 K8s Service 端口（集群内部访问，最多 5 个）
 
-    // 持久存储（APP 类型专用）
-    EnableStorage    bool                  // 启用共享文件系统持久存储
-    StorageMountPath string                // 容器内挂载路径（默认 "/data"）
+    // 共享开发存储挂载（APP 类型专用，无 type 字段；读写由平台按 scope 推导）
+    ShareDevMounts []ShareDevMount         // scope: user|project|org；sub_path；mount_path
 }
+
+// ServingConfig（节选 APP 相关）还包含：
+//   DatasetRefs []DatasetVersionRef      // id + revision（与 ModelInfo 同形）；容器内固定挂载 /workspace/datasets/<revision>/
 
 type ExtraPort struct {
     Name     string                        // 端口名称（K8s Service port name）
     Port     int32                         // 端口号
     Protocol string                        // "TCP"（默认）| "UDP"
+}
+
+type ShareDevMount struct {
+    Scope     string                        // user（读写）| project | org（后两者只读）
+    SubPath   string                        // 相对该 scope 在 Sharefs 下的根；空或 "/" 表示整根
+    MountPath string                        // 容器内绝对路径；列表内唯一；不得与 dataset 固定路径冲突
+}
+
+type DatasetVersionRef struct {
+    ID       UUID                          // 数据集 ID
+    Revision UUID                          // 版本 ID；提交 JM resource_refs 为 DATASET
 }
 ```
 
@@ -173,6 +190,13 @@ type ServingTaskPO struct {
 
 APP 的 `ModelInfo` 为合成的 placeholder（`app-{task_id后8位}`），仅用于 K8s 资源命名，不关联真实模型。
 
+**通用 APP 与 `inference_service`（推理服务市场）的边界**
+
+- **持久化**：通用 APP（`task_type` 为 3xx）仅写入 **`infer_serving`（ServingTask）** 表，**不**在创建/更新/部署/停止时同步写入或更新 **`inference_service` 影子行**（历史上 Inference 任务会与任务同 ID 的影子行联动，APP 不再采用该模式）。
+- **列表与发现**：`ListInferenceService`、`GET /api/v2/inferenceservices/{id}` 面向推理服务市场；未单独发布的 APP **不应**出现在上述列表中（与「应用市场尚未设计」一致）。
+- **发布**：创建任务时的影子行与 **`PublishServingTask` 插入的独立主键市场行**（`InferServingID` 指向任务）是两种概念。通用 APP **本期不**通过 `PublishServingTask` 进入推理服务市场；未来若落地「应用市场」，再单独定义 API 或是否复用 Publish。
+- **删除**：删除 ServingTask 时仍可按 `infer_serving_id` 将已存在的市场副本置为 stale（若历史上曾对同一任务发布过），与是否存在影子行无关。
+
 ### 3.4 运行时常量
 
 | 常量 | 值 | 说明 |
@@ -186,26 +210,40 @@ APP 的 `ModelInfo` 为合成的 placeholder（`app-{task_id后8位}`），仅�
 
 ## 4. Inference vs APP 行为差异汇总
 
-| 维度 | Inference (1xx) | APP (3xx) |
-|------|----------------|-----------|
-| model_id | 必填 | 禁止 |
-| custom_backend | 可选 | 必填（含 runtime_image） |
-| 模型存储卷 | 挂载 | 不挂载 |
-| ServedName | 从模型元数据生成 | `app-{task_id后8位}` |
-| 网关路径 | `/serving/<served_name>/...` | platform: `/apps/<task_id>/...`; passthrough: `/openapps/<task_id>/...` |
-| K8s Service selector | `ServedModelIDLabel` | `aipilot.bjuci.io/id` (task ID) |
-| Prometheus 采集 | 默认开启 | 默认关闭（可通过 expose_metrics 覆盖） |
-| Runtime 类型 | `dl-inference` | `application` |
-| K8s 模板路径 | `dl-inference/default` 或 `dl-inference/custom` | `application/default` |
-| 健康状态来源 | Health Poller（主动探测） | K8s Readiness 回调（被动） |
-| 数据面鉴权 | `AuthorizeInferenceService`（按 model_id） | platform: `AppAuthHandler` → `AuthorizeAppService`; passthrough: `PassthroughHandler`（本地放行） |
-| auth_mode | N/A | platform（默认，路径 `/apps/`）/ passthrough（路径 `/openapps/`） |
-| InferPath 默认值 | OpenAI: `/v1`; Custom: 必填 | `"/"`（catch-all，作为服务路径前缀） |
-| HasUI | N/A | 可选，标记是否包含 Web UI |
-| ExtraServicePorts | N/A | 可选，额外 K8s Service 端口（集群内部访问） |
-| 持久存储 | 不支持 | 可选（`enable_storage`），挂载共享文件系统子目录到容器 |
-| Publish 操作 | 支持 | 后续迭代支持 |
-| Cookie 认证 | 不支持 | 支持（InferProxy Cookie fallback） |
+| 维度 | Inference (1xx) | 通用 APP（3xx） | 内部 APP（200/210） |
+|------|----------------|----------------|---------------------|
+| model_id | 必填 | 禁止 | 可选（走 ModelRepo 预检，与推理相同） |
+| custom_backend | 可选 | 必填（含 runtime_image） | 必填（含 runtime_image） |
+| 模型存储卷 | 挂载 | 不挂载 | 仅当绑定真实 model 时挂载 |
+| ServedName | 从模型元数据生成 | `app-{task_id后8位}`（无 model） | 有 model 时同推理；否则 placeholder |
+| 网关路径 | `/serving/<served_name>/...` | 见下文「路径说明（APP）」 | 见下文「路径说明（APP）」 |
+| 控制面 `endpoint_url` | 按推理规则构建 | 优先 `custom_hostname`，否则 `dataplane.endpoint` + `/apps/...` + infer 路径 | 同通用 APP |
+| K8s Service selector | `ServedModelIDLabel` | `aipilot.bjuci.io/id` (task ID) | 同左 |
+| Prometheus 采集 | 默认开启 | 默认关闭（可通过 expose_metrics 覆盖） | 同左 |
+| Runtime 类型 | `dl-inference` | `application` | 同左 |
+| K8s 模板路径 | `dl-inference/default` 或 `dl-inference/custom` | `application/default` | 同左 |
+| 健康状态来源 | Health Poller（主动探测） | K8s Readiness 回调（被动） | 同左 |
+| 数据面鉴权 | `AuthorizeInferenceService`（按 model_id），**须鉴权**（无免鉴权旁路） | **仅** `app-ext-proc=true` 的路由挂 ext_proc → `AuthorizeAppService`；passthrough 不挂 ext_proc | 同左 |
+| auth_mode | N/A | passthrough（默认）/ platform；差异在 **HTTPRoute 标签** + 网关是否挂 ext_proc | 同左 |
+| InferPath 默认值 | OpenAI: `/v1`; Custom: 必填 | `"/"`（catch-all） | 同左 |
+| HasUI | N/A | 可选 | 同左 |
+| ExtraServicePorts | N/A | 可选 | 同左 |
+| 持久存储 / 数据集 | 不支持 | `share_dev_mounts[]` 可选；**禁止** `dataset_refs` | `share_dev_mounts[]` 与 `dataset_refs[]` 均可选；`dataset_refs` 创建/更新时经 **DatasetManager `BatchGetVersions`** 做与训练一致的鉴权 |
+| `inference_service` 影子行与市场联动 | 创建任务时写入影子行；部署/停止联动状态 | **不写入**影子行；不联动市场表状态 | 同左 |
+| Publish 操作 | 支持（进入推理服务市场） | **不支持**本期进入推理服务市场；应用市场后续迭代 | 同左 |
+| Cookie 认证 | 不支持 | 支持（InferProxy Cookie fallback） | 同左 |
+
+**路径说明（APP）**：通用 APP：`/apps/<task_id>/...`；200→`/apps/labelstudio/<task_id>/...`，210→`/apps/jupyter/...`，301→`/apps/agent/...`。HTTPRoute **RequestHeaderModifier** 仅 **Set** `X-Forwarded-Prefix`（主入口；**自定义域名**路由不设）。**EnvoyExtensionPolicy** 仅对 `app-ext-proc=true` 的 HTTPRoute 挂 ext_proc；passthrough 流量不经过 InferProxy。
+
+**APP 容器环境变量（对外 URL，首次部署即可用）**：任务 UUID 仅在创建后存在，无法在创建请求里预先填写完整公网 URL。编排构建 Deployment 时（`addAppGatewayPublicEnvs`），对 **APP 类型**自动注入下列变量，供 `user_command` 或镜像入口脚本引用；`user_envs` 若同名则覆盖。
+
+| 变量名 | 说明 |
+|--------|------|
+| `AIPILOT_APP_HTTP_PATH_PREFIX` | 网关 HTTP 路径前缀（含 kind 段，如 `/apps/agent/<task_id>`），无末尾 `/`。 |
+| `AIPILOT_GATEWAY_ENDPOINT` | 平台配置的 `dataplane.endpoint`（去空白与末尾 `/`）；未配置时不注入。 |
+| `AIPILOT_APP_PUBLIC_BASE_URL` | `AIPILOT_GATEWAY_ENDPOINT` + `AIPILOT_APP_HTTP_PATH_PREFIX`，无末尾 `/`；仅当 endpoint 已配置时注入。 |
+
+示例：需 `ROOT_URL` 的应用可在启动命令中执行 `export ROOT_URL="${AIPILOT_APP_PUBLIC_BASE_URL}/"`（若未配置 endpoint，可仅用 `AIPILOT_APP_HTTP_PATH_PREFIX` 与自建域名拼接）。
 
 ---
 
@@ -251,12 +289,16 @@ flowchart TB
     BM --> DA
 ```
 
+**APP 与控制面 API**：通用 APP 的创建/启停/扩缩容/删除/查询以 **`/api/v2/apps`** 与 ServingTask 为准；**不要求**通过 `/api/v2/inferenceservices` 观察 APP 状态。`AuthorizeAppService` 虽注册在 `inferservice_handler.go`（与 `OnlineInferenceService` 同服务），**语义上仅校验 ServingTask**，不依赖 `inference_service` 表。
+
+**内部 APP（200/210）**：数据面与普通 APP 相同（HTTPRoute、`/apps/<task_id>/...` + 同上鉴权头）。控制面在实例详情中 **`endpoint_url` 与 3xx 一致**（自定义域名优先，否则平台网关前缀 + 任务路径）。
+
 ### 5.2 请求路径策略
 
 `servingtask_handler.go` 实现了基于 `x-original-uri` 的路径族检测：
 
-- `/api/v2/apps` -> `requestPathFamilyApp`: 仅接受 3xx task_type，未指定时默认补成 300
-- `/api/v2/onlineinference` -> `requestPathFamilyInference`: 拒绝 3xx task_type
+- `/api/v2/apps` -> `requestPathFamilyApp`: 接受 APP 族 task_type（3xx 或内部 200/210），未指定时默认补成 300
+- `/api/v2/onlineinference` -> `requestPathFamilyInference`: 拒绝 APP 族 task_type
 
 同一套 gRPC RPC 通过 protobuf `additional_bindings` 注册双路径，handler 层通过路径策略做类型隔离。这是一种轻量级的路径多态设计，避免了为 APP 和 Inference 各写一套几乎相同的 RPC handler。
 
@@ -278,7 +320,7 @@ flowchart LR
     C --> C1[1. 防御性置空 ModelInfo]
     C1 --> C2[2. 校验 custom_backend 必填]
     C2 --> C3["3. 生成 placeholder ServedName<br/>app-{task_id后8位}"]
-    C3 --> C4["4. 设置 auth_mode 默认值 platform"]
+    C3 --> C4["4. 设置 auth_mode 默认值 passthrough"]
     C4 --> C5["5. InferPath 默认补 /"]
     C5 --> C6[6. 校验 ConfigFile 和 ConfigMountPath]
     C6 --> C7[7. 校验 ExtraServicePorts]
@@ -288,7 +330,8 @@ flowchart LR
 ```
 
 校验规则：
-- `model_id` 非空 -> 400 错误（APP 类型禁止传入 model_id）
+- **通用 APP（3xx）**：`model_id` 非空 -> 400；`dataset_refs` 非空 -> 400
+- **内部 APP（200/210）**：`model_id` / `dataset_refs` 均为可选；若提供 `dataset_refs`，创建/更新时调用 DatasetManager **`BatchGetVersions`**（与训练一致）做可见性与版本校验
 - `custom_backend` 为空或 `runtime_image` 为空 -> 400 错误
 - `config_mount_path` 不以 `/` 开头 -> 400 错误
 - `config_file_content` 非空但 `config_mount_path` 为空 -> 400 错误
@@ -297,9 +340,9 @@ flowchart LR
   - 端口名不能与 `serve`/`metrics` 保留名冲突
   - 端口号不能与 `ServicePort`/`MetricsPort` 冲突
   - 端口名和端口号不能有重复
-- `Storage` 校验：
-  - `enable_storage=true` 时，`storage_mount_path` 默认为 `"/data"`
-  - `storage_mount_path` 必须以 `/` 开头（绝对路径）
+- `Storage` / 挂载校验（`validateAppMountsAndDatasets`）：
+  - `dataset_refs`：`id`+`revision` 必填 UUID；最多 16 条；`revision` 不重复；与 `share_dev_mounts[].mount_path` 不得冲突（预留 `/workspace/datasets/<revision>`）
+  - `share_dev_mounts`：`scope` ∈ {user, project, org}；`mount_path` 绝对路径且列表内唯一；`sub_path` 规范化并禁止 `..`
 
 ### 5.4 K8s 资源编排
 
@@ -319,7 +362,7 @@ flowchart LR
 |---------|-----------|-----|
 | 模板路径 | `dl-inference/default` 或 `dl-inference/custom` | `application/default` |
 | 模型存储 | 挂载模型卷（通过 ModelStorage） | 不挂载（ModelStorage = nil） |
-| Gateway 路由 | `/serving/<served_name>/...` | platform: `/apps/<task_id>/...`; passthrough: `/openapps/<task_id>/...` |
+| Gateway 路由 | `/serving/<served_name>/...` | `/apps/<task_id>/...` + 标签 `app-ext-proc`；主路由 Set `X-Forwarded-Prefix` |
 | Service selector | `ServedModelIDLabel` | `aipilot.bjuci.io/id` (task ID) |
 | ConfigMap | 不生成 | 可选（ConfigFileContent -> ConfigMap） |
 | Extra Service Ports | N/A | 可选，额外 K8s Service 端口 |
@@ -331,28 +374,22 @@ flowchart LR
 ```go
 func resolveGatewayRouteMeta(ctx *ServingContext) gatewayRouteMeta {
     if api.ServingTaskType(ctx.Task.TaskType).IsApp() {
-        prefix := "/apps"  // DefaultGatewayAppPathPrefix (platform 模式)
-        if ctx.Task.ServingConfig != nil &&
-            ctx.Task.ServingConfig.CustomBackend != nil &&
-            ctx.Task.ServingConfig.CustomBackend.AuthMode == "passthrough" {
-            prefix = "/openapps"  // DefaultGatewayPassthroughAppPathPrefix
-        }
         return gatewayRouteMeta{
-            PathPrefix: prefix,
+            PathPrefix: "/apps",
             RouteKey:   ctx.Task.ID.String(),
         }
     }
     return gatewayRouteMeta{
-        PathPrefix: "/serving",        // DefaultGatewayInferPathPrefix
+        PathPrefix: "/serving",
         RouteKey:   servedModelName(ctx.Task),
     }
 }
+// HTTPRoute：APP 主入口 RequestHeaderModifier 仅 Set X-Forwarded-Prefix；ObjectMeta.Labels 含 app-ext-proc=true|false
 ```
 
-路径前缀选择逻辑：
+路径与鉴权：
 - **Inference**: 固定使用 `/serving`
-- **APP (platform)**: 使用 `/apps`，数据面请求经 `AppAuthHandler` 做平台鉴权
-- **APP (passthrough)**: 使用 `/openapps`，数据面请求经 `PassthroughHandler` 直接放行，零鉴权开销
+- **APP**: 统一 `/apps/<task_id>/...`；**platform** 任务 HTTPRoute 带 `app-ext-proc=true` 且 EEP 挂 ext_proc → InferProxy 调 `AuthorizeAppService`；**passthrough** 带 `app-ext-proc=false` 且不挂 ext_proc（通用限流等用网关 Policy，不经 InferProxy）
 
 HTTPRoute 规则根据 `CustomBackendConfig.GetEffectiveInferPaths()` 生成，每条 inferPath 对应一条路由规则，支持路径前缀匹配和路径重写。
 
@@ -377,25 +414,22 @@ for _, ep := range customBackend.ExtraServicePorts {
 
 这些端口仅在集群内部通过 `<service-name>.<namespace>:<port>` 可达，不会暴露到 Gateway/HTTPRoute。
 
-#### APP 持久存储
+#### APP 持久存储与数据集挂载
 
-APP 可启用共享文件系统的持久存储，用于保存应用状态（如 SQLite 数据库、上传文件、缓存等）。
+**共享开发目录（`share_dev_mounts`）**：列表项无 `type` 字段；`scope` 决定 Sharefs 逻辑根与 **只读/可写**（用户不可配置 `read_only`）：`user` 可写；`project` / `org` 只读。`sub_path` 为相对该根的路径，禁止 `..`。`mount_path` 为容器内绝对路径，列表内唯一，且不得等于任一数据集挂载路径 `/workspace/datasets/<revision>`。
 
-存储路径结构：
-```
-{SharefsRoot}/development/{org_id}/{project_id}/{user_id}/apps/{task_id}
-```
+Sharefs 下目录与离线训练 `cr_fill` / `hierarchy.GenerateDirectoryPath` 一致：`user` → `development/{org}/{project}/{user}/…`；`project` / `org` → 对应 `DevelopmentShare` 公共子树。
 
-实现位于 `buildAppStorageVolumeAndMount`，根据 `CommonConfig.SharefsMethod` 动态选择：
+**数据集（`serving_config.dataset_refs`）**：仅 **内部 APP** 允许配置。声明 `id` + `revision`（与 `ModelInfo` 同形）；控制面在结构校验通过后调用 DatasetManager **`BatchGetVersions`** 做鉴权（与训练/离线批任务一致）。编排为每条 ref 生成 **只读** Volume，容器内路径固定为 **`/workspace/datasets/<revision>/`**（前缀与训练 `hierarchy.WORKSPACE` + `JobDatasetsPath` 一致）。物理路径按数据集软链约定构造：`platform-assets/datasets/{org}/{project}/{user}/{dataset_id}/{revision}`，经 `ParseStorageURI` 与 `SharefsMethod` 映射为 PVC 或 HostPath。**提交 JM** 时 `buildJobMeta` 为每条 ref 追加 `VersionedResourceType.DATASET`。
+
+实现位于 `buildAppStorageVolumesAndMounts`（`builder_common.go`），`builder_single.go` 注入多卷。
 
 | SharefsMethod | Volume 类型 | 行为 |
 |--------------|------------|------|
-| `hostpath` | `HostPath` (`DirectoryOrCreate`) | 使用完整路径，目录不存在时自动创建 |
-| `pvc` | `PersistentVolumeClaim` + `SubPath` | 使用 `SharefsPVCName` 对应的 PVC，SubPath 为去掉 SharefsRoot 前缀后的相对路径 |
+| `hostpath` | `HostPath` | share_dev：用户可写目录 `DirectoryOrCreate`，只读目录 `Directory`；dataset：目录只读 |
+| `pvc` | `PersistentVolumeClaim` + `SubPath` | SubPath 为相对 PVC 根的路径（与现有推理/训练约定一致） |
 
-容器内挂载路径由 `StorageMountPath` 指定（默认 `/data`）。
-
-> **设计决策**: 存储清理不在 APP 删除时执行，留待后续与存储管理服务交互统一清理，避免 Infercenter 挂载用户目录。
+> **设计决策**: 存储清理不在 APP 删除时执行，留待后续与存储管理服务交互统一清理。
 
 ### 5.5 健康管理双轨机制
 
@@ -430,14 +464,12 @@ sequenceDiagram
     C->>E: HTTP Request
     E->>P: ProcessingRequest<br/>(RequestHeaders)
     P->>P: Parse headers -> HeaderValue
-    alt Path matches /openapps/<task-uuid>/*
-        P->>P: Registry.Match -> PassthroughHandler
-        P-->>E: CONTINUE (no auth, zero overhead)
-    else Path matches /apps/<task-uuid>/*
-        P->>P: Registry.Match -> AppAuthHandler
+    alt APP path ext_proc attached (app-ext-proc=true)
         P->>IC: AuthorizeAppService(task_id)
         IC-->>P: Success + IdentityHeaders
         P-->>E: HeaderMutation<br/>(identity headers)
+    else APP path no ext_proc (passthrough)
+        Note over E: 流量不经过 InferProxy
     else Inference path with model-id
         P->>IC: AuthorizeInferenceService(model_id)
         IC-->>P: Success + routing-strategy
@@ -467,14 +499,11 @@ type Handler interface {
 
 - `Registry`: 有序 Handler 列表，`Match(path)` 返回第一个匹配的 handler 及其提取的 resourceID
 - `AuthorizeWithCache`: 包装 `Authorize` 方法，增加本地缓存
-- 当前注册了 `PassthroughHandler` 和 `AppAuthHandler`，未来可扩展（如 Jupyter、MCP 等）
+- 当前注册了 `AppAuthHandler`（`/apps/<task-id>/...`，排除 `/apps/serving/`）；passthrough 由 **网关不挂 ext_proc**（`app-ext-proc=false`）实现
 
-Handler 注册顺序（优先级从高到低）：
-
-| Handler | 匹配路径 | 行为 |
-|---------|---------|------|
-| `PassthroughHandler` | `/openapps/<task-id>/...` | 直接返回 Success，不调用 Infercenter |
-| `AppAuthHandler` | `/apps/<task-id>/...`（排除 `/apps/serving/`） | 调用 `AuthorizeAppService` 做平台鉴权 |
+| 路径 | 行为 |
+|---------|------|
+| `/apps/<task-id>/...`（排除 `/apps/serving/`） | 若 HTTPRoute 挂 ext_proc（`app-ext-proc=true`）→ `AuthorizeAppService`；否则不经过 InferProxy |
 
 ### 6.3 AppAuthHandler
 
@@ -485,54 +514,33 @@ Handler 注册顺序（优先级从高到低）：
 - **Authorize**: 调用 `AuthorizeAppService` gRPC RPC，传入 token + task_id
 - **Result**: 成功时返回 identity headers（如 `x-platform-user-id`）
 
-### 6.4 PassthroughHandler -- 零开销免鉴权
+### 6.4 Passthrough（无独立 `/openapps` 前缀）
 
-`auth/handler_passthrough.go`：
-
-- **Match**: 匹配 `/openapps/<task-id>/...` 路径，提取 task-id 作为 resourceID
-- **Authorize**: 直接返回 `Success` 结果，不发起任何 gRPC 调用
-- **设计理由**: passthrough 模式的 APP 自行负责认证和授权，InferProxy 无需与 Infercenter 通信，请求路径上零额外开销
-
-安全性保障：
-- HTTPRoute 由 Infercenter 控制面在创建/更新 APP 时生成，根据 `auth_mode` 选择 `/apps/` 或 `/openapps/` 前缀
-- 外部用户无法自行将 platform 模式的 APP 伪装成 passthrough 路径访问（因为 HTTPRoute 不会生成对应规则）
-- 修改 `auth_mode` 会触发 HTTPRoute 更新，路径前缀随之切换
-
-```mermaid
-flowchart LR
-    A[Client] -->|"/openapps/uuid/..."| B[Envoy]
-    B -->|ext_proc| C[InferProxy]
-    C --> D[PassthroughHandler.Match ✓]
-    D --> E["Return Success immediately<br/>(no gRPC call)"]
-    E --> F[Envoy forwards to APP]
-```
+- 对外统一 `/apps/<task_id>/...`；Infercenter 在 HTTPRoute **Labels** 上设置 `aipilot.bjuci.io/app-ext-proc`=`true`（platform）或 `false`（passthrough）。**EnvoyExtensionPolicy** 的 `targetSelectors` 应仅匹配 `app-ext-proc=true`（可与 `runtime-type=application` 组合），使 passthrough APP **不**进入 ext_proc。
+- 主入口 HTTPRoute 仍 **Set** `X-Forwarded-Prefix`（无 `X-Aipilot-App-Auth-Mode`）。
 
 ### 6.5 AuthorizeAppService 鉴权设计说明
 
-`inferservice_handler.go` 实现了 APP 数据面鉴权（仅 platform 模式 `/apps/` 路径触发）：
+`inferservice_handler.go` 实现了 APP 数据面鉴权（由 InferProxy 在 **已挂 ext_proc** 的 platform 路由上调用；若误配导致 passthrough 任务仍进 ext_proc，RPC 内仍可按 `auth_mode` 放行）：
 
-- **鉴权粒度**: 检查 `ViewService` 权限
-- **设计理由**: 平台无法感知 APP 内部的实际 RBAC 模型（每个 APP 可能有完全不同的权限体系），因此平台层只负责"网关准入"。细粒度的操作级别权限控制应由 APP 自身实现
+- **鉴权粒度**：与控制台读取 ServingTask 一致，仅依据 **ServingTask 可见范围**（`GetServingTaskPO`）：请求头中的**项目**与任务的 `project_id` 一致；非管理态仅**创建者**；管理态按可见项目等规则。**不**使用 IAM `ViewService` 等推理服务市场类权限作为网关准入条件。
+- **任务类型**：必须校验 `task_type` 为 APP（3xx）；非 APP 的 `task_id` 应拒绝，避免误将推理任务当作 APP 数据面访问。
+- **设计理由**：平台无法感知 APP 内部的实际 RBAC 模型（每个 APP 可能有完全不同的权限体系），因此平台层只负责与「能看该 ServingTask 的用户」一致的**网关准入**。细粒度权限由 APP 自身实现。
 - **auth_mode 语义**:
-  - `platform`（默认）: 数据面路径为 `/apps/<task_id>/...`，经 `AppAuthHandler` 调用 `AuthorizeAppService`，平台通过 IAM 校验 `ViewService` 权限，通过后注入 `x-platform-user-id` 等身份 headers，APP 可据此做进一步的内部权限判断
-  - `passthrough`: 数据面路径为 `/openapps/<task_id>/...`，经 `PassthroughHandler` 直接放行，不调用 `AuthorizeAppService`。认证和授权完全由 APP 自身负责。请求中的 Authorization header（若有）会原样透传给 APP
+  - `platform`: HTTPRoute `app-ext-proc=true` 且 EEP 挂 ext_proc；InferProxy 调用 `AuthorizeAppService`，通过后注入 `x-platform-user-id` 等身份 headers
+  - `passthrough`: HTTPRoute `app-ext-proc=false`，**不**挂 ext_proc；应用自行鉴权。若网关误挂 ext_proc，仍可能调用 `AuthorizeAppService`（服务端对 passthrough 任务可返回放行）
 
-路径分流架构：
+**请求上下文**：InferProxy 发起的 `AuthorizeAppService` gRPC 调用须携带与 REST 一致的 **组织/项目等 Header**；否则 `GetServingTaskPO` 会因 `project_id` 不匹配等原因失败。
 
 ```mermaid
 flowchart TB
-    A[Client Request] --> B{Path prefix?}
-    B -->|"/openapps/"| C[PassthroughHandler]
-    C --> D["直接放行<br/>(零 gRPC 开销)"]
-    B -->|"/apps/"| E[AppAuthHandler]
-    E -->|"AuthorizeAppService(task_id)"| F[Infercenter]
-    F --> G{CheckAuth<br/>ViewService}
-    G -->|Denied| H[403 PermissionDenied]
-    G -->|Allowed| I["Return Success<br/>+ x-platform-user-id"]
-    B -->|"/serving/ or /apps/serving/"| J[Inference Auth Flow]
+    A[Client Request /apps/...] --> B{HTTPRoute app-ext-proc}
+    B -->|false / no ext_proc| C[不经过 InferProxy]
+    B -->|true + ext_proc| D[AuthorizeAppService]
+    D --> E[ServingTask 可见性 + APP 类型]
 ```
 
-> **注意**: passthrough 模式的请求不会触发 `AuthorizeAppService` RPC，因为在 InferProxy 的 Handler Registry 中，`PassthroughHandler` 匹配 `/openapps/` 前缀并直接返回成功。这保证了 passthrough 请求的零额外延迟。
+> **注意**: EEP 的 `targetSelectors` 须与 `app-ext-proc` 标签一致；推理路由仍用 `runtime-type=dl-inference` 等既有策略。
 
 ### 6.6 遗留推理路径兼容设计
 
@@ -549,7 +557,7 @@ flowchart TB
 
 ### 6.7 Cookie 认证支持
 
-APP 路径支持 Cookie fallback（`req_header.go:219-221`）：
+APP 路径支持 Cookie fallback（registry 分支内，Authorization 为空时从 Cookie 取 token）：
 
 - 当 `Authorization` header 为空且配置了 `platform-cookie-name` 时
 - 从 Cookie header 提取指定 cookie 的值作为 token
@@ -608,8 +616,8 @@ service OnlineInferenceService {
 
 | 功能 | 路径格式 | 鉴权方式 | 说明 |
 |------|---------|---------|------|
-| APP（platform） | `/apps/<task-uuid>/<sub-path>` | AppAuthHandler → AuthorizeAppService | 平台鉴权 APP |
-| APP（passthrough） | `/openapps/<task-uuid>/<sub-path>` | PassthroughHandler（直接放行） | 免鉴权，零 gRPC 开销 |
+| APP（platform） | `/apps/<task-uuid>/<sub-path>` | HTTPRoute `app-ext-proc=true` + ext_proc → AuthorizeAppService | 平台鉴权 APP |
+| APP（passthrough） | `/apps/<task-uuid>/<sub-path>` | HTTPRoute `app-ext-proc=false`，**不**挂 ext_proc | 应用自管鉴权；通用限流等用网关 Policy |
 | Inference 请求 | `/serving/<served-name>/...` | AuthorizeInferenceService | 当前版本推理路径 |
 | Inference 请求（遗留） | `/apps/serving/<model-id>/...` | AuthorizeInferenceService | 上一版本遗留，需兼容 |
 
@@ -618,13 +626,13 @@ service OnlineInferenceService {
 | RPC | 用途 | 参数 |
 |-----|------|------|
 | `AuthorizeInferenceService` | 推理数据面鉴权 | token + model_id |
-| `AuthorizeAppService` | APP 数据面鉴权 | token + task_id |
+| `AuthorizeAppService` | APP 数据面鉴权（ServingTask 可见范围 + APP 类型；无 HTTP 绑定） | token + task_id（及与 REST 一致的项目等 Header） |
 
 ---
 
 ## 8. 测试覆盖分析
 
-`test/localfvt/infercenter/test_apps.py` 包含 4 个完整的 FVT 测试：
+`test/localfvt/infercenter/test_apps.py` 包含多组 FVT 测试，其中包括：
 
 ### 8.1 test_app_task_create
 - 创建普通 APP 任务（task_type=300）
@@ -634,7 +642,7 @@ service OnlineInferenceService {
 - 缺少 custom_backend -> 400
 - 缺少 runtime_image -> 400
 - 非法 config_mount_path -> 400
-- 传入 model_id -> 400
+- 传入 model_id -> 400（通用 APP）；内部 APP 类型下另测（可选 model，依赖环境）
 - 使用 entrypoint 模式创建
 - 多实例应用扩缩容
 
@@ -652,10 +660,13 @@ service OnlineInferenceService {
 - batch_stop 批量停止
 - batch_delete 批量删除及 404 验证
 
-### 8.4 test_app_task_lifecycle
+### 8.4 test_app_share_dev_mounts_and_dataset_refs_create
+- 创建带 `share_dev_mounts` 与 `dataset_refs` 的 APP，校验 GET 回读字段一致
+
+### 8.5 test_app_task_lifecycle
 - 完整生命周期：create -> verify -> start -> deployed -> scale -> stop -> delete
 - 验证 custom_backend 字段完整回读
-- 验证 InferService 联动状态（部署后 state=1，停止后 state=2）
+- 验证 **ServingTask** 状态与 `/api/v2/apps/{id}` 回读（APP 不写入 `inference_service` 影子行，不以 `/api/v2/inferenceservices/{id}` 断言市场状态）
 - 验证停止后清除 job_id 和 runtime_instance
 
 ---
@@ -675,7 +686,7 @@ InferProxy 的 Registry 模式支持未来扩展新的数据面资源类型（�
 Inference 用主动探测（Health Poller，适合有标准化 /health 端点的推理框架），APP 用被动回调（K8s Readiness，适合自定义应用），各取所需。
 
 ### 9.5 统一数据模型
-APP 和 Inference 共用 `ServingTaskPO` 和 `infer_serving` 表，通过行为方法封装差异，减少数据库表结构变更和迁移成本。
+APP 和 Inference 共用 `ServingTaskPO` 和 `infer_serving` 表，通过行为方法封装差异，减少数据库表结构变更和迁移成本。通用 APP **不**共用 `inference_service` 影子行生命周期；市场表仅服务推理发布流与未来应用市场方案。
 
 ### 9.6 APP 能力增强 (APP Feature Enhancements)
 CustomBackendConfig 通过增量扩展支持 APP 特有能力，保持向后兼容：
@@ -685,7 +696,7 @@ CustomBackendConfig 通过增量扩展支持 APP 特有能力，保持向后兼�
 - **持久存储**: 复用平台共享文件系统（HostPath/PVC），通过层级目录隔离 `{SharefsRoot}/development/{org}/{proj}/{user}/apps/{task}`，HostPath 模式下利用 `DirectoryOrCreate` 自动建目录，无需额外初始化
 
 ### 9.7 路径分流鉴权 (Path-based Auth Discrimination)
-passthrough 模式的 APP 使用 `/openapps/` 路径前缀，platform 模式使用 `/apps/` 路径前缀。InferProxy 通过路径前缀即可在本地判断鉴权策略，passthrough 请求完全跳过 gRPC 调用，实现零额外延迟。HTTPRoute 由控制面根据 `auth_mode` 生成，外部用户无法伪造路径绕过鉴权。
+APP 统一 `/apps/<task_id>/...`；**是否**经过 InferProxy 由 HTTPRoute 标签 **`aipilot.bjuci.io/app-ext-proc`** 与 **EnvoyExtensionPolicy** 共同决定。platform 鉴权以 **ServingTask 可见范围**为准（`AuthorizeAppService`）。
 
 ---
 
@@ -708,11 +719,11 @@ passthrough 模式的 APP 使用 `/openapps/` 路径前缀，platform 模式使�
 
 ### 10.2 中优先级
 
-**P1: APP Publish 操作（后续迭代）**
+**P1: APP Publish / 应用市场（后续迭代）**
 
-- Inference 可以通过 `/api/v2/onlineinference/{id}/publish` 发布为 InferService
-- APP 路径当前无此端点，属于规划中的后续能力，不在本期实现范围内
-- 后续若 APP 也需要服务发现/共享能力，可基于现有 Publish 流程扩展 APP 的发布语义
+- Inference 可以通过 `/api/v2/onlineinference/{id}/publish` 发布为 InferService（推理服务市场）
+- 通用 APP **本期不**进入推理服务市场；`/publish` 对 APP 任务应拒绝，直至「应用市场」产品方案落地
+- 后续若需要服务发现/共享，可单独定义 API 或扩展 Publish 语义
 
 **P1: APP 健康状态仅基于 readyReplicas**
 
@@ -722,8 +733,8 @@ passthrough 模式的 APP 使用 `/openapps/` 路径前缀，platform 模式使�
 
 **P1: 缓存一致性风险**
 
-- InferProxy 缓存 auth 结果 5 分钟，若 APP 被删除或权限变更，数据面请求仍可在 5 分钟内通过鉴权
-- 建议引入缓存失效通知机制（如 APP 删除/停止时主动清理缓存，或缩短 APP 缓存 TTL）
+- InferProxy 缓存 auth 结果 5 分钟，若 APP 被删除或 ServingTask 可见范围变更，数据面请求仍可在 TTL 内通过鉴权
+- 建议引入缓存失效通知机制（如任务删除/停止时主动清理缓存，或缩短 APP 路径缓存 TTL）
 
 **P1: 未实现 APP 子类型差异化**
 
@@ -756,7 +767,7 @@ passthrough 模式的 APP 使用 `/openapps/` 路径前缀，platform 模式使�
 **P2: 测试补充**
 
 - 缺少 InferProxy 对 APP 路径的集成测试（`registry_integration_test.go` 仅 99 行）
-- 缺少 `AuthorizeAppService` 的异常场景测试（task 不存在、task 非 APP 类型、token 无效等）
+- 缺少 `AuthorizeAppService` 的异常场景测试（task 不存在、task 非 APP 类型、token 无效、Header 缺少项目上下文等）
 - 建议补充 builder_common 中 APP 相关的 HTTPRoute 构建单元测试
 
 **P2: Observability 增强**
@@ -773,8 +784,8 @@ APP 部署支持的设计在整体上呈现出良好的工程素质：
 - **复用优先**: 通过范围编码和路径多态，以最小改动将 APP 能力嵌入已有 Inference 框架
 - **关注点分离**: 控制面/数据面/K8s 编排三层清晰
 - **扩展性好**: Auth Handler Registry、ServingTaskType 范围编码都为未来扩展预留了空间
-- **路径分流鉴权**: passthrough APP 通过 `/openapps/` 路径前缀实现零开销免鉴权，platform APP 通过 `/apps/` 路径走平台鉴权，路径由控制面 HTTPRoute 保证安全
-- **APP 能力增强**: 支持 UI 标记（HasUI）、额外内部端口（ExtraServicePorts）、持久存储挂载（EnableStorage），InferPath 统一作为服务路径前缀
+- **路径统一 + 标签分流**: APP 均为 `/apps/...`；passthrough 依赖 `app-ext-proc=false` 且不挂 ext_proc；platform 挂 ext_proc 并走 `AuthorizeAppService`
+- **APP 能力增强**: 支持 UI 标记（HasUI）、额外内部端口（ExtraServicePorts）、`share_dev_mounts` 多挂载与 `dataset_refs` 数据集挂载（JM `DATASET` ref），InferPath 统一作为服务路径前缀
 
 主要风险点在于：
 
@@ -785,36 +796,30 @@ APP 部署支持的设计在整体上呈现出良好的工程素质：
 
 设计决策说明：
 
-- **APP Publish 操作**: 规划在后续迭代中支持
-- **AuthorizeAppService 鉴权粒度**: 当前仅做"准入控制"是合理设计，因为平台无法感知 APP 内部的 RBAC 模型，细粒度权限应由 APP 自身实现
+- **APP Publish / 应用市场**: 通用 APP 本期不进入推理服务市场；后续迭代单独规划
+- **AuthorizeAppService 鉴权粒度**: 与 ServingTask 可见范围一致的平台准入；APP 内部 RBAC 由应用自身实现
 - **`/apps/serving/` 路径语义**: 属于上一版本遗留的推理路径，与 `/serving/` 等价，均为 Inference 语义，需要持续兼容
-- **passthrough 性能优化**: 采用路径分流方案（`/openapps/` vs `/apps/`）而非 gRPC roundtrip + 缓存方案，passthrough 请求在 InferProxy 本地即可完成判断，无需任何远程调用，实现最优性能。tradeoff 是修改 APP 的 `auth_mode` 会导致其外部 URL 变化
+- **passthrough 性能优化**: 采用 HTTPRoute 标签 **`app-ext-proc=false`** + EEP **不**对这类路由挂 ext_proc，避免 passthrough 走 InferProxy；`auth_mode` 变更**不改变**对外 URL，更新标签与网关策略即可
 - **ServicePrefix 与 InferPath 统一**: APP 类型下 InferPath 语义即为 ServicePrefix（服务路径前缀），默认 `/`（catch-all），无需引入独立的 ServicePrefix 字段
 - **存储清理延迟**: Infercenter 不挂载用户目录，APP 删除时不清理存储数据，后续由独立的存储管理服务统一处理
 
 ---
 
-## 附录 A: Passthrough 鉴权优化方案选型
+## 附录 A: Passthrough 鉴权优化方案选型（演进记录）
 
 ### 问题背景
 
-passthrough 模式的 APP 不需要任何平台鉴权，但原始设计中每个数据面请求仍需 InferProxy → Infercenter 的 gRPC roundtrip 来获取 `auth_mode`，导致不必要的延迟。
+passthrough 模式的 APP 不需要平台鉴权；若仍经过 ext_proc，即使读头短路也会产生固定开销。
 
-### 备选方案分析
+### 演进
 
-| 方案 | 延迟开销 | 实现复杂度 | 一致性 | 局限性 |
-|------|---------|-----------|--------|--------|
-| **A: gRPC roundtrip + 缓存** | 首次请求有 gRPC 延迟，后续缓存命中 ~0 | 低（复用现有缓存） | TTL 内可能不一致 | 仍有冷启动延迟；缓存失效窗口 |
-| **B: HTTPRoute Header 注入** | 0 | 中 | 强一致 | Envoy filter 链顺序问题：header modification 在 ext_proc 之后执行，InferProxy 无法读取 |
-| **C: ExtProcPerRoute 禁用 ext_proc** | 0 | 高（需 CRD 管理） | 强一致 | 丢失 InferProxy 其他功能（限流、日志等） |
-| **D: 路径前缀分流** ✅ | 0 | 低 | 强一致（路径由控制面生成） | 修改 auth_mode 会变更外部 URL |
+| 阶段 | 做法 |
+|------|------|
+| 早期 | HTTPRoute 注入 `X-Aipilot-App-Auth-Mode`，InferProxy 读头：`passthrough` → CONTINUE，`platform` → `AuthorizeAppService`。 |
+| **当前** | HTTPRoute **Labels** `aipilot.bjuci.io/app-ext-proc`=`true`\|`false`；**EnvoyExtensionPolicy** 仅对 `true` 挂 ext_proc。passthrough **不**进 InferProxy；platform 进 ext_proc 并 **始终** `AuthorizeAppService`。主路由仅 Set `X-Forwarded-Prefix`。 |
 
-### 最终决策
+### 运维要求
 
-采用 **方案 D: 路径前缀分流**，理由：
-
-1. **零延迟**: passthrough 请求在 InferProxy 本地即完成，不发起任何远程调用
-2. **强一致**: HTTPRoute 由 Infercenter 控制面根据 `auth_mode` 生成，路径前缀与鉴权策略始终一致
-3. **天然安全**: 外部用户无法将 platform 模式的 APP 伪装为 passthrough（HTTPRoute 不会生成对应规则）
-4. **实现简洁**: 仅需修改 `resolveGatewayRouteMeta` 选择路径前缀 + 新增 `PassthroughHandler`
-5. **保留功能**: 不影响 InferProxy 对 passthrough 请求的其他处理（如日志、metrics）
+1. **统一 URL**: `/apps/<task_id>/...`（不变）。
+2. **EEP**: 为 `runtime-type=application` **且** `app-ext-proc=true` 的 HTTPRoute 配置 ext_proc（建议 APP 使用仅 RequestHeaders / 无 body 的 processingMode）；passthrough 路由 **不要**被 ext_proc EEP 选中。
+3. **推理**: `/serving` 与 `/apps/serving` **始终**走 `AuthorizeInferenceService`。
