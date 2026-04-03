@@ -1,3 +1,4 @@
+// Package cmap concurrent hash map
 package cmap
 
 import (
@@ -7,21 +8,24 @@ import (
 	"sync"
 )
 
-var ShardCount = 32
+var shardCount = 32
 
+// Stringer interface
 type Stringer interface {
 	fmt.Stringer
 	comparable
 }
 
 // ConcurrentMap A "thread" safe map of type string:Anything.
-// To avoid lock bottlenecks this map is dived to several (ShardCount) map shards.
+// To avoid lock bottlenecks this map is dived to several (shardCount) map shards.
 type ConcurrentMap[K comparable, V any] struct {
 	shards   []*ConcurrentMapShared[K, V]
 	sharding func(key K) uint32
 }
 
 // ConcurrentMapShared A "thread" safe string to anything map.
+//
+//nolint:gocritic // Read Write mutex, guards access to internal map.
 type ConcurrentMapShared[K comparable, V any] struct {
 	items        map[K]V
 	sync.RWMutex // Read Write mutex, guards access to internal map.
@@ -30,9 +34,9 @@ type ConcurrentMapShared[K comparable, V any] struct {
 func create[K comparable, V any](sharding func(key K) uint32) ConcurrentMap[K, V] {
 	m := ConcurrentMap[K, V]{
 		sharding: sharding,
-		shards:   make([]*ConcurrentMapShared[K, V], ShardCount),
+		shards:   make([]*ConcurrentMapShared[K, V], shardCount),
 	}
-	for i := 0; i < ShardCount; i++ {
+	for i := 0; i < shardCount; i++ {
 		m.shards[i] = &ConcurrentMapShared[K, V]{items: make(map[K]V)}
 	}
 	return m
@@ -55,9 +59,10 @@ func NewWithCustomShardingFunction[K comparable, V any](sharding func(key K) uin
 
 // GetShard returns shard under given key
 func (m ConcurrentMap[K, V]) GetShard(key K) *ConcurrentMapShared[K, V] {
-	return m.shards[uint(m.sharding(key))%uint(ShardCount)]
+	return m.shards[uint(m.sharding(key))%uint(shardCount)] //nolint:gosec // G115: integer overflow conversion int -> uint
 }
 
+// MSet Multiple sets
 func (m ConcurrentMap[K, V]) MSet(data map[K]V) {
 	for key, value := range data {
 		shard := m.GetShard(key)
@@ -120,7 +125,7 @@ func (m ConcurrentMap[K, V]) Get(key K) (V, bool) {
 // Count returns the number of elements within the map.
 func (m ConcurrentMap[K, V]) Count() int {
 	count := 0
-	for i := 0; i < ShardCount; i++ {
+	for i := 0; i < shardCount; i++ {
 		shard := m.shards[i]
 		shard.RLock()
 		count += len(shard.items)
@@ -193,7 +198,7 @@ type Tuple[K comparable, V any] struct {
 
 // Iter returns an iterator which could be used in a for range loop.
 //
-// Deprecated: using IterBuffered() will get a better performence
+// Deprecated: using IterBuffered() will get a better performance
 func (m ConcurrentMap[K, V]) Iter() <-chan Tuple[K, V] {
 	chans := snapshot(m)
 	ch := make(chan Tuple[K, V])
@@ -225,13 +230,13 @@ func (m ConcurrentMap[K, V]) Clear() {
 // It returns once the size of each buffered channel is determined,
 // before all the channels are populated using goroutines.
 func snapshot[K comparable, V any](m ConcurrentMap[K, V]) (chans []chan Tuple[K, V]) {
-	//When you access map items before initializing.
+	// When you access map items before initializing.
 	if len(m.shards) == 0 {
 		panic(`cmap.ConcurrentMap is not initialized. Should run New() before usage.`)
 	}
-	chans = make([]chan Tuple[K, V], ShardCount)
+	chans = make([]chan Tuple[K, V], shardCount)
 	wg := sync.WaitGroup{}
-	wg.Add(ShardCount)
+	wg.Add(shardCount)
 	// Foreach shard.
 	for index, shard := range m.shards {
 		go func(index int, shard *ConcurrentMapShared[K, V]) {
@@ -304,7 +309,7 @@ func (m ConcurrentMap[K, V]) Keys() []K {
 	go func() {
 		// Foreach shard.
 		wg := sync.WaitGroup{}
-		wg.Add(ShardCount)
+		wg.Add(shardCount)
 		for _, shard := range m.shards {
 			go func(shard *ConcurrentMapShared[K, V]) {
 				// Foreach key, value pair.
@@ -339,6 +344,7 @@ func (m ConcurrentMap[K, V]) MarshalJSON() ([]byte, error) {
 	}
 	return json.Marshal(tmp)
 }
+
 func strfnv32[K fmt.Stringer](key K) uint32 {
 	return fnv32(key.String())
 }
@@ -370,15 +376,16 @@ func (m *ConcurrentMap[K, V]) UnmarshalJSON(b []byte) (err error) {
 	return nil
 }
 
-// ComputeFuncParamErr defined error
-var ComputeFuncParamErr = errors.New("computeFunc param can not be nil")
+// ErrComputeFuncParam defined error
+var ErrComputeFuncParam = errors.New("computeFunc param can not be nil")
 
+// ComputeFunc defined
 type ComputeFunc[K comparable, V any] func(key K) (V, error)
 
-// ComputeIfAbsent compute and insert value if the key not exist. ComputeFunc should not empty.
+// ComputeIfAbsent compute and insert value if the key not exist. ComputeFunc before call ComputeIfAbsent
 func (m ConcurrentMap[K, V]) ComputeIfAbsent(key K, c ComputeFunc[K, V]) (val V, err error) {
 	if c == nil {
-		return val, ComputeFuncParamErr
+		return val, ErrComputeFuncParam
 	}
 	shard := m.GetShard(key)
 	shard.Lock()

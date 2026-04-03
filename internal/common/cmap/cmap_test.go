@@ -18,7 +18,8 @@ func compute1(input string) (res int, err error) {
 }
 
 func compute2(input string) (res int, err error) {
-	return 10, nil
+	res, _ = compute1(input)
+	return res + 10, nil
 }
 
 func TestComputeIfAbsent(t *testing.T) {
