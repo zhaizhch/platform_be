@@ -377,6 +377,13 @@ type TrainServiceQueryParams struct {
 	TrainFramework            []string        // 训练框架
 }
 
+// WorkspaceServiceQueryParams parameters for querying workspaceService items
+type WorkspaceServiceQueryParams struct {
+	BaseQueryParams BaseQueryParams // BaseQueryParams contains common query parameters
+	EnvType         []string        // 环境类型
+	DeployStatus    []string        // 部署状态
+}
+
 // CheckAuthParams 鉴权公共结构
 type CheckAuthParams struct {
 	Header         *commonpb.Header
