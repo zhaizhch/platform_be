@@ -17,6 +17,8 @@ exposes:
         pystub: aipilot.v2.platformcenter.trainmanager.trainservice_pb2_grpc:TrainServiceStub
       - name: BatchService
         pystub: aipilot.v2.platformcenter.batchmanager.batchjobsservice_pb2_grpc:BatchJobServiceStub
+      - name: WorkspaceService
+        pystub: aipilot.v2.platformcenter.workspacemanager.workspaceservice_pb2_grpc:WorkspaceServiceStub
 
   restful:
     kind: http-endpoint
