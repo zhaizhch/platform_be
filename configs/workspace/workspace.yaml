@@ -1,0 +1,11 @@
+# 开发环境中心涉及配置项
+workspace:
+  basic:
+    mode: debug # debug or release
+    is_failover : false
+    storage_url: http://aipilot-minio.svc:9000"
+
+  runtime:
+    nvidia_gpu: rt25.2-py3.12-cuda
+    tianshu_gpu: rt25.2-py3.10-tianshu
+    only_cpu: rt25.2-py3.12
