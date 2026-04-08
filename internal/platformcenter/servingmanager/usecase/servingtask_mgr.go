@@ -218,6 +218,9 @@ func (s *servingTaskMgr) validateAppServingConfigExtensions(
 	task *api.ServingTaskPO,
 ) error {
 	cb := servingConfig.CustomBackend
+	if err := validateAppAuthBypassPathPrefixes(cb); err != nil {
+		return err
+	}
 	if err := validateExtraServicePorts(cb); err != nil {
 		return err
 	}
@@ -234,6 +237,36 @@ func (s *servingTaskMgr) validateAppServingConfigExtensions(
 		}
 		cb.CustomHostname = norm
 	}
+	return nil
+}
+
+func validateAppAuthBypassPathPrefixes(cb *api.CustomBackendConfig) error {
+	if cb == nil || len(cb.AuthBypassPathPrefixes) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(cb.AuthBypassPathPrefixes))
+	normalized := make([]string, 0, len(cb.AuthBypassPathPrefixes))
+	for _, raw := range cb.AuthBypassPathPrefixes {
+		p := strings.TrimSpace(raw)
+		if p == "" {
+			return api.NewErrValidation(
+				"serving_config.custom_backend.auth_bypass_path_prefixes",
+				"path prefix cannot be empty",
+			)
+		}
+		if !strings.HasPrefix(p, "/") {
+			return api.NewErrValidation(
+				"serving_config.custom_backend.auth_bypass_path_prefixes",
+				"path prefix must start with '/'",
+			)
+		}
+		if _, ok := seen[p]; ok {
+			continue
+		}
+		seen[p] = struct{}{}
+		normalized = append(normalized, p)
+	}
+	cb.AuthBypassPathPrefixes = normalized
 	return nil
 }
 
