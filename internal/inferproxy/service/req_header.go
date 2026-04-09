@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 
+	"gitlab.bjuci.io/platform-be/internal/common/dataplane"
 	"gitlab.bjuci.io/platform-be/internal/inferproxy/auth"
 	"gitlab.bjuci.io/platform-be/internal/inferproxy/common"
 
@@ -34,6 +36,19 @@ var headerHandlers = map[string]HeaderHandler{
 	},
 	"x-org-id": func(h string, v *common.HeaderValue) {
 		v.OrganizationID = h
+	},
+	strings.ToLower(dataplane.AppBypassPathPrefixesHeader): func(h string, v *common.HeaderValue) {
+		parts := strings.Split(h, ",")
+		for _, p := range parts {
+			trimmed := strings.TrimSpace(p)
+			if trimmed == "" || !strings.HasPrefix(trimmed, "/") {
+				continue
+			}
+			if slices.Contains(v.AppAuthBypassPathPrefixes, trimmed) {
+				continue
+			}
+			v.AppAuthBypassPathPrefixes = append(v.AppAuthBypassPathPrefixes, trimmed)
+		}
 	},
 	":path": func(h string, v *common.HeaderValue) {
 		if u, err := url.ParseRequestURI(h); err == nil {
@@ -208,6 +223,12 @@ func (s *Service) tryRegistryAuth(
 		return nil, nil
 	}
 
+	effectivePath := appEffectivePath(extProCtx.hvalue.Path)
+	extProCtx.hvalue.EffectivePath = effectivePath
+	if isBypassPath(effectivePath, extProCtx.hvalue.AppAuthBypassPathPrefixes) {
+		return nil, []*corev3.HeaderValueOption{}
+	}
+
 	// APP: passthrough tasks use HTTPRoute label app-ext-proc=false and do not attach ext_proc.
 	// Any APP request that reaches here is platform mode (or misconfigured); always AuthorizeAppService.
 
@@ -242,6 +263,42 @@ func (s *Service) tryRegistryAuth(
 	extProCtx.authAlready = true
 	extProCtx.user = result.User
 	return nil, authResultToHeaderOptions(result)
+}
+
+func appEffectivePath(path string) string {
+	trimmed := strings.TrimPrefix(path, "/apps/")
+	if trimmed == path {
+		return path
+	}
+	parts := strings.Split(trimmed, "/")
+	if len(parts) == 0 {
+		return path
+	}
+	baseIdx := 1
+	switch parts[0] {
+	case "labelstudio", "jupyter", "agent":
+		baseIdx = 2
+	}
+	if len(parts) < baseIdx {
+		return path
+	}
+	rest := strings.Join(parts[baseIdx:], "/")
+	if rest == "" {
+		return "/"
+	}
+	return "/" + rest
+}
+
+func isBypassPath(path string, allowlist []string) bool {
+	if len(allowlist) == 0 {
+		return false
+	}
+	for _, prefix := range allowlist {
+		if strings.HasPrefix(path, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 // extractCookieToken scans the raw Cookie header for a named cookie value.

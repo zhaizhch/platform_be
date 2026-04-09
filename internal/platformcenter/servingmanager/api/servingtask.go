@@ -505,6 +505,10 @@ type CustomBackendConfig struct {
 	// "platform": 由平台统一鉴权
 	AuthMode string `json:"auth_mode,omitempty"`
 
+	// AuthBypassPathPrefixes 仅在 auth_mode=platform 时生效。
+	// 基于 APP 原生路径（rewrite 之后）做前缀匹配；命中则不调用平台鉴权 RPC。
+	AuthBypassPathPrefixes []string `json:"auth_bypass_path_prefixes,omitempty"`
+
 	// === UI 标记（APP 类型专用）===
 	HasUI bool `json:"has_ui,omitempty"` // 是否包含 Web UI，前端据此展示 UI 入口
 

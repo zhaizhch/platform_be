@@ -233,7 +233,7 @@ APP 的 `ModelInfo` 为合成的 placeholder（`app-{task_id后8位}`），仅�
 | Publish 操作 | 支持（进入推理服务市场） | **不支持**本期进入推理服务市场；应用市场后续迭代 | 同左 |
 | Cookie 认证 | 不支持 | 支持（InferProxy Cookie fallback） | 同左 |
 
-**路径说明（APP）**：通用 APP：`/apps/<task_id>/...`；200→`/apps/labelstudio/<task_id>/...`，210→`/apps/jupyter/...`，301→`/apps/agent/...`。HTTPRoute **RequestHeaderModifier** 仅 **Set** `X-Forwarded-Prefix`（主入口；**自定义域名**路由不设）。**EnvoyExtensionPolicy** 仅对 `app-ext-proc=true` 的 HTTPRoute 挂 ext_proc；passthrough 流量不经过 InferProxy。
+**路径说明（APP）**：通用 APP：`/apps/<task_id>/...`；200→`/apps/labelstudio/<task_id>/...`，210→`/apps/jupyter/...`，301→`/apps/agent/...`。HTTPRoute **RequestHeaderModifier** 主入口会 **Set** `X-Forwarded-Prefix`，并在配置了 `auth_bypass_path_prefixes` 时额外 **Set** `X-Aipilot-App-Auth-Bypass-Path-Prefixes`（逗号分隔）；**自定义域名**路由不做 URL rewrite，但同样可下发 bypass 头。**EnvoyExtensionPolicy** 仅对 `app-ext-proc=true` 的 HTTPRoute 挂 ext_proc；passthrough 流量不经过 InferProxy。
 
 **APP 容器环境变量（对外 URL，首次部署即可用）**：任务 UUID 仅在创建后存在，无法在创建请求里预先填写完整公网 URL。编排构建 Deployment 时（`addAppGatewayPublicEnvs`），对 **APP 类型**自动注入下列变量，供 `user_command` 或镜像入口脚本引用；`user_envs` 若同名则覆盖。
 
@@ -322,11 +322,12 @@ flowchart LR
     C2 --> C3["3. 生成 placeholder ServedName<br/>app-{task_id后8位}"]
     C3 --> C4["4. 设置 auth_mode 默认值 passthrough"]
     C4 --> C5["5. InferPath 默认补 /"]
-    C5 --> C6[6. 校验 ConfigFile 和 ConfigMountPath]
-    C6 --> C7[7. 校验 ExtraServicePorts]
-    C7 --> C8[8. 校验 Storage 配置]
-    C8 --> C9[9. 校验 deploy_mode 和资源]
-    C9 --> C10[10. 校验 custom_backend 镜像 UUID]
+    C5 --> C6[6. 校验 auth_bypass_path_prefixes]
+    C6 --> C7[7. 校验 ConfigFile 和 ConfigMountPath]
+    C7 --> C8[8. 校验 ExtraServicePorts]
+    C8 --> C9[9. 校验 Storage 配置]
+    C9 --> C10[10. 校验 deploy_mode 和资源]
+    C10 --> C11[11. 校验 custom_backend 镜像 UUID]
 ```
 
 校验规则：
@@ -340,6 +341,10 @@ flowchart LR
   - 端口名不能与 `serve`/`metrics` 保留名冲突
   - 端口号不能与 `ServicePort`/`MetricsPort` 冲突
   - 端口名和端口号不能有重复
+- `auth_bypass_path_prefixes` 校验：
+  - 每项必须以 `/` 开头，空白项非法
+  - 创建/更新时会去重并保留规范化后的前缀列表
+  - 语义仅用于 `auth_mode=platform` 的性能优化（命中后不调用 `AuthorizeAppService`）
 - `Storage` / 挂载校验（`validateAppMountsAndDatasets`）：
   - `dataset_refs`：`id`+`revision` 必填 UUID；最多 16 条；`revision` 不重复；与 `share_dev_mounts[].mount_path` 不得冲突（预留 `/workspace/datasets/<revision>`）
   - `share_dev_mounts`：`scope` ∈ {user, project, org}；`mount_path` 绝对路径且列表内唯一；`sub_path` 规范化并禁止 `..`
@@ -529,6 +534,11 @@ type Handler interface {
 - **auth_mode 语义**:
   - `platform`: HTTPRoute `app-ext-proc=true` 且 EEP 挂 ext_proc；InferProxy 调用 `AuthorizeAppService`，通过后注入 `x-platform-user-id` 等身份 headers
   - `passthrough`: HTTPRoute `app-ext-proc=false`，**不**挂 ext_proc；应用自行鉴权。若网关误挂 ext_proc，仍可能调用 `AuthorizeAppService`（服务端对 passthrough 任务可返回放行）
+- **allowlist 语义（platform）**：
+  - `custom_backend.auth_bypass_path_prefixes[]` 按 **APP 原生路径**（rewrite 后）做前缀匹配
+  - 命中前缀时 InferProxy 直接放行，不调用 `AuthorizeAppService`
+  - 主入口 rewrite 场景下：`/apps/<task_id>/static/app.js` 会按 `/static/app.js` 匹配；自定义域名（no-rewrite）按原始 `:path` 匹配
+  - 该能力用于减少静态资源请求的鉴权开销，不替代应用 API 的真实授权边界
 
 **请求上下文**：InferProxy 发起的 `AuthorizeAppService` gRPC 调用须携带与 REST 一致的 **组织/项目等 Header**；否则 `GetServingTaskPO` 会因 `project_id` 不匹配等原因失败。
 

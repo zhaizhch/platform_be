@@ -35,13 +35,15 @@ const (
 
 // HeaderValue the data of headers
 type HeaderValue struct {
-	AuthHeader      string
-	ModelID         string
-	ProjectID       string
-	OrganizationID  string
-	Path            string
-	RoutingStrategy string
-	ModelIDFromPath bool // Flag to indicate ModelID was extracted from path
+	AuthHeader                string
+	ModelID                   string
+	ProjectID                 string
+	OrganizationID            string
+	Path                      string
+	EffectivePath             string
+	AppAuthBypassPathPrefixes []string
+	RoutingStrategy           string
+	ModelIDFromPath           bool // Flag to indicate ModelID was extracted from path
 }
 
 // GenerateErrorResponse generates an error response for Envoy

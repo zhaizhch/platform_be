@@ -534,8 +534,10 @@ func buildHTTPRouteRules(
 
 	pathMatchType := gatewayv1.PathMatchPathPrefix
 	forwardedPrefix := ""
+	authBypassPathPrefixes := ""
 	if isApp {
 		forwardedPrefix = gatewayBasePath
+		authBypassPathPrefixes = appAuthBypassPathPrefixesHeaderValue(cb)
 	}
 
 	rules := make([]gatewayv1.HTTPRouteRule, 0, len(inferPaths))
@@ -549,6 +551,7 @@ func buildHTTPRouteRules(
 			pathMatchType,
 			namespace,
 			forwardedPrefix,
+			authBypassPathPrefixes,
 		)
 		rules = append(rules, rule)
 	}
@@ -587,6 +590,7 @@ func buildHTTPRouteRulesNoRewrite(
 
 	pathMatchType := gatewayv1.PathMatchPathPrefix
 	rules := make([]gatewayv1.HTTPRouteRule, 0, len(inferPaths))
+	authBypassPathPrefixes := appAuthBypassPathPrefixesHeaderValue(cb)
 	for _, inferPath := range inferPaths {
 		rules = append(rules, createHTTPRouteRuleNoRewrite(
 			inferPath,
@@ -595,6 +599,7 @@ func buildHTTPRouteRulesNoRewrite(
 			servicePort,
 			pathMatchType,
 			namespace,
+			authBypassPathPrefixes,
 		))
 	}
 	return rules, nil
@@ -608,8 +613,10 @@ func createHTTPRouteRuleNoRewrite(
 	servicePort int32,
 	pathMatchType gatewayv1.PathMatchType,
 	namespace string,
+	authBypassPathPrefixes string,
 ) gatewayv1.HTTPRouteRule {
 	processedPath := ReplaceGatewayPathPlaceholder(inferPath, routeKey)
+	filters := appAuthBypassPathPrefixesFilter(authBypassPathPrefixes)
 	return gatewayv1.HTTPRouteRule{
 		Matches: []gatewayv1.HTTPRouteMatch{{
 			Path: &gatewayv1.HTTPPathMatch{
@@ -617,6 +624,7 @@ func createHTTPRouteRuleNoRewrite(
 				Value: &processedPath,
 			},
 		}},
+		Filters: filters,
 		BackendRefs: []gatewayv1.HTTPBackendRef{{
 			BackendRef: gatewayv1.BackendRef{
 				BackendObjectReference: gatewayv1.BackendObjectReference{
@@ -639,6 +647,7 @@ func createHTTPRouteRule(
 	pathMatchType gatewayv1.PathMatchType,
 	namespace string,
 	forwardedPrefix string,
+	authBypassPathPrefixes string,
 ) gatewayv1.HTTPRouteRule {
 	processedPath := ReplaceGatewayPathPlaceholder(inferPath, routeKey)
 	gatewayPath := gatewayBasePath + processedPath
@@ -648,6 +657,7 @@ func createHTTPRouteRule(
 	if forwardedPrefix != "" {
 		filters = append(filters, appGatewayForwardedPrefixFilter(forwardedPrefix))
 	}
+	filters = append(filters, appAuthBypassPathPrefixesFilter(authBypassPathPrefixes)...)
 	filters = append(filters, gatewayv1.HTTPRouteFilter{
 		Type: gatewayv1.HTTPRouteFilterURLRewrite,
 		URLRewrite: &gatewayv1.HTTPURLRewriteFilter{
@@ -676,6 +686,28 @@ func createHTTPRouteRule(
 			},
 		}},
 	}
+}
+
+func appAuthBypassPathPrefixesHeaderValue(cb *api.CustomBackendConfig) string {
+	if cb == nil || len(cb.AuthBypassPathPrefixes) == 0 {
+		return ""
+	}
+	return strings.Join(cb.AuthBypassPathPrefixes, ",")
+}
+
+func appAuthBypassPathPrefixesFilter(pathPrefixesHeaderValue string) []gatewayv1.HTTPRouteFilter {
+	if pathPrefixesHeaderValue == "" {
+		return nil
+	}
+	return []gatewayv1.HTTPRouteFilter{{
+		Type: gatewayv1.HTTPRouteFilterRequestHeaderModifier,
+		RequestHeaderModifier: &gatewayv1.HTTPHeaderFilter{
+			Set: []gatewayv1.HTTPHeader{{
+				Name:  gatewayv1.HTTPHeaderName(dataplane.AppBypassPathPrefixesHeader),
+				Value: pathPrefixesHeaderValue,
+			}},
+		},
+	}}
 }
 
 func appGatewayForwardedPrefixFilter(forwardedPrefix string) gatewayv1.HTTPRouteFilter {
