@@ -1325,6 +1325,7 @@ func TestAddRuntimeEnv(t *testing.T) {
 				assert.Equal(t, "https://dev.example.com", envMap[EnvAIPilotGatewayEndpoint])
 				assert.Equal(t, "https://dev.example.com"+wantPrefix, envMap[EnvAIPilotAppPublicBaseURL])
 				assert.Equal(t, "custom", envMap[RuntimeEnvNameInferBackend])
+				assert.NotContains(t, envMap, "DL_USER_CMD")
 			},
 		},
 		{
@@ -1355,6 +1356,39 @@ func TestAddRuntimeEnv(t *testing.T) {
 				assert.Equal(t, wantPrefix, envMap[EnvAIPilotAppHTTPPathPrefix])
 				assert.NotContains(t, envMap, EnvAIPilotGatewayEndpoint)
 				assert.NotContains(t, envMap, EnvAIPilotAppPublicBaseURL)
+			},
+		},
+
+		{
+			name: "Success - non-APP custom backend launcher keeps DL_USER_CMD",
+			ctx: &ServingContext{
+				Task: &api.ServingTaskPO{
+					ServingTaskInfo: api.ServingTaskInfo{
+						BaseModel: types.BaseModel{ID: taskID},
+						TaskType:  int32(api.ServingTaskTypeInference),
+					},
+					Resources: &api.ServingResourceDemand{
+						Resource: &api.InstanceResourceDemand{
+							ResourcePerNode: &commonapi.ComputingResourceSpec{AcceleratorCount: 0},
+						},
+					},
+					ServingConfig: &api.ServingConfig{
+						RuntimeName: api.RuntimeNameCustom,
+						CustomBackend: &api.CustomBackendConfig{
+							RuntimeImage: "img",
+							UserCommand:  "python -m app",
+						},
+					},
+				},
+				RuntimeSpec: &runtimemanager.RuntimeSpec{Launcher: "/opt/uci/ai-platform/launcher/dlserv.sh"},
+			},
+			container: &k8score.Container{Env: []k8score.EnvVar{}},
+			role:      "",
+			expectErr: false,
+			validate: func(t *testing.T, c *k8score.Container) {
+				envMap := envSliceToMap(c.Env)
+				assert.Equal(t, "python -m app", envMap["DL_USER_CMD"])
+				assert.Equal(t, "custom", envMap[RuntimeEnvNameInferBackend])
 			},
 		},
 		{

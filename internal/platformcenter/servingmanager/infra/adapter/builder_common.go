@@ -1673,29 +1673,25 @@ func addUserEnvs(ctx *ServingContext, c *k8score.Container) {
 	}
 }
 
-// addCustomBackendEnv 添加自定义后端环境变量（DL_USER_CMD）
+// addCustomBackendEnv 添加自定义后端环境变量。
 func addCustomBackendEnv(ctx *ServingContext, c *k8score.Container) {
 	if ctx.Task == nil || ctx.Task.ServingConfig == nil || !ctx.Task.ServingConfig.IsCustomBackend() {
 		return
 	}
 
 	runtimeConfig := ctx.GetRuntimeConfig()
-	if runtimeConfig.IsLauncher && runtimeConfig.UserCommand != "" {
-		c.Env = append(c.Env, k8score.EnvVar{
-			Name:  "DL_USER_CMD",
-			Value: runtimeConfig.UserCommand,
-		})
-		zap.S().Debugf("Set DL_USER_CMD for custom backend (launcher mode): %s", runtimeConfig.UserCommand)
-	} else {
-		taskID := ctx.Task.ID.String()
-		if !runtimeConfig.IsLauncher {
-			zap.S().Debugf("DL_USER_CMD not set for task %s: custom backend is in entrypoint mode (not launcher mode). Entrypoint: command=%v, args=%v",
-				taskID, runtimeConfig.Command, runtimeConfig.Args)
-		} else if runtimeConfig.UserCommand == "" {
-			zap.S().Debugf("DL_USER_CMD not set for task %s: custom backend user_command is empty. IsLauncher=%v, UserCommand='%s'",
-				taskID, runtimeConfig.IsLauncher, runtimeConfig.UserCommand)
-		}
+	if !runtimeConfig.IsLauncher {
+		return
 	}
+	if api.ServingTaskType(ctx.Task.TaskType).IsApp() {
+		return
+	}
+
+	c.Env = append(c.Env, k8score.EnvVar{
+		Name:  "DL_USER_CMD",
+		Value: runtimeConfig.UserCommand,
+	})
+	zap.S().Debugf("Set DL_USER_CMD for non-app custom backend (launcher mode): %s", runtimeConfig.UserCommand)
 }
 
 // addInferBackendEnv 添加推理后端环境变量

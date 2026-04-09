@@ -41,9 +41,6 @@ spec:
           {{- range .container_command}}
           - "{{.}}"
           {{- end}}
-        {{- else}}
-        command:
-          - "/opt/uci/ai-platform/launcher/dlserv.sh"
         {{- end}}
         {{- if .container_args}}
         args:
