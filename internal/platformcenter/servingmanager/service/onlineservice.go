@@ -50,6 +50,9 @@ type Service struct {
 	healthPoller *HealthPoller
 
 	db *gorm.DB // infer_serving 事件 Outbox / 清理
+
+	// Outbox 轮询与 LISTEN/NOTIFY 唤醒共用，避免并发重复 Publish 同一批行
+	outboxFlushMu sync.Mutex
 }
 
 // NewService create service for online inference manager

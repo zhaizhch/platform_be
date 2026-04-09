@@ -178,3 +178,19 @@ CREATE TABLE IF NOT EXISTS infer_serving_event (
 CREATE INDEX IF NOT EXISTS idx_infer_serving_event_task_id ON infer_serving_event (task_id, id);
 CREATE INDEX IF NOT EXISTS idx_infer_serving_event_outbox ON infer_serving_event (event_category, published_at, id);
 CREATE INDEX IF NOT EXISTS idx_infer_serving_event_purge ON infer_serving_event (occurred_at);
+
+-- Outbox 唤醒：插入待投递 STATE 行时通知监听方（InferCenter leader LISTEN），避免大表下依赖高频轮询
+CREATE OR REPLACE FUNCTION infer_serving_event_notify_outbox() RETURNS TRIGGER AS $$
+BEGIN
+  IF NEW.event_category = 1 AND NEW.published_at IS NULL THEN
+    PERFORM pg_notify('infer_serving_event_outbox', '');
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS trg_infer_serving_event_outbox_notify ON infer_serving_event;
+CREATE TRIGGER trg_infer_serving_event_outbox_notify
+  AFTER INSERT ON infer_serving_event
+  FOR EACH ROW
+  EXECUTE PROCEDURE infer_serving_event_notify_outbox();

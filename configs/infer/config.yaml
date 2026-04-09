@@ -44,7 +44,10 @@ infercenter:
   servingEvent:
     outbox:
       enabled: true
-      pollInterval: 1s
+      # INSERT 待投递 STATE 时库内 pg_notify（见 deploy/platform/schema/infer.sql 触发器）；leader LISTEN 后立刻 flush，大表下可把 pollInterval 拉大仅作兜底
+      listenNotify: true
+      notifyChannel: ""
+      pollInterval: 30s
       batchSize: 200
     purge:
       enabled: true

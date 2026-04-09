@@ -153,6 +153,15 @@ flowchart TB
 - Header：`x-message-type` = `InferServingStateEvent`（`MessageTypeInferServingStateEvent`）。
 - 不在 MQ 中携带大 JSON；ACTION 永不发出。字段明细、幂等与运维绑定见 **§11**。
 
+### 7.4 LISTEN / NOTIFY 唤醒（推荐）
+
+当 `infer_serving_event` 历史行数很大时，仅靠缩短 **定时轮询** 会带来不必要的索引扫描与负载；推荐：
+
+- 库内 **AFTER INSERT** 触发器：对 `event_category = STATE` 且 `published_at IS NULL` 的新行执行 `pg_notify('infer_serving_event_outbox', '')`（见 `deploy/platform/schema/infer.sql`）。
+- **InferCenter leader** 使用独立连接 `LISTEN infer_serving_event_outbox`，收到通知后（及最长等待超时后）执行与轮询相同的 Outbox flush；**仅 leader** 执行，与 §7.1 多实例约束一致。
+- 配置：`infercenter.servingEvent.outbox.listenNotify`、`notifyChannel`（须与触发器通道名一致，默认 `infer_serving_event_outbox`）。**定时轮询保留为兜底**（漏通知、连接闪断、未部署触发器的环境），间隔可放宽（如 30s～数分钟）。
+- 轮询与 NOTIFY 两条路径对同一批 Outbox flush **串行化**（互斥），避免重复 Publish。
+
 ---
 
 ## 8. 数据清理与保留策略
@@ -271,4 +280,5 @@ LIMIT $page_size;
 | 2026-04-09 | 初稿：B→A、category 区分 STATE/ACTION、ACTION 不推 MQ、统一保留期与清理策略 |
 | 2026-04-09 | 库类型明确为 **PostgreSQL**（类型、分区、`SKIP LOCKED`、时间列） |
 | 2026-04-09 | 实现：迁移、`InferServingEventRepo`、usecase 挂钩、Outbox/Purge daemon、配置 `infercenter.servingEvent` |
+| 2026-04-09 | Outbox：`pg_notify` 触发器 + leader `LISTEN`；`listenNotify` / `notifyChannel`；轮询与 flush 互斥；仅 leader 投递 |
 | 2026-04-09 | 合并：对账/MQ 消费约定并入本文，删除独立 consumer 文档 |

@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/config"
@@ -10,48 +12,99 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/repo"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/serving"
 
+	"github.com/jackc/pgx/v5"
 	"go.uber.org/zap"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 	"gorm.io/gorm"
 )
 
+const (
+	defaultInferServingNotifyChannel = "infer_serving_event_outbox"
+	outboxDrainMaxRounds             = 10000
+	// notifyWaitDeadline：无新 NOTIFY 时周期性 flush，兜底漏通知、触发器未部署等
+	notifyWaitDeadline = 60 * time.Second
+)
+
 // InitInferServingEventDaemons 启动 Outbox 与清理后台任务。
+// 实际投递与删除仅在 isLeader 为 true 时执行，避免多副本重复发 MQ 或并发清理；与 MQ 消费者、健康轮询一致。
 func (s *Service) InitInferServingEventDaemons(cfg *config.Configuration) {
 	if cfg == nil || s.db == nil {
 		return
 	}
 	se := cfg.InferCenter.ServingEvent
 	if se.Outbox.Enabled {
-		batch := se.Outbox.BatchSize
-		if batch <= 0 {
-			batch = 200
-		}
-		interval := se.Outbox.PollInterval
-		if interval <= 0 {
-			interval = time.Second
-		}
-		go s.runInferServingOutboxLoop(interval, batch)
+		s.startInferServingOutboxComponents(cfg)
 	}
 	if se.Purge.Enabled {
-		batch := se.Purge.BatchSize
-		if batch <= 0 {
-			batch = 5000
-		}
-		interval := se.Purge.Interval
-		if interval <= 0 {
-			interval = time.Hour
-		}
-		retention := se.Purge.RetentionDays
-		if retention <= 0 {
-			retention = 90
-		}
-		grace := se.Purge.StateUnpublishedGraceDays
-		if grace < 0 {
-			grace = 0
-		}
-		go s.runInferServingPurgeLoop(interval, batch, retention, grace)
+		s.startInferServingPurgeComponents(cfg)
 	}
+}
+
+func inferServingNormalizedOutboxBatch(size int) int {
+	if size <= 0 {
+		return 200
+	}
+	return size
+}
+
+func inferServingNormalizedOutboxPoll(interval time.Duration) time.Duration {
+	if interval <= 0 {
+		return time.Second
+	}
+	return interval
+}
+
+func (s *Service) startInferServingOutboxComponents(cfg *config.Configuration) {
+	o := cfg.InferCenter.ServingEvent.Outbox
+	batch := inferServingNormalizedOutboxBatch(o.BatchSize)
+	interval := inferServingNormalizedOutboxPoll(o.PollInterval)
+	go s.runInferServingOutboxLoop(interval, batch)
+	if !o.ListenNotify {
+		return
+	}
+	ch := o.NotifyChannel
+	if ch == "" {
+		ch = defaultInferServingNotifyChannel
+	}
+	go s.runInferServingOutboxListenLoop(cfg, batch, ch)
+}
+
+func inferServingNormalizedPurgeBatch(size int) int {
+	if size <= 0 {
+		return 5000
+	}
+	return size
+}
+
+func inferServingNormalizedPurgeInterval(interval time.Duration) time.Duration {
+	if interval <= 0 {
+		return time.Hour
+	}
+	return interval
+}
+
+func inferServingNormalizedRetentionDays(days int) int {
+	if days <= 0 {
+		return 90
+	}
+	return days
+}
+
+func inferServingNormalizedGraceDays(days int) int {
+	if days < 0 {
+		return 0
+	}
+	return days
+}
+
+func (s *Service) startInferServingPurgeComponents(cfg *config.Configuration) {
+	p := cfg.InferCenter.ServingEvent.Purge
+	batch := inferServingNormalizedPurgeBatch(p.BatchSize)
+	interval := inferServingNormalizedPurgeInterval(p.Interval)
+	retention := inferServingNormalizedRetentionDays(p.RetentionDays)
+	grace := inferServingNormalizedGraceDays(p.StateUnpublishedGraceDays)
+	go s.runInferServingPurgeLoop(interval, batch, retention, grace)
 }
 
 func (s *Service) runInferServingOutboxLoop(interval time.Duration, batch int) {
@@ -63,12 +116,104 @@ func (s *Service) runInferServingOutboxLoop(interval time.Duration, batch int) {
 	}
 }
 
+func inferServingPostgresDSN(db *config.DBConfig) string {
+	return fmt.Sprintf(
+		"host=%s port=%s user=%s password=%s dbname=%s sslmode=disable",
+		db.Host,
+		db.Port,
+		db.User,
+		db.Password,
+		db.DBName,
+	)
+}
+
+func isSafePgListenChannel(name string) bool {
+	if name == "" || len(name) > 63 {
+		return false
+	}
+	for _, c := range name {
+		if c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func (s *Service) runInferServingOutboxListenLoop(cfg *config.Configuration, batch int, channel string) {
+	if !isSafePgListenChannel(channel) {
+		zap.S().
+			Errorw("infer_serving_event listen: invalid notify channel (use lowercase [a-z0-9_])", "channel", channel)
+		return
+	}
+	r := repo.NewInferServingEventRepo()
+	dsn := inferServingPostgresDSN(&cfg.Databases.Master)
+	baseCtx := context.Background()
+
+	for {
+		if !s.isLeader {
+			time.Sleep(300 * time.Millisecond)
+			continue
+		}
+		conn, err := pgx.Connect(baseCtx, dsn)
+		if err != nil {
+			zap.S().Warnw("infer_serving_event listen: pg connect failed", "error", err)
+			time.Sleep(5 * time.Second)
+			continue
+		}
+		_, err = conn.Exec(baseCtx, "LISTEN "+channel)
+		if err != nil {
+			zap.S().Warnw("infer_serving_event listen: LISTEN failed", "channel", channel, "error", err)
+			_ = conn.Close(baseCtx)
+			time.Sleep(5 * time.Second)
+			continue
+		}
+		zap.S().Infow("infer_serving_event outbox LISTEN started", "channel", channel)
+		s.flushInferServingOutboxBatch(r, batch)
+
+		for s.isLeader {
+			waitCtx, cancel := context.WithTimeout(baseCtx, notifyWaitDeadline)
+			_, err := conn.WaitForNotification(waitCtx)
+			cancel()
+			if !s.isLeader {
+				break
+			}
+			if err != nil {
+				if errors.Is(err, context.DeadlineExceeded) {
+					s.flushInferServingOutboxBatch(r, batch)
+					continue
+				}
+				zap.S().Warnw("infer_serving_event listen: WaitForNotification failed", "error", err)
+				break
+			}
+			s.flushInferServingOutboxBatch(r, batch)
+		}
+		_ = conn.Close(baseCtx)
+	}
+}
+
 func (s *Service) flushInferServingOutboxBatch(r *repo.InferServingEventRepo, batch int) {
+	s.outboxFlushMu.Lock()
+	defer s.outboxFlushMu.Unlock()
+	for round := 0; round < outboxDrainMaxRounds; round++ {
+		if !s.isLeader {
+			return
+		}
+		more := s.flushInferServingOutboxBatchOnce(r, batch)
+		if !more {
+			return
+		}
+	}
+	zap.S().
+		Warnw("infer_serving_event outbox drain stopped after max rounds", "maxRounds", outboxDrainMaxRounds, "batch", batch)
+}
+
+func (s *Service) flushInferServingOutboxBatchOnce(r *repo.InferServingEventRepo, batch int) bool {
 	ctx := context.Background()
 	rows, err := r.ListUnpublishedState(ctx, s.db, batch)
 	if err != nil {
 		zap.S().Warnw("infer_serving_event outbox list failed", "error", err)
-		return
+		return false
 	}
 	for _, row := range rows {
 		msg, err := inferServingStateEventProto(row)
@@ -102,6 +247,7 @@ func (s *Service) flushInferServingOutboxBatch(r *repo.InferServingEventRepo, ba
 			zap.S().Debugw("infer_serving_event mark published skipped (race)", "id", row.ID)
 		}
 	}
+	return len(rows) == batch
 }
 
 func inferServingStateEventProto(row *api.InferServingEventPO) (*pb.InferServingStateEvent, error) {
@@ -156,6 +302,9 @@ func (s *Service) runInferServingPurgeLoop(interval time.Duration, batchSize, re
 }
 
 func (s *Service) purgeInferServingEventsOnce(r *repo.InferServingEventRepo, batchSize, retentionDays, graceDays int) {
+	if !s.isLeader {
+		return
+	}
 	ctx := context.Background()
 	now := time.Now().UTC()
 	cutoff := now.AddDate(0, 0, -retentionDays)

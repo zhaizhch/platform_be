@@ -200,9 +200,11 @@ type InferCenterConfig struct {
 	// ServingEvent infer_serving 事件表 Outbox 与清理（阶段 A/B 配置）
 	ServingEvent struct {
 		Outbox struct {
-			Enabled      bool          `mapstructure:"enabled"`
-			PollInterval time.Duration `mapstructure:"pollInterval"`
-			BatchSize    int           `mapstructure:"batchSize"`
+			Enabled       bool          `mapstructure:"enabled"`
+			PollInterval  time.Duration `mapstructure:"pollInterval"`
+			BatchSize     int           `mapstructure:"batchSize"`
+			ListenNotify  bool          `mapstructure:"listenNotify"`  // true：主库 INSERT 后 pg_notify 唤醒，可把 pollInterval 拉大做兜底
+			NotifyChannel string        `mapstructure:"notifyChannel"` // 须与库内触发器 pg_notify 通道一致；空则 infer_serving_event_outbox
 		} `mapstructure:"outbox"`
 		Purge struct {
 			Enabled                   bool          `mapstructure:"enabled"`
