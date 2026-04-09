@@ -3,6 +3,7 @@ package adapter
 import (
 	"fmt"
 	"math"
+	"strings"
 
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/config"
@@ -171,7 +172,7 @@ type RuntimeConfigResult struct {
 	Image       string   // 容器镜像
 	Command     []string // K8s container.command
 	Args        []string // K8s container.args
-	UserCommand string   // Launcher 模式下的用户命令（通过 DL_USER_CMD 传递）
+	UserCommand string   // Launcher 模式下的用户命令（APP 可直接映射到 sh -c args）
 	IsLauncher  bool     // 是否使用 Launcher 模式
 }
 
@@ -185,8 +186,9 @@ func (c *ServingContext) GetRuntimeConfig() *RuntimeConfigResult {
 
 // resolveRuntimeConfig 根据配置决定使用哪个镜像、启动命令和参数
 // 支持两种模式：
-// 1. Launcher 模式：使用内置 launcher，用户命令通过 DL_USER_CMD 环境变量传递
-// 2. Entrypoint 模式：直接使用 K8s 的 command/args，绕过 launcher
+//  1. Launcher 模式：若有 runtime launcher（如 dlserv.sh）则只设 Command；仅非 APP 会注入 DL_USER_CMD。
+//     APP 且无 launcher 时则 Command=/bin/sh -c、Args=user_command，与模板一致。
+//  2. Entrypoint 模式：直接使用 K8s 的 command/args，绕过 launcher
 func (c *ServingContext) resolveRuntimeConfig() *RuntimeConfigResult {
 	result := &RuntimeConfigResult{
 		Image:      "",
@@ -223,7 +225,15 @@ func (c *ServingContext) resolveRuntimeConfig() *RuntimeConfigResult {
 			result.UserCommand = cb.UserCommand
 		}
 		// 注意：如果既不是 Entrypoint 模式也不是 Launcher 模式，保持默认的 IsLauncher=true
-		// 但 UserCommand 为空，所以 DL_USER_CMD 不会被设置
+		// 但 UserCommand 为空，所以不会注入 DL_USER_CMD
+	}
+
+	// APP 模板：无 runtime launcher（Command 未设置）且为 launcher 模式并有 user_command 时，
+	// 使用 container_command=[/bin/sh,-c]、container_args=[脚本]，与 application/default.yaml 一致，不依赖 $DL_USER_CMD 展开。
+	if c.Task != nil && api.ServingTaskType(c.Task.TaskType).IsApp() && result.IsLauncher &&
+		strings.TrimSpace(result.UserCommand) != "" && len(result.Command) == 0 {
+		result.Command = []string{"/bin/sh", "-c"}
+		result.Args = []string{result.UserCommand}
 	}
 
 	return result

@@ -221,6 +221,9 @@ func (s *servingTaskMgr) validateAppServingConfigExtensions(
 	if err := validateAppAuthBypassPathPrefixes(cb); err != nil {
 		return err
 	}
+	if err := validateAppEphemeralStorageLimitGiB(cb); err != nil {
+		return err
+	}
 	if err := validateExtraServicePorts(cb); err != nil {
 		return err
 	}
@@ -267,6 +270,19 @@ func validateAppAuthBypassPathPrefixes(cb *api.CustomBackendConfig) error {
 		normalized = append(normalized, p)
 	}
 	cb.AuthBypassPathPrefixes = normalized
+	return nil
+}
+
+func validateAppEphemeralStorageLimitGiB(cb *api.CustomBackendConfig) error {
+	if cb == nil || cb.EphemeralStorageLimitGiB == 0 {
+		return nil
+	}
+	if cb.EphemeralStorageLimitGiB < 1 || cb.EphemeralStorageLimitGiB > 10 {
+		return api.NewErrValidation(
+			"serving_config.custom_backend.ephemeral_storage_limit_gib",
+			"ephemeral_storage_limit_gib must be in [1, 10] GiB (maps to K8s ephemeral-storage request/limit)",
+		)
+	}
 	return nil
 }
 

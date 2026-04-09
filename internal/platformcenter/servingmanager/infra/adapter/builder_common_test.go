@@ -1325,6 +1325,7 @@ func TestAddRuntimeEnv(t *testing.T) {
 				assert.Equal(t, "https://dev.example.com", envMap[EnvAIPilotGatewayEndpoint])
 				assert.Equal(t, "https://dev.example.com"+wantPrefix, envMap[EnvAIPilotAppPublicBaseURL])
 				assert.Equal(t, "custom", envMap[RuntimeEnvNameInferBackend])
+				assert.NotContains(t, envMap, "DL_USER_CMD")
 			},
 		},
 		{
@@ -1355,6 +1356,39 @@ func TestAddRuntimeEnv(t *testing.T) {
 				assert.Equal(t, wantPrefix, envMap[EnvAIPilotAppHTTPPathPrefix])
 				assert.NotContains(t, envMap, EnvAIPilotGatewayEndpoint)
 				assert.NotContains(t, envMap, EnvAIPilotAppPublicBaseURL)
+			},
+		},
+
+		{
+			name: "Success - non-APP custom backend launcher keeps DL_USER_CMD",
+			ctx: &ServingContext{
+				Task: &api.ServingTaskPO{
+					ServingTaskInfo: api.ServingTaskInfo{
+						BaseModel: types.BaseModel{ID: taskID},
+						TaskType:  int32(api.ServingTaskTypeInference),
+					},
+					Resources: &api.ServingResourceDemand{
+						Resource: &api.InstanceResourceDemand{
+							ResourcePerNode: &commonapi.ComputingResourceSpec{AcceleratorCount: 0},
+						},
+					},
+					ServingConfig: &api.ServingConfig{
+						RuntimeName: api.RuntimeNameCustom,
+						CustomBackend: &api.CustomBackendConfig{
+							RuntimeImage: "img",
+							UserCommand:  "python -m app",
+						},
+					},
+				},
+				RuntimeSpec: &runtimemanager.RuntimeSpec{Launcher: "/opt/uci/ai-platform/launcher/dlserv.sh"},
+			},
+			container: &k8score.Container{Env: []k8score.EnvVar{}},
+			role:      "",
+			expectErr: false,
+			validate: func(t *testing.T, c *k8score.Container) {
+				envMap := envSliceToMap(c.Env)
+				assert.Equal(t, "python -m app", envMap["DL_USER_CMD"])
+				assert.Equal(t, "custom", envMap[RuntimeEnvNameInferBackend])
 			},
 		},
 		{
@@ -1601,6 +1635,91 @@ func TestAddRuntimeResources(t *testing.T) {
 				assert.Equal(t, resource.MustParse("1"), gpuRequests)
 			},
 		},
+		{
+			name: "Success - APP sets default ephemeral-storage",
+			ctx: &ServingContext{
+				Task: &api.ServingTaskPO{
+					ServingTaskInfo: api.ServingTaskInfo{
+						BaseModel: types.BaseModel{ID: taskID},
+						TaskType:  int32(api.ServingTaskTypeAppGeneral),
+					},
+					Resources: &api.ServingResourceDemand{
+						Resource: &api.InstanceResourceDemand{
+							ResourcePerNode: &commonapi.ComputingResourceSpec{
+								CpuCores:         2,
+								HostMemMiB:       4096,
+								AcceleratorCount: 0,
+							},
+						},
+					},
+				},
+			},
+			container: &k8score.Container{Resources: k8score.ResourceRequirements{}},
+			role:      "",
+			expectErr: false,
+			validate: func(t *testing.T, c *k8score.Container) {
+				eph := resource.MustParse("1Gi")
+				assert.Equal(t, eph, c.Resources.Requests[k8score.ResourceEphemeralStorage])
+				assert.Equal(t, eph, c.Resources.Limits[k8score.ResourceEphemeralStorage])
+			},
+		},
+		{
+			name: "Success - APP ephemeral-storage from ephemeral_storage_limit_gib",
+			ctx: &ServingContext{
+				Task: &api.ServingTaskPO{
+					ServingTaskInfo: api.ServingTaskInfo{
+						BaseModel: types.BaseModel{ID: taskID},
+						TaskType:  int32(api.ServingTaskTypeAppGeneral),
+					},
+					Resources: &api.ServingResourceDemand{
+						Resource: &api.InstanceResourceDemand{
+							ResourcePerNode: &commonapi.ComputingResourceSpec{
+								CpuCores:         2,
+								HostMemMiB:       4096,
+								AcceleratorCount: 0,
+							},
+						},
+					},
+					ServingConfig: &api.ServingConfig{
+						CustomBackend: &api.CustomBackendConfig{EphemeralStorageLimitGiB: 5},
+					},
+				},
+			},
+			container: &k8score.Container{Resources: k8score.ResourceRequirements{}},
+			role:      "",
+			expectErr: false,
+			validate: func(t *testing.T, c *k8score.Container) {
+				ep := resource.MustParse("5Gi")
+				assert.Equal(t, ep, c.Resources.Requests[k8score.ResourceEphemeralStorage])
+				assert.Equal(t, ep, c.Resources.Limits[k8score.ResourceEphemeralStorage])
+			},
+		},
+		{
+			name: "Error - APP ephemeral_storage_limit_gib out of range",
+			ctx: &ServingContext{
+				Task: &api.ServingTaskPO{
+					ServingTaskInfo: api.ServingTaskInfo{
+						BaseModel: types.BaseModel{ID: taskID},
+						TaskType:  int32(api.ServingTaskTypeAppGeneral),
+					},
+					Resources: &api.ServingResourceDemand{
+						Resource: &api.InstanceResourceDemand{
+							ResourcePerNode: &commonapi.ComputingResourceSpec{
+								CpuCores:         2,
+								HostMemMiB:       4096,
+								AcceleratorCount: 0,
+							},
+						},
+					},
+					ServingConfig: &api.ServingConfig{
+						CustomBackend: &api.CustomBackendConfig{EphemeralStorageLimitGiB: 11},
+					},
+				},
+			},
+			container: &k8score.Container{Resources: k8score.ResourceRequirements{}},
+			role:      "",
+			expectErr: true,
+		},
 	}
 
 	for _, tt := range tests {
@@ -1776,23 +1895,6 @@ func TestAddSharedMemoryVolume(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestApplyAppTmpVolumeDefaultSizeLimit(t *testing.T) {
-	spec := &k8score.PodSpec{
-		Volumes: []k8score.Volume{
-			{Name: appTmpVolumeName, VolumeSource: k8score.VolumeSource{EmptyDir: &k8score.EmptyDirVolumeSource{}}},
-		},
-	}
-	applyAppTmpVolumeDefaultSizeLimit(spec)
-	var found bool
-	for _, v := range spec.Volumes {
-		if v.Name == appTmpVolumeName && v.EmptyDir != nil && v.EmptyDir.SizeLimit != nil {
-			assert.Equal(t, int64(1024*1024*1024), v.EmptyDir.SizeLimit.Value())
-			found = true
-		}
-	}
-	assert.True(t, found)
 }
 
 // TestPrintObjectJSON 测试 printObjectJSON 函数

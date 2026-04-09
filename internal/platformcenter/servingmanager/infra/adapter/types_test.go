@@ -583,3 +583,41 @@ func TestAppGatewayHTTPPathPrefix(t *testing.T) {
 	assert.Equal(t, "/apps/agent/"+id, AppGatewayHTTPPathPrefix(int32(api.ServingTaskTypeAppAgent), id))
 	assert.Equal(t, "", AppGatewayHTTPPathPrefix(int32(api.ServingTaskTypeInference), id))
 }
+
+func TestResolveRuntimeConfig_AppLauncherUsesShCAndArgs(t *testing.T) {
+	ctx := &ServingContext{
+		Task: &api.ServingTaskPO{
+			ServingTaskInfo: api.ServingTaskInfo{TaskType: int32(api.ServingTaskTypeAppGeneral)},
+			ServingConfig: &api.ServingConfig{
+				CustomBackend: &api.CustomBackendConfig{
+					UserCommand: "cd /app && exec ./start.sh",
+				},
+			},
+		},
+		RuntimeSpec: &runtimemanager.RuntimeSpec{Image: "img:1"},
+	}
+	rc := ctx.GetRuntimeConfig()
+	assert.Equal(t, []string{"/bin/sh", "-c"}, rc.Command)
+	assert.Equal(t, []string{"cd /app && exec ./start.sh"}, rc.Args)
+	assert.Equal(t, "cd /app && exec ./start.sh", rc.UserCommand)
+}
+
+func TestResolveRuntimeConfig_AppLauncherWithRuntimeLauncherKeepsDlserv(t *testing.T) {
+	ctx := &ServingContext{
+		Task: &api.ServingTaskPO{
+			ServingTaskInfo: api.ServingTaskInfo{TaskType: int32(api.ServingTaskTypeAppGeneral)},
+			ServingConfig: &api.ServingConfig{
+				CustomBackend: &api.CustomBackendConfig{
+					UserCommand: "echo hi",
+				},
+			},
+		},
+		RuntimeSpec: &runtimemanager.RuntimeSpec{
+			Image:    "img:1",
+			Launcher: "/opt/uci/ai-platform/launcher/dlserv.sh",
+		},
+	}
+	rc := ctx.GetRuntimeConfig()
+	assert.Equal(t, []string{"/opt/uci/ai-platform/launcher/dlserv.sh"}, rc.Command)
+	assert.Nil(t, rc.Args)
+}
