@@ -7,7 +7,7 @@ RUN sed -i 's/dl-cdn.alpinelinux.org/mirrors.aliyun.com/g' /etc/apk/repositories
 
 # 更新包索引并安装 make、ssh 客户端和时区数据
 RUN apk update && \
-    apk add --no-cache make openssh-client tzdata iproute2
+    apk add --no-cache make openssh-client tzdata iproute2 docker-cli
 
 # 设置时区为东八区（上海）
 RUN ln -sf /usr/share/zoneinfo/Asia/Shanghai /etc/localtime && \

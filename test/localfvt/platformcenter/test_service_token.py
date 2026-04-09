@@ -1,5 +1,6 @@
 import os
 import time
+import uuid
 
 import pytest
 
@@ -13,7 +14,8 @@ class TestServiceToken:
         platformctl = ctx.platformctl("PlatformctlTool")
         # 临时文件路径
         current_dir = os.getcwd()
-        tmp_file = os.path.join(current_dir, "platformctl.stdout")
+        unique_id = uuid.uuid4().hex[:8]
+        tmp_file = os.path.join(current_dir, f"platformctl_{unique_id}.stdout")
         platformctl.set_stdout(tmp_file)
         platformctl.start()
 
@@ -79,14 +81,14 @@ class TestServiceToken:
         print(f"✅ 成功验证不可修改service user")
 
 def wait_for_content(tmp_file):
-        start_time = time.time()
-        while time.time() - start_time < 30:
-            if os.path.exists(tmp_file):
-                file_size = os.path.getsize(tmp_file)
-                if file_size > 0:
-                    # 读取内容
-                    with open(tmp_file, 'r', encoding='utf-8') as f:
-                        content = f.read()
-                    if content.strip():  # 确保不是空内容
-                        return content
-            time.sleep(0.5)
+    start_time = time.time()
+    while time.time() - start_time < 30:
+        if os.path.exists(tmp_file):
+            file_size = os.path.getsize(tmp_file)
+            if file_size > 0:
+                with open(tmp_file, 'r', encoding='utf-8') as f:
+                    content = f.read()
+                if content.strip() and "APIKey:" in content:
+                    return content
+        time.sleep(0.5)
+    raise Exception(f"Failed to find 'APIKey:' in {tmp_file} after 30 seconds.")

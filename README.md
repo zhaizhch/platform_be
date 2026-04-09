@@ -28,9 +28,11 @@ cd platform-be
 
 ### 2. 安装依赖
 ```bash
-make deps  # 安装Go依赖并生成Protobuf文件
+make deps  # 更新Go依赖并生成Protobuf文件
 
-make fvt-deps # 安装localfvt需要的pytest虚拟环境
+make fvt-deps # 安装localfvt需要的pytest测试依赖(带缓存优化)
+
+make tools # 安装代码检查及编译相关的额外Go工具（可选，如grpc-health-probe等）
 ```
 
 ### 3. 构建二进制文件
@@ -256,7 +258,7 @@ make help
 | 命令          | 功能描述                          |
 |---------------|----------------------------------|
 | `local`       | 本地开发全流程（lint+ut+冒烟测试）|
-| `citest`      | CI全流程（lint+ut+完整功能测试）  |
+| `tools`       | 安装编译/检查相关依赖工具         |
 | `lint`        | 运行代码静态检查                  |
 | `pbgen`       | 重新生成Protobuf文件             |
 | `localfvt`    | 快速运行冒烟测试（不重新构建）    |
