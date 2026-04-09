@@ -509,6 +509,10 @@ type CustomBackendConfig struct {
 	// 基于 APP 原生路径（rewrite 之后）做前缀匹配；命中则不调用平台鉴权 RPC。
 	AuthBypassPathPrefixes []string `json:"auth_bypass_path_prefixes,omitempty"`
 
+	// EphemeralStorageLimitGiB APP 容器 K8s ephemeral-storage 的请求与上限（GiB）。
+	// 含可写层、emptyDir（如 /tmp）、容器日志等；0 表示平台默认 1Gi；允许范围 [1, 10]。
+	EphemeralStorageLimitGiB int32 `json:"ephemeral_storage_limit_gib,omitempty"`
+
 	// === UI 标记（APP 类型专用）===
 	HasUI bool `json:"has_ui,omitempty"` // 是否包含 Web UI，前端据此展示 UI 入口
 

@@ -163,10 +163,6 @@ func (a *SingleNodeBuilder) configureVolumes(ctx *ServingContext, deployment *k8
 		}
 	}
 
-	if api.ServingTaskType(ctx.Task.TaskType).IsApp() {
-		applyAppTmpVolumeDefaultSizeLimit(&deployment.Spec.Template.Spec)
-	}
-
 	if err := addRuntimeVolumes(ctx, &deployment.Spec.Template.Spec, container); err != nil {
 		return fmt.Errorf("failed to add runtime volumes: %w", err)
 	}

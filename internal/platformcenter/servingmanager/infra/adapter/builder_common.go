@@ -1264,27 +1264,25 @@ func getPVCName(cfg *config.CommonConfig) string {
 }
 
 const (
-	appTmpVolumeName = "tmp-volume"
-	// defaultAppTmpVolumeBytes APP 模板中 /tmp 对应 emptyDir 的默认上限（1Gi）
-	defaultAppTmpVolumeBytes int64 = 1024 * 1024 * 1024
+	// appDefaultEphemeralStorageGiB APP 容器 ephemeral-storage request/limit 默认值（与未配置 ephemeral_storage_limit_gib 时一致）
+	appDefaultEphemeralStorageGiB int64 = 1
+	appMaxEphemeralStorageGiB     int64 = 10
 )
 
-// applyAppTmpVolumeDefaultSizeLimit 为 APP Deployment 的 tmp-volume emptyDir 设置默认容量上限（未显式配置时）。
-func applyAppTmpVolumeDefaultSizeLimit(podSpec *k8score.PodSpec) {
-	if podSpec == nil {
-		return
+// appEphemeralStorageLimitGiB 返回 APP 容器应设置的 ephemeral-storage 上限（GiB），对应 custom_backend.ephemeral_storage_limit_gib。
+func appEphemeralStorageLimitGiB(task *api.ServingTaskPO) (int64, error) {
+	if task == nil || task.ServingConfig == nil || task.ServingConfig.CustomBackend == nil ||
+		task.ServingConfig.CustomBackend.EphemeralStorageLimitGiB <= 0 {
+		return appDefaultEphemeralStorageGiB, nil
 	}
-	for i := range podSpec.Volumes {
-		if podSpec.Volumes[i].Name != appTmpVolumeName {
-			continue
-		}
-		if podSpec.Volumes[i].EmptyDir == nil {
-			podSpec.Volumes[i].EmptyDir = &k8score.EmptyDirVolumeSource{}
-		}
-		if podSpec.Volumes[i].EmptyDir.SizeLimit == nil {
-			podSpec.Volumes[i].EmptyDir.SizeLimit = resource.NewQuantity(defaultAppTmpVolumeBytes, resource.BinarySI)
-		}
+	gib := int64(task.ServingConfig.CustomBackend.EphemeralStorageLimitGiB)
+	if gib < 1 || gib > appMaxEphemeralStorageGiB {
+		return 0, fmt.Errorf(
+			"custom_backend.ephemeral_storage_limit_gib must be in [1, %d] GiB",
+			appMaxEphemeralStorageGiB,
+		)
 	}
+	return gib, nil
 }
 
 // addSharedMemoryVolume 添加共享内存到容器
@@ -1800,6 +1798,17 @@ func addRuntimeResources(ctx *ServingContext, c *k8score.Container, role string)
 		if ctx.CommonCfg != nil {
 			addRDMAResources(c, meta, &ctx.CommonCfg.RDMA)
 		}
+	}
+
+	// APP：限制容器可写层、emptyDir、容器日志等临时存储总量（kubelet ephemeral-storage）
+	if ctx.Task != nil && api.ServingTaskType(ctx.Task.TaskType).IsApp() {
+		gib, err := appEphemeralStorageLimitGiB(ctx.Task)
+		if err != nil {
+			return err
+		}
+		qty := resource.MustParse(fmt.Sprintf("%dGi", gib))
+		c.Resources.Requests[k8score.ResourceEphemeralStorage] = qty
+		c.Resources.Limits[k8score.ResourceEphemeralStorage] = qty
 	}
 
 	return nil
