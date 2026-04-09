@@ -39,3 +39,16 @@ infercenter:
     prefetchCount: 3
     # 消息处理超时时间（秒）
     messageTimeout: 30
+
+  # infer_serving 事件表：对账/审计 + STATE Outbox（RabbitMQ）
+  servingEvent:
+    outbox:
+      enabled: true
+      pollInterval: 1s
+      batchSize: 200
+    purge:
+      enabled: true
+      interval: 1h
+      retentionDays: 90
+      batchSize: 5000
+      stateUnpublishedGraceDays: 7

@@ -1,0 +1,124 @@
+package usecase
+
+import (
+	"context"
+	"encoding/json"
+
+	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
+
+	"gorm.io/datatypes"
+	"gorm.io/gorm"
+)
+
+func inferEventActorFromContext(ctx context.Context) (actorType string, actorID int64) {
+	header, _ := types.HeaderFromContext(ctx)
+	if header != nil && header.GetUser() != nil {
+		return "user", header.GetUser().GetId()
+	}
+	return "system", 0
+}
+
+func inferOptionalJobID(j types.UUID) *types.UUID {
+	if j.IsEmpty() {
+		return nil
+	}
+	jj := j
+	return &jj
+}
+
+func inferInt32Ptr(v int32) *int32 {
+	return &v
+}
+
+func inferStringPtr(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
+// appendInferStateEvent 写入 STATE 事件（同一业务事务内）。
+func (s *servingTaskMgr) appendInferStateEvent(
+	ctx context.Context,
+	tx *gorm.DB,
+	taskID types.UUID,
+	prevState, prevOngoing int32,
+	newState, newOngoing int32,
+	jobID types.UUID,
+	epoch int32,
+	source string,
+) error {
+	if s.eventRepo == nil {
+		return nil
+	}
+	at, aid := inferEventActorFromContext(ctx)
+	ev := &api.InferServingEventPO{
+		TaskID:            taskID,
+		EventCategory:     api.InferServingEventCategoryState,
+		EventType:         api.InferServingEventTypeStateChanged,
+		State:             inferInt32Ptr(newState),
+		OngoingStatus:     inferInt32Ptr(newOngoing),
+		PrevState:         inferInt32Ptr(prevState),
+		PrevOngoingStatus: inferInt32Ptr(prevOngoing),
+		Source:            inferStringPtr(source),
+	}
+	ev.JobID = inferOptionalJobID(jobID)
+	if epoch != 0 {
+		ev.Epoch = inferInt32Ptr(epoch)
+	}
+	ev.ActorType = inferStringPtr(at)
+	if aid != 0 {
+		ev.ActorID = &aid
+	}
+	return s.eventRepo.Append(ctx, tx, ev)
+}
+
+// appendInferActionEvent 写入 ACTION 事件（同一业务事务内）。
+func (s *servingTaskMgr) appendInferActionEvent(
+	ctx context.Context,
+	tx *gorm.DB,
+	taskID types.UUID,
+	eventType string,
+	source string,
+	payload map[string]interface{},
+) error {
+	if s.eventRepo == nil {
+		return nil
+	}
+	at, aid := inferEventActorFromContext(ctx)
+	ev := &api.InferServingEventPO{
+		TaskID:        taskID,
+		EventCategory: api.InferServingEventCategoryAction,
+		EventType:     eventType,
+		Source:        inferStringPtr(source),
+	}
+	ev.ActorType = inferStringPtr(at)
+	if aid != 0 {
+		ev.ActorID = &aid
+	}
+	if len(payload) > 0 {
+		b, err := json.Marshal(payload)
+		if err != nil {
+			return err
+		}
+		ev.Payload = datatypes.JSON(b)
+	}
+	return s.eventRepo.Append(ctx, tx, ev)
+}
+
+// appendInferActionEventInNewTx 独立事务追加 ACTION（JM 调用成功后与状态事务已分离的场景）。
+func (s *servingTaskMgr) appendInferActionEventInNewTx(
+	ctx context.Context,
+	taskID types.UUID,
+	eventType string,
+	source string,
+	payload map[string]interface{},
+) error {
+	if s.eventRepo == nil {
+		return nil
+	}
+	return executeInTx(ctx, s.db, func(tx *gorm.DB) error {
+		return s.appendInferActionEvent(ctx, tx, taskID, eventType, source, payload)
+	})
+}

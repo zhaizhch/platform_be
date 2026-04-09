@@ -518,6 +518,21 @@ enum ScaleOperationType {
   CANCEL_SCALE = 2; // 取消扩缩容操作
 }
 
+// InferServingStateEvent infer_serving 权威状态快照（Outbox 投递，与 JobManager.Infer 入站事件语义不同）
+message InferServingStateEvent {
+  int64 event_id = 1;
+  string task_id = 2 [(validate.rules).string = {uuid: true}];
+  google.protobuf.Timestamp occurred_at = 3;
+  int32 state = 4;
+  int32 ongoing_status = 5;
+  optional string job_id = 6 [(validate.rules).string = {uuid: true, ignore_empty: true}];
+  optional int32 epoch = 7;
+  optional int32 prev_state = 8;
+  optional int32 prev_ongoing_status = 9;
+  optional int32 task_type = 10;
+  string source = 11;
+}
+
 // ScaleOperationEvent 扩缩容操作事件，用于非leader节点通过MQ通知leader节点执行扩缩容
 message ScaleOperationEvent {
   // 操作类型

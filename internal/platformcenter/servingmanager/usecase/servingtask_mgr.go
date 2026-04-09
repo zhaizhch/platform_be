@@ -39,9 +39,10 @@ type servingTaskMgr struct {
 	taskRepo     repo.ServingTaskRepoInterface     // 在线推理任务管理的数据库访问层
 	svcRepo      repo.InferServiceRepoInterface    // 已发布的推理服务管理的数据库访问层
 	instanceRepo repo.ServingInstanceRepoInterface // 推理服务实例管理的数据库访问层
-	client       client.ExternalClient             // 外部服务客户端（用于调用外部服务）
-	factory      *runtime.FactoryWithAdapter       // 运行时模板工厂
-	cfg          *config.Configuration             // 配置信息
+	eventRepo    repo.InferServingEventRepoInterface
+	client       client.ExternalClient       // 外部服务客户端（用于调用外部服务）
+	factory      *runtime.FactoryWithAdapter // 运行时模板工厂
+	cfg          *config.Configuration       // 配置信息
 
 	resMetaCache *lru.Cache[string, *types.AcceleratorResourceMeta] // 机型 -> 加速卡资源元信息
 }
@@ -57,6 +58,7 @@ func NewServingTaskMgr(
 		taskRepo:     repo.NewServingTaskRepo(),
 		svcRepo:      repo.NewInferServiceRepo(),
 		instanceRepo: repo.NewServingInstanceRepo(),
+		eventRepo:    repo.NewInferServingEventRepo(),
 		client:       client,
 		factory:      factory,
 		cfg:          config.GetConfig(),
@@ -1076,6 +1078,12 @@ func (s *servingTaskMgr) CreateServingTask(ctx context.Context, task *api.Servin
 			logger.Infof("inserted inference service: %v", service.ID)
 		}
 
+		if err := s.appendInferActionEvent(ctx, tx, task.ID, api.InferServingEventTypeTaskCreated,
+			api.InferServingEventSourceAPI,
+			map[string]interface{}{"name": task.Name, "task_type": task.TaskType}); err != nil {
+			return err
+		}
+
 		return nil
 	})
 	if err != nil {
@@ -1428,6 +1436,12 @@ func (s *servingTaskMgr) DeleteServingTask(ctx context.Context, id types.UUID) e
 			return api.NewErrInternal(err)
 		}
 
+		if err := s.appendInferActionEvent(ctx, tx, id, api.InferServingEventTypeTaskDeleted,
+			api.InferServingEventSourceAPI,
+			map[string]interface{}{"name": task.Name}); err != nil {
+			return err
+		}
+
 		// 5. 删除任务本身
 		if err := s.taskRepo.Delete(ctx, tx, task); err != nil {
 			return api.NewErrInternal(err)
@@ -1545,6 +1559,19 @@ func (s *servingTaskMgr) UpdateServingTask(ctx context.Context, id types.UUID, u
 			return api.NewErrInternal(err)
 		}
 
+		if err := s.appendInferStateEvent(ctx, tx, id,
+			task.State, task.OngoingStatus,
+			update.State, update.OngoingStatus,
+			update.JobID, update.Epoch,
+			api.InferServingEventSourceAPI); err != nil {
+			return err
+		}
+		if err := s.appendInferActionEvent(ctx, tx, id, api.InferServingEventTypeTaskUpdated,
+			api.InferServingEventSourceAPI,
+			map[string]interface{}{"name": update.Name}); err != nil {
+			return err
+		}
+
 		logger.Infof("updated serving task: %v", id)
 
 		return nil
@@ -1622,6 +1649,9 @@ func (s *servingTaskMgr) ScaleServingTask(ctx context.Context, task *api.Serving
 	logger.Infof("serving task scaling is accepted by job manager")
 
 	logger.Infof("successfully scaled serving task")
+	_ = s.appendInferActionEventInNewTx(ctx, task.ID, api.InferServingEventTypeScaleRequested,
+		api.InferServingEventSourceAPI,
+		map[string]interface{}{"desired_replicas": task.DesiredReplicas})
 	return nil
 }
 
@@ -1648,6 +1678,8 @@ func (s *servingTaskMgr) CancelScaleServingTask(
 	logger.Infof("serving task scaling is accepted by job manager")
 
 	logger.Infof("successfully canceled serving task scaling")
+	_ = s.appendInferActionEventInNewTx(ctx, task.ID, api.InferServingEventTypeCancelScale,
+		api.InferServingEventSourceAPI, nil)
 	return nil
 }
 
@@ -1921,6 +1953,9 @@ func (s *servingTaskMgr) updateTaskStateToDeploying(
 			return api.NewErrConflict("task is being edited by other, retry later")
 		}
 
+		prevSt := existingTask.State
+		prevOg := existingTask.OngoingStatus
+
 		// 生成新的jobID
 		newJobID := types.NewUUID()
 
@@ -1943,6 +1978,18 @@ func (s *servingTaskMgr) updateTaskStateToDeploying(
 		logger.Infow("successfully updated task state to deploying",
 			"task_id", task.ID,
 			"job_id", existingTask.JobID)
+
+		if err := s.appendInferStateEvent(ctx, tx, existingTask.ID,
+			prevSt, prevOg,
+			existingTask.State, existingTask.OngoingStatus,
+			existingTask.JobID, existingTask.Epoch,
+			api.InferServingEventSourceAPI); err != nil {
+			return err
+		}
+		if err := s.appendInferActionEvent(ctx, tx, existingTask.ID,
+			api.InferServingEventTypeStartRequested, api.InferServingEventSourceAPI, nil); err != nil {
+			return err
+		}
 
 		return nil
 	})
@@ -2012,7 +2059,22 @@ func (s *servingTaskMgr) UpdateTaskStateToScaling(
 			return api.NewErrInternal(err)
 		}
 
-		return nil
+		prevSt := existingTask.State
+		prevOg := existingTask.OngoingStatus
+		jid := existingTask.JobID
+		if err := s.appendInferStateEvent(ctx, tx, task.ID,
+			prevSt, prevOg,
+			int32(api.ServingTaskStateScaling), int32(api.ServingOngoingStatusSending),
+			jid, existingTask.Epoch,
+			api.InferServingEventSourceAPI); err != nil {
+			return err
+		}
+		evType := api.InferServingEventTypeScaleRequested
+		if cancel {
+			evType = api.InferServingEventTypeCancelScale
+		}
+		return s.appendInferActionEvent(ctx, tx, task.ID, evType, api.InferServingEventSourceAPI,
+			map[string]interface{}{"desired_replicas": task.DesiredReplicas})
 	})
 }
 
@@ -2044,6 +2106,9 @@ func (s *servingTaskMgr) updateTaskStateInTx(
 		return nil
 	}
 
+	prevSt := existingTask.State
+	prevOg := existingTask.OngoingStatus
+
 	// 更新任务状态和jobId
 	existingTask.DesiredReplicas = task.DesiredReplicas
 	existingTask.LastReplicas = task.LastReplicas
@@ -2060,7 +2125,11 @@ func (s *servingTaskMgr) updateTaskStateInTx(
 		return api.NewErrInternal(err)
 	}
 
-	return nil
+	return s.appendInferStateEvent(ctx, tx, existingTask.ID,
+		prevSt, prevOg,
+		existingTask.State, existingTask.OngoingStatus,
+		existingTask.JobID, existingTask.Epoch,
+		api.InferServingEventSourceAPI)
 }
 
 // StopServingTask 停止指定的推理任务
@@ -2102,6 +2171,8 @@ func (s *servingTaskMgr) StopServingTask(ctx context.Context, task *api.ServingT
 				"request_epoch", task.Epoch,
 				"target_state", api.ServingTaskStateStopping)
 		} else {
+			prevSt := existingTask.State
+			prevOg := existingTask.OngoingStatus
 			// 更新任务状态和jobId
 			existingTask.State = int32(api.ServingTaskStateStopping)
 			existingTask.OngoingStatus = int32(api.ServingOngoingStatusInProgress)
@@ -2110,6 +2181,17 @@ func (s *servingTaskMgr) StopServingTask(ctx context.Context, task *api.ServingT
 			// 保存更新 （后续优化只改动部分字段）
 			if err := s.taskRepo.Update(ctx, tx, existingTask); err != nil {
 				return api.NewErrInternal(err)
+			}
+			if err := s.appendInferStateEvent(ctx, tx, existingTask.ID,
+				prevSt, prevOg,
+				existingTask.State, existingTask.OngoingStatus,
+				existingTask.JobID, existingTask.Epoch,
+				api.InferServingEventSourceAPI); err != nil {
+				return err
+			}
+			if err := s.appendInferActionEvent(ctx, tx, existingTask.ID,
+				api.InferServingEventTypeStopRequested, api.InferServingEventSourceAPI, nil); err != nil {
+				return err
 			}
 		}
 
@@ -2204,21 +2286,31 @@ func (s *servingTaskMgr) PublishServingTask(
 		ModelInfo:      task.ModelInfo,
 	}
 
-	// 9. 直接插入数据库，依靠repo层检测约束冲突
-	if err := s.svcRepo.Add(ctx, s.db, servicePO); err != nil {
-		// 检测repo层返回的约束冲突错误
-		if errors.Is(err, repo.ErrConstraintViolation) {
-			return nil, api.NewErrConflict(
-				"publishing failed: task already published to this scope or service name already exists",
-			)
+	// 9. 插入发布记录并写审计事件（同一事务）
+	var outID *types.UUID
+	if pubErr := executeInTx(ctx, s.db, func(tx *gorm.DB) error {
+		if err := s.svcRepo.Add(ctx, tx, servicePO); err != nil {
+			if errors.Is(err, repo.ErrConstraintViolation) {
+				return api.NewErrConflict(
+					"publishing failed: task already published to this scope or service name already exists",
+				)
+			}
+			return api.NewErrInternal(err)
 		}
-
-		return nil, api.NewErrInternal(err)
+		if err := s.appendInferActionEvent(ctx, tx, id, api.InferServingEventTypePublish,
+			api.InferServingEventSourceAPI,
+			map[string]interface{}{"service_name": param.Name, "scope_type": param.ScopeType}); err != nil {
+			return err
+		}
+		outID = &servicePO.ID
+		return nil
+	}); pubErr != nil {
+		return nil, pubErr
 	}
 
 	logger.Infof("published serving task %v as service %v", id, servicePO.ID)
 
-	return &servicePO.ID, nil
+	return outID, nil
 }
 
 // validateTaskForOperation 验证任务是否可以操作（启动、扩缩容）, 返回运行时配置
@@ -2889,7 +2981,23 @@ func (s *servingTaskMgr) PostProcessTaskStateChange(
 		}
 
 		// 根据任务状态处理instance
-		return s.handleInstanceForStateChange(ctx, tx, params)
+		if err := s.handleInstanceForStateChange(ctx, tx, params); err != nil {
+			return err
+		}
+
+		var newJob types.UUID
+		if newState == api.ServingTaskStateNotDeployed {
+			newJob = types.UUID{}
+		} else if params.JobID != "" {
+			newJob = types.MustParseUUID(params.JobID)
+		} else {
+			newJob = taskHead.JobID
+		}
+		return s.appendInferStateEvent(ctx, tx, params.TaskID,
+			taskHead.State, taskHead.OngoingStatus,
+			int32(newState), int32(newOngoingStatus),
+			newJob, taskHead.Epoch,
+			api.InferServingEventSourceMQHandler)
 	})
 }
 
@@ -3001,9 +3109,18 @@ func (s *servingTaskMgr) ClearJobForTasks(ctx context.Context, tasks map[string]
 				"stopped_at":     nil,
 				"last_replicas":  nil,
 			}
+			prevSt := task.State
+			prevOg := task.OngoingStatus
 			if err := s.taskRepo.UpdateStatus(ctx, tx, taskID, updates); err != nil {
 				logger.Errorw("[recover] Failed to update task status", "taskID", taskID, "error", err)
 				return fmt.Errorf("failed to update task status for %s: %w", taskID, err)
+			}
+			if err := s.appendInferStateEvent(ctx, tx, taskID,
+				prevSt, prevOg,
+				int32(api.ServingTaskStateNotDeployed), int32(api.ServingOngoingStatusUnknown),
+				types.UUID{}, task.Epoch,
+				api.InferServingEventSourceRecover); err != nil {
+				return err
 			}
 
 			// 2. 清理instance记录

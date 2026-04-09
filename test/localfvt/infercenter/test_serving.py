@@ -196,6 +196,88 @@ class TestServingManager:
             status, _, res_body = client.post(f"/api/v2/onlineinference/{task.id}/start", headers=headers)
             assert status == 200, f"启动在线推理任务失败: {res_body}"
 
+    def test_infer_serving_event_create_start_and_jm(self, ctx, platform_auth_headers, precreated_orgs_and_projects, serving_test_task_template):
+        """创建、启动并模拟 JM 推进 Job 状态后，校验 infer_serving_event（api 与 mq_handler 来源）。"""
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+        jobmanager = ctx.grpc_server("JobManagerServer")
+        jobmanager.start()
+        quotamanager = ctx.grpc_server("QuotaManagerServer")
+        quotamanager.start()
+        infercenter = ctx.grpc_server("InferCenter")
+        infercenter.start()
+        client = infercenter.client(endpoint="restful")
+
+        organization, project, queue_id = get_queue_info("queue112", precreated_orgs_and_projects)
+        headers = get_request_header(project=project, organization=organization)
+        headers.update(platform_auth_headers["testuser-4"])
+
+        # GPU 单机任务（与 test_serving_task_ops 一致），确保 start 后能拿到 job_id 并走 JM 事件链
+        status, _, res_body = client.post(
+            "/api/v2/onlineinference",
+            headers=headers,
+            body=serving_test_task_template("infer_event_jm_task", queue_id=queue_id),
+        )
+        assert status == 200, f"创建在线推理任务失败, 响应: {res_body}"
+        task_id = res_body.id
+
+        status, _, result = client.post(f"/api/v2/onlineinference/{task_id}/start", headers=headers)
+        assert status == 200, f"启动在线推理任务失败: {result}"
+        status, _, result = client.get(f"/api/v2/onlineinference/{task_id}", headers=headers)
+        assert status == 200, f"查询在线推理任务失败: {result}"
+        assert result.task.state in (2, 3), f"启动后任务状态异常: {result.task.state}"
+        assert result.task.job_id, f"启动后应有 job_id: {result}"
+        job_id = result.task.job_id
+
+        import aipilot.v2.common.header_pb2 as header_pb2
+        import aipilot.v2.common.workload_pb2 as workload_pb2
+        import aipilot.v2.platformcenter.jobmanager.jobmanager_pb2 as jobmanager_pb2
+
+        pc_client = platformcenter.client(endpoint="grpc", service="JobManagerService")
+        request = jobmanager_pb2.UpdateJobForTestRequest(
+            header=header_pb2.Header(
+                user=header_pb2.User(id=6),
+                token=headers["Authorization"],
+            ),
+            id=job_id,
+            job_state=workload_pb2.JobState.PENDING,
+        )
+        pc_client.UpdateJobForTest(request)
+        request.job_state = workload_pb2.JobState.SCHEDULED
+        pc_client.UpdateJobForTest(request)
+        request.job_state = workload_pb2.JobState.STARTING
+        pc_client.UpdateJobForTest(request)
+        request.job_state = workload_pb2.JobState.RUNNING
+        response = pc_client.UpdateJobForTest(request)
+        assert type(response).__name__ == "Empty", str(response)
+        time.sleep(3)
+
+        db = ctx.pgsql_database("PlatformPgsqlDB")
+        rows = db.execute(
+            f"SELECT event_category, event_type, published_at, source "
+            f"FROM infer_serving_event WHERE task_id = '{task_id}'::uuid ORDER BY id"
+        )
+        pairs = [(r[0], r[1]) for r in rows]
+        assert (2, "TASK_CREATED") in pairs, f"期望 TASK_CREATED(ACTION), 实际: {pairs}"
+        assert (2, "START_REQUESTED") in pairs, f"期望 START_REQUESTED(ACTION), 实际: {pairs}"
+
+        for etype in ("TASK_CREATED", "START_REQUESTED"):
+            action_rows = [r for r in rows if r[0] == 2 and r[1] == etype]
+            assert len(action_rows) == 1, f"{etype} 应唯一, 实际: {action_rows}"
+            _c, _t, pub, src = action_rows[0]
+            assert pub is None, f"{etype} 为 ACTION，published_at 应为 NULL"
+            assert src == "api", f"{etype} source 应为 api, 实际: {src}"
+
+        # 列顺序: event_category, event_type, published_at, source
+        api_state = [r for r in rows if r[0] == 1 and r[1] == "STATE_CHANGED" and r[3] == "api"]
+        assert len(api_state) >= 1, f"启动时应至少有 1 条 source=api 的 STATE_CHANGED, 实际行: {rows}"
+
+        mq_state = [r for r in rows if r[0] == 1 and r[1] == "STATE_CHANGED" and r[3] == "mq_handler"]
+        assert len(mq_state) >= 1, (
+            "JM 模拟推进后应至少有 1 条 source=mq_handler 的 STATE_CHANGED（PostProcess 落库）, "
+            f"实际行: {[(r[0], r[1], r[3]) for r in rows]}"
+        )
+
     @pytest.mark.smoke
     def test_serving_task_custom_runtime(self, ctx, platform_auth_headers, precreated_orgs_and_projects, serving_test_task_template):
         """ 测试自定义 runtime definition 和 runtime_params """

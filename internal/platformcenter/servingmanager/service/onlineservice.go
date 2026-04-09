@@ -22,6 +22,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
+	"gorm.io/gorm"
 )
 
 // JobMQTopic defines the MQ topic name
@@ -47,6 +48,8 @@ type Service struct {
 	fsmMutex sync.RWMutex
 	// 健康状态轮询器
 	healthPoller *HealthPoller
+
+	db *gorm.DB // infer_serving 事件 Outbox / 清理
 }
 
 // NewService create service for online inference manager
@@ -87,6 +90,7 @@ func NewService(
 		svcMgr:   svcMgr,
 		client:   client,
 		mqClient: comp.GetMQ(),
+		db:       comp.GetDB(),
 		staters:  make(map[types.UUID]*fsm.ServingTaskStater),
 	}
 

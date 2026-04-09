@@ -260,6 +260,7 @@ func main() {
 		if err := inferService.InitHealthPoller(cfg); err != nil {
 			zap.S().Warnf("Failed to initialize health poller: %v", err)
 		}
+		inferService.InitInferServingEventDaemons(cfg)
 	}
 
 	leaderMgr := &leaderElectionManager{

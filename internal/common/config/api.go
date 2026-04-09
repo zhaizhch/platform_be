@@ -197,6 +197,21 @@ type InferCenterConfig struct {
 		Job           string        `mapstructure:"job"`
 		PollingPeriod time.Duration `mapstructure:"pollingPeriod"`
 	} `mapstructure:"prometheus"`
+	// ServingEvent infer_serving 事件表 Outbox 与清理（阶段 A/B 配置）
+	ServingEvent struct {
+		Outbox struct {
+			Enabled      bool          `mapstructure:"enabled"`
+			PollInterval time.Duration `mapstructure:"pollInterval"`
+			BatchSize    int           `mapstructure:"batchSize"`
+		} `mapstructure:"outbox"`
+		Purge struct {
+			Enabled                   bool          `mapstructure:"enabled"`
+			Interval                  time.Duration `mapstructure:"interval"`
+			RetentionDays             int           `mapstructure:"retentionDays"`
+			BatchSize                 int           `mapstructure:"batchSize"`
+			StateUnpublishedGraceDays int           `mapstructure:"stateUnpublishedGraceDays"`
+		} `mapstructure:"purge"`
+	} `mapstructure:"servingEvent"`
 }
 
 // MinioConfig minio配置
