@@ -1,0 +1,103 @@
+syntax = "proto3";
+
+option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/workspace";
+package aipilot.v2.platformcenter.workspace;
+
+import "validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/empty.proto";
+import "google/protobuf/struct.proto";
+
+import "aipilot/v2/common/header.proto";
+import "aipilot/v2/common/response.proto";
+import "aipilot/v2/platformcenter/workspace/workspace_message.proto";
+
+// WorkspaceService 开发环境服务管理
+service WorkspaceService {
+
+  // 创建开发环境
+  rpc CreateWorkspace(CreateWorkspaceRequest) returns (aipilot.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      post: "/api/v2/workspaces"
+      body: "*"
+    };
+  }
+
+  // 删除开发环境
+  rpc DeleteWorkspace(QueryWorkspaceRequest) returns (aipilot.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      delete: "/api/v2/workspaces/{workspace_id}"
+    };
+  }
+
+  // 编辑开发环境
+  rpc UpdateWorkspace(UpdateWorkspaceRequest) returns (aipilot.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      put: "/api/v2/workspaces/{workspace_id}"
+      body: "*"
+    };
+  }
+
+  // 获取开发环境详情
+  rpc GetWorkspace(QueryWorkspaceRequest) returns (GetWorkspaceDetailResponse) {
+    option (google.api.http) = {
+      get: "/api/v2/workspaces/{workspace_id}"
+    };
+  }
+
+  // 获取开发环境列表
+  rpc ListWorkspaces(ListWorkspacesRequest) returns (ListWorkspacesResponse) {
+    option (google.api.http) = {
+      get: "/api/v2/workspaces"
+    };
+  }
+
+  // 启动开发环境
+  rpc StartWorkspace(QueryWorkspaceRequest) returns (aipilot.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      post: "/api/v2/workspaces/{workspace_id}/start"
+      body: "*"
+    };
+  }
+
+  // 停止开发环境
+  rpc StopWorkspace(QueryWorkspaceRequest) returns (aipilot.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      post: "/api/v2/workspaces/{workspace_id}/stop"
+      body: "*"
+    };
+  }
+
+  // Web登录开发环境
+  rpc WebLoginWorkspace(QueryWorkspaceRequest) returns (aipilot.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      post: "/api/v2/workspaces/login/{workspace_id}"
+      body: "*"
+    };
+  }
+
+
+  // 续期开发环境（延长TTL）
+  rpc ExtendWorkspace(QueryWorkspaceRequest) returns (aipilot.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      post: "/api/v2/workspaces/{workspace_id}/extend"
+      body: "*"
+    };
+  }
+
+  // 批量停止开发环境
+  rpc BatchStopWorkspace(BatchWorkspaceRequest) returns (BatchWorkspaceResponse) {
+    option (google.api.http) = {
+      post: "/api/v2/workspaces/stop"
+      body: "*"
+    };
+  }
+
+  // 批量删除开发环境
+  rpc BatchDeleteWorkspace(BatchWorkspaceRequest) returns (BatchWorkspaceResponse) {
+    option (google.api.http) = {
+      post: "/api/v2/workspaces/delete"
+      body: "*"
+    };
+  }
+}

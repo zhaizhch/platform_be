@@ -1,0 +1,367 @@
+syntax = "proto3";
+
+option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/workspace";
+package aipilot.v2.platformcenter.workspace;
+
+import "validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/struct.proto";
+
+import "aipilot/v2/common/header.proto";
+import "aipilot/v2/common/paging.proto";
+import "aipilot/v2/common/quota_meta.proto";
+import "aipilot/v2/common/train.proto";
+
+// WorkspaceConfig 开发环境配置（公共结构）
+message WorkspaceConfig {
+  // 开发环境名称
+  string workspace_name = 1 [(validate.rules).string = {min_len: 1, max_len: 255}];
+
+  // 开发环境描述
+  string description = 2 [(validate.rules).string = {max_len: 1000}];
+
+  // 开发环境类型：jupyter, ssh, vscode 等
+  string env_type = 3 [(validate.rules).string = {min_len: 1, max_len: 64}];
+
+  // 镜像配置
+  aipilot.v2.common.ResourceIdentifier image_config = 4;
+
+  // 资源配置
+  WorkspaceResourceConfig resource_config = 5;
+
+  // 运行时配置
+  WorkspaceRuntimeConfig runtime_config = 6;
+
+  // 数据集配置
+  repeated aipilot.v2.common.ResourceIdentifier datasets_config = 7;
+
+  // 模型配置
+  repeated aipilot.v2.common.ResourceIdentifier model_config = 8;
+
+  // 网络配置
+  google.protobuf.Struct network_config = 9;
+
+  // 存储配置
+  WorkspaceStorageConfig storage_config = 10;
+
+  // 扩展配置（自动停止、监控告警等）
+  WorkspaceExtraConfig extra_config = 11;
+
+  // TTL时长（小时）
+  int32 ttl_hours = 12 [(validate.rules).int32 = {gte: 1, lte: 720}];
+}
+
+// CreateWorkspaceRequest 创建开发环境请求
+message CreateWorkspaceRequest {
+  // 请求头信息
+  aipilot.v2.common.Header header = 1;
+
+  // 开发环境配置
+  WorkspaceConfig config = 11 [(validate.rules).message = {required: true}];
+}
+
+// UpdateWorkspaceRequest 编辑开发环境请求
+message UpdateWorkspaceRequest {
+  // 请求头信息
+  aipilot.v2.common.Header header = 1;
+
+  // 开发环境ID，必填
+  string workspace_id = 11 [(validate.rules).string = {uuid: true}];
+
+  // 开发环境配置（所有字段可选，支持部分更新）
+  WorkspaceConfig config = 12;
+}
+
+// WorkspaceResourceConfig 资源配置
+message WorkspaceResourceConfig {
+  // 使用map存储不同类型的资源节点
+  map<string, aipilot.v2.common.ComputingQuotaItem> resource_groups = 5;
+}
+
+// WorkspaceRuntimeConfig 运行时配置
+message WorkspaceRuntimeConfig {
+  // 环境变量，可选
+  map<string, string> envs = 1 [(validate.rules).map = {
+    max_pairs: 64,
+    keys: {string: {min_len: 1, max_len: 127, pattern: "^[a-zA-Z_][a-zA-Z0-9_]*$"}},
+    values: {string: {max_len: 511}}
+  }];
+
+  // 队列 ID，可选
+  string queue_id = 2 [(validate.rules).string = {uuid: true, ignore_empty: true}];
+
+  // 优先级
+  string priority = 3 [(validate.rules).string = {in: ["high", "medium", "low"], ignore_empty: true}];
+
+  // Post 启动命令
+  string post_commands = 4 [(validate.rules).string = {max_len: 2048, ignore_empty: true}];
+
+  // 是否保存输出
+  bool save_output = 5;
+
+  // 其他自定义参数，以 map 形式存储
+  google.protobuf.Struct extra_params = 6;
+}
+
+// WorkspaceStorageConfig 存储配置
+message WorkspaceStorageConfig {
+  // 持久化存储配置
+  string work_directory = 1 [(validate.rules).string = {max_len: 1024}];
+}
+
+// WorkspaceExtraConfig 扩展配置
+message WorkspaceExtraConfig {
+  // 是否启用自动停止
+  bool auto_stop_enabled = 1;
+
+  // 空闲超时时间（分钟）
+  int32 idle_timeout_minutes = 2 [(validate.rules).int32 = {gte: 0}];
+
+  // 最大运行时长（小时）
+  int32 max_runtime_hours = 3 [(validate.rules).int32 = {gte: 1}];
+
+  // 其他自定义参数
+  google.protobuf.Struct extra_params = 4;
+}
+
+// QueryWorkspaceRequest 查询开发环境请求
+message QueryWorkspaceRequest {
+  // 请求头信息
+  aipilot.v2.common.Header header = 1;
+
+  // 开发环境ID
+  string workspace_id = 11 [(validate.rules).string = {uuid: true}];
+}
+
+// BatchWorkspaceRequest 批量操作请求
+message BatchWorkspaceRequest {
+  // 请求头信息
+  aipilot.v2.common.Header header = 1;
+
+  // 开发环境ID列表
+  repeated string workspace_ids = 11 [(validate.rules).repeated = {
+    min_items: 1,
+    max_items: 100,
+    items: {string: {uuid: true}}
+  }];
+}
+
+// BatchWorkspaceResponse 批量操作响应
+message BatchWorkspaceResponse {
+  // 操作结果
+  bool success = 1;
+
+  // 失败的开发环境ID列表
+  repeated string failed_workspace_ids = 2;
+}
+
+// GetWorkspaceDetailResponse 获取开发环境详情响应
+message GetWorkspaceDetailResponse {
+  // 开发环境ID
+  string workspace_id = 1;
+
+  // 开发环境详情
+  WorkspaceDetail workspace_detail = 2;
+
+  // 关联的 serving task ID
+  string serving_task_id = 3;
+}
+
+// WorkspaceDetail 开发环境详情
+message WorkspaceDetail {
+  // 主键ID
+  int64 id = 1;
+
+  // 创建时间
+  string created_at = 2;
+
+  // 更新时间
+  string updated_at = 3;
+
+  // 开发环境唯一标识
+  string workspace_id = 4;
+
+  // Serving任务ID
+  string serving_task_id = 5;
+
+  // 启动时间
+  string start_time = 6;
+
+  // 结束时间
+  string end_time = 7;
+
+  // TTL时长（小时）
+  int32 ttl_hours = 8;
+
+  // 用户ID
+  int64 user_id = 9;
+
+  // 用户名
+  string user_name = 10;
+
+  // 项目ID
+  string project_id = 11;
+
+  // 项目名称
+  string project_name = 12;
+
+  // 组织ID
+  string organization_id = 13;
+
+  // 组织名称
+  string organization_name = 14;
+
+  // 开发环境名称
+  string name = 15;
+
+  // 开发环境描述
+  string description = 16;
+
+  // 开发环境类型
+  string env_type = 17;
+
+  // 运行时配置
+  WorkspaceRuntimeConfig runtime_config = 18;
+
+  // 资源配置
+  WorkspaceResourceConfig resource_config = 19;
+
+  // 镜像配置
+  aipilot.v2.common.ResourceIdentifier image_config = 20;
+
+  // 数据集配置
+  repeated aipilot.v2.common.ResourceIdentifier datasets_config = 21;
+
+  // 模型配置
+  repeated aipilot.v2.common.ResourceIdentifier model_config = 22;
+
+  // 存储配置
+  WorkspaceStorageConfig storage_config = 23;
+
+  // 扩展配置
+  WorkspaceExtraConfig extra_config = 24;
+
+  // 开发环境状态
+  string status = 25;
+
+  // 部署状态
+  string deploy_status = 26;
+
+  // 运行结果
+  google.protobuf.Struct run_result = 27;
+
+  // 状态消息
+  string msg = 28;
+
+  // 版本号
+  int32 version = 29;
+}
+
+// ListWorkspacesRequest 获取开发环境列表请求
+message ListWorkspacesRequest {
+  // 请求头信息
+  aipilot.v2.common.Header header = 1;
+
+  // 分页信息
+  aipilot.v2.common.PagingRequest paging = 11;
+
+  // 开发环境名称（模糊搜索）
+  string name = 12 [(validate.rules).string = {max_len: 255, ignore_empty: true}];
+
+  // 开发环境类型
+  repeated string env_type = 13 [(validate.rules).repeated = {
+    ignore_empty: true,
+    max_items: 10,
+    items: {string: {min_len: 1, max_len: 64}}
+  }];
+
+  // 开发环境状态
+  repeated string status = 14;
+
+  // 部署状态
+  repeated string deploy_status = 15;
+
+  // 队列ID
+  string queue_id = 16 [(validate.rules).string = {uuid: true, ignore_empty: true}];
+
+  // 任务优先级
+  repeated string priority = 17 [(validate.rules).repeated = {
+    items: {string: {in: ["high", "medium", "low"]}},
+    ignore_empty: true
+  }];
+}
+
+// ListWorkspacesResponse 获取开发环境列表响应
+message ListWorkspacesResponse {
+  // 分页信息
+  aipilot.v2.common.PagingInfo paging = 1;
+
+  // 开发环境列表
+  repeated WorkspaceListItem list = 2;
+}
+
+// WorkspaceListItem 开发环境列表项
+message WorkspaceListItem {
+  // 主键ID
+  int64 id = 1;
+
+  // 创建时间
+  string created_at = 2;
+
+  // 启动时间
+  string start_time = 3;
+
+  // 结束时间
+  string end_time = 4;
+
+  // 用户ID
+  int64 user_id = 5;
+
+  // 用户名
+  string user_name = 6;
+
+  // 项目ID
+  string project_id = 7;
+
+  // 项目名称
+  string project_name = 8;
+
+  // 组织ID
+  string organization_id = 9;
+
+  // 组织名称
+  string organization_name = 10;
+
+  // 开发环境ID
+  string workspace_id = 11;
+
+  // 开发环境名称
+  string name = 12;
+
+  // 开发环境类型
+  string env_type = 13;
+
+  // 开发环境状态
+  string status = 14;
+
+  // 部署状态
+  string deploy_status = 15;
+
+  // 访问URL
+  string access_url = 16;
+
+  // 队列ID
+  string queue_id = 17;
+
+  // 队列名称
+  string queue_name = 18;
+
+  // 优先级
+  string priority = 19;
+
+  // TTL时长（小时）
+  int32 ttl_hours = 20;
+
+  // 状态消息
+  string msg = 21;
+}
