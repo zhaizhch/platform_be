@@ -1,0 +1,402 @@
+syntax = "proto3";
+
+option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/labelmanager";
+package aipilot.v2.platformcenter.labelmanager;
+
+import "validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/empty.proto";
+import "google/protobuf/struct.proto";
+
+import "aipilot/v2/common/header.proto";
+import "aipilot/v2/common/paging.proto";
+import "aipilot/v2/common/quota_meta.proto";
+
+// LabelTaskConfig 标注任务配置
+message LabelTaskConfig {
+  // 标注类型：manual(人工), ocr(OCR预标注), interactive(AI交互标注)
+  string label_type = 1 [(validate.rules).string = {
+    in: ["manual", "ocr", "interactive"],
+    ignore_empty: true
+  }];
+
+  // 离线推理服务配置
+  InferenceConfig offline_inference = 2;
+
+  // 在线推理服务配置
+  InferenceConfig online_inference = 3;
+
+  // 标注需要的资源，CPU、GPU、内存等
+  aipilot.v2.common.ComputingQuotaItem computing_quota = 4;
+
+  // 临时存储大小（EmptyDir限制），单位GB
+  int32 temp_storage_size_gb = 5 [(validate.rules).int32 = {gte: 1, lte: 100}];
+}
+
+
+// InferenceConfig 推理服务配置
+message InferenceConfig {
+  // 推理服务URL
+  string url = 1 [(validate.rules).string = {uri: true}];
+
+  // API密钥
+  string api_key = 2;
+}
+
+// ProcessStepInfo 处理步骤信息
+message ProcessStepInfo {
+  // 步骤状态：pending, running, completed, failed
+  string status = 1;
+
+  // 进度百分比 0-100
+  int32 progress = 2;
+
+  // 开始时间
+  string started_at = 3;
+
+  // 完成时间
+  string completed_at = 4;
+
+  // 批次信息
+  BatchInfo batch_info = 5;
+}
+
+// BatchInfo 批次信息
+message BatchInfo {
+  // 当前批次号
+  int32 current_batch = 1;
+
+  // 总批次数量
+  int32 total_batch = 2;
+
+  // 每批次大小
+  int32 batch_size = 3;
+
+  // 当前批次已处理数量
+  int32 current_batch_processed = 4;
+}
+
+// ProcessContext 处理进度上下文
+message ProcessContext {
+  // 当前正在执行的步骤：pdf_convert, ocr_inference, import_to_ls
+  string current_step = 1;
+
+  // 各步骤详情
+  map<string, ProcessStepInfo> steps = 2;
+
+  // 整个流程开始时间
+  string started_at = 3;
+
+  // 整个流程结束时间
+  string completed_at = 4;
+}
+
+// CreateLabelTaskRequest 创建标注任务请求
+message CreateLabelTaskRequest {
+  // 请求头信息
+  aipilot.v2.common.Header header = 1;
+
+  // 标注任务名称
+  string name = 2 [(validate.rules).string = {
+    min_len: 1,
+    max_len: 100,
+    pattern: "^[a-zA-Z0-9\\p{Han}_.-]+$"
+  }];
+
+  // 标注任务描述
+  string description = 3 [(validate.rules).string = {max_len: 1000}];
+
+  // 数据集ID
+  string dataset_id = 4 [(validate.rules).string = {uuid: true}];
+
+  // 版本ID
+  string version_id = 5 [(validate.rules).string = {uuid: true}];
+
+  // 标注任务配置
+  LabelTaskConfig config = 6 [(validate.rules).message = {required: true}];
+}
+
+// UpdateLabelTaskRequest 编辑标注任务请求
+message UpdateLabelTaskRequest {
+  // 请求头信息
+  aipilot.v2.common.Header header = 1;
+
+  // 标注任务ID，必填
+  string label_task_id = 2 [(validate.rules).string = {uuid: true}];
+
+  // 标注任务名称（可选）
+  string name = 3 [(validate.rules).string = {
+    min_len: 1,
+    max_len: 100,
+    pattern: "^[a-zA-Z0-9\\p{Han}_.-]+$",
+    ignore_empty: true
+  }];
+
+  // 标注任务描述（可选）
+  optional string description = 4 [(validate.rules).string = {max_len: 1000}];
+
+  // 标注任务配置（可选，支持部分更新）
+  LabelTaskConfig config = 5;
+}
+
+// QueryLabelTaskRequest 查询标注任务请求
+message QueryLabelTaskRequest {
+  // 请求头信息
+  aipilot.v2.common.Header header = 1;
+
+  // 标注任务ID
+  string label_task_id = 2 [(validate.rules).string = {uuid: true}];
+}
+
+// BatchLabelTaskRequest 批量操作请求
+message BatchLabelTaskRequest {
+  // 请求头信息
+  aipilot.v2.common.Header header = 1;
+
+  // 标注任务ID列表
+  repeated string label_task_ids = 2 [(validate.rules).repeated = {
+    min_items: 1,
+    max_items: 100,
+    items { string: {uuid: true} }
+  }];
+}
+
+// BatchLabelTaskResponse 批量操作响应
+message BatchLabelTaskResponse {
+  // 操作结果
+  bool success = 1;
+
+  // 失败的标注任务ID列表
+  repeated string failed_label_task_ids = 2;
+}
+
+// GetLabelTaskDetailResponse 获取标注任务详情响应
+message GetLabelTaskDetailResponse {
+  // 标注任务ID
+  string label_task_id = 1;
+
+  // 创建时间
+  string created_at = 2;
+
+  // 启动时间
+  string start_time = 3;
+
+  // 结束时间
+  string end_time = 4;
+
+  // 更新时间
+  string updated_at = 5;
+
+  // 数据集ID
+  string dataset_id = 6;
+
+  // 数据集名称
+  string dataset_name = 7;
+
+  // 版本ID
+  string version_id = 8;
+
+  // 版本名称
+  string version_name = 9;
+
+  // 标注任务名称
+  string name = 10;
+
+  // 标注任务描述
+  string description = 11;
+
+  // 标注类型
+  string label_type = 12;
+
+  // 标注任务状态
+  string status = 13;
+
+  // 最后心跳时间
+  string last_heartbeat = 14;
+
+  // 标注配置
+  LabelTaskConfig config = 15;
+
+  // 总任务数
+  int32 total_tasks = 16;
+
+  // 已标注数量
+  int32 annotated_count = 17;
+
+  // 处理进度
+  ProcessContext process_context = 18;
+
+  // 错误信息
+  string error_message = 19;
+
+  // 错误步骤
+  string error_step = 20;
+
+  // 用户ID
+  int64 user_id = 21;
+
+  // 用户名
+  string user_name = 22;
+
+  // 项目ID
+  string project_id = 23;
+
+  // 项目名称
+  string project_name = 24;
+
+  // 组织ID
+  string organization_id = 25;
+
+  // 组织名称
+  string organization_name = 26;
+
+  // 队列ID
+  string queue_id = 27;
+
+  // 队列名称
+  string queue_name = 28;
+
+  // 计算配额配置
+  aipilot.v2.common.ComputingQuotaItem computing_quota_item = 29;
+
+  // 临时存储大小（GB）
+  int32 temp_storage_size_gb = 30;
+
+  // Serving任务ID
+  string serving_task_id = 31;
+}
+
+// ListLabelTasksRequest 获取标注任务列表请求
+message ListLabelTasksRequest {
+  // 请求头信息
+  aipilot.v2.common.Header header = 1;
+
+  // 分页信息
+  aipilot.v2.common.PagingRequest paging = 2;
+
+  // 数据集ID
+  string dataset_id = 3 [(validate.rules).string = {uuid: true, ignore_empty: true}];
+
+  // 版本ID
+  string version_id = 4 [(validate.rules).string = {uuid: true, ignore_empty: true}];
+
+  // 标注任务名称（模糊搜索）
+  string name = 5 [(validate.rules).string = {max_len: 255, ignore_empty: true}];
+
+  // 标注类型
+  repeated string label_type = 6 [(validate.rules).repeated = {
+    ignore_empty: true,
+    max_items: 10,
+    items: {string: {in: ["manual", "ocr", "interactive"]}}
+  }];
+
+  // 标注任务状态
+  repeated string status = 7;
+
+  // 队列ID
+  string queue_id = 8 [(validate.rules).string = {uuid: true, ignore_empty: true}];
+
+  // 用户ID
+  int64 user_id = 9;
+}
+
+// ListLabelTasksResponse 获取标注任务列表响应
+message ListLabelTasksResponse {
+  // 分页信息
+  aipilot.v2.common.PagingInfo paging = 1;
+
+  // 标注任务列表
+  repeated LabelTaskListItem list = 2;
+}
+
+// LabelTaskListItem 标注任务列表项
+message LabelTaskListItem {
+  // 标注任务ID
+  string label_task_id = 1;
+
+  // 创建时间
+  string created_at = 2;
+
+  // 启动时间
+  string start_time = 3;
+
+  // 结束时间
+  string end_time = 4;
+
+  // 数据集ID
+  string dataset_id = 5;
+
+  // 数据集名称
+  string dataset_name = 6;
+
+  // 版本ID
+  string version_id = 7;
+
+  // 版本名称
+  string version_name = 8;
+
+  // 标注任务名称
+  string name = 9;
+
+  // 标注类型
+  string label_type = 10;
+
+  // 标注任务状态
+  string status = 11;
+
+  // 总任务数
+  int32 total_tasks = 12;
+
+  // 已标注数量
+  int32 annotated_count = 13;
+
+  // 用户ID
+  int64 user_id = 14;
+
+  // 用户名
+  string user_name = 15;
+
+  // 项目ID
+  string project_id = 16;
+
+  // 项目名称
+  string project_name = 17;
+
+  // 组织ID
+  string organization_id = 18;
+
+  // 组织名称
+  string organization_name = 19;
+
+  // 队列ID
+  string queue_id = 20;
+
+  // 队列名称
+  string queue_name = 21;
+}
+
+// OpenLabelStudioRequest 打开LabelStudio请求
+message OpenLabelStudioRequest {
+  // 请求头信息
+  aipilot.v2.common.Header header = 1;
+
+  // 标注任务ID，必填
+  string label_task_id = 2 [(validate.rules).string = {uuid: true}];
+
+}
+
+// OpenLabelStudioResponse 打开LabelStudio响应
+message OpenLabelStudioResponse {
+  // LabelStudio访问URL
+  string endpoint_url = 1;
+
+  // 认证Cookie
+  string session_cookie = 2;
+
+  // Cookie过期时间
+  string cookie_expires_at = 3;
+
+  // 跳转URL（完整URL）
+  string redirect_url = 4;
+
+}

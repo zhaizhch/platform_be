@@ -16,11 +16,12 @@ CREATE TABLE IF NOT EXISTS label_tasks (
     -- 标注服务配置（JSONB）
     -- 结构示例：
     -- {
-    --   "ls_internal_id": 12345,
-    --   "ls_password": "base64_encoded_password",
-    --   "ls_api_key": "base64_encoded_key",
-    --   "offline_inference": {"url": "http://...", "api_key": "..."},
-    --   "online_inference": {"url": "http://...", "api_key": "..."}
+    --   "ls_internal_id": 12345,                    -- LabelStudio 项目ID
+    --   "endpoint_url": "https://labelstudio.example.com",  -- LabelStudio 服务地址
+    --   "ls_password": "base64_encoded_password",    -- LabelStudio 密码（加密存储）
+    --   "ls_api_key": "base64_encoded_key",        -- LabelStudio API Key（加密存储）
+    --   "offline_inference": {"url": "http://...", "api_key": "..."},  -- 离线推理配置
+    --   "online_inference": {"url": "http://...", "api_key": "..."}     -- 在线推理配置
     -- }
     label_config   JSONB,
 
@@ -81,6 +82,8 @@ CREATE TABLE IF NOT EXISTS label_tasks (
     revision            INT DEFAULT 1,         -- 版本号，用于乐观锁控制并发更新
 
     -- 时间戳
+    start_time TIMESTAMPTZ,                    -- 启动时间
+    end_time TIMESTAMPTZ,                      -- 结束时间
     created_at          TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at          TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     deleted_at          TIMESTAMPTZ             -- 软删除标记

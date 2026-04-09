@@ -1,0 +1,95 @@
+syntax = "proto3";
+
+option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/labelmanager";
+package aipilot.v2.platformcenter.labelmanager;
+
+import "validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/empty.proto";
+import "google/protobuf/struct.proto";
+
+import "aipilot/v2/common/header.proto";
+import "aipilot/v2/common/response.proto";
+import "aipilot/v2/platformcenter/labelmanager/label_message.proto";
+
+// LabelTaskService 标注任务服务管理
+service LabelTaskService {
+
+  // 创建标注任务
+  rpc CreateLabelTask(CreateLabelTaskRequest) returns (aipilot.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      post: "/api/v2/labeltasks"
+      body: "*"
+    };
+  }
+
+  // 编辑标注任务
+  rpc UpdateLabelTask(UpdateLabelTaskRequest) returns (aipilot.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      put: "/api/v2/labeltasks/{label_task_id}"
+      body: "*"
+    };
+  }
+
+  // 删除标注任务
+  rpc DeleteLabelTask(QueryLabelTaskRequest) returns (aipilot.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      delete: "/api/v2/labeltasks/{label_task_id}"
+    };
+  }
+
+  // 获取标注任务详情
+  rpc GetLabelTask(QueryLabelTaskRequest) returns (GetLabelTaskDetailResponse) {
+    option (google.api.http) = {
+      get: "/api/v2/labeltasks/{label_task_id}"
+    };
+  }
+
+  // 获取标注任务列表
+  rpc ListLabelTasks(ListLabelTasksRequest) returns (ListLabelTasksResponse) {
+    option (google.api.http) = {
+      get: "/api/v2/labeltasks"
+    };
+  }
+
+  // 启动标注任务
+  rpc StartLabelTask(QueryLabelTaskRequest) returns (aipilot.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      post: "/api/v2/labeltasks/{label_task_id}/start"
+      body: "*"
+    };
+  }
+
+  // 停止标注任务
+  rpc StopLabelTask(QueryLabelTaskRequest) returns (aipilot.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      post: "/api/v2/labeltasks/{label_task_id}/stop"
+      body: "*"
+    };
+  }
+
+  // 批量停止标注任务
+  rpc BatchStopLabelTask(BatchLabelTaskRequest) returns (BatchLabelTaskResponse) {
+    option (google.api.http) = {
+      post: "/api/v2/labeltasks/stop"
+      body: "*"
+    };
+  }
+
+  // 批量删除标注任务
+  rpc BatchDeleteLabelTask(BatchLabelTaskRequest) returns (BatchLabelTaskResponse) {
+    option (google.api.http) = {
+      post: "/api/v2/labeltasks/delete"
+      body: "*"
+    };
+  }
+
+
+  // 打开LabelStudio - 获取跳转链接和认证Cookie
+  rpc OpenLabelStudio(OpenLabelStudioRequest) returns (OpenLabelStudioResponse) {
+    option (google.api.http) = {
+      post: "/api/v2/labeltasks/{label_task_id}/open"
+      body: "*"
+    };
+  };
+}
