@@ -8,7 +8,6 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
-	commonmq "gitlab.bjuci.io/platform-be/internal/common/mq"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
@@ -18,8 +17,6 @@ import (
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/serving"
 
 	"google.golang.org/grpc/metadata"
-	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 const (
@@ -626,18 +623,12 @@ func (s *Service) executeScaleServingTask(
 	taskID := task.ID
 
 	if !s.isLeader {
-		logger.Infow("not leader, publishing scale operation to MQ", "task_id", taskID)
-		if err := s.publishScaleOperationEvent(
-			ctx,
-			pb.ScaleOperationType_SCALE,
-			taskID,
-			req.Demand,
-			req.Header,
-		); err != nil {
-			logger.Errorw("failed to publish scale operation event", "error", err, "task_id", taskID)
+		logger.Infow("not leader, delegating scale to leader via gRPC", "task_id", taskID)
+		if err := s.delegateLeaderScaleViaRPC(ctx, 's', taskID, req.Header); err != nil {
+			logger.Errorw("failed to delegate scale to leader", "error", err, "task_id", taskID)
 			return errors.NewRPCErrorf(
 				codes.PublishMQEventFailed,
-				"failed to publish scale operation event: %v",
+				"failed to delegate scale to leader: %v",
 				err,
 			)
 		}
@@ -750,18 +741,11 @@ func (s *Service) CancelScaleServingTask(
 
 	// 检查是否为leader节点
 	if !s.isLeader {
-		// 非leader节点：通过MQ通知leader节点执行取消扩缩容（不更新状态机，因为非主节点没有状态机）
-		logger.Infow("not leader, publishing cancel scale operation to MQ", "task_id", _id)
-		if err := s.publishScaleOperationEvent(
-			ctx,
-			pb.ScaleOperationType_CANCEL_SCALE,
-			_id,
-			lastReplicas,
-			req.Header,
-		); err != nil {
-			logger.Errorw("failed to publish cancel scale operation event", "error", err, "task_id", _id)
+		logger.Infow("not leader, delegating cancel scale to leader via gRPC", "task_id", _id)
+		if err := s.delegateLeaderScaleViaRPC(ctx, 'c', _id, req.Header); err != nil {
+			logger.Errorw("failed to delegate cancel scale to leader", "error", err, "task_id", _id)
 			return nil, errors.NewRPCErrorf(codes.PublishMQEventFailed,
-				"failed to publish cancel scale operation event: %v", err)
+				"failed to delegate cancel scale to leader: %v", err)
 		}
 		return &common.SuccessResponse{}, nil
 	}
@@ -1735,65 +1719,4 @@ func (s *Service) BatchDeleteServingTask(
 		SucceededIds: successIDs,
 		Error:        errorResp,
 	}, nil
-}
-
-// publishScaleOperationEvent 发送扩缩容操作事件到MQ，用于非leader节点通知leader节点
-func (s *Service) publishScaleOperationEvent(
-	ctx context.Context,
-	operationType pb.ScaleOperationType,
-	taskID types.UUID,
-	demand *pb.ServingScaleInfo,
-	header *common.Header,
-) error {
-	if s.mqClient == nil {
-		return fmt.Errorf("MQ client is not available")
-	}
-
-	event := &pb.ScaleOperationEvent{
-		OperationType: operationType,
-		TaskId:        taskID.String(),
-		Header:        header,
-		PublishedAt:   timestamppb.Now(),
-	}
-	if demand != nil {
-		event.Demand = &pb.ServingScaleInfo{
-			Replicas:  demand.Replicas,
-			PReplicas: demand.PReplicas,
-			DReplicas: demand.DReplicas,
-		}
-	}
-
-	msg, err := proto.Marshal(event)
-	if err != nil {
-		return fmt.Errorf("failed to marshal scale operation event: %w", err)
-	}
-
-	logger := trace.GetLogger(ctx)
-	logger.Infow("publishing scale operation event to MQ",
-		"operation_type", operationType.String(),
-		"task_id", taskID,
-	)
-
-	headers := make(map[string]interface{})
-	headers[commonmq.HeaderKeyMessageType] = commonmq.MessageTypeServingOperation
-	err = s.mqClient.Publish(
-		commonmq.DefaultTopicExchangeName,
-		commonmq.RoutingKeyServingManagerScaleOperation,
-		msg,
-		headers,
-	)
-	if err != nil {
-		logger.Errorw("failed to publish scale operation event to MQ",
-			"error", err,
-			"operation_type", operationType.String(),
-			"task_id", taskID,
-		)
-		return fmt.Errorf("failed to publish scale operation event: %w", err)
-	}
-
-	logger.Infow("successfully published scale operation event to MQ",
-		"operation_type", operationType.String(),
-		"task_id", taskID,
-	)
-	return nil
 }

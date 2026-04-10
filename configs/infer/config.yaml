@@ -20,6 +20,19 @@ infercenter:
     renewDeadline: 10s
     retryPeriod: 2s
 
+  # follower → leader 扩缩容 JM 委托（gRPC）；生产配置 infercenter 无头服务主机名，与 meta.ports.grpc 一致
+  leaderDelegate:
+    headlessHost: ""
+    staticTargets: []
+    grpcPort: 22111
+
+  # leader 定时补偿：deploying+sending / scaling+sending 过久则重试提交 JM（JM 同 job_id 幂等）
+  housekeeping:
+    enabled: true
+    pollInterval: 60s
+    minStuckDuration: 2m
+    batchSize: 50
+
   # 数据恢复配置
   dataRecovery:
     # 数据同步超时时间

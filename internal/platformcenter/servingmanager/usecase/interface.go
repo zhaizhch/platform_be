@@ -3,6 +3,7 @@ package usecase
 
 import (
 	"context"
+	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
@@ -23,6 +24,10 @@ type ServingTaskUsecase interface {
 	) ([]*ServingTaskListItem, int64, error)
 	// GetTasksForRecover 恢复流程查询（OnlyWithJobID 或 指定IDs）
 	GetTasksForRecover(ctx context.Context, arg *api.ServingTaskRecoverQuery) ([]*api.ServingTaskPO, error)
+	// FindTasksStuckInSending 查询 deploying+sending 或 scaling+sending 且 updated_at 早于阈值的行（供 leader housekeeping）
+	FindTasksStuckInSending(ctx context.Context, minAge time.Duration, limit int) ([]*api.ServingTaskPO, error)
+	// RetryDeploySubmitForStuckSending 对 deploying+sending 任务重新构建负载并 SubmitJob（须 ctx 含 header）
+	RetryDeploySubmitForStuckSending(ctx context.Context, task *api.ServingTaskPO) error
 	// GetServingTaskPO 获取指定ID的推理任务数据库对象
 	GetServingTaskPO(ctx context.Context, id types.UUID) (*api.ServingTaskPO, error)
 	// GetBatchServingTaskPO 批量获取指定ID的推理任务数据库对象，支持组织和项目过滤

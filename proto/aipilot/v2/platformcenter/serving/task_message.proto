@@ -479,6 +479,13 @@ message ScaleServingTaskRequest {
   ServingScaleInfo demand = 12;  // 新的扩缩容需求，包含副本数、角色分配等
 }
 
+// InternalDelegateLeaderScaleRequest follower 已将任务置为 scaling+sending 后，委托 leader 执行 JM 扩缩容（副本间 gRPC，无 HTTP）
+message InternalDelegateLeaderScaleRequest {
+  aipilot.v2.common.Header header = 1 [(validate.rules).message.required = true];
+  string task_id = 2 [(validate.rules).string = {uuid: true}];
+  string op = 3 [(validate.rules).string = {in: ["scale", "cancel_scale"]}];
+}
+
 // PublishServingTaskRequest 发布推理服务请求
 message PublishServingTaskRequest {
   aipilot.v2.common.Header header = 1;  // 请求头信息

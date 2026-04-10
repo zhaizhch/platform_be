@@ -71,8 +71,6 @@ func TestConsumer_Start(t *testing.T) {
 
 	mockMQClient.On("ConsumeTopic", queueName, mq.RoutingKeyJobManagerInfer, mock.AnythingOfType("mq.MessageHandler"),
 		mock.AnythingOfType("[]*mq.ConsumptionOptions")).Return(nil)
-	mockMQClient.On("BindQueue", queueName, mq.RoutingKeyServingManagerScaleOperation).Return(nil)
-
 	err := consumer.Start()
 
 	assert.NoError(t, err)
@@ -92,8 +90,6 @@ func TestConsumer_Start_AlreadyRunning(t *testing.T) {
 	mockMQClient.On("ConsumeTopic", queueName, mq.RoutingKeyJobManagerInfer,
 		mock.AnythingOfType("mq.MessageHandler"),
 		mock.AnythingOfType("[]*mq.ConsumptionOptions")).Return(nil)
-	mockMQClient.On("BindQueue", queueName, mq.RoutingKeyServingManagerScaleOperation).Return(nil)
-
 	// 第一次启动
 	err1 := consumer.Start()
 	assert.NoError(t, err1)
@@ -139,8 +135,6 @@ func TestConsumer_Stop(t *testing.T) {
 
 	mockMQClient.On("ConsumeTopic", queueName, mq.RoutingKeyJobManagerInfer, mock.AnythingOfType("mq.MessageHandler"),
 		mock.AnythingOfType("[]*mq.ConsumptionOptions")).Return(nil)
-	mockMQClient.On("BindQueue", queueName, mq.RoutingKeyServingManagerScaleOperation).Return(nil)
-
 	// 先启动
 	err := consumer.Start()
 	assert.NoError(t, err)
@@ -184,8 +178,6 @@ func TestConsumer_IsRunning(t *testing.T) {
 
 	mockMQClient.On("ConsumeTopic", queueName, mq.RoutingKeyJobManagerInfer, mock.AnythingOfType("mq.MessageHandler"),
 		mock.AnythingOfType("[]*mq.ConsumptionOptions")).Return(nil)
-	mockMQClient.On("BindQueue", queueName, mq.RoutingKeyServingManagerScaleOperation).Return(nil)
-
 	// 启动后
 	err := consumer.Start()
 	assert.NoError(t, err)
@@ -334,8 +326,6 @@ func TestRegisterServingTaskConsumer(t *testing.T) {
 	mockMQClient.On("ConsumeTopic", queueName, mq.RoutingKeyJobManagerInfer,
 		mock.AnythingOfType("mq.MessageHandler"),
 		mock.AnythingOfType("[]*mq.ConsumptionOptions")).Return(nil)
-	mockMQClient.On("BindQueue", queueName, mq.RoutingKeyServingManagerScaleOperation).Return(nil)
-
 	err := RegisterServingTaskConsumer(queueName, mockMQClient, mockHandler)
 	assert.NoError(t, err)
 	assert.True(t, IsServingTaskConsumerRunning())
@@ -385,7 +375,6 @@ func TestRegisterServingTaskConsumer_ReplaceExisting(t *testing.T) {
 	mockMQClient1.On("ConsumeTopic", queueName, mq.RoutingKeyJobManagerInfer,
 		mock.AnythingOfType("mq.MessageHandler"),
 		mock.AnythingOfType("[]*mq.ConsumptionOptions")).Return(nil)
-	mockMQClient1.On("BindQueue", queueName, mq.RoutingKeyServingManagerScaleOperation).Return(nil)
 	err := RegisterServingTaskConsumer(queueName, mockMQClient1, mockHandler1)
 	assert.NoError(t, err)
 	assert.True(t, IsServingTaskConsumerRunning())
@@ -394,7 +383,6 @@ func TestRegisterServingTaskConsumer_ReplaceExisting(t *testing.T) {
 	mockMQClient2.On("ConsumeTopic", queueName, mq.RoutingKeyJobManagerInfer,
 		mock.AnythingOfType("mq.MessageHandler"),
 		mock.AnythingOfType("[]*mq.ConsumptionOptions")).Return(nil)
-	mockMQClient2.On("BindQueue", queueName, mq.RoutingKeyServingManagerScaleOperation).Return(nil)
 	err = RegisterServingTaskConsumer(queueName, mockMQClient2, mockHandler2)
 	assert.NoError(t, err)
 	assert.True(t, IsServingTaskConsumerRunning())
@@ -422,8 +410,6 @@ func TestRegisterServingTaskConsumer_DefaultWorkerNum(t *testing.T) {
 	mockMQClient.On("ConsumeTopic", queueName, mq.RoutingKeyJobManagerInfer,
 		mock.AnythingOfType("mq.MessageHandler"),
 		mock.AnythingOfType("[]*mq.ConsumptionOptions")).Return(nil)
-	mockMQClient.On("BindQueue", queueName, mq.RoutingKeyServingManagerScaleOperation).Return(nil)
-
 	err := RegisterServingTaskConsumer(queueName, mockMQClient, mockHandler)
 
 	assert.NoError(t, err)
@@ -447,7 +433,6 @@ func TestStopServingTaskConsumer(t *testing.T) {
 	mockMQClient.On("ConsumeTopic", queueName, mq.RoutingKeyJobManagerInfer,
 		mock.AnythingOfType("mq.MessageHandler"),
 		mock.AnythingOfType("[]*mq.ConsumptionOptions")).Return(nil)
-	mockMQClient.On("BindQueue", queueName, mq.RoutingKeyServingManagerScaleOperation).Return(nil)
 	err := RegisterServingTaskConsumer(queueName, mockMQClient, mockHandler)
 	assert.NoError(t, err)
 	assert.True(t, IsServingTaskConsumerRunning())
@@ -489,7 +474,6 @@ func TestIsServingTaskConsumerRunning(t *testing.T) {
 	mockMQClient.On("ConsumeTopic", queueName, mq.RoutingKeyJobManagerInfer,
 		mock.AnythingOfType("mq.MessageHandler"),
 		mock.AnythingOfType("[]*mq.ConsumptionOptions")).Return(nil)
-	mockMQClient.On("BindQueue", queueName, mq.RoutingKeyServingManagerScaleOperation).Return(nil)
 	err := RegisterServingTaskConsumer(queueName, mockMQClient, mockHandler)
 	assert.NoError(t, err)
 	assert.True(t, IsServingTaskConsumerRunning())

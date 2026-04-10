@@ -1683,6 +1683,87 @@ func (s *servingTaskMgr) CancelScaleServingTask(
 	return nil
 }
 
+// buildSubmitBundleForDeployingTask 在任务行已为 deploying 时构建待提交 JM 的 K8s 对象（与 StartServingTask 4.2 / housekeeping 共用）
+func (s *servingTaskMgr) buildSubmitBundleForDeployingTask(
+	ctx context.Context,
+	task *api.ServingTaskPO,
+) (
+	header *commonpb.Header,
+	submitTask *api.ServingTaskPO,
+	k8sObjects []types.WrappedK8sObject,
+	err error,
+) {
+	header, _ = types.HeaderFromContext(ctx)
+	if header == nil {
+		return nil, nil, nil, api.NewErrInternalWithMessage("header not found in context or invalid")
+	}
+	mmodels, runtimeDef, err := s.validateTaskForOperation(task)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	resourceMap, err := s.buildResourceMap(ctx, header, mmodels)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	customImageFQIN, hasCustomImageFQIN, err := s.resolveCustomBackendImageFQIN(ctx, header, task)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	submitTask = task
+	if hasCustomImageFQIN {
+		submitTask = cloneTaskWithCustomBackendRuntimeImage(task, customImageFQIN)
+	}
+	k8sObjects, err = s.buildK8sObjects(runtimeDef, &resourceMap, submitTask)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return header, submitTask, k8sObjects, nil
+}
+
+// submitDeployingSendingJobToJM 任务已为 deploying+sending 时调用 JM；persistTask 用于失败回滚时的 epoch 等（与 submitTask 在镜像克隆时不为同一指针）
+func (s *servingTaskMgr) submitDeployingSendingJobToJM(
+	ctx context.Context,
+	header *commonpb.Header,
+	submitTask *api.ServingTaskPO,
+	k8sObjects []types.WrappedK8sObject,
+	persistTask *api.ServingTaskPO,
+) error {
+	logger := trace.GetLogger(ctx)
+	if submitTask.State != int32(api.ServingTaskStateDeploying) ||
+		submitTask.OngoingStatus != int32(api.ServingOngoingStatusSending) {
+		logger.Warnf("serving task %v is already deployed, skipping job submission", submitTask.ID)
+		return nil
+	}
+	// 同一个 jobID，JM 幂等；housekeeping / 切换重试时重复调用可接受
+	_, err := s.client.SubmitJob(ctx, header, &client.SubmitJobRequest{
+		Task:       submitTask,
+		K8sObjects: k8sObjects,
+	})
+	if err != nil {
+		logger.Errorf("failed to submit job for serving task %v: %v", submitTask.ID, err)
+		rollbackErr := executeInTx(ctx, s.db, func(tx *gorm.DB) error {
+			persistTask.JobID = types.UUID{}
+			persistTask.StartedAt = time.Time{}
+			return s.updateTaskStateInTx(
+				ctx,
+				tx,
+				persistTask,
+				api.ServingTaskStateNotDeployed,
+				api.ServingOngoingStatusUnknown,
+				false,
+			)
+		})
+		if rollbackErr != nil {
+			logger.Errorf("failed to rollback task state for serving task %v: %v", submitTask.ID, rollbackErr)
+			logger.Infof("serving task %v will be retried by housekeeping later", submitTask.ID)
+			return nil
+		}
+		return api.NewErrJMRejected(err)
+	}
+	logger.Infof("successfully sent serving task %v deploying to job manager", submitTask.ID)
+	return nil
+}
+
 // StartServingTask 启动指定的推理任务
 func (s *servingTaskMgr) StartServingTask(ctx context.Context, task *api.ServingTaskPO) error {
 	// 从 context 中获取 header
@@ -1730,7 +1811,6 @@ func (s *servingTaskMgr) StartServingTask(ctx context.Context, task *api.Serving
 		logger.Errorf("failed to update task state when starting %v: %v", task.ID, err)
 		return err
 	}
-	// 重新按新的job id进行构建
 	submitTask := updatedTask
 	if hasCustomImageFQIN {
 		submitTask = cloneTaskWithCustomBackendRuntimeImage(updatedTask, customImageFQIN)
@@ -1742,45 +1822,62 @@ func (s *servingTaskMgr) StartServingTask(ctx context.Context, task *api.Serving
 	}
 	logger.Infof("generated %d k8s objects (workload type: %v)", len(k8sObjects), task.DeployMode)
 
-	// 4.2 根据情况调用JM的RPC接口
-	if updatedTask.State == int32(api.ServingTaskStateDeploying) &&
-		updatedTask.OngoingStatus == int32(api.ServingOngoingStatusSending) {
-		// 同一个jobID， JM是幂等的， 小概率重复调用不会出问题
-		_, err = s.client.SubmitJob(ctx, header, &client.SubmitJobRequest{
-			Task:       submitTask,
-			K8sObjects: k8sObjects,
-		})
-		if err != nil {
-			logger.Errorf("failed to submit job for serving task %v: %v", task.ID, err)
-			// 如果JM拒绝，在事务中设置未部署 （TODO - 后续需根据JM的返回码进行处理，忽略或者回滚）
-			rollbackErr := executeInTx(ctx, s.db, func(tx *gorm.DB) error {
-				updatedTask.JobID = types.UUID{}
-				updatedTask.StartedAt = time.Time{}
-				return s.updateTaskStateInTx(
-					ctx,
-					tx,
-					updatedTask,
-					api.ServingTaskStateNotDeployed,
-					api.ServingOngoingStatusUnknown,
-					false,
-				)
-			})
-			if rollbackErr != nil {
-				logger.Errorf("failed to rollback task state for serving task %v: %v", task.ID, rollbackErr)
-				logger.Infof("serving task %v will be retried by housekeeping later", task.ID)
-				// 回滚失败，一般是数据库问题，任务操作状态会一直处于sending
-				// 而且JM失败，一般都是由于JMC不在线，主进程的housekeeping会重试仍然长时处于sending的任务
-				// 所以这里尽管是失败， 对用户仍然返回成功
-				return nil
-			}
-			return api.NewErrJMRejected(err)
-		}
-		logger.Infof("successfully sent serving task %v deploying to job manager", task.ID)
-	} else {
+	if updatedTask.State != int32(api.ServingTaskStateDeploying) ||
+		updatedTask.OngoingStatus != int32(api.ServingOngoingStatusSending) {
 		logger.Warnf("serving task %v is already deployed, skipping job submission", task.ID)
+		return nil
 	}
+	return s.submitDeployingSendingJobToJM(ctx, header, submitTask, k8sObjects, updatedTask)
+}
 
-	return nil
+// RetryDeploySubmitForStuckSending 对长时间处于 deploying+sending 的任务重试 SubmitJob（须 ctx 含业务 Header）
+func (s *servingTaskMgr) RetryDeploySubmitForStuckSending(ctx context.Context, task *api.ServingTaskPO) error {
+	if task == nil {
+		return api.NewErrInternalWithMessage("task is nil")
+	}
+	if task.State != int32(api.ServingTaskStateDeploying) ||
+		task.OngoingStatus != int32(api.ServingOngoingStatusSending) ||
+		task.JobID.IsEmpty() {
+		return nil
+	}
+	header, submitTask, k8sObjects, err := s.buildSubmitBundleForDeployingTask(ctx, task)
+	if err != nil {
+		return err
+	}
+	logger := trace.GetLogger(ctx)
+	logger.Infow("housekeeping: retry deploy submit to JM",
+		"task_id", task.ID,
+		"job_id", task.JobID,
+	)
+	return s.submitDeployingSendingJobToJM(ctx, header, submitTask, k8sObjects, task)
+}
+
+// FindTasksStuckInSending 查询 deploying+sending 或 scaling+sending 且长时间未更新的任务
+func (s *servingTaskMgr) FindTasksStuckInSending(
+	ctx context.Context,
+	minAge time.Duration,
+	limit int,
+) ([]*api.ServingTaskPO, error) {
+	if minAge <= 0 || limit <= 0 {
+		return nil, nil
+	}
+	cutoff := time.Now().Add(-minAge)
+	deploying := int32(api.ServingTaskStateDeploying)
+	scaling := int32(api.ServingTaskStateScaling)
+	sending := int32(api.ServingOngoingStatusSending)
+
+	var tasks []*api.ServingTaskPO
+	q := s.db.WithContext(ctx).Model(&api.ServingTaskPO{}).
+		Where(
+			"((state = ? AND ongoing_status = ?) OR (state = ? AND ongoing_status = ?)) AND updated_at < ?",
+			deploying, sending, scaling, sending, cutoff,
+		).
+		Order("updated_at ASC").
+		Limit(limit)
+	if err := q.Find(&tasks).Error; err != nil {
+		return nil, api.NewErrInternal(err)
+	}
+	return tasks, nil
 }
 
 // resolveCustomBackendImageFQIN resolves platform image UUID to pullable FQIN.

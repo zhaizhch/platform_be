@@ -260,6 +260,9 @@ func main() {
 		if err := inferService.InitHealthPoller(cfg); err != nil {
 			zap.S().Warnf("Failed to initialize health poller: %v", err)
 		}
+		if err := inferService.InitStuckSendingHousekeeping(cfg); err != nil {
+			zap.S().Warnf("Failed to initialize stuck-sending housekeeping: %v", err)
+		}
 		inferService.InitInferServingEventDaemons(cfg)
 	}
 

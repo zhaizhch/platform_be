@@ -165,6 +165,13 @@ type RuntimeConfig struct {
 	InferCmd       string `mapstructure:"infer_cmd"     validate:"required"`
 }
 
+// LeaderDelegateConfig follower→leader 扩缩容 JM 委托的 gRPC 寻址（K8s 无头服务或静态列表）
+type LeaderDelegateConfig struct {
+	HeadlessHost  string   `mapstructure:"headlessHost"`  // 无头 Service DNS，解析出各副本 Pod IP
+	StaticTargets []string `mapstructure:"staticTargets"` // 显式 host:port（本地多进程等）；非空时优先于 HeadlessHost
+	GRPCPort      int      `mapstructure:"grpcPort"`      // 与 HeadlessHost 解析出的 IP 组合；0 则默认 22111
+}
+
 // InferCenterConfig 推理中心配置
 type InferCenterConfig struct {
 	Runtime struct {
@@ -180,6 +187,14 @@ type InferCenterConfig struct {
 		RenewDeadline time.Duration `mapstructure:"renewDeadline"`
 		RetryPeriod   time.Duration `mapstructure:"retryPeriod"`
 	} `mapstructure:"leaderElection"`
+	LeaderDelegate LeaderDelegateConfig `mapstructure:"leaderDelegate"`
+	// Housekeeping leader 定时扫描长时间卡在 sending 的 deploying/scaling 任务并重试 JM（与 StartServingTask 注释中的 housekeeping 一致）
+	Housekeeping struct {
+		Enabled          bool          `mapstructure:"enabled"`
+		PollInterval     time.Duration `mapstructure:"pollInterval"`
+		MinStuckDuration time.Duration `mapstructure:"minStuckDuration"` // 仅处理 updated_at 早于此宽限之前的行，避免与正常路径竞态
+		BatchSize        int           `mapstructure:"batchSize"`
+	} `mapstructure:"housekeeping"`
 	DataRecovery struct {
 		SyncTimeout time.Duration `mapstructure:"syncTimeout"`
 		PageSize    int32         `mapstructure:"pageSize"`

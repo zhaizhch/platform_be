@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/components"
 	"gitlab.bjuci.io/platform-be/internal/common/config"
@@ -48,6 +49,8 @@ type Service struct {
 	fsmMutex sync.RWMutex
 	// 健康状态轮询器
 	healthPoller *HealthPoller
+	// sending 卡顿补偿（仅 leader）
+	stuckSendingHK *stuckSendingHousekeeping
 
 	db *gorm.DB // infer_serving 事件 Outbox / 清理
 
@@ -104,6 +107,48 @@ func NewService(
 // InitHealthPoller 初始化健康状态轮询器（需要在配置加载后调用）
 func (s *Service) InitHealthPoller(cfg *config.Configuration) error {
 	return s.initHealthPoller(cfg)
+}
+
+// InitStuckSendingHousekeeping 初始化 sending 卡顿扫描（配置未启用时为空操作）
+func (s *Service) InitStuckSendingHousekeeping(cfg *config.Configuration) error {
+	if cfg == nil {
+		return nil
+	}
+	hk := cfg.InferCenter.Housekeeping
+	if !hk.Enabled {
+		s.stuckSendingHK = nil
+		return nil
+	}
+	poll := hk.PollInterval
+	if poll <= 0 {
+		poll = 60 * time.Second
+	}
+	minStuck := hk.MinStuckDuration
+	if minStuck <= 0 {
+		minStuck = 2 * time.Minute
+	}
+	batch := hk.BatchSize
+	if batch <= 0 {
+		batch = 50
+	}
+	s.stuckSendingHK = newStuckSendingHousekeeping(s, poll, minStuck, batch)
+	return nil
+}
+
+// StartStuckSendingHousekeeping 启动 sending 补偿扫描（仅应在 leader 上调用）
+func (s *Service) StartStuckSendingHousekeeping() error {
+	if s.stuckSendingHK == nil {
+		return nil
+	}
+	return s.stuckSendingHK.Start()
+}
+
+// StopStuckSendingHousekeeping 停止 sending 补偿扫描
+func (s *Service) StopStuckSendingHousekeeping() error {
+	if s.stuckSendingHK == nil {
+		return nil
+	}
+	return s.stuckSendingHK.Stop()
 }
 
 // AttachToServer binds the RuntimeService to the given gRPC server.

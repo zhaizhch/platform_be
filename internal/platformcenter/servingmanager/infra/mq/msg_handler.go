@@ -84,29 +84,9 @@ func (c *Consumer) Start() error {
 		return err
 	}
 
-	// 额外绑定第二个routing key（来自非leader节点的扩缩容操作消息）
-	// 使用BindQueue来绑定，因为队列已经通过ConsumeTopic创建和绑定了第一个routing key
-	err = c.mqClient.BindQueue(
-		c.queueName,
-		mq.RoutingKeyServingManagerScaleOperation,
-	)
-	if err != nil {
-		zap.S().Warnw("Failed to bind additional routing key for scale operation, but consumer is still running",
-			"queue", c.queueName,
-			"routing_key", mq.RoutingKeyServingManagerScaleOperation,
-			"error", err,
-		)
-		// 不返回错误，因为主要的消费者已经启动成功
-	} else {
-		zap.S().Infow("Successfully bound additional routing key for scale operation",
-			"queue", c.queueName,
-			"routing_key", mq.RoutingKeyServingManagerScaleOperation,
-		)
-	}
-
 	c.isRunning = true
-	zap.S().Infof("MQ consumer started for queue: %s with %d workers, listening to %s and %s",
-		c.queueName, c.workerNum, mq.RoutingKeyJobManagerInfer, mq.RoutingKeyServingManagerScaleOperation)
+	zap.S().Infof("MQ consumer started for queue: %s with %d workers, listening to %s",
+		c.queueName, c.workerNum, mq.RoutingKeyJobManagerInfer)
 	return nil
 }
 
