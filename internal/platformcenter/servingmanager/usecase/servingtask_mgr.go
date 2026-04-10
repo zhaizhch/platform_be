@@ -1562,7 +1562,8 @@ func (s *servingTaskMgr) UpdateServingTask(ctx context.Context, id types.UUID, u
 		if err := s.appendInferStateEvent(ctx, tx, id,
 			task.State, task.OngoingStatus,
 			update.State, update.OngoingStatus,
-			update.JobID, update.Epoch,
+			task.JobID, update.JobID,
+			update.Epoch,
 			api.InferServingEventSourceAPI); err != nil {
 			return err
 		}
@@ -2052,6 +2053,7 @@ func (s *servingTaskMgr) updateTaskStateToDeploying(
 
 		prevSt := existingTask.State
 		prevOg := existingTask.OngoingStatus
+		prevJobID := existingTask.JobID
 
 		// 生成新的jobID
 		newJobID := types.NewUUID()
@@ -2079,7 +2081,8 @@ func (s *servingTaskMgr) updateTaskStateToDeploying(
 		if err := s.appendInferStateEvent(ctx, tx, existingTask.ID,
 			prevSt, prevOg,
 			existingTask.State, existingTask.OngoingStatus,
-			existingTask.JobID, existingTask.Epoch,
+			prevJobID, existingTask.JobID,
+			existingTask.Epoch,
 			api.InferServingEventSourceAPI); err != nil {
 			return err
 		}
@@ -2158,11 +2161,12 @@ func (s *servingTaskMgr) UpdateTaskStateToScaling(
 
 		prevSt := existingTask.State
 		prevOg := existingTask.OngoingStatus
-		jid := existingTask.JobID
+		prevJobID := existingTask.JobID
 		if err := s.appendInferStateEvent(ctx, tx, task.ID,
 			prevSt, prevOg,
 			int32(api.ServingTaskStateScaling), int32(api.ServingOngoingStatusSending),
-			jid, existingTask.Epoch,
+			prevJobID, prevJobID,
+			existingTask.Epoch,
 			api.InferServingEventSourceAPI); err != nil {
 			return err
 		}
@@ -2205,6 +2209,7 @@ func (s *servingTaskMgr) updateTaskStateInTx(
 
 	prevSt := existingTask.State
 	prevOg := existingTask.OngoingStatus
+	prevJobID := existingTask.JobID
 
 	// 更新任务状态和jobId
 	existingTask.DesiredReplicas = task.DesiredReplicas
@@ -2225,7 +2230,8 @@ func (s *servingTaskMgr) updateTaskStateInTx(
 	return s.appendInferStateEvent(ctx, tx, existingTask.ID,
 		prevSt, prevOg,
 		existingTask.State, existingTask.OngoingStatus,
-		existingTask.JobID, existingTask.Epoch,
+		prevJobID, existingTask.JobID,
+		existingTask.Epoch,
 		api.InferServingEventSourceAPI)
 }
 
@@ -2270,6 +2276,7 @@ func (s *servingTaskMgr) StopServingTask(ctx context.Context, task *api.ServingT
 		} else {
 			prevSt := existingTask.State
 			prevOg := existingTask.OngoingStatus
+			prevJobID := existingTask.JobID
 			// 更新任务状态和jobId
 			existingTask.State = int32(api.ServingTaskStateStopping)
 			existingTask.OngoingStatus = int32(api.ServingOngoingStatusInProgress)
@@ -2282,7 +2289,8 @@ func (s *servingTaskMgr) StopServingTask(ctx context.Context, task *api.ServingT
 			if err := s.appendInferStateEvent(ctx, tx, existingTask.ID,
 				prevSt, prevOg,
 				existingTask.State, existingTask.OngoingStatus,
-				existingTask.JobID, existingTask.Epoch,
+				prevJobID, existingTask.JobID,
+				existingTask.Epoch,
 				api.InferServingEventSourceAPI); err != nil {
 				return err
 			}
@@ -3093,7 +3101,8 @@ func (s *servingTaskMgr) PostProcessTaskStateChange(
 		return s.appendInferStateEvent(ctx, tx, params.TaskID,
 			taskHead.State, taskHead.OngoingStatus,
 			int32(newState), int32(newOngoingStatus),
-			newJob, taskHead.Epoch,
+			taskHead.JobID, newJob,
+			taskHead.Epoch,
 			api.InferServingEventSourceMQHandler)
 	})
 }
@@ -3199,7 +3208,7 @@ func (s *servingTaskMgr) ClearJobForTasks(ctx context.Context, tasks map[string]
 
 			// 1. 清理job id，更新状态为未部署
 			updates := map[string]interface{}{
-				"job_id":         types.UUID{},
+				"job_id":         nil,
 				"state":          api.ServingTaskStateNotDeployed,
 				"ongoing_status": api.ServingOngoingStatusUnknown,
 				"started_at":     nil,
@@ -3208,6 +3217,7 @@ func (s *servingTaskMgr) ClearJobForTasks(ctx context.Context, tasks map[string]
 			}
 			prevSt := task.State
 			prevOg := task.OngoingStatus
+			prevJobID := task.JobID
 			if err := s.taskRepo.UpdateStatus(ctx, tx, taskID, updates); err != nil {
 				logger.Errorw("[recover] Failed to update task status", "taskID", taskID, "error", err)
 				return fmt.Errorf("failed to update task status for %s: %w", taskID, err)
@@ -3215,7 +3225,8 @@ func (s *servingTaskMgr) ClearJobForTasks(ctx context.Context, tasks map[string]
 			if err := s.appendInferStateEvent(ctx, tx, taskID,
 				prevSt, prevOg,
 				int32(api.ServingTaskStateNotDeployed), int32(api.ServingOngoingStatusUnknown),
-				types.UUID{}, task.Epoch,
+				prevJobID, types.UUID{},
+				task.Epoch,
 				api.InferServingEventSourceRecover); err != nil {
 				return err
 			}

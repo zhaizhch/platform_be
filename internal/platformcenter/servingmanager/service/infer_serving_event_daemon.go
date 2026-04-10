@@ -8,6 +8,7 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/config"
 	commonmq "gitlab.bjuci.io/platform-be/internal/common/mq"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/repo"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/serving"
@@ -208,6 +209,89 @@ func (s *Service) flushInferServingOutboxBatch(r *repo.InferServingEventRepo, ba
 		Warnw("infer_serving_event outbox drain stopped after max rounds", "maxRounds", outboxDrainMaxRounds, "batch", batch)
 }
 
+// inferServingStateMQExcludedTypeSet 合并「排除推理大类」与显式 task_type 列表；nil 表示不排除任何类型（全部投递 MQ）
+func inferServingStateMQExcludedTypeSet() map[int32]struct{} {
+	cfg := config.GetConfig()
+	if cfg == nil {
+		return nil
+	}
+	o := cfg.InferCenter.ServingEvent.Outbox
+	m := make(map[int32]struct{})
+	if o.ExcludeInferenceFromStateMQ {
+		for _, v := range api.InferenceServingTaskTypeCodes() {
+			m[v] = struct{}{}
+		}
+	}
+	for _, v := range o.ExcludeTaskTypesFromStateMQ {
+		m[v] = struct{}{}
+	}
+	if len(m) == 0 {
+		return nil
+	}
+	return m
+}
+
+func (s *Service) inferServingTaskTypesForOutbox(ctx context.Context, taskIDs []types.UUID) map[types.UUID]int32 {
+	out := make(map[types.UUID]int32)
+	if len(taskIDs) == 0 || s.db == nil {
+		return out
+	}
+	seen := make(map[types.UUID]struct{}, len(taskIDs))
+	uniq := make([]types.UUID, 0, len(taskIDs))
+	for _, id := range taskIDs {
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		uniq = append(uniq, id)
+	}
+	var rows []struct {
+		ID       types.UUID `gorm:"column:id"`
+		TaskType int32      `gorm:"column:task_type"`
+	}
+	if err := s.db.WithContext(ctx).Table((&api.ServingTaskPO{}).TableName()).
+		Select("id", "task_type").
+		Where("id IN ?", uniq).
+		Find(&rows).Error; err != nil {
+		zap.S().Warnw("infer_serving_event outbox: batch load task_type failed", "error", err)
+		return out
+	}
+	for i := range rows {
+		out[rows[i].ID] = rows[i].TaskType
+	}
+	return out
+}
+
+// inferServingOutboxMarkPublishedIfExcludedTaskType 若 task_type 在排除集合内则仅标记已发布（不投 MQ），返回是否已处理该行。
+func inferServingOutboxMarkPublishedIfExcludedTaskType(
+	ctx context.Context,
+	db *gorm.DB,
+	r *repo.InferServingEventRepo,
+	row *api.InferServingEventPO,
+	excluded map[int32]struct{},
+	taskTypes map[types.UUID]int32,
+) bool {
+	if len(excluded) == 0 {
+		return false
+	}
+	tt, ok := taskTypes[row.TaskID]
+	if !ok {
+		return false
+	}
+	if _, skip := excluded[tt]; !skip {
+		return false
+	}
+	n, err := r.MarkPublished(ctx, db, row.ID)
+	if err != nil {
+		zap.S().Warnw("infer_serving_event mark published (skip mq) failed", "id", row.ID, "error", err)
+		return true
+	}
+	if n == 0 {
+		zap.S().Debugw("infer_serving_event mark published skipped (race)", "id", row.ID)
+	}
+	return true
+}
+
 func (s *Service) flushInferServingOutboxBatchOnce(r *repo.InferServingEventRepo, batch int) bool {
 	ctx := context.Background()
 	rows, err := r.ListUnpublishedState(ctx, s.db, batch)
@@ -215,7 +299,19 @@ func (s *Service) flushInferServingOutboxBatchOnce(r *repo.InferServingEventRepo
 		zap.S().Warnw("infer_serving_event outbox list failed", "error", err)
 		return false
 	}
+	excluded := inferServingStateMQExcludedTypeSet()
+	var taskTypes map[types.UUID]int32
+	if len(excluded) > 0 && len(rows) > 0 {
+		taskIDs := make([]types.UUID, 0, len(rows))
+		for _, row := range rows {
+			taskIDs = append(taskIDs, row.TaskID)
+		}
+		taskTypes = s.inferServingTaskTypesForOutbox(ctx, taskIDs)
+	}
 	for _, row := range rows {
+		if inferServingOutboxMarkPublishedIfExcludedTaskType(ctx, s.db, r, row, excluded, taskTypes) {
+			continue
+		}
 		msg, err := inferServingStateEventProto(row)
 		if err != nil {
 			zap.S().Warnw("infer_serving_event marshal failed", "id", row.ID, "error", err)

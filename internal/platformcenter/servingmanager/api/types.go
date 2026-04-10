@@ -140,6 +140,15 @@ const (
 	ServingTaskTypeAppMCPServer ServingTaskType = 302 // MCP 协议服务器
 )
 
+// InferenceServingTaskTypeCodes 推理大类 task_type 数值（与 IsInference 一致），供配置排除 STATE MQ 等场景枚举
+func InferenceServingTaskTypeCodes() []int32 {
+	return []int32{
+		int32(ServingTaskTypeUnspecified),
+		int32(ServingTaskTypeInference),
+		int32(ServingTaskTypeInferenceFunction),
+	}
+}
+
 // IsInference 是否属于 INFERENCE 大类（1xx 或历史兼容 0）
 func (t ServingTaskType) IsInference() bool {
 	return t == ServingTaskTypeUnspecified || (t >= 100 && t < 200)

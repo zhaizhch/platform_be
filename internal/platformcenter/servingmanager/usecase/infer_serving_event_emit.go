@@ -38,6 +38,24 @@ func inferStringPtr(s string) *string {
 	return &s
 }
 
+func inferJobIDEqual(a, b types.UUID) bool {
+	a0, b0 := a.IsEmpty(), b.IsEmpty()
+	if a0 && b0 {
+		return true
+	}
+	return a == b
+}
+
+// inferServingStateSnapshotUnchanged 状态与 job 绑定均未变时不写 STATE 事件，避免 recover/MQ 重复收敛产生大量相同快照。
+func inferServingStateSnapshotUnchanged(
+	prevState, prevOngoing, newState, newOngoing int32,
+	prevJobID, newJobID types.UUID,
+) bool {
+	return prevState == newState &&
+		prevOngoing == newOngoing &&
+		inferJobIDEqual(prevJobID, newJobID)
+}
+
 // appendInferStateEvent 写入 STATE 事件（同一业务事务内）。
 func (s *servingTaskMgr) appendInferStateEvent(
 	ctx context.Context,
@@ -45,11 +63,14 @@ func (s *servingTaskMgr) appendInferStateEvent(
 	taskID types.UUID,
 	prevState, prevOngoing int32,
 	newState, newOngoing int32,
-	jobID types.UUID,
+	prevJobID, newJobID types.UUID,
 	epoch int32,
 	source string,
 ) error {
 	if s.eventRepo == nil {
+		return nil
+	}
+	if inferServingStateSnapshotUnchanged(prevState, prevOngoing, newState, newOngoing, prevJobID, newJobID) {
 		return nil
 	}
 	at, aid := inferEventActorFromContext(ctx)
@@ -63,7 +84,7 @@ func (s *servingTaskMgr) appendInferStateEvent(
 		PrevOngoingStatus: inferInt32Ptr(prevOngoing),
 		Source:            inferStringPtr(source),
 	}
-	ev.JobID = inferOptionalJobID(jobID)
+	ev.JobID = inferOptionalJobID(newJobID)
 	if epoch != 0 {
 		ev.Epoch = inferInt32Ptr(epoch)
 	}

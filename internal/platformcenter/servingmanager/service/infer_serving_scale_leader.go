@@ -17,8 +17,8 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/infra/fsm"
-	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/serving"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/serving"
 
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
@@ -61,7 +61,12 @@ func (s *Service) InternalDelegateLeaderScale(
 }
 
 // delegateLeaderScaleViaRPC follower 在 UpdateTaskStateToScaling 成功后调用，轮询副本直至 leader 执行或明确失败。
-func (s *Service) delegateLeaderScaleViaRPC(ctx context.Context, op rune, taskID types.UUID, header *common.Header) error {
+func (s *Service) delegateLeaderScaleViaRPC(
+	ctx context.Context,
+	op rune,
+	taskID types.UUID,
+	header *common.Header,
+) error {
 	cfg := config.GetConfig()
 	if cfg == nil {
 		return fmt.Errorf("config not loaded")
@@ -69,7 +74,7 @@ func (s *Service) delegateLeaderScaleViaRPC(ctx context.Context, op rune, taskID
 	if header == nil {
 		return fmt.Errorf("header is required for leader delegate")
 	}
-	addrs, err := resolveLeaderDelegateTargets(cfg.InferCenter.LeaderDelegate)
+	addrs, err := resolveLeaderDelegateTargets(ctx, cfg.InferCenter.LeaderDelegate)
 	if err != nil {
 		return err
 	}
@@ -101,7 +106,7 @@ func (s *Service) delegateLeaderScaleViaRPC(ctx context.Context, op rune, taskID
 	return fmt.Errorf("leader delegate: empty peer list")
 }
 
-func resolveLeaderDelegateTargets(ld config.LeaderDelegateConfig) ([]string, error) {
+func resolveLeaderDelegateTargets(ctx context.Context, ld config.LeaderDelegateConfig) ([]string, error) {
 	port := ld.GRPCPort
 	if port <= 0 {
 		port = defaultLeaderDelegateGRPCPort
@@ -121,7 +126,7 @@ func resolveLeaderDelegateTargets(ld config.LeaderDelegateConfig) ([]string, err
 			"infercenter.leaderDelegate.headlessHost or staticTargets must be set for follower scale delegation",
 		)
 	}
-	ips, err := net.LookupHost(ld.HeadlessHost)
+	ips, err := net.DefaultResolver.LookupHost(ctx, ld.HeadlessHost)
 	if err != nil {
 		return nil, fmt.Errorf("lookup leaderDelegate.headlessHost %q: %w", ld.HeadlessHost, err)
 	}

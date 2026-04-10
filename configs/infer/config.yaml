@@ -62,6 +62,9 @@ infercenter:
       notifyChannel: ""
       pollInterval: 30s
       batchSize: 200
+      # 推理类任务不写 STATE 到 MQ（仅 APP 等需异步通知时保持 false 或只配 excludeTaskTypesFromStateMQ）
+      excludeInferenceFromStateMQ: true
+      # excludeTaskTypesFromStateMQ: []  # 可选：按数值再排除，如 [200, 300]
     purge:
       enabled: true
       interval: 1h
