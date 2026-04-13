@@ -100,6 +100,15 @@ type ServingTaskRepoInterface interface {
 	// - jobID: 任务在 JM 的 Job ID
 	// 返回任务对象和错误信息。
 	GetByJobID(ctx context.Context, tx *gorm.DB, jobID string) (*api.ServingTaskPO, error)
+
+	// FindTaskIDByCustomHostname 按 custom_hostname 与库内 JSON 字段精确匹配查找未删除任务（不做 trim/lower）。
+	// excludeTaskID 非空时排除该任务（用于更新场景）。未找到返回空 UUID。
+	FindTaskIDByCustomHostname(
+		ctx context.Context,
+		tx *gorm.DB,
+		hostname string,
+		excludeTaskID types.UUID,
+	) (types.UUID, error)
 }
 
 // InferServiceRepoInterface 发布服务仓库接口
