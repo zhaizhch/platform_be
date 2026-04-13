@@ -134,6 +134,15 @@ func (s *RestSvcTestSuite) CreateTestOrganization() {
 		},
 	}
 	s.DB().CreateInBatches(organizations, 10)
+
+	// 为组织1的owner添加成员关系
+	peerRelation := &api.UserPeerRelation{
+		UserID:   1,
+		PeerType: "organization",
+		PeerID:   s.organizationIDs[0],
+		Status:   "active",
+	}
+	s.DB().Create(peerRelation)
 }
 
 func (s *RestSvcTestSuite) CreateTestProject() {
@@ -191,13 +200,25 @@ func (s *RestSvcTestSuite) TestCreateOrgUnit() {
 		expectErrMsg      string
 		nonManagementMode bool
 	}{
+		// 组织成员可以作为项目负责人
 		{
 			request: &pb.CreateOrgUnitRequest{
 				Header:      s.headerWithAdmin,
 				OrgUnitType: api.OrgUnitTypeProjects,
 				ParentId:    s.organizationIDs[0].String(),
+				OwnerId:     1,
 			},
 			expectErrCode: nil,
+		},
+		// 非组织成员不能作为项目负责人
+		{
+			request: &pb.CreateOrgUnitRequest{
+				Header:      s.headerWithAdmin,
+				OrgUnitType: api.OrgUnitTypeProjects,
+				ParentId:    s.organizationIDs[0].String(),
+				OwnerId:     9,
+			},
+			expectErrCode: &codes.InvalidParams,
 		},
 		{
 			request: &pb.CreateOrgUnitRequest{
@@ -213,6 +234,7 @@ func (s *RestSvcTestSuite) TestCreateOrgUnit() {
 				Header:      getHeaderOfUser(3, "testuser-1"),
 				OrgUnitType: api.OrgUnitTypeProjects,
 				ParentId:    s.origOrgIDs[0].String(),
+				OwnerId:     3,
 			},
 			expectErrCode: nil,
 		},
@@ -221,6 +243,7 @@ func (s *RestSvcTestSuite) TestCreateOrgUnit() {
 				Header:      getHeaderOfUser(3, "testuser-1"),
 				OrgUnitType: api.OrgUnitTypeProjects,
 				ParentId:    s.organizationIDs[0].String(),
+				OwnerId:     1,
 			},
 			expectErrCode: &codes.PermissionDenied,
 		},
@@ -229,6 +252,7 @@ func (s *RestSvcTestSuite) TestCreateOrgUnit() {
 				Header:      getHeaderOfUser(5, "testuser-2"),
 				OrgUnitType: api.OrgUnitTypeProjects,
 				ParentId:    s.organizationIDs[0].String(),
+				OwnerId:     1,
 			},
 			expectErrCode: &codes.PermissionDenied,
 		},
@@ -649,6 +673,28 @@ func (s *RestSvcTestSuite) TestModifyProject() {
 				OrgUnitType: api.OrgUnitTypeProjects,
 				OrgUnitId:   s.origProjectIDs[0].String(),
 				Description: "update description and owner",
+				OwnerId:     6,
+			},
+			expectErrCode: nil,
+		},
+		// 更新项目时,非组织成员不能作为项目负责人
+		{
+			request: &pb.UpdateOrgUnitRequest{
+				Header:      s.headerWithAdmin,
+				OrgUnitType: api.OrgUnitTypeProjects,
+				OrgUnitId:   s.origProjectIDs[0].String(),
+				Description: "update owner to non-member",
+				OwnerId:     9,
+			},
+			expectErrCode: &codes.InvalidParams,
+		},
+		// 更新项目时,组织成员可以作为项目负责人
+		{
+			request: &pb.UpdateOrgUnitRequest{
+				Header:      s.headerWithAdmin,
+				OrgUnitType: api.OrgUnitTypeProjects,
+				OrgUnitId:   s.origProjectIDs[0].String(),
+				Description: "update owner to member",
 				OwnerId:     6,
 			},
 			expectErrCode: nil,
