@@ -25,7 +25,12 @@ func NewPDSeparationBuilder(factory *runtime.FactoryWithAdapter) *PDSeparationBu
 
 // BuildObjects creates all k8s objects needed for a P/D separated serving task.
 func (a *PDSeparationBuilder) BuildObjects(ctx *ServingContext) ([]types.WrappedK8sObject, error) {
-	// 1. 构建模板参数并生成StormService骨架
+	// 1. 先补齐 kv-transfer-config（见 ServingConfig.RuntimeParams / VllmParams）
+	if err := a.ensureKVTransferConfig(ctx); err != nil {
+		return nil, fmt.Errorf("failed to ensure kv-transfer-config: %w", err)
+	}
+
+	// 2. 构建模板参数并生成StormService骨架
 	params, err := a.buildTemplateParams(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to build template params: %w", err)
@@ -42,11 +47,6 @@ func (a *PDSeparationBuilder) BuildObjects(ctx *ServingContext) ([]types.Wrapped
 	}
 	StormService.Namespace = ctx.Namespace
 
-	// 2. 为PD分离模式自动添加kv-transfer-config（如果未设置）
-	if err := a.ensureKVTransferConfig(ctx); err != nil {
-		return nil, fmt.Errorf("failed to ensure kv-transfer-config: %w", err)
-	}
-
 	// 3. 配置prefill角色
 	prefillRole := &StormService.Spec.Template.Spec.Roles[0]
 	prefillContainer := &prefillRole.Template.Spec.Containers[0]
@@ -55,7 +55,7 @@ func (a *PDSeparationBuilder) BuildObjects(ctx *ServingContext) ([]types.Wrapped
 	}
 	prefillRole.Replicas = &ctx.Task.Resources.Roleset.PReplicas
 
-	// 4. 配置decode角色
+	// 4. 配置 decode 角色
 	decodeRole := &StormService.Spec.Template.Spec.Roles[1]
 	decodeContainer := &decodeRole.Template.Spec.Containers[0]
 	if err := a.configureRole(ctx, decodeContainer, &decodeRole.Template.Spec, "decode"); err != nil {
@@ -63,10 +63,10 @@ func (a *PDSeparationBuilder) BuildObjects(ctx *ServingContext) ([]types.Wrapped
 	}
 	decodeRole.Replicas = &ctx.Task.Resources.Roleset.DReplicas
 
-	// 5. 设置StormService实例数量
+	// 5. 设置 StormService 实例数量
 	StormService.Spec.Replicas = &ctx.Task.DesiredReplicas
 
-	// 6. 构建K8s对象列表
+	// 6. 构建 K8s 对象列表
 	k8sObjs := []types.WrappedK8sObject{
 		{
 			Type:      types.JobK8sObjectTypeStormService,
@@ -142,7 +142,7 @@ func (a *PDSeparationBuilder) buildTemplateParams(ctx *ServingContext) (map[stri
 	return params, nil
 }
 
-// ensureKVTransferConfig 确保PD分离模式下有kv-transfer-config配置
+// ensureKVTransferConfig 确保 PD 分离模式下有 kv-transfer-config（与 generateVLLMParams 的参数源一致）。
 func (a *PDSeparationBuilder) ensureKVTransferConfig(ctx *ServingContext) error {
 	if ctx == nil || ctx.Task == nil {
 		return fmt.Errorf("invalid context or task")
@@ -152,16 +152,38 @@ func (a *PDSeparationBuilder) ensureKVTransferConfig(ctx *ServingContext) error 
 		ctx.Task.ServingConfig = &api.ServingConfig{}
 	}
 
-	if ctx.Task.ServingConfig.VllmParams == nil {
-		ctx.Task.ServingConfig.VllmParams = make(map[string]any)
+	sc := ctx.Task.ServingConfig
+	// generateVLLMParams：非空 RuntimeParams 时只读 RuntimeParams，否则读 VllmParams
+	var params map[string]any
+	if len(sc.RuntimeParams) > 0 {
+		params = sc.RuntimeParams
+	} else {
+		if sc.VllmParams == nil {
+			sc.VllmParams = make(map[string]any)
+		}
+		params = sc.VllmParams
 	}
 
-	// 检查是否已有kv-transfer-config
-	if _, exists := ctx.Task.ServingConfig.VllmParams["kv-transfer-config"]; !exists {
-		// 设置为JSON对象的字符串表示（generateVLLMParams会自动添加单引号）
-		kvConfigJSON := `{"kv_connector":"NixlConnector","kv_role":"kv_both"}`
-		ctx.Task.ServingConfig.VllmParams["kv-transfer-config"] = kvConfigJSON
+	kvConfigJSON := `{"kv_connector":"NixlConnector","kv_role":"kv_both"}`
+
+	if pf, ok := params["prefill"].(map[string]any); ok {
+		if df, ok := params["decode"].(map[string]any); ok {
+			ensureKVTransferConfigInMap(pf, kvConfigJSON)
+			ensureKVTransferConfigInMap(df, kvConfigJSON)
+			return nil
+		}
 	}
 
+	ensureKVTransferConfigInMap(params, kvConfigJSON)
 	return nil
+}
+
+func ensureKVTransferConfigInMap(m map[string]any, kvConfigJSON string) {
+	if m == nil {
+		return
+	}
+	if _, exists := m["kv-transfer-config"]; exists {
+		return
+	}
+	m["kv-transfer-config"] = kvConfigJSON
 }

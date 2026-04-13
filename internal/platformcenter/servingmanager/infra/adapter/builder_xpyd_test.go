@@ -1,6 +1,8 @@
 package adapter
 
 import (
+	"encoding/base64"
+	"encoding/json"
 	"testing"
 
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
@@ -23,6 +25,60 @@ func TestNewPDSeparationBuilder(t *testing.T) {
 	builder := NewPDSeparationBuilder(factory)
 	assert.NotNil(t, builder)
 	assert.IsType(t, &PDSeparationBuilder{}, builder)
+}
+
+// TestPDSeparationBuilder_ensureKVTransferConfig 校验 PD 分离下写入的参数源与 generateVLLMParams 一致（含 runtime_params 优先）。
+func TestPDSeparationBuilder_ensureKVTransferConfig(t *testing.T) {
+	builder := &PDSeparationBuilder{}
+	kvQuoted := `'` + `{"kv_connector":"NixlConnector","kv_role":"kv_both"}` + `'`
+
+	t.Run("injects into RuntimeParams when set", func(t *testing.T) {
+		ctx := &ServingContext{
+			Task: &api.ServingTaskPO{
+				ServingConfig: &api.ServingConfig{
+					RuntimeParams: map[string]any{
+						"max_model_len": float64(4096),
+					},
+					VllmParams: map[string]any{
+						"tensor-parallel-size": float64(99),
+					},
+				},
+			},
+		}
+		assert.NoError(t, builder.ensureKVTransferConfig(ctx))
+		_, inRuntime := ctx.Task.ServingConfig.RuntimeParams["kv-transfer-config"]
+		assert.True(t, inRuntime)
+		_, stillInVllm := ctx.Task.ServingConfig.VllmParams["kv-transfer-config"]
+		assert.False(t, stillInVllm)
+
+		encoded, err := generateVLLMParams(ctx)
+		assert.NoError(t, err)
+		decoded, err := base64.RawStdEncoding.DecodeString(encoded)
+		assert.NoError(t, err)
+		var wrapped map[string]any
+		assert.NoError(t, json.Unmarshal(decoded, &wrapped))
+		params := wrapped["params"].(map[string]any)
+		assert.Equal(t, kvQuoted, params["kv-transfer-config"])
+		assert.Equal(t, float64(4096), params["max_model_len"])
+	})
+
+	t.Run("nested prefill/decode in RuntimeParams", func(t *testing.T) {
+		ctx := &ServingContext{
+			Task: &api.ServingTaskPO{
+				ServingConfig: &api.ServingConfig{
+					RuntimeParams: map[string]any{
+						"prefill": map[string]any{"max_model_len": float64(1)},
+						"decode":  map[string]any{"max_model_len": float64(2)},
+					},
+				},
+			},
+		}
+		assert.NoError(t, builder.ensureKVTransferConfig(ctx))
+		pf := ctx.Task.ServingConfig.RuntimeParams["prefill"].(map[string]any)
+		df := ctx.Task.ServingConfig.RuntimeParams["decode"].(map[string]any)
+		assert.Equal(t, `{"kv_connector":"NixlConnector","kv_role":"kv_both"}`, pf["kv-transfer-config"])
+		assert.Equal(t, `{"kv_connector":"NixlConnector","kv_role":"kv_both"}`, df["kv-transfer-config"])
+	})
 }
 
 // TestPDSeparationBuilder_BuildTemplateParams 测试 buildTemplateParams 方法
