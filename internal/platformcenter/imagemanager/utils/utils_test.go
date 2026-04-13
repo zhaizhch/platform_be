@@ -32,6 +32,10 @@ func (f *fakeMQ) Publish(exchange, routingKey string, message []byte, headers ma
 	f.lastHeaders = headers
 	return nil
 }
+
+func (f *fakeMQ) PublishConfirmed(exchange, routingKey string, message []byte, headers map[string]interface{}) error {
+	return f.Publish(exchange, routingKey, message, headers)
+}
 func (f *fakeMQ) Consume(string, mq.MessageHandler, ...*mq.ConsumptionOptions) error { return nil }
 func (f *fakeMQ) ConsumeTopic(string, string, mq.MessageHandler, ...*mq.ConsumptionOptions) error {
 	return nil

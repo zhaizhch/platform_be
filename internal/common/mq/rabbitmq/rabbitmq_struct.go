@@ -31,12 +31,16 @@ type consumerInfo struct {
 
 // RabbitMQ 实现了PlatformMQ接口
 type RabbitMQ struct {
-	conn       *amqp.Connection
-	channel    *amqp.Channel
-	uri        string
-	isClosed   bool
-	mu         sync.Mutex // 添加互斥锁保证并发安全
-	maxRetries int
+	conn    *amqp.Connection
+	channel *amqp.Channel
+	// confirmCh 专用于 PublishConfirmed（publisher confirms），与消费/普通 Publish 的 channel 隔离
+	confirmCh   *amqp.Channel
+	confirmAcks chan amqp.Confirmation
+	confirmMu   sync.Mutex
+	uri         string
+	isClosed    bool
+	mu          sync.Mutex // 添加互斥锁保证并发安全
+	maxRetries  int
 	// 存储消费者标签和对应的消息通道，用于取消订阅
 	consumers map[string]chan struct{}
 	// 存储消费者信息，用于重连后恢复

@@ -23,6 +23,16 @@ func (m *MockPlatformMQ) Publish(exchange, routingKey string, message []byte, he
 	return args.Error(0)
 }
 
+// PublishConfirmed 发布并等待确认（测试中可与 Publish 分开 mock）
+func (m *MockPlatformMQ) PublishConfirmed(
+	exchange, routingKey string,
+	message []byte,
+	headers map[string]interface{},
+) error {
+	args := m.Called(exchange, routingKey, message, headers)
+	return args.Error(0)
+}
+
 // Consume 消费消息
 func (m *MockPlatformMQ) Consume(queueName string, handler MessageHandler, options ...*ConsumptionOptions) error {
 	args := m.Called(queueName, handler, options)

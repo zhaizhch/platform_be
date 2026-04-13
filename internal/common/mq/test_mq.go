@@ -66,6 +66,11 @@ func (t *TestMQ) Publish(exchange, routingKey string, message []byte, headers ma
 	return nil
 }
 
+// PublishConfirmed 测试中视为已获 Broker ack
+func (t *TestMQ) PublishConfirmed(exchange, routingKey string, message []byte, headers map[string]interface{}) error {
+	return t.Publish(exchange, routingKey, message, headers)
+}
+
 // Consume 消费消息
 func (t *TestMQ) Consume(queueName string, handler MessageHandler, options ...*ConsumptionOptions) error {
 	return t.ConsumeTopic(queueName, "", handler, options...)

@@ -220,10 +220,9 @@ type InferCenterConfig struct {
 			BatchSize     int           `mapstructure:"batchSize"`
 			ListenNotify  bool          `mapstructure:"listenNotify"`  // true：主库 INSERT 后 pg_notify 唤醒，可把 pollInterval 拉大做兜底
 			NotifyChannel string        `mapstructure:"notifyChannel"` // 须与库内触发器 pg_notify 通道一致；空则 infer_serving_event_outbox
-			// ExcludeInferenceFromStateMQ true：不向 MQ 投递推理大类（task_type 0/100/101）的 STATE，仅标记 published，避免 Outbox 堵塞；APP 等仍投递
-			ExcludeInferenceFromStateMQ bool `mapstructure:"excludeInferenceFromStateMQ"`
-			// ExcludeTaskTypesFromStateMQ 额外按数值排除的 task_type，与上一项合并；例如 [200,210,300]
-			ExcludeTaskTypesFromStateMQ []int32 `mapstructure:"excludeTaskTypesFromStateMQ"`
+			// StateMQTaskTypes STATE 投递 MQ 的 task_type 白名单（数值与 ServingTaskType 一致）；仅列表内的任务会 Publish，其余仅 MarkPublished。
+			// 空列表表示一律不向 MQ 投递 STATE（全部跳过发布）。
+			StateMQTaskTypes []int32 `mapstructure:"stateMQTaskTypes"`
 		} `mapstructure:"outbox"`
 		Purge struct {
 			Enabled                   bool          `mapstructure:"enabled"`
