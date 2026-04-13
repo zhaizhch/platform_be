@@ -153,3 +153,44 @@ WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_infer_serving_services_name
 ON infer_serving_services (name)
 WHERE deleted_at IS NULL;
+
+-- infer_serving 领域事件（状态快照 + 操作审计）；STATE 行参与 Outbox（published_at），ACTION 不投递 MQ
+CREATE TABLE IF NOT EXISTS infer_serving_event (
+    id BIGSERIAL PRIMARY KEY,
+    task_id UUID NOT NULL,
+    occurred_at TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    event_category SMALLINT NOT NULL,
+    event_type VARCHAR(64) NOT NULL,
+    state INT,
+    ongoing_status INT,
+    job_id UUID,
+    epoch INT,
+    prev_state INT,
+    prev_ongoing_status INT,
+    actor_type VARCHAR(32),
+    actor_id BIGINT,
+    source VARCHAR(32),
+    correlation_id VARCHAR(64),
+    payload JSONB,
+    published_at TIMESTAMPTZ(3)
+);
+
+CREATE INDEX IF NOT EXISTS idx_infer_serving_event_task_id ON infer_serving_event (task_id, id);
+CREATE INDEX IF NOT EXISTS idx_infer_serving_event_outbox ON infer_serving_event (event_category, published_at, id);
+CREATE INDEX IF NOT EXISTS idx_infer_serving_event_purge ON infer_serving_event (occurred_at);
+
+-- Outbox 唤醒：插入待投递 STATE 行时通知监听方（InferCenter leader LISTEN），避免大表下依赖高频轮询
+CREATE OR REPLACE FUNCTION infer_serving_event_notify_outbox() RETURNS TRIGGER AS $$
+BEGIN
+  IF NEW.event_category = 1 AND NEW.published_at IS NULL THEN
+    PERFORM pg_notify('infer_serving_event_outbox', '');
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS trg_infer_serving_event_outbox_notify ON infer_serving_event;
+CREATE TRIGGER trg_infer_serving_event_outbox_notify
+  AFTER INSERT ON infer_serving_event
+  FOR EACH ROW
+  EXECUTE PROCEDURE infer_serving_event_notify_outbox();

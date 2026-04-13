@@ -127,11 +127,18 @@ func (m *leaderElectionManager) handleBecomeLeader() {
 	if err := m.inferService.StartHealthPoller(); err != nil {
 		zap.S().Errorf("Failed to start health poller: %v", err)
 	}
+
+	if err := m.inferService.StartStuckSendingHousekeeping(); err != nil {
+		zap.S().Errorf("Failed to start stuck-sending housekeeping: %v", err)
+	}
 }
 
 // handleBecomeFollower 处理从主变成备的逻辑
 func (m *leaderElectionManager) handleBecomeFollower() {
 	zap.S().Info("Role changed: Leader -> Follower, stopping MQ consumer and shutting down")
+	if err := m.inferService.StopStuckSendingHousekeeping(); err != nil {
+		zap.S().Errorf("Failed to stop stuck-sending housekeeping: %v", err)
+	}
 	if err := m.inferService.StopMQConsumer(); err != nil {
 		zap.S().Errorf("Failed to stop MQ consumer: %v", err)
 	}

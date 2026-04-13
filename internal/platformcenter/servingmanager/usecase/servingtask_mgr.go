@@ -39,9 +39,10 @@ type servingTaskMgr struct {
 	taskRepo     repo.ServingTaskRepoInterface     // 在线推理任务管理的数据库访问层
 	svcRepo      repo.InferServiceRepoInterface    // 已发布的推理服务管理的数据库访问层
 	instanceRepo repo.ServingInstanceRepoInterface // 推理服务实例管理的数据库访问层
-	client       client.ExternalClient             // 外部服务客户端（用于调用外部服务）
-	factory      *runtime.FactoryWithAdapter       // 运行时模板工厂
-	cfg          *config.Configuration             // 配置信息
+	eventRepo    repo.InferServingEventRepoInterface
+	client       client.ExternalClient       // 外部服务客户端（用于调用外部服务）
+	factory      *runtime.FactoryWithAdapter // 运行时模板工厂
+	cfg          *config.Configuration       // 配置信息
 
 	resMetaCache *lru.Cache[string, *types.AcceleratorResourceMeta] // 机型 -> 加速卡资源元信息
 }
@@ -57,6 +58,7 @@ func NewServingTaskMgr(
 		taskRepo:     repo.NewServingTaskRepo(),
 		svcRepo:      repo.NewInferServiceRepo(),
 		instanceRepo: repo.NewServingInstanceRepo(),
+		eventRepo:    repo.NewInferServingEventRepo(),
 		client:       client,
 		factory:      factory,
 		cfg:          config.GetConfig(),
@@ -1076,6 +1078,12 @@ func (s *servingTaskMgr) CreateServingTask(ctx context.Context, task *api.Servin
 			logger.Infof("inserted inference service: %v", service.ID)
 		}
 
+		if err := s.appendInferActionEvent(ctx, tx, task.ID, api.InferServingEventTypeTaskCreated,
+			api.InferServingEventSourceAPI,
+			map[string]interface{}{"name": task.Name, "task_type": task.TaskType}); err != nil {
+			return err
+		}
+
 		return nil
 	})
 	if err != nil {
@@ -1428,6 +1436,12 @@ func (s *servingTaskMgr) DeleteServingTask(ctx context.Context, id types.UUID) e
 			return api.NewErrInternal(err)
 		}
 
+		if err := s.appendInferActionEvent(ctx, tx, id, api.InferServingEventTypeTaskDeleted,
+			api.InferServingEventSourceAPI,
+			map[string]interface{}{"name": task.Name}); err != nil {
+			return err
+		}
+
 		// 5. 删除任务本身
 		if err := s.taskRepo.Delete(ctx, tx, task); err != nil {
 			return api.NewErrInternal(err)
@@ -1545,6 +1559,20 @@ func (s *servingTaskMgr) UpdateServingTask(ctx context.Context, id types.UUID, u
 			return api.NewErrInternal(err)
 		}
 
+		if err := s.appendInferStateEvent(ctx, tx, id,
+			task.State, task.OngoingStatus,
+			update.State, update.OngoingStatus,
+			task.JobID, update.JobID,
+			update.Epoch,
+			api.InferServingEventSourceAPI); err != nil {
+			return err
+		}
+		if err := s.appendInferActionEvent(ctx, tx, id, api.InferServingEventTypeTaskUpdated,
+			api.InferServingEventSourceAPI,
+			map[string]interface{}{"name": update.Name}); err != nil {
+			return err
+		}
+
 		logger.Infof("updated serving task: %v", id)
 
 		return nil
@@ -1622,6 +1650,9 @@ func (s *servingTaskMgr) ScaleServingTask(ctx context.Context, task *api.Serving
 	logger.Infof("serving task scaling is accepted by job manager")
 
 	logger.Infof("successfully scaled serving task")
+	_ = s.appendInferActionEventInNewTx(ctx, task.ID, api.InferServingEventTypeScaleRequested,
+		api.InferServingEventSourceAPI,
+		map[string]interface{}{"desired_replicas": task.DesiredReplicas})
 	return nil
 }
 
@@ -1648,6 +1679,89 @@ func (s *servingTaskMgr) CancelScaleServingTask(
 	logger.Infof("serving task scaling is accepted by job manager")
 
 	logger.Infof("successfully canceled serving task scaling")
+	_ = s.appendInferActionEventInNewTx(ctx, task.ID, api.InferServingEventTypeCancelScale,
+		api.InferServingEventSourceAPI, nil)
+	return nil
+}
+
+// buildSubmitBundleForDeployingTask 在任务行已为 deploying 时构建待提交 JM 的 K8s 对象（与 StartServingTask 4.2 / housekeeping 共用）
+func (s *servingTaskMgr) buildSubmitBundleForDeployingTask(
+	ctx context.Context,
+	task *api.ServingTaskPO,
+) (
+	header *commonpb.Header,
+	submitTask *api.ServingTaskPO,
+	k8sObjects []types.WrappedK8sObject,
+	err error,
+) {
+	header, _ = types.HeaderFromContext(ctx)
+	if header == nil {
+		return nil, nil, nil, api.NewErrInternalWithMessage("header not found in context or invalid")
+	}
+	mmodels, runtimeDef, err := s.validateTaskForOperation(task)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	resourceMap, err := s.buildResourceMap(ctx, header, mmodels)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	customImageFQIN, hasCustomImageFQIN, err := s.resolveCustomBackendImageFQIN(ctx, header, task)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	submitTask = task
+	if hasCustomImageFQIN {
+		submitTask = cloneTaskWithCustomBackendRuntimeImage(task, customImageFQIN)
+	}
+	k8sObjects, err = s.buildK8sObjects(runtimeDef, &resourceMap, submitTask)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return header, submitTask, k8sObjects, nil
+}
+
+// submitDeployingSendingJobToJM 任务已为 deploying+sending 时调用 JM；persistTask 用于失败回滚时的 epoch 等（与 submitTask 在镜像克隆时不为同一指针）
+func (s *servingTaskMgr) submitDeployingSendingJobToJM(
+	ctx context.Context,
+	header *commonpb.Header,
+	submitTask *api.ServingTaskPO,
+	k8sObjects []types.WrappedK8sObject,
+	persistTask *api.ServingTaskPO,
+) error {
+	logger := trace.GetLogger(ctx)
+	if submitTask.State != int32(api.ServingTaskStateDeploying) ||
+		submitTask.OngoingStatus != int32(api.ServingOngoingStatusSending) {
+		logger.Warnf("serving task %v is already deployed, skipping job submission", submitTask.ID)
+		return nil
+	}
+	// 同一个 jobID，JM 幂等；housekeeping / 切换重试时重复调用可接受
+	_, err := s.client.SubmitJob(ctx, header, &client.SubmitJobRequest{
+		Task:       submitTask,
+		K8sObjects: k8sObjects,
+	})
+	if err != nil {
+		logger.Errorf("failed to submit job for serving task %v: %v", submitTask.ID, err)
+		rollbackErr := executeInTx(ctx, s.db, func(tx *gorm.DB) error {
+			persistTask.JobID = types.UUID{}
+			persistTask.StartedAt = time.Time{}
+			return s.updateTaskStateInTx(
+				ctx,
+				tx,
+				persistTask,
+				api.ServingTaskStateNotDeployed,
+				api.ServingOngoingStatusUnknown,
+				false,
+			)
+		})
+		if rollbackErr != nil {
+			logger.Errorf("failed to rollback task state for serving task %v: %v", submitTask.ID, rollbackErr)
+			logger.Infof("serving task %v will be retried by housekeeping later", submitTask.ID)
+			return nil
+		}
+		return api.NewErrJMRejected(err)
+	}
+	logger.Infof("successfully sent serving task %v deploying to job manager", submitTask.ID)
 	return nil
 }
 
@@ -1698,7 +1812,6 @@ func (s *servingTaskMgr) StartServingTask(ctx context.Context, task *api.Serving
 		logger.Errorf("failed to update task state when starting %v: %v", task.ID, err)
 		return err
 	}
-	// 重新按新的job id进行构建
 	submitTask := updatedTask
 	if hasCustomImageFQIN {
 		submitTask = cloneTaskWithCustomBackendRuntimeImage(updatedTask, customImageFQIN)
@@ -1710,45 +1823,62 @@ func (s *servingTaskMgr) StartServingTask(ctx context.Context, task *api.Serving
 	}
 	logger.Infof("generated %d k8s objects (workload type: %v)", len(k8sObjects), task.DeployMode)
 
-	// 4.2 根据情况调用JM的RPC接口
-	if updatedTask.State == int32(api.ServingTaskStateDeploying) &&
-		updatedTask.OngoingStatus == int32(api.ServingOngoingStatusSending) {
-		// 同一个jobID， JM是幂等的， 小概率重复调用不会出问题
-		_, err = s.client.SubmitJob(ctx, header, &client.SubmitJobRequest{
-			Task:       submitTask,
-			K8sObjects: k8sObjects,
-		})
-		if err != nil {
-			logger.Errorf("failed to submit job for serving task %v: %v", task.ID, err)
-			// 如果JM拒绝，在事务中设置未部署 （TODO - 后续需根据JM的返回码进行处理，忽略或者回滚）
-			rollbackErr := executeInTx(ctx, s.db, func(tx *gorm.DB) error {
-				updatedTask.JobID = types.UUID{}
-				updatedTask.StartedAt = time.Time{}
-				return s.updateTaskStateInTx(
-					ctx,
-					tx,
-					updatedTask,
-					api.ServingTaskStateNotDeployed,
-					api.ServingOngoingStatusUnknown,
-					false,
-				)
-			})
-			if rollbackErr != nil {
-				logger.Errorf("failed to rollback task state for serving task %v: %v", task.ID, rollbackErr)
-				logger.Infof("serving task %v will be retried by housekeeping later", task.ID)
-				// 回滚失败，一般是数据库问题，任务操作状态会一直处于sending
-				// 而且JM失败，一般都是由于JMC不在线，主进程的housekeeping会重试仍然长时处于sending的任务
-				// 所以这里尽管是失败， 对用户仍然返回成功
-				return nil
-			}
-			return api.NewErrJMRejected(err)
-		}
-		logger.Infof("successfully sent serving task %v deploying to job manager", task.ID)
-	} else {
+	if updatedTask.State != int32(api.ServingTaskStateDeploying) ||
+		updatedTask.OngoingStatus != int32(api.ServingOngoingStatusSending) {
 		logger.Warnf("serving task %v is already deployed, skipping job submission", task.ID)
+		return nil
 	}
+	return s.submitDeployingSendingJobToJM(ctx, header, submitTask, k8sObjects, updatedTask)
+}
 
-	return nil
+// RetryDeploySubmitForStuckSending 对长时间处于 deploying+sending 的任务重试 SubmitJob（须 ctx 含业务 Header）
+func (s *servingTaskMgr) RetryDeploySubmitForStuckSending(ctx context.Context, task *api.ServingTaskPO) error {
+	if task == nil {
+		return api.NewErrInternalWithMessage("task is nil")
+	}
+	if task.State != int32(api.ServingTaskStateDeploying) ||
+		task.OngoingStatus != int32(api.ServingOngoingStatusSending) ||
+		task.JobID.IsEmpty() {
+		return nil
+	}
+	header, submitTask, k8sObjects, err := s.buildSubmitBundleForDeployingTask(ctx, task)
+	if err != nil {
+		return err
+	}
+	logger := trace.GetLogger(ctx)
+	logger.Infow("housekeeping: retry deploy submit to JM",
+		"task_id", task.ID,
+		"job_id", task.JobID,
+	)
+	return s.submitDeployingSendingJobToJM(ctx, header, submitTask, k8sObjects, task)
+}
+
+// FindTasksStuckInSending 查询 deploying+sending 或 scaling+sending 且长时间未更新的任务
+func (s *servingTaskMgr) FindTasksStuckInSending(
+	ctx context.Context,
+	minAge time.Duration,
+	limit int,
+) ([]*api.ServingTaskPO, error) {
+	if minAge <= 0 || limit <= 0 {
+		return nil, nil
+	}
+	cutoff := time.Now().Add(-minAge)
+	deploying := int32(api.ServingTaskStateDeploying)
+	scaling := int32(api.ServingTaskStateScaling)
+	sending := int32(api.ServingOngoingStatusSending)
+
+	var tasks []*api.ServingTaskPO
+	q := s.db.WithContext(ctx).Model(&api.ServingTaskPO{}).
+		Where(
+			"((state = ? AND ongoing_status = ?) OR (state = ? AND ongoing_status = ?)) AND updated_at < ?",
+			deploying, sending, scaling, sending, cutoff,
+		).
+		Order("updated_at ASC").
+		Limit(limit)
+	if err := q.Find(&tasks).Error; err != nil {
+		return nil, api.NewErrInternal(err)
+	}
+	return tasks, nil
 }
 
 // resolveCustomBackendImageFQIN resolves platform image UUID to pullable FQIN.
@@ -1921,6 +2051,10 @@ func (s *servingTaskMgr) updateTaskStateToDeploying(
 			return api.NewErrConflict("task is being edited by other, retry later")
 		}
 
+		prevSt := existingTask.State
+		prevOg := existingTask.OngoingStatus
+		prevJobID := existingTask.JobID
+
 		// 生成新的jobID
 		newJobID := types.NewUUID()
 
@@ -1943,6 +2077,19 @@ func (s *servingTaskMgr) updateTaskStateToDeploying(
 		logger.Infow("successfully updated task state to deploying",
 			"task_id", task.ID,
 			"job_id", existingTask.JobID)
+
+		if err := s.appendInferStateEvent(ctx, tx, existingTask.ID,
+			prevSt, prevOg,
+			existingTask.State, existingTask.OngoingStatus,
+			prevJobID, existingTask.JobID,
+			existingTask.Epoch,
+			api.InferServingEventSourceAPI); err != nil {
+			return err
+		}
+		if err := s.appendInferActionEvent(ctx, tx, existingTask.ID,
+			api.InferServingEventTypeStartRequested, api.InferServingEventSourceAPI, nil); err != nil {
+			return err
+		}
 
 		return nil
 	})
@@ -2012,7 +2159,23 @@ func (s *servingTaskMgr) UpdateTaskStateToScaling(
 			return api.NewErrInternal(err)
 		}
 
-		return nil
+		prevSt := existingTask.State
+		prevOg := existingTask.OngoingStatus
+		prevJobID := existingTask.JobID
+		if err := s.appendInferStateEvent(ctx, tx, task.ID,
+			prevSt, prevOg,
+			int32(api.ServingTaskStateScaling), int32(api.ServingOngoingStatusSending),
+			prevJobID, prevJobID,
+			existingTask.Epoch,
+			api.InferServingEventSourceAPI); err != nil {
+			return err
+		}
+		evType := api.InferServingEventTypeScaleRequested
+		if cancel {
+			evType = api.InferServingEventTypeCancelScale
+		}
+		return s.appendInferActionEvent(ctx, tx, task.ID, evType, api.InferServingEventSourceAPI,
+			map[string]interface{}{"desired_replicas": task.DesiredReplicas})
 	})
 }
 
@@ -2044,6 +2207,10 @@ func (s *servingTaskMgr) updateTaskStateInTx(
 		return nil
 	}
 
+	prevSt := existingTask.State
+	prevOg := existingTask.OngoingStatus
+	prevJobID := existingTask.JobID
+
 	// 更新任务状态和jobId
 	existingTask.DesiredReplicas = task.DesiredReplicas
 	existingTask.LastReplicas = task.LastReplicas
@@ -2060,7 +2227,12 @@ func (s *servingTaskMgr) updateTaskStateInTx(
 		return api.NewErrInternal(err)
 	}
 
-	return nil
+	return s.appendInferStateEvent(ctx, tx, existingTask.ID,
+		prevSt, prevOg,
+		existingTask.State, existingTask.OngoingStatus,
+		prevJobID, existingTask.JobID,
+		existingTask.Epoch,
+		api.InferServingEventSourceAPI)
 }
 
 // StopServingTask 停止指定的推理任务
@@ -2102,6 +2274,9 @@ func (s *servingTaskMgr) StopServingTask(ctx context.Context, task *api.ServingT
 				"request_epoch", task.Epoch,
 				"target_state", api.ServingTaskStateStopping)
 		} else {
+			prevSt := existingTask.State
+			prevOg := existingTask.OngoingStatus
+			prevJobID := existingTask.JobID
 			// 更新任务状态和jobId
 			existingTask.State = int32(api.ServingTaskStateStopping)
 			existingTask.OngoingStatus = int32(api.ServingOngoingStatusInProgress)
@@ -2110,6 +2285,18 @@ func (s *servingTaskMgr) StopServingTask(ctx context.Context, task *api.ServingT
 			// 保存更新 （后续优化只改动部分字段）
 			if err := s.taskRepo.Update(ctx, tx, existingTask); err != nil {
 				return api.NewErrInternal(err)
+			}
+			if err := s.appendInferStateEvent(ctx, tx, existingTask.ID,
+				prevSt, prevOg,
+				existingTask.State, existingTask.OngoingStatus,
+				prevJobID, existingTask.JobID,
+				existingTask.Epoch,
+				api.InferServingEventSourceAPI); err != nil {
+				return err
+			}
+			if err := s.appendInferActionEvent(ctx, tx, existingTask.ID,
+				api.InferServingEventTypeStopRequested, api.InferServingEventSourceAPI, nil); err != nil {
+				return err
 			}
 		}
 
@@ -2204,21 +2391,31 @@ func (s *servingTaskMgr) PublishServingTask(
 		ModelInfo:      task.ModelInfo,
 	}
 
-	// 9. 直接插入数据库，依靠repo层检测约束冲突
-	if err := s.svcRepo.Add(ctx, s.db, servicePO); err != nil {
-		// 检测repo层返回的约束冲突错误
-		if errors.Is(err, repo.ErrConstraintViolation) {
-			return nil, api.NewErrConflict(
-				"publishing failed: task already published to this scope or service name already exists",
-			)
+	// 9. 插入发布记录并写审计事件（同一事务）
+	var outID *types.UUID
+	if pubErr := executeInTx(ctx, s.db, func(tx *gorm.DB) error {
+		if err := s.svcRepo.Add(ctx, tx, servicePO); err != nil {
+			if errors.Is(err, repo.ErrConstraintViolation) {
+				return api.NewErrConflict(
+					"publishing failed: task already published to this scope or service name already exists",
+				)
+			}
+			return api.NewErrInternal(err)
 		}
-
-		return nil, api.NewErrInternal(err)
+		if err := s.appendInferActionEvent(ctx, tx, id, api.InferServingEventTypePublish,
+			api.InferServingEventSourceAPI,
+			map[string]interface{}{"service_name": param.Name, "scope_type": param.ScopeType}); err != nil {
+			return err
+		}
+		outID = &servicePO.ID
+		return nil
+	}); pubErr != nil {
+		return nil, pubErr
 	}
 
 	logger.Infof("published serving task %v as service %v", id, servicePO.ID)
 
-	return &servicePO.ID, nil
+	return outID, nil
 }
 
 // validateTaskForOperation 验证任务是否可以操作（启动、扩缩容）, 返回运行时配置
@@ -2889,7 +3086,24 @@ func (s *servingTaskMgr) PostProcessTaskStateChange(
 		}
 
 		// 根据任务状态处理instance
-		return s.handleInstanceForStateChange(ctx, tx, params)
+		if err := s.handleInstanceForStateChange(ctx, tx, params); err != nil {
+			return err
+		}
+
+		var newJob types.UUID
+		if newState == api.ServingTaskStateNotDeployed {
+			newJob = types.UUID{}
+		} else if params.JobID != "" {
+			newJob = types.MustParseUUID(params.JobID)
+		} else {
+			newJob = taskHead.JobID
+		}
+		return s.appendInferStateEvent(ctx, tx, params.TaskID,
+			taskHead.State, taskHead.OngoingStatus,
+			int32(newState), int32(newOngoingStatus),
+			taskHead.JobID, newJob,
+			taskHead.Epoch,
+			api.InferServingEventSourceMQHandler)
 	})
 }
 
@@ -2994,16 +3208,27 @@ func (s *servingTaskMgr) ClearJobForTasks(ctx context.Context, tasks map[string]
 
 			// 1. 清理job id，更新状态为未部署
 			updates := map[string]interface{}{
-				"job_id":         types.UUID{},
+				"job_id":         nil,
 				"state":          api.ServingTaskStateNotDeployed,
 				"ongoing_status": api.ServingOngoingStatusUnknown,
 				"started_at":     nil,
 				"stopped_at":     nil,
 				"last_replicas":  nil,
 			}
+			prevSt := task.State
+			prevOg := task.OngoingStatus
+			prevJobID := task.JobID
 			if err := s.taskRepo.UpdateStatus(ctx, tx, taskID, updates); err != nil {
 				logger.Errorw("[recover] Failed to update task status", "taskID", taskID, "error", err)
 				return fmt.Errorf("failed to update task status for %s: %w", taskID, err)
+			}
+			if err := s.appendInferStateEvent(ctx, tx, taskID,
+				prevSt, prevOg,
+				int32(api.ServingTaskStateNotDeployed), int32(api.ServingOngoingStatusUnknown),
+				prevJobID, types.UUID{},
+				task.Epoch,
+				api.InferServingEventSourceRecover); err != nil {
+				return err
 			}
 
 			// 2. 清理instance记录

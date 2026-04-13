@@ -7,12 +7,9 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/mq"
 	"gitlab.bjuci.io/platform-be/internal/common/statemachine"
-	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/infra/fsm"
 	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
-	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/serving"
 
 	"go.uber.org/zap"
 	"google.golang.org/protobuf/proto"
@@ -26,8 +23,7 @@ var jobEventPool = sync.Pool{
 }
 
 // HandleServingTaskMessage 处理ServingTask相关的MQ消息（proto格式）
-// 支持两种消息类型：JobEvent（来自JM）和ScaleOperationEvent（来自非leader节点）
-// 根据MQ消息的headers决定反序列化到哪个proto类型
+// 主路径为 JobEvent（来自 JM）；历史 ScaleOperationEvent 已由 pg_notify 替代，队列中残留消息直接丢弃。
 func (s *Service) HandleServingTaskMessage(ctx context.Context, msg []byte, headers map[string]interface{}) error {
 	// 从headers中读取消息类型
 	var messageType string
@@ -42,27 +38,9 @@ func (s *Service) HandleServingTaskMessage(ctx context.Context, msg []byte, head
 		}
 	}
 
-	// 根据消息类型决定反序列化到哪个proto
 	switch messageType {
 	case mq.MessageTypeServingOperation:
-		// 解析为ScaleOperationEvent（内部消息）
-		scaleEvent := &pb.ScaleOperationEvent{}
-		if err := proto.Unmarshal(msg, scaleEvent); err != nil {
-			zap.S().Warnw("[MQ] Failed to unmarshal message as ScaleOperationEvent, ignore the message",
-				"msgSize", len(msg),
-				"error", err,
-			)
-			return nil
-		}
-		// 检查是否是有效的ScaleOperationEvent（至少要有task_id和operation_type）
-		if scaleEvent.TaskId != "" &&
-			scaleEvent.OperationType != pb.ScaleOperationType_SCALE_OPERATION_TYPE_UNSPECIFIED {
-			return s.handleScaleOperationEvent(ctx, scaleEvent)
-		}
-		zap.S().Warnw("[MQ] Invalid ScaleOperationEvent, ignore the message",
-			"taskId", scaleEvent.TaskId,
-			"operationType", scaleEvent.OperationType,
-		)
+		zap.S().Debug("[MQ] ignoring deprecated ScaleOperationEvent (leader notify uses PostgreSQL NOTIFY)")
 		return nil
 
 	default:
@@ -242,185 +220,4 @@ func (s *Service) handleJobReplicasChanged(ctx context.Context, event *commonpb.
 
 	// 调用usecase层处理副本数变更
 	return s.taskMgr.HandleJobReplicasChanged(ctx, event)
-}
-
-// handleScaleOperationEvent 处理扩缩容操作事件（来自非leader节点）
-//
-//nolint:funlen // 函数包含多个操作类型的详细验证
-func (s *Service) handleScaleOperationEvent(ctx context.Context, event *pb.ScaleOperationEvent) error {
-	// 只有leader节点才处理扩缩容操作事件
-	if !s.isLeader {
-		zap.S().Warnw("[MQ] Received scale operation event but not leader, ignoring",
-			"operation_type", event.OperationType.String(),
-			"task_id", event.TaskId,
-		)
-		// 需要返回失败，消息被新的主节点重新处理
-		return fmt.Errorf("received scale operation event but not leader, ignoring")
-	}
-
-	zap.S().Infow("[MQ] Handling scale operation event",
-		"operation_type", event.OperationType.String(),
-		"task_id", event.TaskId,
-		"published_at", event.GetPublishedAt(),
-	)
-
-	// 解析任务ID
-	taskID := types.MustParseUUID(event.TaskId)
-
-	// 设置context中的header信息（用于权限验证和追踪）
-	ctx = types.WithHeader(ctx, event.Header)
-	userID, _, _, traceID := types.GetHeaderInfo(event.Header)
-	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-
-	logger := trace.GetLogger(ctx)
-
-	// 获取任务对象
-	_task, err := s.taskMgr.GetServingTaskPO(ctx, taskID)
-	if err != nil {
-		logger.Errorw("failed to get serving task for scale operation",
-			"error", err,
-			"task_id", taskID,
-		)
-		return fmt.Errorf("failed to get serving task: %w", err)
-	}
-
-	// 根据操作类型执行相应的操作
-	switch event.OperationType {
-	case pb.ScaleOperationType_SCALE:
-		// 验证状态：状态应该是Scaling且ongoing_status应该是Sending（已在handler层更新）
-		if api.ServingTaskState(_task.State) != api.ServingTaskStateScaling ||
-			api.ServingOngoingStatus(_task.OngoingStatus) != api.ServingOngoingStatusSending {
-			logger.Warnw("[MQ] Serving task is not in scaling state, cannot scale",
-				"task_id", taskID,
-				"current_state", api.ServingTaskState(_task.State).String(),
-				"ongoing_status", api.ServingOngoingStatus(_task.OngoingStatus),
-			)
-			return nil // 状态不匹配，忽略消息
-		}
-
-		// 构建扩缩容参数
-		if event.Demand == nil {
-			logger.Warnw("[MQ] Scale operation event missing demand, ignoring",
-				"task_id", taskID,
-			)
-			return nil
-		}
-
-		scaleReq := &pb.ScaleServingTaskRequest{
-			Demand: event.Demand,
-		}
-		err = buildServingTaskScaleParams(scaleReq, _task, false)
-		if err != nil {
-			logger.Errorw("failed to build scale parameters from MQ event",
-				"error", err,
-				"task_id", taskID,
-			)
-			return fmt.Errorf("failed to build scale parameters: %w", err)
-		}
-
-		// 更新内存中的状态机到 scaling+sending（主节点收到MQ消息后需要更新状态机）
-		if !_task.JobID.IsEmpty() {
-			stater := s.getOrCreateServingTaskStater(ctx, _task.JobID, taskID)
-			newStateStr := fsm.MapTaskStateToFSMState(
-				api.ServingTaskStateScaling,
-				api.ServingOngoingStatusSending,
-			)
-			stater.SetState(newStateStr)
-			logger.Infow("[MQ] updated state machine to scaling+sending",
-				"task_id", taskID,
-				"job_id", _task.JobID,
-				"new_state", newStateStr,
-			)
-		}
-
-		// 执行扩缩容
-		logger.Infow("executing scale operation from MQ event",
-			"task_id", taskID,
-		)
-		if err := s.taskMgr.ScaleServingTask(ctx, _task); err != nil {
-			logger.Errorw("failed to execute scale operation from MQ event",
-				"error", err,
-				"task_id", taskID,
-			)
-			return fmt.Errorf("failed to execute scale operation: %w", err)
-		}
-
-	case pb.ScaleOperationType_CANCEL_SCALE:
-		// 验证状态：状态应该是Scaling且ongoing_status应该是Sending（已在handler层更新）
-		if api.ServingTaskState(_task.State) != api.ServingTaskStateScaling ||
-			api.ServingOngoingStatus(_task.OngoingStatus) != api.ServingOngoingStatusSending {
-			logger.Warnw("[MQ] Serving task is not in scaling state, cannot cancel scale",
-				"task_id", taskID,
-				"current_state", api.ServingTaskState(_task.State).String(),
-				"ongoing_status", api.ServingOngoingStatus(_task.OngoingStatus),
-			)
-			return nil // 状态不匹配，忽略消息
-		}
-
-		// 检查LastReplicas是否存在
-		if _task.LastReplicas == nil {
-			logger.Warnw("[MQ] Last replicas is not set, cannot cancel scaling",
-				"task_id", taskID,
-			)
-			return nil
-		}
-
-		// 构建扩缩容参数（使用LastReplicas）
-		lastReplicas := &pb.ServingScaleInfo{
-			Replicas:  _task.LastReplicas.Replicas,
-			PReplicas: _task.LastReplicas.PReplicas,
-			DReplicas: _task.LastReplicas.DReplicas,
-		}
-		scaleReq := &pb.ScaleServingTaskRequest{
-			Demand: lastReplicas,
-		}
-		err = buildServingTaskScaleParams(scaleReq, _task, true)
-		if err != nil {
-			logger.Errorw("failed to build scale parameters for cancel operation from MQ event",
-				"error", err,
-				"task_id", taskID,
-			)
-			return fmt.Errorf("failed to build scale parameters: %w", err)
-		}
-
-		// 更新内存中的状态机到 scaling+sending（主节点收到MQ消息后需要更新状态机）
-		if !_task.JobID.IsEmpty() {
-			stater := s.getOrCreateServingTaskStater(ctx, _task.JobID, taskID)
-			newStateStr := fsm.MapTaskStateToFSMState(
-				api.ServingTaskStateScaling,
-				api.ServingOngoingStatusSending,
-			)
-			stater.SetState(newStateStr)
-			logger.Infow("[MQ] updated state machine to scaling+sending",
-				"task_id", taskID,
-				"job_id", _task.JobID,
-				"new_state", newStateStr,
-			)
-		}
-
-		// 执行取消扩缩容
-		logger.Infow("executing cancel scale operation from MQ event",
-			"task_id", taskID,
-		)
-		if err := s.taskMgr.CancelScaleServingTask(ctx, _task); err != nil {
-			logger.Errorw("failed to execute cancel scale operation from MQ event",
-				"error", err,
-				"task_id", taskID,
-			)
-			return fmt.Errorf("failed to execute cancel scale operation: %w", err)
-		}
-
-	default:
-		zap.S().Warnw("[MQ] Unknown scale operation type, ignore the message",
-			"operation_type", event.OperationType.String(),
-			"task_id", event.TaskId,
-		)
-		return nil
-	}
-
-	logger.Infow("successfully processed scale operation event from MQ",
-		"operation_type", event.OperationType.String(),
-		"task_id", taskID,
-	)
-	return nil
 }

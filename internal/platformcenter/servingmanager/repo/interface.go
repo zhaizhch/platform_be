@@ -3,6 +3,7 @@ package repo
 
 import (
 	"context"
+	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
@@ -297,4 +298,18 @@ type ServingInstanceRepoInterface interface {
 	// - updates: 需要更新的字段映射
 	// 返回错误信息。
 	UpdateStatus(ctx context.Context, tx *gorm.DB, servingID types.UUID, updates map[string]interface{}) error
+}
+
+// InferServingEventRepoInterface infer_serving_event 表访问（追加写、Outbox、清理）。
+type InferServingEventRepoInterface interface {
+	Append(ctx context.Context, tx *gorm.DB, row *api.InferServingEventPO) error
+	// ListUnpublishedState 取待投递 STATE 行（按 id 升序，小批量；多实例下可能重复投递，依赖消费者幂等）。
+	ListUnpublishedState(ctx context.Context, db *gorm.DB, limit int) ([]*api.InferServingEventPO, error)
+	MarkPublished(ctx context.Context, db *gorm.DB, id int64) (int64, error)
+	// PurgeActionBefore 删除 ACTION 且 occurred_at < cutoff，限制条数。
+	PurgeActionBefore(ctx context.Context, db *gorm.DB, cutoff time.Time, limit int) (int64, error)
+	// PurgePublishedStateBefore 删除已投递 STATE 且 occurred_at < cutoff。
+	PurgePublishedStateBefore(ctx context.Context, db *gorm.DB, cutoff time.Time, limit int) (int64, error)
+	// PurgeStaleUnpublishedStateBefore 删除长期未投递 STATE（毒行），occurred_at < cutoff。
+	PurgeStaleUnpublishedStateBefore(ctx context.Context, db *gorm.DB, cutoff time.Time, limit int) (int64, error)
 }

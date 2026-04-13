@@ -197,4 +197,6 @@ service OnlineInferenceService {
   rpc AuthorizeInferenceService(AuthorizeInferenceServiceRequest) returns (AuthorizeInferenceServiceResponse) {}
   // APP 数据面鉴权（inferproxy 调用，仅 gRPC，无 HTTP binding）
   rpc AuthorizeAppService(AuthorizeAppServiceRequest) returns (AuthorizeAppServiceResponse) {}
+  // follower 委托 leader 执行扩缩容 JM 调用（仅 gRPC；须携带与用户请求一致的 Header 以通过鉴权）
+  rpc InternalDelegateLeaderScale(InternalDelegateLeaderScaleRequest) returns (aipilot.v2.common.SuccessResponse) {}
 }

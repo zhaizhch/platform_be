@@ -20,6 +20,19 @@ infercenter:
     renewDeadline: 10s
     retryPeriod: 2s
 
+  # follower → leader 扩缩容 JM 委托（gRPC）；生产配置 infercenter 无头服务主机名，与 meta.ports.grpc 一致
+  leaderDelegate:
+    headlessHost: ""
+    staticTargets: []
+    grpcPort: 22111
+
+  # leader 定时补偿：deploying+sending / scaling+sending 过久则重试提交 JM（JM 同 job_id 幂等）
+  housekeeping:
+    enabled: true
+    pollInterval: 60s
+    minStuckDuration: 2m
+    batchSize: 50
+
   # 数据恢复配置
   dataRecovery:
     # 数据同步超时时间
@@ -39,3 +52,22 @@ infercenter:
     prefetchCount: 3
     # 消息处理超时时间（秒）
     messageTimeout: 30
+
+  # infer_serving 事件表：对账/审计 + STATE Outbox（RabbitMQ）
+  servingEvent:
+    outbox:
+      enabled: true
+      # INSERT 待投递 STATE 时库内 pg_notify（见 deploy/platform/schema/infer.sql 触发器）；leader LISTEN 后立刻 flush，大表下可把 pollInterval 拉大仅作兜底
+      listenNotify: true
+      notifyChannel: ""
+      pollInterval: 30s
+      batchSize: 200
+      # 推理类任务不写 STATE 到 MQ（仅 APP 等需异步通知时保持 false 或只配 excludeTaskTypesFromStateMQ）
+      excludeInferenceFromStateMQ: true
+      # excludeTaskTypesFromStateMQ: []  # 可选：按数值再排除，如 [200, 300]
+    purge:
+      enabled: true
+      interval: 1h
+      retentionDays: 90
+      batchSize: 5000
+      stateUnpublishedGraceDays: 7

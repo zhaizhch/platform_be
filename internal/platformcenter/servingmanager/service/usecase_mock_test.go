@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
@@ -48,6 +49,23 @@ func (m *MockServingTaskUsecase) GetTasksForRecover(ctx context.Context, arg *ap
 		return nil, args.Error(1)
 	}
 	return args.Get(0).([]*api.ServingTaskPO), args.Error(1)
+}
+
+func (m *MockServingTaskUsecase) FindTasksStuckInSending(
+	ctx context.Context,
+	minAge time.Duration,
+	limit int,
+) ([]*api.ServingTaskPO, error) {
+	args := m.Called(ctx, minAge, limit)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).([]*api.ServingTaskPO), args.Error(1)
+}
+
+func (m *MockServingTaskUsecase) RetryDeploySubmitForStuckSending(ctx context.Context, task *api.ServingTaskPO) error {
+	args := m.Called(ctx, task)
+	return args.Error(0)
 }
 
 func (m *MockServingTaskUsecase) GetServingTaskPO(
