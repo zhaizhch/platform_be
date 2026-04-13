@@ -12,13 +12,13 @@ import "aipilot/v2/common/header.proto";
 import "aipilot/v2/common/response.proto";
 import "aipilot/v2/platformcenter/labelmanager/label_message.proto";
 
-// LabelTaskService 标注任务服务管理
-service LabelTaskService {
+// LabelManagerService 标注服务管理
+service LabelManagerService {
 
   // 创建标注任务
   rpc CreateLabelTask(CreateLabelTaskRequest) returns (aipilot.v2.common.SuccessResponse) {
     option (google.api.http) = {
-      post: "/api/v2/labeltasks"
+      post: "/api/v2/datasets/labeltasks"
       body: "*"
     };
   }
@@ -26,7 +26,7 @@ service LabelTaskService {
   // 编辑标注任务
   rpc UpdateLabelTask(UpdateLabelTaskRequest) returns (aipilot.v2.common.SuccessResponse) {
     option (google.api.http) = {
-      put: "/api/v2/labeltasks/{label_task_id}"
+      put: "/api/v2/datasets/labeltasks/{label_task_id}"
       body: "*"
     };
   }
@@ -34,28 +34,28 @@ service LabelTaskService {
   // 删除标注任务
   rpc DeleteLabelTask(QueryLabelTaskRequest) returns (aipilot.v2.common.SuccessResponse) {
     option (google.api.http) = {
-      delete: "/api/v2/labeltasks/{label_task_id}"
+      delete: "/api/v2/datasets/labeltasks/{label_task_id}"
     };
   }
 
   // 获取标注任务详情
   rpc GetLabelTask(QueryLabelTaskRequest) returns (GetLabelTaskDetailResponse) {
     option (google.api.http) = {
-      get: "/api/v2/labeltasks/{label_task_id}"
+      get: "/api/v2/datasets/labeltasks/{label_task_id}"
     };
   }
 
   // 获取标注任务列表
   rpc ListLabelTasks(ListLabelTasksRequest) returns (ListLabelTasksResponse) {
     option (google.api.http) = {
-      get: "/api/v2/labeltasks"
+      get: "/api/v2/datasets/labeltasks"
     };
   }
 
   // 启动标注任务
   rpc StartLabelTask(QueryLabelTaskRequest) returns (aipilot.v2.common.SuccessResponse) {
     option (google.api.http) = {
-      post: "/api/v2/labeltasks/{label_task_id}/start"
+      post: "/api/v2/datasets/labeltasks/{label_task_id}/start"
       body: "*"
     };
   }
@@ -63,7 +63,7 @@ service LabelTaskService {
   // 停止标注任务
   rpc StopLabelTask(QueryLabelTaskRequest) returns (aipilot.v2.common.SuccessResponse) {
     option (google.api.http) = {
-      post: "/api/v2/labeltasks/{label_task_id}/stop"
+      post: "/api/v2/datasets/labeltasks/{label_task_id}/stop"
       body: "*"
     };
   }
@@ -71,7 +71,7 @@ service LabelTaskService {
   // 批量停止标注任务
   rpc BatchStopLabelTask(BatchLabelTaskRequest) returns (BatchLabelTaskResponse) {
     option (google.api.http) = {
-      post: "/api/v2/labeltasks/stop"
+      post: "/api/v2/datasets/labeltasks/stop"
       body: "*"
     };
   }
@@ -79,16 +79,16 @@ service LabelTaskService {
   // 批量删除标注任务
   rpc BatchDeleteLabelTask(BatchLabelTaskRequest) returns (BatchLabelTaskResponse) {
     option (google.api.http) = {
-      post: "/api/v2/labeltasks/delete"
+      post: "/api/v2/datasets/labeltasks/delete"
       body: "*"
     };
   }
 
 
-  // 打开LabelStudio - 获取跳转链接和认证Cookie
-  rpc OpenLabelStudio(OpenLabelStudioRequest) returns (OpenLabelStudioResponse) {
+  // 认证LabelStudio - 获取跳转链接和认证Cookie
+  rpc AuthLabelStudio(AuthLabelStudioRequest) returns (AuthLabelStudioResponse) {
     option (google.api.http) = {
-      post: "/api/v2/labeltasks/{label_task_id}/open"
+      post: "/api/v2/datasets/labeltasks/{label_task_id}/auth"
       body: "*"
     };
   };

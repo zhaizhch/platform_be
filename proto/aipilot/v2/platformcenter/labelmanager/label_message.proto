@@ -14,23 +14,23 @@ import "aipilot/v2/common/quota_meta.proto";
 
 // LabelTaskConfig 标注任务配置
 message LabelTaskConfig {
-  // 标注类型：manual(人工), ocr(OCR预标注), interactive(AI交互标注)
-  string label_type = 1 [(validate.rules).string = {
+  // 标注模式：manual(人工), ocr(OCR预标注), interactive(AI交互标注)
+  string label_mode = 1 [(validate.rules).string = {
     in: ["manual", "ocr", "interactive"],
     ignore_empty: true
   }];
 
-  // 离线推理服务配置
-  InferenceConfig offline_inference = 2;
+  // 导入前推理服务配置
+  InferenceConfig pre_importing_inference = 2;
 
-  // 在线推理服务配置
+  // 在线交互推理服务配置
   InferenceConfig online_inference = 3;
 
   // 标注需要的资源，CPU、GPU、内存等
   aipilot.v2.common.ComputingQuotaItem computing_quota = 4;
 
   // 临时存储大小（EmptyDir限制），单位GB
-  int32 temp_storage_size_gb = 5 [(validate.rules).int32 = {gte: 1, lte: 100}];
+  int32 ephemeral_storage_limit_gib = 5 [(validate.rules).int32 = {gte: 1, lte: 100}];
 }
 
 
@@ -110,7 +110,7 @@ message CreateLabelTaskRequest {
   string dataset_id = 4 [(validate.rules).string = {uuid: true}];
 
   // 版本ID
-  string version_id = 5 [(validate.rules).string = {uuid: true}];
+  string dataset_version_id = 5 [(validate.rules).string = {uuid: true}];
 
   // 标注任务配置
   LabelTaskConfig config = 6 [(validate.rules).message = {required: true}];
@@ -179,10 +179,10 @@ message GetLabelTaskDetailResponse {
   string created_at = 2;
 
   // 启动时间
-  string start_time = 3;
+  string started_at = 3;
 
-  // 结束时间
-  string end_time = 4;
+  // 停止时间
+  string stopped_at = 4;
 
   // 更新时间
   string updated_at = 5;
@@ -193,11 +193,11 @@ message GetLabelTaskDetailResponse {
   // 数据集名称
   string dataset_name = 7;
 
-  // 版本ID
-  string version_id = 8;
+  // 数据集版本ID
+  string dataset_version_id = 8;
 
-  // 版本名称
-  string version_name = 9;
+  // 数据集版本名称
+  string dataset_version_name = 9;
 
   // 标注任务名称
   string name = 10;
@@ -205,23 +205,23 @@ message GetLabelTaskDetailResponse {
   // 标注任务描述
   string description = 11;
 
-  // 标注类型
-  string label_type = 12;
+  // 标注模式
+  string label_mode = 12;
 
   // 标注任务状态
   string status = 13;
 
-  // 最后心跳时间
-  string last_heartbeat = 14;
+  // Agent最后心跳时间
+  string agent_heartbeat_at = 14;
 
-  // 标注配置
+  // 标注服务配置
   LabelTaskConfig config = 15;
 
-  // 总任务数
-  int32 total_tasks = 16;
+  // 待标注数据总量
+  int32 total_data_count = 16;
 
-  // 已标注数量
-  int32 annotated_count = 17;
+  // 已完成标注的数据量
+  int32 labeled_data_count = 17;
 
   // 处理进度
   ProcessContext process_context = 18;
@@ -257,10 +257,10 @@ message GetLabelTaskDetailResponse {
   string queue_name = 28;
 
   // 计算配额配置
-  aipilot.v2.common.ComputingQuotaItem computing_quota_item = 29;
+  aipilot.v2.common.ComputingQuotaItem compute_quota_config = 29;
 
   // 临时存储大小（GB）
-  int32 temp_storage_size_gb = 30;
+  int32 ephemeral_storage_limit_gib = 30;
 
   // Serving任务ID
   string serving_task_id = 31;
@@ -277,14 +277,14 @@ message ListLabelTasksRequest {
   // 数据集ID
   string dataset_id = 3 [(validate.rules).string = {uuid: true, ignore_empty: true}];
 
-  // 版本ID
-  string version_id = 4 [(validate.rules).string = {uuid: true, ignore_empty: true}];
+  // 数据集版本ID
+  string dataset_version_id = 4 [(validate.rules).string = {uuid: true, ignore_empty: true}];
 
   // 标注任务名称（模糊搜索）
   string name = 5 [(validate.rules).string = {max_len: 255, ignore_empty: true}];
 
-  // 标注类型
-  repeated string label_type = 6 [(validate.rules).repeated = {
+  // 标注模式
+  repeated string label_mode = 6 [(validate.rules).repeated = {
     ignore_empty: true,
     max_items: 10,
     items: {string: {in: ["manual", "ocr", "interactive"]}}
@@ -318,10 +318,10 @@ message LabelTaskListItem {
   string created_at = 2;
 
   // 启动时间
-  string start_time = 3;
+  string started_at = 3;
 
-  // 结束时间
-  string end_time = 4;
+  // 停止时间
+  string stopped_at = 4;
 
   // 数据集ID
   string dataset_id = 5;
@@ -329,26 +329,26 @@ message LabelTaskListItem {
   // 数据集名称
   string dataset_name = 6;
 
-  // 版本ID
-  string version_id = 7;
+  // 数据集版本ID
+  string dataset_version_id = 7;
 
-  // 版本名称
-  string version_name = 8;
+  // 数据集版本名称
+  string dataset_version_name = 8;
 
   // 标注任务名称
   string name = 9;
 
-  // 标注类型
-  string label_type = 10;
+  // 标注模式
+  string label_mode = 10;
 
   // 标注任务状态
   string status = 11;
 
-  // 总任务数
-  int32 total_tasks = 12;
+  // 待标注数据总量
+  int32 total_data_count = 12;
 
-  // 已标注数量
-  int32 annotated_count = 13;
+  // 已完成标注的数据量
+  int32 labeled_data_count = 13;
 
   // 用户ID
   int64 user_id = 14;
@@ -373,10 +373,13 @@ message LabelTaskListItem {
 
   // 队列名称
   string queue_name = 21;
+
+  // 优先级
+  string priority = 22;
 }
 
-// OpenLabelStudioRequest 打开LabelStudio请求
-message OpenLabelStudioRequest {
+// AuthLabelStudioRequest 认证LabelStudio请求
+message AuthLabelStudioRequest {
   // 请求头信息
   aipilot.v2.common.Header header = 1;
 
@@ -385,18 +388,15 @@ message OpenLabelStudioRequest {
 
 }
 
-// OpenLabelStudioResponse 打开LabelStudio响应
-message OpenLabelStudioResponse {
+// AuthLabelStudioResponse 认证LabelStudio响应
+message AuthLabelStudioResponse {
   // LabelStudio访问URL
   string endpoint_url = 1;
 
   // 认证Cookie
   string session_cookie = 2;
 
-  // Cookie过期时间
-  string cookie_expires_at = 3;
-
   // 跳转URL（完整URL）
-  string redirect_url = 4;
+  string redirect_url = 3;
 
 }
