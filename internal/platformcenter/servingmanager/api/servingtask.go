@@ -524,6 +524,7 @@ type CustomBackendConfig struct {
 
 	// === 自定义访问域名（APP 类型专用，最多一个）===
 	// 为 APP 额外生成绑定该 Host 的 HTTPRoute，路径与容器监听路径一致（无 /apps/<id>/ 前缀、无 rewrite）。
+	// 校验：k8s.io/apimachinery DNS1123 子域 + 至少两段标签 + 禁止尾随点；不做 trim/lower。全局唯一。
 	CustomHostname string `json:"custom_hostname,omitempty"`
 }
 

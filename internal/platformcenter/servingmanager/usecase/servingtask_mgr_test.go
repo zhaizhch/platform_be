@@ -130,6 +130,23 @@ func (m *MockServingTaskRepo) GetByJobID(
 	return args.Get(0).(*api.ServingTaskPO), args.Error(1)
 }
 
+func (m *MockServingTaskRepo) FindTaskIDByCustomHostname(
+	ctx context.Context,
+	tx *gorm.DB,
+	hostname string,
+	excludeTaskID types.UUID,
+) (types.UUID, error) {
+	args := m.Called(ctx, tx, hostname, excludeTaskID)
+	if err := args.Error(1); err != nil {
+		return types.UUID{}, err
+	}
+	v := args.Get(0)
+	if v == nil {
+		return types.UUID{}, nil
+	}
+	return v.(types.UUID), nil
+}
+
 func TestServingTaskMgr_ReportScopedServingTasks(t *testing.T) {
 	tests := []struct {
 		name        string
@@ -303,6 +320,96 @@ func TestServingTaskMgr_buildRuntimeInfoFromTask_AppNil(t *testing.T) {
 		},
 	}
 	assert.Nil(t, mgr.buildRuntimeInfoFromTask(task))
+}
+
+func TestValidateAppCustomHostname(t *testing.T) {
+	t.Parallel()
+	got, err := validateAppCustomHostname("my-app.example.com")
+	require.NoError(t, err)
+	assert.Equal(t, "my-app.example.com", got)
+
+	_, err = validateAppCustomHostname("  my-app.example.com")
+	assert.Error(t, err)
+
+	_, err = validateAppCustomHostname("MY-app.example.com")
+	assert.Error(t, err)
+
+	_, err = validateAppCustomHostname("single")
+	assert.Error(t, err)
+
+	_, err = validateAppCustomHostname("*.example.com")
+	assert.Error(t, err)
+
+	got, err = validateAppCustomHostname("")
+	require.NoError(t, err)
+	assert.Equal(t, "", got)
+
+	_, err = validateAppCustomHostname("bad..host.example.com")
+	assert.Error(t, err)
+
+	_, err = validateAppCustomHostname("my-app.example.com.")
+	assert.Error(t, err)
+}
+
+func TestServingTaskMgr_ValidateAndCompleteApp_CustomHostnameConflict(t *testing.T) {
+	taskID := types.NewUUID()
+	otherID := types.NewUUID()
+	mockRepo := &MockServingTaskRepo{}
+	mockRepo.On(
+		"FindTaskIDByCustomHostname",
+		mock.Anything,
+		mock.Anything,
+		"my-app.example.com",
+		taskID,
+	).Return(otherID, nil)
+
+	mgr := &servingTaskMgr{
+		taskRepo: mockRepo,
+		client:   client.NewFakeExternalClient(),
+	}
+	task := &api.ServingTaskPO{
+		ServingTaskInfo: api.ServingTaskInfo{
+			BaseModel:       types.BaseModel{ID: taskID},
+			TaskType:        int32(api.ServingTaskTypeAppGeneral),
+			DesiredReplicas: 1,
+			DeployMode:      int32(api.ServingDeployModeSingleCPU),
+		},
+		ServingConfig: &api.ServingConfig{
+			CustomBackend: &api.CustomBackendConfig{
+				RuntimeImage:   "python:3.10-slim",
+				UserCommand:    "python /app/main.py",
+				Protocol:       api.ProtocolCustom,
+				InferPath:      "/api/v1/predict",
+				ServicePort:    8080,
+				CustomHostname: "my-app.example.com",
+			},
+		},
+		Resources: &api.ServingResourceDemand{
+			QueueID:  types.NewUUID(),
+			Priority: "medium",
+			Resource: &api.InstanceResourceDemand{
+				Nodes: 1,
+				ResourcePerNode: &commonapi.ComputingResourceSpec{
+					MachineModel:     "CPU-1",
+					CpuCores:         2,
+					HostMemMiB:       1024,
+					AcceleratorCount: 0,
+				},
+			},
+		},
+	}
+	ctx := types.WithHeader(context.Background(), &commonpb.Header{
+		User: &commonpb.User{Id: 1, Username: "tester"},
+		Context: &commonpb.Context{
+			OrganizationId: types.NewUUID().String(),
+			ProjectId:      types.NewUUID().String(),
+		},
+	})
+
+	err := mgr.validateAndCompleteApp(ctx, task)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "already used")
+	mockRepo.AssertExpectations(t)
 }
 
 func TestServingTaskMgr_ValidateAndCompleteApp_DefaultRuntimeName(t *testing.T) {

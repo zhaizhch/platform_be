@@ -30,6 +30,7 @@ import (
 	lru "github.com/hashicorp/golang-lru/v2"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
+	"k8s.io/apimachinery/pkg/util/validation"
 )
 
 // ServingTaskMgr 服务服务
@@ -235,12 +236,21 @@ func (s *servingTaskMgr) validateAppServingConfigExtensions(
 	if err := validateCustomBackendConfigFile(servingConfig); err != nil {
 		return err
 	}
-	if cb != nil && strings.TrimSpace(cb.CustomHostname) != "" {
-		norm, err := normalizeAppCustomHostname(cb.CustomHostname)
+	if cb != nil && cb.CustomHostname != "" {
+		host, err := validateAppCustomHostname(cb.CustomHostname)
 		if err != nil {
 			return err
 		}
-		cb.CustomHostname = norm
+		cb.CustomHostname = host
+		otherID, err := s.taskRepo.FindTaskIDByCustomHostname(ctx, s.db, host, task.ID)
+		if err != nil {
+			return err
+		}
+		if !otherID.IsEmpty() {
+			return api.NewErrConflict(
+				fmt.Sprintf("custom_hostname %q is already used by another serving task", host),
+			)
+		}
 	}
 	return nil
 }
@@ -923,7 +933,7 @@ func (s *servingTaskMgr) validateCustomBackend(config *api.ServingConfig, deploy
 		)
 	}
 
-	if config.CustomBackend != nil && strings.TrimSpace(config.CustomBackend.CustomHostname) != "" {
+	if config.CustomBackend != nil && config.CustomBackend.CustomHostname != "" {
 		if !api.ServingTaskType(taskType).IsApp() {
 			return api.NewErrValidation(
 				"serving_config.custom_backend.custom_hostname",
@@ -3478,53 +3488,25 @@ func (s *servingTaskMgr) UpdateHealthByK8sReadiness(
 	return nil
 }
 
-// normalizeAppCustomHostname trims and validates a single hostname for Gateway HTTPRoute.spec.hostnames.
-func normalizeAppCustomHostname(raw string) (string, error) {
-	h := strings.TrimSpace(raw)
+// validateAppCustomHostname 校验 APP 自定义域名：使用 Kubernetes apimachinery 的 DNS1123 子域规则
+// （小写 RFC 1123、总长 ≤253、段内字符集与段长限制）；不做 trim/lower。
+// 额外约束：至少两段标签；禁止尾随点（与 IsFullyQualifiedDomainName 的尾随点语义区分）。
+func validateAppCustomHostname(h string) (string, error) {
+	const fld = "serving_config.custom_backend.custom_hostname"
 	if h == "" {
 		return "", nil
 	}
-	if len(h) > 253 {
-		return "", api.NewErrValidation(
-			"serving_config.custom_backend.custom_hostname",
-			"custom_hostname must be at most 253 characters",
-		)
+	if strings.HasSuffix(h, ".") {
+		return "", api.NewErrValidation(fld, "custom_hostname must not end with a dot")
 	}
-	if !isValidHTTPRouteHostname(h) {
+	if errs := validation.IsDNS1123Subdomain(h); len(errs) > 0 {
+		return "", api.NewErrValidation(fld, strings.Join(errs, ", "))
+	}
+	if len(strings.Split(h, ".")) < 2 {
 		return "", api.NewErrValidation(
-			"serving_config.custom_backend.custom_hostname",
-			fmt.Sprintf("invalid custom_hostname %q", h),
+			fld,
+			fmt.Sprintf("custom_hostname %q must have at least two dot-separated labels", h),
 		)
 	}
 	return h, nil
-}
-
-func isValidHTTPRouteHostname(s string) bool {
-	if s == "" {
-		return false
-	}
-	rest := s
-	if strings.HasPrefix(rest, "*.") {
-		rest = rest[2:]
-		if rest == "" {
-			return false
-		}
-	}
-	labels := strings.Split(rest, ".")
-	for _, label := range labels {
-		if label == "" || len(label) > 63 {
-			return false
-		}
-		for i, c := range label {
-			isAlnum := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
-			if isAlnum {
-				continue
-			}
-			if c == '-' && i > 0 && i < len(label)-1 {
-				continue
-			}
-			return false
-		}
-	}
-	return len(labels) >= 1
 }

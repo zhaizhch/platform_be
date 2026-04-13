@@ -553,6 +553,39 @@ func (r *ServingTaskRepo) UpdateStatus(
 	return nil
 }
 
+// FindTaskIDByCustomHostname 全局按 custom_hostname 精确匹配查找冲突任务 ID（未软删）。
+func (r *ServingTaskRepo) FindTaskIDByCustomHostname(
+	ctx context.Context,
+	tx *gorm.DB,
+	hostname string,
+	excludeTaskID types.UUID,
+) (types.UUID, error) {
+	if tx == nil {
+		return types.UUID{}, gorm.ErrInvalidDB
+	}
+	if hostname == "" {
+		return types.UUID{}, nil
+	}
+
+	var ids []types.UUID
+	q := tx.WithContext(ctx).Model(&api.ServingTaskPO{}).
+		Where("deleted_at IS NULL").
+		Where(
+			"(serving_config #>> '{custom_backend,custom_hostname}') = ?",
+			hostname,
+		)
+	if !excludeTaskID.IsEmpty() {
+		q = q.Where("id <> ?", excludeTaskID)
+	}
+	if err := q.Limit(1).Pluck("id", &ids).Error; err != nil {
+		return types.UUID{}, err
+	}
+	if len(ids) == 0 {
+		return types.UUID{}, nil
+	}
+	return ids[0], nil
+}
+
 // GetByJobID 获取指定JobID的推理任务数据库对象。
 func (r *ServingTaskRepo) GetByJobID(ctx context.Context, tx *gorm.DB, jobID string) (*api.ServingTaskPO, error) {
 	if tx == nil {
