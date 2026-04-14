@@ -97,23 +97,23 @@ message CreateLabelTaskRequest {
   aipilot.v2.common.Header header = 1;
 
   // 标注任务名称
-  string name = 2 [(validate.rules).string = {
+  string name = 11 [(validate.rules).string = {
     min_len: 1,
     max_len: 100,
     pattern: "^[a-zA-Z0-9\\p{Han}_.-]+$"
   }];
 
   // 标注任务描述
-  string description = 3 [(validate.rules).string = {max_len: 1000}];
+  string description = 12 [(validate.rules).string = {max_len: 1000}];
 
   // 数据集ID
-  string dataset_id = 4 [(validate.rules).string = {uuid: true}];
+  string dataset_id = 13 [(validate.rules).string = {uuid: true}];
 
   // 版本ID
-  string dataset_version_id = 5 [(validate.rules).string = {uuid: true}];
+  string dataset_version_id = 14 [(validate.rules).string = {uuid: true}];
 
   // 标注任务配置
-  LabelTaskConfig config = 6 [(validate.rules).message = {required: true}];
+  LabelTaskConfig config = 15 [(validate.rules).message = {required: true}];
 }
 
 // UpdateLabelTaskRequest 编辑标注任务请求
@@ -122,10 +122,10 @@ message UpdateLabelTaskRequest {
   aipilot.v2.common.Header header = 1;
 
   // 标注任务ID，必填
-  string label_task_id = 2 [(validate.rules).string = {uuid: true}];
+  string label_task_id = 11 [(validate.rules).string = {uuid: true}];
 
   // 标注任务名称（可选）
-  string name = 3 [(validate.rules).string = {
+  string name = 12 [(validate.rules).string = {
     min_len: 1,
     max_len: 100,
     pattern: "^[a-zA-Z0-9\\p{Han}_.-]+$",
@@ -133,10 +133,10 @@ message UpdateLabelTaskRequest {
   }];
 
   // 标注任务描述（可选）
-  optional string description = 4 [(validate.rules).string = {max_len: 1000}];
+  optional string description = 13 [(validate.rules).string = {max_len: 1000}];
 
   // 标注任务配置（可选，支持部分更新）
-  LabelTaskConfig config = 5;
+  LabelTaskConfig config = 14;
 }
 
 // QueryLabelTaskRequest 查询标注任务请求
@@ -145,7 +145,7 @@ message QueryLabelTaskRequest {
   aipilot.v2.common.Header header = 1;
 
   // 标注任务ID
-  string label_task_id = 2 [(validate.rules).string = {uuid: true}];
+  string label_task_id = 11 [(validate.rules).string = {uuid: true}];
 }
 
 // BatchLabelTaskRequest 批量操作请求
@@ -154,7 +154,7 @@ message BatchLabelTaskRequest {
   aipilot.v2.common.Header header = 1;
 
   // 标注任务ID列表
-  repeated string label_task_ids = 2 [(validate.rules).repeated = {
+  repeated string label_task_ids = 11 [(validate.rules).repeated = {
     min_items: 1,
     max_items: 100,
     items { string: {uuid: true} }
@@ -275,29 +275,29 @@ message ListLabelTasksRequest {
   aipilot.v2.common.PagingRequest paging = 2;
 
   // 数据集ID
-  string dataset_id = 3 [(validate.rules).string = {uuid: true, ignore_empty: true}];
+  string dataset_id = 11 [(validate.rules).string = {uuid: true, ignore_empty: true}];
 
   // 数据集版本ID
-  string dataset_version_id = 4 [(validate.rules).string = {uuid: true, ignore_empty: true}];
+  string dataset_version_id = 12 [(validate.rules).string = {uuid: true, ignore_empty: true}];
 
   // 标注任务名称（模糊搜索）
-  string name = 5 [(validate.rules).string = {max_len: 255, ignore_empty: true}];
+  string name = 13 [(validate.rules).string = {max_len: 255, ignore_empty: true}];
 
   // 标注模式
-  repeated string label_mode = 6 [(validate.rules).repeated = {
+  repeated string label_mode = 14 [(validate.rules).repeated = {
     ignore_empty: true,
     max_items: 10,
     items: {string: {in: ["manual", "ocr", "interactive"]}}
   }];
 
   // 标注任务状态
-  repeated string status = 7;
+  repeated string status = 15;
 
   // 队列ID
-  string queue_id = 8 [(validate.rules).string = {uuid: true, ignore_empty: true}];
+  string queue_id = 16 [(validate.rules).string = {uuid: true, ignore_empty: true}];
 
   // 用户ID
-  int64 user_id = 9;
+  int64 user_id = 17;
 }
 
 // ListLabelTasksResponse 获取标注任务列表响应
@@ -384,7 +384,7 @@ message AuthLabelStudioRequest {
   aipilot.v2.common.Header header = 1;
 
   // 标注任务ID，必填
-  string label_task_id = 2 [(validate.rules).string = {uuid: true}];
+  string label_task_id = 11 [(validate.rules).string = {uuid: true}];
 
 }
 
