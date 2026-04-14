@@ -18,8 +18,8 @@ CREATE TABLE IF NOT EXISTS label_tasks (
     -- {
     --   "ls_internal_id": 12345,                                      -- LabelStudio 项目ID
     --   "endpoint_url": "https://labelstudio.example.com",            -- LabelStudio 服务地址
-    --   "ls_password": "base64_encoded_password",                     -- LabelStudio 密码（加密存储）
-    --   "ls_api_key": "base64_encoded_key",                           -- LabelStudio API Key（加密存储）
+    --   "ls_password": "base64_encoded_password",                     -- LabelStudio 密码（Base64 编码，非加密）
+    --   "ls_api_key": "base64_encoded_key",                           -- LabelStudio API Key（Base64 编码，非加密）
     --   "pre_importing_inference": {"url": "http://...", "api_key": "..."},  -- 导入前推理配置
     --   "online_inference": {"url": "http://...", "api_key": "..."}          -- 在线交互推理配置
     -- }
@@ -94,20 +94,12 @@ CREATE TABLE IF NOT EXISTS label_tasks (
 -- 单字段索引
 CREATE INDEX IF NOT EXISTS idx_label_tasks_dataset_id         ON label_tasks(dataset_id) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_label_tasks_dataset_version_id ON label_tasks(dataset_version_id) WHERE deleted_at IS NULL;
-CREATE INDEX IF NOT EXISTS idx_label_tasks_serving_task_id    ON label_tasks(serving_task_id) WHERE deleted_at IS NULL AND serving_task_id IS NOT NULL;
-CREATE INDEX IF NOT EXISTS idx_label_tasks_status             ON label_tasks(status) WHERE deleted_at IS NULL;
-CREATE INDEX IF NOT EXISTS idx_label_tasks_label_mode         ON label_tasks(label_mode) WHERE deleted_at IS NULL;
-CREATE INDEX IF NOT EXISTS idx_label_tasks_project_id         ON label_tasks(project_id) WHERE deleted_at IS NULL;
-CREATE INDEX IF NOT EXISTS idx_label_tasks_organization_id    ON label_tasks(organization_id) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_label_tasks_user_id            ON label_tasks(user_id) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_label_tasks_queue_id           ON label_tasks(queue_id) WHERE deleted_at IS NULL;
 
 -- 组合索引（优化常见查询场景）
 CREATE INDEX IF NOT EXISTS idx_label_tasks_project_user                ON label_tasks(project_id, user_id) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_label_tasks_org_project_user            ON label_tasks(organization_id, project_id, user_id) WHERE deleted_at IS NULL;
-CREATE INDEX IF NOT EXISTS idx_label_tasks_org_project_status          ON label_tasks(organization_id, project_id, status) WHERE deleted_at IS NULL;
-CREATE INDEX IF NOT EXISTS idx_label_tasks_project_dataset             ON label_tasks(project_id, dataset_id) WHERE deleted_at IS NULL;
-CREATE INDEX IF NOT EXISTS idx_label_tasks_project_dataset_version     ON label_tasks(project_id, dataset_version_id) WHERE deleted_at IS NULL;
 
 -- 唯一约束：确保同一项目下的标注任务名称唯一
 CREATE UNIQUE INDEX IF NOT EXISTS idx_label_tasks_project_name_unique

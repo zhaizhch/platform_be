@@ -4,9 +4,6 @@ option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter
 package aipilot.v2.platformcenter.labelmanager;
 
 import "validate/validate.proto";
-import "google/api/annotations.proto";
-import "google/protobuf/empty.proto";
-import "google/protobuf/struct.proto";
 
 import "aipilot/v2/common/header.proto";
 import "aipilot/v2/common/paging.proto";
@@ -14,10 +11,9 @@ import "aipilot/v2/common/quota_meta.proto";
 
 // LabelTaskConfig 标注任务配置
 message LabelTaskConfig {
-  // 标注模式：manual(人工), ocr(OCR预标注), interactive(AI交互标注)
+  // 标注模式：manual(人工), ocr(OCR预标注), interactive(AI交互标注)，必填
   string label_mode = 1 [(validate.rules).string = {
-    in: ["manual", "ocr", "interactive"],
-    ignore_empty: true
+    in: ["manual", "ocr", "interactive"]
   }];
 
   // 导入前推理服务配置
@@ -27,7 +23,7 @@ message LabelTaskConfig {
   InferenceConfig online_inference = 3;
 
   // 标注需要的资源，CPU、GPU、内存等
-  aipilot.v2.common.ComputingQuotaItem computing_quota = 4;
+  aipilot.v2.common.ComputingQuotaItem compute_quota_config = 4 [(validate.rules).message = {required: true}];
 
   // 临时存储大小（EmptyDir限制），单位GB
   int32 ephemeral_storage_limit_gib = 5 [(validate.rules).int32 = {gte: 1, lte: 100}];
@@ -37,7 +33,7 @@ message LabelTaskConfig {
 // InferenceConfig 推理服务配置
 message InferenceConfig {
   // 推理服务URL
-  string url = 1 [(validate.rules).string = {uri: true}];
+  string url = 1 [(validate.rules).string = {uri: true, ignore_empty: true}];
 
   // API密钥
   string api_key = 2;
@@ -135,8 +131,14 @@ message UpdateLabelTaskRequest {
   // 标注任务描述（可选）
   optional string description = 13 [(validate.rules).string = {max_len: 1000}];
 
-  // 标注任务配置（可选，支持部分更新）
-  LabelTaskConfig config = 14;
+  // 标注需要的资源，CPU、GPU、内存等（可选）
+  aipilot.v2.common.ComputingQuotaItem compute_quota_config = 14;
+
+  // 临时存储大小（EmptyDir限制），单位GB（可选）
+  optional int32 ephemeral_storage_limit_gib = 15 [(validate.rules).int32 = {gte: 1, lte: 100, ignore_empty: true}];
+
+  // 乐观锁版本号，必填，用于并发编辑冲突检测
+  int64 revision = 16 [(validate.rules).int64 = {gte: 1}];
 }
 
 // QueryLabelTaskRequest 查询标注任务请求
@@ -264,6 +266,9 @@ message GetLabelTaskDetailResponse {
 
   // Serving任务ID
   string serving_task_id = 31;
+
+  // 乐观锁版本号，用于并发编辑冲突检测
+  int64 revision = 32;
 }
 
 // ListLabelTasksRequest 获取标注任务列表请求
@@ -297,7 +302,7 @@ message ListLabelTasksRequest {
   string queue_id = 16 [(validate.rules).string = {uuid: true, ignore_empty: true}];
 
   // 用户ID
-  int64 user_id = 17;
+  int64 user_id = 17 [(validate.rules).int64 = {gte: 0, ignore_empty: true}];
 }
 
 // ListLabelTasksResponse 获取标注任务列表响应
