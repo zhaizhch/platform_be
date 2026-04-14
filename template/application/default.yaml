@@ -36,6 +36,7 @@ spec:
       containers:
       - name: agent
         image: {{.runtime_image}}
+        imagePullPolicy: Always
         {{- if .container_command}}
         command:
           {{- range .container_command}}

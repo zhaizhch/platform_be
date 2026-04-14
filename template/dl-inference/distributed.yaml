@@ -72,6 +72,7 @@ spec:
             containers:
               - name: ray-head
                 image: {{.runtime_image}}
+                imagePullPolicy: Always
                 command: ["/bin/bash", "-lc", "--"]
                 args: ["ulimit -n 65536; $KUBERAY_GEN_RAY_START_CMD; /opt/uci/ai-platform/launcher/dlserv.sh"]
                 env:
@@ -161,6 +162,7 @@ spec:
               containers:
                 - name: ray-worker
                   image: {{.runtime_image}}
+                  imagePullPolicy: Always
                   env:
                     - name: GLOO_SOCKET_IFNAME
                       value: eth0

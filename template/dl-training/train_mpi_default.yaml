@@ -38,6 +38,7 @@ spec:
                 medium: "Memory"
           containers:
             - name: mpi
+              imagePullPolicy: Always
               env:
                 - name: DL_JOB_ID
                   valueFrom:
@@ -97,6 +98,7 @@ spec:
                 medium: "Memory"
           containers:
             - name: mpi
+              imagePullPolicy: Always
               resources: {}
               limits: {}
               volumeMounts:
