@@ -10,6 +10,7 @@ import (
 	datasvc "gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/service"
 	imgsvc "gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/service"
 	jmsvc "gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/service"
+	labelsvc "gitlab.bjuci.io/platform-be/internal/platformcenter/labelmanager/service"
 	mrsvc "gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/service"
 	pmsvc "gitlab.bjuci.io/platform-be/internal/platformcenter/projectmanager/service"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/service"
@@ -20,6 +21,9 @@ import (
 	"go.uber.org/zap"
 )
 
+// BuildServices creates all service instances.
+//
+//nolint:funlen // this is an assembly function that creates many services
 func BuildServices(platformServer server.PlatformServer, args *config.Arguments) ([]server.PlatformService, error) {
 	quotaManagerService, err := service.NewQuotaManagerService(
 		args.QuotaManagerEndpoint,
@@ -101,6 +105,14 @@ func BuildServices(platformServer server.PlatformServer, args *config.Arguments)
 		return nil, errors.NewRPCError(codes.CreateServiceError, "failed to create cloud-storage manager service")
 	}
 
+	labelManagerService, err := labelsvc.NewLabelManagerService(
+		args.LabelManagerEndpoint, platformServer.GetComponents(),
+	)
+	if err != nil {
+		zap.S().Errorf("failed to create label manager service: %v", err)
+		return nil, errors.NewRPCError(codes.CreateServiceError, "failed to create label manager service")
+	}
+
 	services := []server.PlatformService{
 		quotaManagerService,
 		jobManagerService,
@@ -112,6 +124,7 @@ func BuildServices(platformServer server.PlatformServer, args *config.Arguments)
 		modelRepoService,
 		datasetManagerService,
 		cloudStorageManagerService,
+		labelManagerService,
 		&reportservice.ReportService{},
 	}
 	return services, nil

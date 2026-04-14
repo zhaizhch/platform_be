@@ -48,6 +48,7 @@ commands:
       template-dir: template
       internal-job-manager-endpoint: ${JobManagerServer:exposes.grpc}
       quota-manager-endpoint: ${QuotaManagerServer:exposes.grpc}
+      label-manager-endpoint: ${LabelManagerServer:exposes.grpc}
 
 localfvt:
   scope: case
@@ -62,6 +63,8 @@ localfvt:
       target: commands.start.flags.internal-job-manager-endpoint
     - action: local-endpoint
       target: commands.start.flags.quota-manager-endpoint
+    - action: local-endpoint
+      target: commands.start.flags.label-manager-endpoint
     - action: append-kv-pairs
       target: commands.start.flags
       values:

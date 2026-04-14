@@ -1,0 +1,35 @@
+syntax = "proto3";
+
+option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/labelmanager";
+package aipilot.v2.labelmanager;
+
+import "validate/validate.proto";
+import "google/api/annotations.proto";
+
+import "aipilot/v2/common/header.proto";
+import "aipilot/v2/common/response.proto";
+import "aipilot/v2/platformcenter/labelmanager/label_message.proto";
+
+// LMCService 标注任务控制器服务，仅接受来自 APIServer 的内部调用，负责所有写操作
+service LMCService {
+  // 创建标注任务
+  rpc CreateLabelTask(platformcenter.labelmanager.CreateLabelTaskRequest) returns (aipilot.v2.common.SuccessResponse) {}
+
+  // 编辑标注任务（仅在 INIT/STOPPED 状态下允许）
+  rpc UpdateLabelTask(platformcenter.labelmanager.UpdateLabelTaskRequest) returns (aipilot.v2.common.SuccessResponse) {}
+
+  // 删除标注任务（仅在 STOPPED/FAILED 状态下允许）
+  rpc DeleteLabelTask(platformcenter.labelmanager.QueryLabelTaskRequest) returns (aipilot.v2.common.SuccessResponse) {}
+
+  // 启动标注任务
+  rpc StartLabelTask(platformcenter.labelmanager.QueryLabelTaskRequest) returns (aipilot.v2.common.SuccessResponse) {}
+
+  // 停止标注任务
+  rpc StopLabelTask(platformcenter.labelmanager.QueryLabelTaskRequest) returns (aipilot.v2.common.SuccessResponse) {}
+
+  // 批量停止标注任务
+  rpc BatchStopLabelTask(platformcenter.labelmanager.BatchLabelTaskRequest) returns (platformcenter.labelmanager.BatchLabelTaskResponse) {}
+
+  // 批量删除标注任务
+  rpc BatchDeleteLabelTask(platformcenter.labelmanager.BatchLabelTaskRequest) returns (platformcenter.labelmanager.BatchLabelTaskResponse) {}
+}

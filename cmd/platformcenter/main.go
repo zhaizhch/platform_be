@@ -23,6 +23,7 @@ func main() {
 		QuotaManagerEndpoint:       "localhost:31111",
 		InternalJobManagerEndpoint: "localhost:21111",
 		DataWorkerEndpoint:         "http://localhost:8081",
+		LabelManagerEndpoint:       "localhost:34111",
 	}).Parse()
 
 	authBuilder := authFuncBuilder

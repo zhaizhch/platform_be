@@ -138,7 +138,7 @@ message UpdateLabelTaskRequest {
   optional int32 ephemeral_storage_limit_gib = 15 [(validate.rules).int32 = {gte: 1, lte: 100, ignore_empty: true}];
 
   // 乐观锁版本号，必填，用于并发编辑冲突检测
-  int64 revision = 16 [(validate.rules).int64 = {gte: 1}];
+  int32 revision = 16 [(validate.rules).int32 = {gte: 1}];
 }
 
 // QueryLabelTaskRequest 查询标注任务请求
@@ -268,7 +268,7 @@ message GetLabelTaskDetailResponse {
   string serving_task_id = 31;
 
   // 乐观锁版本号，用于并发编辑冲突检测
-  int64 revision = 32;
+  int32 revision = 32;
 }
 
 // ListLabelTasksRequest 获取标注任务列表请求

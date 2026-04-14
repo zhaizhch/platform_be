@@ -1,0 +1,37 @@
+name: &Name LabelManagerServer
+kind: grpc-server
+meta:
+  ports:
+    grpc: 34111
+    metrics: 34112
+
+exposes:
+  grpc:
+    kind: grpc-endpoint
+    port: ${meta.ports.grpc}
+    services:
+      - name: LabelManagerService
+        pystub: aipilot.v2.platformcenter.labelmanager.labelservice_pb2_grpc:LabelManagerServiceStub
+
+commands:
+  start:
+    cmds:
+      - ./bin/labelmanager
+    flags:
+      name: *Name
+      binding-host: localhost
+      service-port: ${meta.ports.grpc}
+      monitor-port: ${meta.ports.metrics}
+      config-path: configs/**/[^.]*.yaml
+
+localfvt:
+  scope: case
+  patches:
+    - action: allocate-port
+      target: meta.ports.grpc
+    - action: allocate-port
+      target: meta.ports.metrics
+    - action: append-kv-pairs
+      target: commands.start.flags
+      values:
+        log-level: 0
