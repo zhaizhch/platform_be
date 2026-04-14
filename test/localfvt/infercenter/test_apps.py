@@ -1,9 +1,34 @@
+import contextlib
 import time
 import uuid
 
 import pytest
 
 from test.localfvt.utils import get_queue_info, get_request_header
+
+
+@contextlib.contextmanager
+def _rabbitmq_ephemeral_bind_platform_topic(mq_conn_info, routing_key: str):
+    """在 platform.topic 上绑定临时 exclusive 队列（须在 InferCenter 产生 Outbox 消息之前完成，避免丢消息）。"""
+    import pika
+
+    creds = pika.PlainCredentials(mq_conn_info.username, mq_conn_info.password)
+    params = pika.ConnectionParameters(
+        host=mq_conn_info.hostname,
+        port=mq_conn_info.port,
+        credentials=creds,
+    )
+    conn = pika.BlockingConnection(params)
+    ch = conn.channel()
+    ch.exchange_declare(exchange="platform.topic", exchange_type="topic", durable=True)
+    qname = ch.queue_declare(queue="", exclusive=True).method.queue
+    ch.queue_bind(exchange="platform.topic", queue=qname, routing_key=routing_key)
+    try:
+        yield ch, qname
+    finally:
+        if conn.is_open:
+            conn.close()
+
 
 class TestAppsManager:
 
@@ -649,3 +674,152 @@ class TestAppsManager:
         assert m0.scope == "user"
         assert m0.sub_path == "experiments/fvt"
         assert m0.mount_path == "/workspace/scratch"
+
+    @pytest.mark.smoke
+    def test_app_state_outbox_mq_infer_serving_state_event(
+        self,
+        ctx,
+        platform_auth_headers,
+        precreated_orgs_and_projects,
+        app_test_task_template,
+    ):
+        """
+        infer_serving STATE Outbox：任务状态变化后，InferCenter（leader）应向 RabbitMQ 投递 InferServingStateEvent。
+        task_type=301（Agent）对应 routing key ServingManager.StateEvent.Agent（与 Go 侧 inferServingStateRoutingKeyForTaskType 一致）。
+        """
+        try:
+            import aipilot.v2.platformcenter.serving.task_message_pb2 as serving_task_pb2  # type: ignore[import]
+        except ImportError:
+            pytest.skip("serving task_message_pb2 not available (install aipilot protos)")
+
+        try:
+            mq = ctx.mq_server("PlatformMQ")
+        except AssertionError:
+            pytest.skip("PlatformMQ not available in this test context")
+
+        routing_key = "ServingManager.StateEvent.Agent"
+
+        with _rabbitmq_ephemeral_bind_platform_topic(mq.connect_info(), routing_key) as (mq_ch, mq_queue):
+            platformcenter = ctx.grpc_server("PlatformCenter")
+            platformcenter.start()
+            jobmanager = ctx.grpc_server("JobManagerServer")
+            jobmanager.start()
+            quotamanager = ctx.grpc_server("QuotaManagerServer")
+            quotamanager.start()
+            infercenter = ctx.grpc_server("InferCenter")
+            infercenter.start()
+
+            client = infercenter.client(endpoint="restful")
+            organization, project, queue_id = get_queue_info("queue112", precreated_orgs_and_projects)
+            headers = get_request_header(project=project, organization=organization)
+            headers.update(platform_auth_headers["testuser-4"])
+
+            task_body = app_test_task_template("app_mq_state_agent", queue_id=queue_id)
+            task_body["task_type"] = 301
+            status, _, res_body = client.post("/api/v2/apps", headers=headers, body=task_body)
+            assert status == 200, f"创建 Agent APP 失败, 响应: {res_body}"
+            app_id = res_body.id
+
+            status, _, res_body = client.post(f"/api/v2/apps/{app_id}/start", headers=headers)
+            assert status == 200, f"启动 Agent APP 失败, 响应: {res_body}"
+
+            import aipilot.v2.common.workload_pb2 as workload_pb2
+
+            status, _, detail = client.get(f"/api/v2/apps/{app_id}", headers=headers)
+            assert status == 200, f"查询 APP 失败: {detail}"
+            job_id = detail.task.job_id
+            assert job_id, f"启动后应有 job_id, 响应: {detail}"
+
+            def _log_app_snapshot(label: str) -> None:
+                st, _, d = client.get(f"/api/v2/apps/{app_id}", headers=headers)
+                if st != 200:
+                    print(f"[outbox-mq] {label}: GET /api/v2/apps/{app_id} 失败 status={st}")
+                    return
+                t = d.task
+                og = getattr(t, "ongoing_status", None)
+                print(
+                    f"[outbox-mq] {label}: task.state={t.state} ongoing_status={og} "
+                    f"job_id={getattr(t, 'job_id', '')!r} desired_replicas={t.desired_replicas}"
+                )
+
+            print(f"[outbox-mq] app_id={app_id} job_id={job_id} routing_key={routing_key}")
+            _log_app_snapshot("启动后、推进 JM 之前")
+
+            self._help_update_job_for_test(platformcenter, headers, job_id, job_state=workload_pb2.JobState.PENDING)
+            print(f"[outbox-mq] JM: job_state={workload_pb2.JobState.Name(workload_pb2.JobState.PENDING)}")
+            _log_app_snapshot("JM PENDING 后")
+
+            self._help_update_job_for_test(platformcenter, headers, job_id, job_state=workload_pb2.JobState.SCHEDULED)
+            print(f"[outbox-mq] JM: job_state={workload_pb2.JobState.Name(workload_pb2.JobState.SCHEDULED)}")
+            _log_app_snapshot("JM SCHEDULED 后")
+
+            self._help_update_job_for_test(platformcenter, headers, job_id, job_state=workload_pb2.JobState.STARTING)
+            print(f"[outbox-mq] JM: job_state={workload_pb2.JobState.Name(workload_pb2.JobState.STARTING)}")
+            _log_app_snapshot("JM STARTING 后")
+
+            self._help_update_job_for_test(platformcenter, headers, job_id, job_state=workload_pb2.JobState.RUNNING)
+            print(f"[outbox-mq] JM: job_state={workload_pb2.JobState.Name(workload_pb2.JobState.RUNNING)}")
+            _log_app_snapshot("JM RUNNING 后")
+
+            self._help_update_job_for_test(platformcenter, headers, job_id, ready_replicas=1)
+            print("[outbox-mq] JM: ready_replicas=1")
+            _log_app_snapshot("JM ready_replicas=1 后")
+
+            # api.ServingTaskStateDeployed == 4（与 Go 枚举一致）
+            deployed_state = 4
+            deadline = time.time() + 120.0
+            parsed = None
+            props_seen = None
+            poll_n = 0
+            while time.time() < deadline:
+                poll_n += 1
+                # 每轮先把当前队列里积压的消息读完；若无 state==4 则稍后继续等 Outbox 投递
+                saw_our_task = False
+                while True:
+                    method, props, body = mq_ch.basic_get(queue=mq_queue, auto_ack=True)
+                    if method is None:
+                        break
+                    ev = serving_task_pb2.InferServingStateEvent()
+                    ev.ParseFromString(body)
+                    if ev.task_id != app_id:
+                        print(
+                            f"[outbox-mq] 收到其它 task 的 MQ 消息: task_id={ev.task_id!r} "
+                            f"state={ev.state} ongoing_status={ev.ongoing_status}（跳过）"
+                        )
+                        continue
+                    saw_our_task = True
+                    print(
+                        "[outbox-mq] 本 task MQ 消息: "
+                        f"event_id={ev.event_id} state={ev.state} ongoing_status={ev.ongoing_status} "
+                        f"task_type={ev.task_type} prev_state={getattr(ev, 'prev_state', None)}"
+                    )
+                    if ev.state == deployed_state:
+                        parsed = ev
+                        props_seen = props
+                        break
+                if parsed is not None:
+                    break
+                if poll_n % 8 == 0:
+                    left = max(0.0, deadline - time.time())
+                    snap_label = f"等待 MQ 轮询#{poll_n}，剩余约 {left:.0f}s"
+                    if not saw_our_task:
+                        snap_label += "（本轮 drain 队列无本 task 消息）"
+                    _log_app_snapshot(snap_label)
+                time.sleep(0.5)
+
+            assert parsed is not None, (
+                f"在 {routing_key} 上未在超时内收到 task_id={app_id} 且 state={deployed_state}(Deployed) "
+                "的 InferServingStateEvent"
+            )
+            assert props_seen is not None
+            hdrs = props_seen.headers or {}
+            msg_type = None
+            for k, v in hdrs.items():
+                if k == "x-message-type":
+                    msg_type = v.decode() if isinstance(v, bytes) else str(v)
+                    break
+            assert msg_type == "InferServingStateEvent", (
+                f"期望 AMQP 头 x-message-type=InferServingStateEvent, 实际 headers={hdrs!r}"
+            )
+            assert parsed.state == deployed_state, f"期望 state={deployed_state}(Deployed), 实际 {parsed.state}"
+            assert parsed.task_type == 301, f"期望 task_type=301, 实际 {parsed.task_type}"

@@ -93,8 +93,11 @@ type MessageHandler func(msg []byte, headers map[string]interface{}) error
 
 // PlatformMQ 定义MQ的基本接口
 type PlatformMQ interface {
-	// Publish 发送消息
+	// Publish 发送消息（不等待 Broker publisher confirm；适合可丢或可依赖 Outbox 重试的场景）
 	Publish(exchange, routingKey string, message []byte, headers map[string]interface{}) error
+	// PublishConfirmed 发送消息并等待 RabbitMQ 对本次发布的 confirm（ack/nack）。
+	// 仅在收到 ack 时返回 nil；nack、超时或连接异常返回 error。用于关键消息；实现上通常使用独立 confirm channel。
+	PublishConfirmed(exchange, routingKey string, message []byte, headers map[string]interface{}) error
 	// Consume 监听消息并重试
 	// options 为 nil 时使用默认选项（串行消费）
 	Consume(queueName string, handler MessageHandler, options ...*ConsumptionOptions) error

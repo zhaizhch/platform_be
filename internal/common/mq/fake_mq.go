@@ -135,6 +135,11 @@ func (f *FakeMQ) Publish(exchange, routingKey string, message []byte, headers ma
 	return nil
 }
 
+// PublishConfirmed 与 Publish 行为一致（模拟 Broker 已 ack）
+func (f *FakeMQ) PublishConfirmed(exchange, routingKey string, message []byte, headers map[string]interface{}) error {
+	return f.Publish(exchange, routingKey, message, headers)
+}
+
 // ConsumeTopic 主题消费
 func (f *FakeMQ) ConsumeTopic(
 	queueName, routingKey string,

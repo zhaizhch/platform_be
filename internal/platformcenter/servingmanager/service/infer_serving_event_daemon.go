@@ -209,24 +209,15 @@ func (s *Service) flushInferServingOutboxBatch(r *repo.InferServingEventRepo, ba
 		Warnw("infer_serving_event outbox drain stopped after max rounds", "maxRounds", outboxDrainMaxRounds, "batch", batch)
 }
 
-// inferServingStateMQExcludedTypeSet 合并「排除推理大类」与显式 task_type 列表；nil 表示不排除任何类型（全部投递 MQ）
-func inferServingStateMQExcludedTypeSet() map[int32]struct{} {
+// inferServingStateMQAllowSet STATE 投递 MQ 的 task_type 白名单；空 map 表示不允许任何类型投 MQ。
+func inferServingStateMQAllowSet() map[int32]struct{} {
+	m := make(map[int32]struct{})
 	cfg := config.GetConfig()
 	if cfg == nil {
-		return nil
+		return m
 	}
-	o := cfg.InferCenter.ServingEvent.Outbox
-	m := make(map[int32]struct{})
-	if o.ExcludeInferenceFromStateMQ {
-		for _, v := range api.InferenceServingTaskTypeCodes() {
-			m[v] = struct{}{}
-		}
-	}
-	for _, v := range o.ExcludeTaskTypesFromStateMQ {
+	for _, v := range cfg.InferCenter.ServingEvent.Outbox.StateMQTaskTypes {
 		m[v] = struct{}{}
-	}
-	if len(m) == 0 {
-		return nil
 	}
 	return m
 }
@@ -262,34 +253,63 @@ func (s *Service) inferServingTaskTypesForOutbox(ctx context.Context, taskIDs []
 	return out
 }
 
-// inferServingOutboxMarkPublishedIfExcludedTaskType 若 task_type 在排除集合内则仅标记已发布（不投 MQ），返回是否已处理该行。
-func inferServingOutboxMarkPublishedIfExcludedTaskType(
+// inferServingOutboxMarkPublishedSkipMQ 仅标记 STATE 已处理（不投 MQ）。
+func inferServingOutboxMarkPublishedSkipMQ(
 	ctx context.Context,
 	db *gorm.DB,
 	r *repo.InferServingEventRepo,
 	row *api.InferServingEventPO,
-	excluded map[int32]struct{},
-	taskTypes map[types.UUID]int32,
-) bool {
-	if len(excluded) == 0 {
-		return false
-	}
-	tt, ok := taskTypes[row.TaskID]
-	if !ok {
-		return false
-	}
-	if _, skip := excluded[tt]; !skip {
-		return false
-	}
+) {
 	n, err := r.MarkPublished(ctx, db, row.ID)
 	if err != nil {
 		zap.S().Warnw("infer_serving_event mark published (skip mq) failed", "id", row.ID, "error", err)
-		return true
+		return
 	}
 	if n == 0 {
 		zap.S().Debugw("infer_serving_event mark published skipped (race)", "id", row.ID)
 	}
-	return true
+}
+
+// inferServingOutboxSkipMQIfNotAllowlisted 白名单外或查不到 task_type 则不投 MQ，返回 true 表示本行已处理。
+func inferServingOutboxSkipMQIfNotAllowlisted(
+	ctx context.Context,
+	db *gorm.DB,
+	r *repo.InferServingEventRepo,
+	row *api.InferServingEventPO,
+	allow map[int32]struct{},
+	taskTypes map[types.UUID]int32,
+) bool {
+	tt, ok := taskTypes[row.TaskID]
+	if !ok {
+		inferServingOutboxMarkPublishedSkipMQ(ctx, db, r, row)
+		return true
+	}
+	if _, allowed := allow[tt]; !allowed {
+		inferServingOutboxMarkPublishedSkipMQ(ctx, db, r, row)
+		return true
+	}
+	return false
+}
+
+// inferServingOutboxSkipMQIfSendingOngoing 当前快照的 ongoing_status 为 Sending 时不投 MQ（serving 内部阶段，仅 DB 审计）。
+func inferServingOutboxSkipMQIfSendingOngoing(row *api.InferServingEventPO) bool {
+	if row == nil || row.OngoingStatus == nil {
+		return false
+	}
+	return *row.OngoingStatus == int32(api.ServingOngoingStatusSending)
+}
+
+func inferServingStateRoutingKeyForTaskType(tt int32) string {
+	switch api.ServingTaskType(tt) {
+	case api.ServingTaskTypeAppInternalDataLabel:
+		return commonmq.RoutingKeyServingManagerStateEventData
+	case api.ServingTaskTypeAppInternalJupyter:
+		return commonmq.RoutingKeyServingManagerStateEventWorkspace
+	case api.ServingTaskTypeAppAgent:
+		return commonmq.RoutingKeyServingManagerStateEventAgent
+	default:
+		return commonmq.RoutingKeyServingManagerInferServingState
+	}
 }
 
 func (s *Service) flushInferServingOutboxBatchOnce(r *repo.InferServingEventRepo, batch int) bool {
@@ -299,9 +319,9 @@ func (s *Service) flushInferServingOutboxBatchOnce(r *repo.InferServingEventRepo
 		zap.S().Warnw("infer_serving_event outbox list failed", "error", err)
 		return false
 	}
-	excluded := inferServingStateMQExcludedTypeSet()
+	allow := inferServingStateMQAllowSet()
 	var taskTypes map[types.UUID]int32
-	if len(excluded) > 0 && len(rows) > 0 {
+	if len(allow) > 0 && len(rows) > 0 {
 		taskIDs := make([]types.UUID, 0, len(rows))
 		for _, row := range rows {
 			taskIDs = append(taskIDs, row.TaskID)
@@ -309,10 +329,20 @@ func (s *Service) flushInferServingOutboxBatchOnce(r *repo.InferServingEventRepo
 		taskTypes = s.inferServingTaskTypesForOutbox(ctx, taskIDs)
 	}
 	for _, row := range rows {
-		if inferServingOutboxMarkPublishedIfExcludedTaskType(ctx, s.db, r, row, excluded, taskTypes) {
+		if len(allow) == 0 {
+			inferServingOutboxMarkPublishedSkipMQ(ctx, s.db, r, row)
 			continue
 		}
-		msg, err := inferServingStateEventProto(row)
+		if inferServingOutboxSkipMQIfNotAllowlisted(ctx, s.db, r, row, allow, taskTypes) {
+			continue
+		}
+		if inferServingOutboxSkipMQIfSendingOngoing(row) {
+			inferServingOutboxMarkPublishedSkipMQ(ctx, s.db, r, row)
+			continue
+		}
+		tt := taskTypes[row.TaskID]
+		routingKey := inferServingStateRoutingKeyForTaskType(tt)
+		msg, err := inferServingStateEventProto(row, tt)
 		if err != nil {
 			zap.S().Warnw("infer_serving_event marshal failed", "id", row.ID, "error", err)
 			continue
@@ -325,9 +355,14 @@ func (s *Service) flushInferServingOutboxBatchOnce(r *repo.InferServingEventRepo
 		headers := map[string]interface{}{
 			commonmq.HeaderKeyMessageType: commonmq.MessageTypeInferServingStateEvent,
 		}
-		if err := s.mqClient.Publish(
+		if s.mqClient == nil {
+			zap.S().Warnw("infer_serving_event mq client nil, skip state publish", "id", row.ID)
+			continue
+		}
+		// 使用 publisher confirm：Broker ack 后才 MarkPublished，避免仅客户端 Write 成功即认为已投递
+		if err := s.mqClient.PublishConfirmed(
 			commonmq.DefaultTopicExchangeName,
-			commonmq.RoutingKeyServingManagerInferServingState,
+			routingKey,
 			payload,
 			headers,
 		); err != nil {
@@ -346,7 +381,7 @@ func (s *Service) flushInferServingOutboxBatchOnce(r *repo.InferServingEventRepo
 	return len(rows) == batch
 }
 
-func inferServingStateEventProto(row *api.InferServingEventPO) (*pb.InferServingStateEvent, error) {
+func inferServingStateEventProto(row *api.InferServingEventPO, taskType int32) (*pb.InferServingStateEvent, error) {
 	if row == nil {
 		return nil, gorm.ErrInvalidDB
 	}
@@ -355,6 +390,7 @@ func inferServingStateEventProto(row *api.InferServingEventPO) (*pb.InferServing
 		TaskId:     row.TaskID.String(),
 		OccurredAt: timestamppb.New(row.OccurredAt.UTC()),
 		Source:     derefString(row.Source),
+		TaskType:   &taskType,
 	}
 	if row.State != nil {
 		ev.State = *row.State

@@ -282,6 +282,10 @@ func (f *fakeMQ) Publish(_, _ string, message []byte, headers map[string]interfa
 	return f.publishErr
 }
 
+func (f *fakeMQ) PublishConfirmed(exchange, routingKey string, message []byte, headers map[string]interface{}) error {
+	return f.Publish(exchange, routingKey, message, headers)
+}
+
 func (f *fakeMQ) Consume(string, mq.MessageHandler, ...*mq.ConsumptionOptions) error { return nil }
 
 func (f *fakeMQ) ConsumeTopic(string, string, mq.MessageHandler, ...*mq.ConsumptionOptions) error {
@@ -300,6 +304,8 @@ func (f *fakeMQ) IsClosed() bool { return f.isClosed }
 func (f *fakeMQ) Cancel(string) error { return nil }
 
 func (f *fakeMQ) BindQueue(string, string) error { return nil }
+
+var _ mq.PlatformMQ = (*fakeMQ)(nil)
 
 type fakeQuotaClient struct {
 	mu        sync.Mutex
@@ -630,7 +636,8 @@ func TestNewServiceSuccess(t *testing.T) {
 	if svc == nil {
 		t.Fatal("expected service instance, got nil")
 	}
-	if svc.mqClient != mqStub {
+	gotMQ, ok := svc.mqClient.(*fakeMQ)
+	if !ok || gotMQ != mqStub {
 		t.Fatal("expected mq client to match input stub")
 	}
 	if svc.quotaClient != quotaStub {

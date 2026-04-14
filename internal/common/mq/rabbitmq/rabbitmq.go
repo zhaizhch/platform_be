@@ -13,6 +13,9 @@ import (
 	"go.uber.org/zap"
 )
 
+// confirmPublishTimeout 等待 RabbitMQ publisher confirm（ack）的最长时间
+const confirmPublishTimeout = 30 * time.Second
+
 // InitRabbitMQ 中添加心跳和超时配置
 func InitRabbitMQ(config *internalConfig.RabbitMQ) (*RabbitMQ, error) {
 	conn, err := amqp.DialConfig(config.Uri, amqp.Config{
@@ -62,9 +65,55 @@ func InitRabbitMQ(config *internalConfig.RabbitMQ) (*RabbitMQ, error) {
 		return nil, fmt.Errorf("failed to declare topic exchange: %w", err)
 	}
 
+	rmq.mu.Lock()
+	cerr := rmq.replaceConfirmChannelLocked()
+	rmq.mu.Unlock()
+	if cerr != nil {
+		_ = channel.Close()
+		_ = conn.Close()
+		return nil, fmt.Errorf("confirm channel: %w", cerr)
+	}
+
 	// 监听连接关闭事件
 	go monitorConnection(rmq)
 	return rmq, nil
+}
+
+// replaceConfirmChannelLocked 在已持有 r.mu 的前提下，重建 publisher confirm 专用 channel。
+func (r *RabbitMQ) replaceConfirmChannelLocked() error {
+	if r.confirmCh != nil {
+		_ = r.confirmCh.Close()
+		r.confirmCh = nil
+		r.confirmAcks = nil
+	}
+	if r.conn == nil || r.conn.IsClosed() {
+		return fmt.Errorf("no active connection for confirm channel")
+	}
+	ch, err := r.conn.Channel()
+	if err != nil {
+		return fmt.Errorf("open confirm channel: %w", err)
+	}
+	if err := ch.ExchangeDeclare(
+		r.exchangeName,
+		amqp.ExchangeTopic,
+		true,
+		false,
+		false,
+		false,
+		nil,
+	); err != nil {
+		_ = ch.Close()
+		return fmt.Errorf("confirm channel exchange declare: %w", err)
+	}
+	if err := ch.Confirm(false); err != nil {
+		_ = ch.Close()
+		return fmt.Errorf("confirm mode: %w", err)
+	}
+	acks := make(chan amqp.Confirmation, 64)
+	ch.NotifyPublish(acks)
+	r.confirmCh = ch
+	r.confirmAcks = acks
+	return nil
 }
 
 // monitorConnection 监听连接关闭事件并尝试重连
@@ -221,6 +270,16 @@ func (r *RabbitMQ) Reconnect() error {
 	r.channel = channel
 	r.isClosed = false
 
+	if err := r.replaceConfirmChannelLocked(); err != nil {
+		zap.S().Errorf("Failed to init confirm channel after reconnect: %v", err)
+		_ = channel.Close()
+		_ = conn.Close()
+		r.confirmCh = nil
+		r.confirmAcks = nil
+		r.isClosed = true
+		return fmt.Errorf("confirm channel after reconnect: %w", err)
+	}
+
 	// 重启监控
 	go monitorConnection(r)
 
@@ -252,6 +311,14 @@ func (r *RabbitMQ) Close() error {
 	r.consumers = make(map[string]chan struct{})
 	// 清空消费者信息
 	r.consumerInfos = make(map[string]*consumerInfo)
+
+	if r.confirmCh != nil {
+		if err := r.confirmCh.Close(); err != nil {
+			zap.S().Warnf("Failed to close confirm channel: %v", err)
+		}
+		r.confirmCh = nil
+		r.confirmAcks = nil
+	}
 
 	// 关闭channel
 	if r.channel != nil {
@@ -338,6 +405,77 @@ func (r *RabbitMQ) Publish(exchange, routingKey string, message []byte, headers 
 		lastErr = err
 	}
 	return fmt.Errorf("after %d retries, last error: %w", r.maxRetries, lastErr)
+}
+
+// PublishConfirmed 发布并等待 Broker 对本次 basic.publish 的 confirm（ack）；nack 或超时返回 error。
+func (r *RabbitMQ) PublishConfirmed(exchange, routingKey string, message []byte, headers map[string]interface{}) error {
+	var lastErr error
+	for i := 0; i < r.maxRetries; i++ {
+		if i > 0 {
+			time.Sleep(time.Duration(i*i) * time.Second)
+		}
+		if r.IsClosed() {
+			if err := r.Reconnect(); err != nil {
+				zap.S().Errorf("Failed to reconnect in PublishConfirmed: %v", err)
+			}
+		}
+		err := r.publishWithConfirmOnce(exchange, routingKey, message, headers)
+		if err == nil {
+			return nil
+		}
+		lastErr = err
+	}
+	return fmt.Errorf("after %d retries, last error: %w", r.maxRetries, lastErr)
+}
+
+func (r *RabbitMQ) publishWithConfirmOnce(
+	exchange, routingKey string,
+	message []byte,
+	headers map[string]interface{},
+) error {
+	r.confirmMu.Lock()
+	defer r.confirmMu.Unlock()
+
+	if r.IsClosed() {
+		return fmt.Errorf("publish confirmed: mq is closed")
+	}
+
+	r.mu.Lock()
+	ch := r.confirmCh
+	acks := r.confirmAcks
+	r.mu.Unlock()
+
+	if ch == nil || acks == nil {
+		return fmt.Errorf("publish confirmed: confirm channel not ready")
+	}
+
+	err := ch.Publish(
+		exchange,
+		routingKey,
+		false,
+		false,
+		amqp.Publishing{
+			DeliveryMode: amqp.Persistent,
+			ContentType:  "application/x-protobuf",
+			Body:         message,
+			Headers:      headers,
+		})
+	if err != nil {
+		return fmt.Errorf("failed to publish message: %w", err)
+	}
+
+	select {
+	case conf, ok := <-acks:
+		if !ok {
+			return fmt.Errorf("confirm channel closed while waiting for ack")
+		}
+		if !conf.Ack {
+			return fmt.Errorf("rabbitmq broker nack for publish (delivery_tag=%d)", conf.DeliveryTag)
+		}
+		return nil
+	case <-time.After(confirmPublishTimeout):
+		return fmt.Errorf("publisher confirm timeout after %v", confirmPublishTimeout)
+	}
 }
 
 // publishMessage 发布消息到 RabbitMQ

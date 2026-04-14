@@ -12,10 +12,14 @@ const (
 	RoutingKeyJobManagerOfflineInfer = "JobManager.BatchJob.OfflineInfer"
 	// RoutingKeyJobManagerDatasetPreprocess 是JM发送的数据集预处理的消息RoutingKey
 	RoutingKeyJobManagerDatasetPreprocess = "JobManager.BatchJob.DatasetPreprocess"
-	// RoutingKeyServingManagerScaleOperation 是ServingManager内部扩缩容操作的消息RoutingKey
-	// 用于非leader节点通知leader节点执行扩缩容操作
-	RoutingKeyServingManagerScaleOperation = "ServingManager.ScaleOperation"
-	// RoutingKeyServingManagerInferServingState ServingManager 出站 infer_serving 状态快照（Outbox）
+
+	// RoutingKeyServingManagerStateEventData ServingManager STATE Outbox，task_type=200（内部数据标注 APP）
+	RoutingKeyServingManagerStateEventData = "ServingManager.StateEvent.Data"
+	// RoutingKeyServingManagerStateEventWorkspace ServingManager STATE Outbox，task_type=210（Jupyter/工作区类 APP）
+	RoutingKeyServingManagerStateEventWorkspace = "ServingManager.StateEvent.Workspace"
+	// RoutingKeyServingManagerStateEventAgent ServingManager STATE Outbox，task_type=301（Agent）
+	RoutingKeyServingManagerStateEventAgent = "ServingManager.StateEvent.Agent"
+	// RoutingKeyServingManagerInferServingState 其它 task_type（如 300/302）
 	RoutingKeyServingManagerInferServingState = "ServingManager.InferServingState"
 
 	// HeaderKeyMessageType MQ消息类型header键，用于标识消息的proto类型

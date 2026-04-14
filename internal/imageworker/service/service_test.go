@@ -231,6 +231,10 @@ func (s *stubMQ) Publish(exchange, routingKey string, message []byte, headers ma
 	return nil
 }
 
+func (s *stubMQ) PublishConfirmed(exchange, routingKey string, message []byte, headers map[string]interface{}) error {
+	return s.Publish(exchange, routingKey, message, headers)
+}
+
 func (s *stubMQ) Consume(queueName string, handler mq.MessageHandler, options ...*mq.ConsumptionOptions) error {
 	if s.consumeFn != nil {
 		return s.consumeFn(queueName, handler, options...)
@@ -280,6 +284,8 @@ func (s *stubMQ) BindQueue(queueName, routingKey string) error {
 	}
 	return nil
 }
+
+var _ mq.PlatformMQ = (*stubMQ)(nil)
 
 type stubQuotaClient struct {
 	closeErr error

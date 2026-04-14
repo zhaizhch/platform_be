@@ -21,6 +21,11 @@ func (m *MockPlatformMQ) Publish(exchange, routingKey string, message []byte, he
 	return args.Error(0)
 }
 
+func (m *MockPlatformMQ) PublishConfirmed(exchange, routingKey string, message []byte, headers map[string]interface{}) error {
+	args := m.Called(exchange, routingKey, message, headers)
+	return args.Error(0)
+}
+
 func (m *MockPlatformMQ) Consume(queueName string, handler mq.MessageHandler, options ...*mq.ConsumptionOptions) error {
 	args := m.Called(queueName, handler, options)
 	return args.Error(0)
