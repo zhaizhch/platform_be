@@ -147,8 +147,8 @@ func (s *OrgProHandlerTestSuite) TestCreateDeleteOrgUnit() {
 				ParentId:    orgIDs[0].String(),
 			},
 			// 通过gorm创建的表无法验证字段相关的限制，disable该case
-			// expectErrCode: &codes.FailOnDBOperations,
-			expectErrCode: nil,
+			expectErrCode: &codes.FailOnDBOperations,
+			// expectErrCode: nil,
 		},
 	}
 
