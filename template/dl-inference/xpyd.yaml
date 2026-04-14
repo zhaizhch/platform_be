@@ -50,6 +50,7 @@ spec:
               containers:
                 - name: prefill
                   image: {{.runtime_image}}
+                  imagePullPolicy: Always
                   command:
                     - /opt/uci/ai-platform/launcher/dlserv.sh
                   env:
@@ -151,6 +152,7 @@ spec:
               containers:
                 - name: decode
                   image: {{.runtime_image}}
+                  imagePullPolicy: Always
                   command:
                     - /opt/uci/ai-platform/launcher/dlserv.sh
                   env:

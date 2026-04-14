@@ -36,6 +36,7 @@ spec:
                 medium: "Memory"
           containers:
             - name: tensorflow
+              imagePullPolicy: Always
               env:
                 - name: DL_JOB_ID
                   valueFrom:
@@ -96,6 +97,7 @@ spec:
                 medium: "Memory"
           containers:
             - name: tensorflow
+              imagePullPolicy: Always
               env:
                 - name: DL_JOB_ID
                   valueFrom:
@@ -156,6 +158,7 @@ spec:
                 medium: "Memory"
           containers:
             - name: tensorflow
+              imagePullPolicy: Always
               env:
                 - name: DL_JOB_ID
                   valueFrom:
@@ -216,6 +219,7 @@ spec:
                 medium: "Memory"
           containers:
             - name: tensorflow
+              imagePullPolicy: Always
               env:
                 - name: DL_JOB_ID
                   valueFrom:

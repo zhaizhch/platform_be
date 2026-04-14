@@ -38,6 +38,7 @@ spec:
               }
           containers:
             - name: pytorch
+              imagePullPolicy: Always
               env:
               - name: DL_JOB_ID
                 valueFrom:
@@ -112,6 +113,7 @@ spec:
               }
           containers:
             - name: pytorch
+              imagePullPolicy: Always
               env:
               - name: DL_JOB_ID
                 valueFrom:
