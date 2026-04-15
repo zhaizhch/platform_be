@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -30,7 +29,6 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/redis/go-redis/v9"
 	"google.golang.org/grpc"
-	"gorm.io/gorm"
 )
 
 // PlatformPMService struct.
@@ -1247,21 +1245,22 @@ func (s *PlatformPMService) validateOwnerInParent(
 	newOwnerID int64,
 ) error {
 	if parentOrgUnitType == types.OrganizationLevel {
-		_, err := s.pmDBModel.GetMemberRelation(parentOrgUnitType, parentOrgUnitID, newOwnerID)
+		relations, err := s.pmDBModel.GetMemberRelation(parentOrgUnitType, parentOrgUnitID, newOwnerID)
 		if err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				errMsg := fmt.Sprintf("the new owner %d is not a member of organization %s",
-					newOwnerID, parentOrgUnitID)
-				ctxD.Logger.Error(errMsg)
-				return errorrpc.NewRPCError(codes.InvalidParams,
-					i18n.T(ctxD.Lang, i18n.OwnerNotExistInParent.ID))
-			}
 			errMsg := fmt.Sprintf("failed on query the new owner %d from organization %v: %s",
 				newOwnerID, parentOrgUnitID, err)
 			ctxD.Logger.Error(errMsg)
 			return errorrpc.NewRPCError(codes.FailOnDBOperations,
 				internalapi.GetDBOpFailI18nMsg(ctxD, err),
 			)
+		}
+		// 检查该owner是否是组织下成员
+		if len(relations) == 0 {
+			errMsg := fmt.Sprintf("the new owner %d is not a member of organization %s",
+				newOwnerID, parentOrgUnitID)
+			ctxD.Logger.Error(errMsg)
+			return errorrpc.NewRPCError(codes.InvalidParams,
+				i18n.T(ctxD.Lang, i18n.OwnerNotExistInParent.ID))
 		}
 	}
 	return nil

@@ -1,6 +1,7 @@
 package dbmodel
 
 import (
+	"errors"
 	"fmt"
 
 	apicommon "gitlab.bjuci.io/platform-be/internal/api"
@@ -11,8 +12,28 @@ import (
 	"gorm.io/gorm/clause"
 )
 
+// validateAndLockOwnerInOrganization 原子性地校验并锁定 Owner 是否为指定组织的活跃成员
+func validateAndLockOwnerInOrganization(tx *gorm.DB, organizationID types.UUID, ownerID int64) error {
+	var parentMemberRelation api.UserPeerRelation
+	if err := tx.Clauses(clause.Locking{Strength: "SHARE"}).
+		Where("peer_type = ? AND peer_id = ? AND user_id = ? AND status = ?",
+			types.OrganizationLevel, organizationID, ownerID, apicommon.ACTIVE).
+		First(&parentMemberRelation).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return fmt.Errorf("owner %d is not an active member of organization %s", ownerID, organizationID)
+		}
+		return fmt.Errorf("failed to validate owner membership in organization: %w", err)
+	}
+	return nil
+}
+
 func (dbm *pmcDBModel) CreateProject(project *api.Project) error {
 	err := dbm.db.Transaction(func(tx *gorm.DB) error {
+		// 在并发场景下，需要原子性地校验 Owner 是否为父级组织的成员
+		if err := validateAndLockOwnerInOrganization(tx, project.OrganizationID, project.Owner); err != nil {
+			return err
+		}
+
 		if err := tx.Create(project).Error; err != nil {
 			return fmt.Errorf("failed to create project: %w", err)
 		}
@@ -83,6 +104,19 @@ func (dbm *pmcDBModel) handleOwnerChange(tx *gorm.DB, orgUnitType string, orgUni
 
 	if newOwnerID == oldOwnerID {
 		return nil
+	}
+
+	// 在并发场景下，需要原子性地校验新 Owner 是否为父级组织的成员
+	if orgUnitType == types.ProjectLevel {
+		var project api.Project
+		if err := tx.Where("id = ?", orgUnitID).First(&project).Error; err != nil {
+			return err
+		}
+
+		// 校验并锁定新 Owner 在父级组织中的成员关系
+		if err := validateAndLockOwnerInOrganization(tx, project.OrganizationID, newOwnerID); err != nil {
+			return err
+		}
 	}
 
 	if deleteOldOwner {

@@ -1,6 +1,7 @@
 package dbmodel
 
 import (
+	"errors"
 	"log"
 	"testing"
 	"time"
@@ -61,6 +62,35 @@ func (s *ProjectTestSuite) InitTestData() {
 	}
 
 	db.CreateInBatches(&s.testOrganizations, 10)
+
+	// 添加成员关系,使其通过项目owner必须属于其组织的检查
+	peerRelations := []*api.UserPeerRelation{
+		{
+			UserID:   1,
+			PeerType: "organization",
+			PeerID:   s.testOrganizations[0].ID,
+			Status:   "active",
+		},
+		{
+			UserID:   2,
+			PeerType: "organization",
+			PeerID:   s.testOrganizations[0].ID,
+			Status:   "active",
+		},
+		{
+			UserID:   1,
+			PeerType: "organization",
+			PeerID:   s.testOrganizations[1].ID,
+			Status:   "active",
+		},
+		{
+			UserID:   2,
+			PeerType: "organization",
+			PeerID:   s.testOrganizations[1].ID,
+			Status:   "active",
+		},
+	}
+	db.CreateInBatches(&peerRelations, 10)
 }
 
 func (s *ProjectTestSuite) BeforeTest(suiteName, testName string) {
@@ -127,8 +157,8 @@ func (s *ProjectTestSuite) TestCreateProject() {
 				Owner:       2,
 				Description: "在Test-org2中创建Test-proj-fail",
 			},
-			// expectedErr: errors.New("failed to create project"),
-			expectedErr: nil,
+			expectedErr: errors.New("not an active member of organization"),
+			// expectedErr: nil,
 		},
 		{
 			// duplicated project name in same organization
@@ -149,8 +179,8 @@ func (s *ProjectTestSuite) TestCreateProject() {
 				Description:    "项目owner为不存在用户",
 				OrganizationID: s.testOrganizations[0].ID,
 			},
-			// expectedErr: errors.New("failed to create user project relation"),
-			expectedErr: nil,
+			expectedErr: errors.New("not an active member of organization"),
+			// expectedErr: nil,
 		},
 	}
 
