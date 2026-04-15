@@ -33,7 +33,7 @@ type WorkspaceJobsEntity struct {
 	RuntimeConfig  WorkspaceRuntimeConfig  `gorm:"column:runtime_config;type:jsonb"`  // 运行时配置
 	ResourceConfig api.ResourceConfig      `gorm:"column:resource_config;type:jsonb"` // 资源配置
 	NetworkConfig  datatypes.JSON          `gorm:"column:network_config"`             // 网络配置
-	StorageConfig  datatypes.JSON          `gorm:"column:storage_config"`             // 存储配置
+	StorageConfig  WorkspaceStorageConfig  `gorm:"column:storage_config;type:jsonb"`  // 存储配置
 	ExtraConfig    datatypes.JSON          `gorm:"column:extra_config"`               // 扩展配置
 	AccessInfo     AccessInfo              `gorm:"column:access_info;type:jsonb"`     // 访问信息
 	Credentials    datatypes.JSON          `gorm:"column:credentials"`                // 凭证信息
@@ -47,6 +47,40 @@ type WorkspaceJobsEntity struct {
 // TableName 表名设置
 func (WorkspaceJobsEntity) TableName() string {
 	return "workspace_jobs"
+}
+
+// WorkspaceStorageConfig 开发环境存储配置结构体
+type WorkspaceStorageConfig struct {
+	// 工作目录
+	WorkDirectory string `json:"work_directory,omitempty"`
+}
+
+// Value 实现 driver.Valuer 接口，用于将 WorkspaceStorageConfig 序列化为 JSON 存储到数据库
+func (d *WorkspaceStorageConfig) Value() (driver.Value, error) {
+	if d.WorkDirectory == "" {
+		return nil, nil
+	}
+	return json.Marshal(d)
+}
+
+// Scan 实现 sql.Scanner 接口，用于从数据库中读取 JSON 并反序列化为 WorkspaceStorageConfig
+func (d *WorkspaceStorageConfig) Scan(value interface{}) error {
+	if value == nil {
+		*d = WorkspaceStorageConfig{}
+		return nil
+	}
+
+	var bytes []byte
+	switch v := value.(type) {
+	case []byte:
+		bytes = v
+	case string:
+		bytes = []byte(v)
+	default:
+		return nil
+	}
+
+	return json.Unmarshal(bytes, d)
 }
 
 // WorkspaceRuntimeConfig 开发环境运行时配置结构体

@@ -174,7 +174,7 @@ func (r *WorkspaceServiceRepo) addConfigFieldsToUpdate(
 	}
 
 	// 检查 StorageConfig 字段是否为非零值
-	if !isJSONZero(workspace.StorageConfig) {
+	if !isWorkspaceStorageConfigZero(workspace.StorageConfig) {
 		updates["storage_config"] = workspace.StorageConfig
 	}
 
@@ -207,6 +207,11 @@ func isWorkspaceRuntimeConfigZero(wrc entity.WorkspaceRuntimeConfig) bool {
 		wrc.PostCommands == "" &&
 		!wrc.SaveOutput &&
 		len(wrc.ExtraParams) == 0
+}
+
+// isWorkspaceStorageConfigZero 检查 WorkspaceStorageConfig 是否为零值
+func isWorkspaceStorageConfigZero(wsc entity.WorkspaceStorageConfig) bool {
+	return wsc.WorkDirectory == ""
 }
 
 // isJSONZero 检查 JSON 类型是否为零值

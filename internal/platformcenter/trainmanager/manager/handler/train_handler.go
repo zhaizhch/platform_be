@@ -12,8 +12,6 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
-	"gitlab.bjuci.io/platform-be/internal/common/grpcdial"
-	"gitlab.bjuci.io/platform-be/internal/common/interceptor/timeout"
 	"gitlab.bjuci.io/platform-be/internal/common/offlinejob/crd"
 	"gitlab.bjuci.io/platform-be/internal/common/runtime"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -71,15 +69,27 @@ func NewTrainHandler(
 	commonConn *grpc.ClientConn,
 	factory *runtime.FactoryWithAdapter,
 ) (*TrainHandler, error) {
+	// 使用公共函数初始化gRPC客户端
+	clients, err := internalapi.InitGRPCClients(qmEndpoint, commonConn)
+	if err != nil {
+		zap.S().Errorf("Failed to initialize gRPC clients: %v", err)
+		return nil, err
+	}
+
 	handler := &TrainHandler{
 		taskMgr:        taskMgr,
 		metricsHandler: metricsHandler,
 		db:             db,
 		factory:        factory,
-	}
-	if err := handler.InitGRPCClients(qmEndpoint, commonConn); err != nil {
-		zap.S().Errorf("Failed to initialize gRPC clients: %v", err)
-		return nil, err
+		datasetClient:  clients.DatasetClient,
+		imageClient:    clients.ImageClient,
+		modelClient:    clients.ModelClient,
+		runtimeClient:  clients.RuntimeClient,
+		jmClient:       clients.JobManagerClient,
+		quotaClient:    clients.QuotaClient,
+		authClient:     clients.AuthClient,
+		storageClient:  clients.StorageClient,
+		qmClient:       clients.QmClient,
 	}
 
 	return handler, nil
@@ -915,33 +925,4 @@ func (h *TrainHandler) CheckTrainResource(
 	}
 
 	return trainEntity, nil
-}
-
-// InitGRPCClients 初始化所有gRPC客户端
-func (h *TrainHandler) InitGRPCClients(qmEndpoint string, commonConn *grpc.ClientConn) error {
-	// 初始化dataset manager gRPC客户端
-	if commonConn == nil {
-		zap.S().Errorf("all external service connect err: %v", commonConn)
-		return errors.NewRPCErrorf(codes.CreateServiceError, "common service connection is nil")
-	}
-	h.datasetClient = pbdataset.NewDatasetManagerServiceClient(commonConn)
-	h.imageClient = pbimage.NewImageServiceClient(commonConn)
-	h.modelClient = pbmodel.NewModelServiceClient(commonConn)
-	h.runtimeClient = pbruntime.NewRuntimeServiceClient(commonConn)
-	h.jmClient = pbjm.NewJobManagerServiceClient(commonConn)
-	h.quotaClient = pbquota.NewQuotaManagerServiceClient(commonConn)
-	h.authClient = pbauth.NewAuthServiceClient(commonConn)
-	h.storageClient = pbstorage.NewCloudStorageServiceClient(commonConn)
-
-	// 初始化quota manager gRPC客户端
-	quotaConn, err := grpc.NewClient(
-		qmEndpoint,
-		grpcdial.Options(grpcdial.SetOptionParams(timeout.InfinityTimeout))...)
-	if err != nil {
-		zap.S().Errorf("quota service connect err: %v, endPoint: %v", err, qmEndpoint)
-		return errors.NewRPCErrorf(codes.CreateServiceError, "quota service connection is nil")
-	}
-	h.qmClient = pbqm.NewQuotaManagerServiceClient(quotaConn)
-
-	return nil
 }
