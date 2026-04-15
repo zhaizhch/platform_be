@@ -11,6 +11,8 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/env"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
+	"gitlab.bjuci.io/platform-be/internal/common/grpcdial"
+	"gitlab.bjuci.io/platform-be/internal/common/interceptor/timeout"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/common/util"
@@ -19,6 +21,7 @@ import (
 	project "gitlab.bjuci.io/platform-be/internal/projectcommon/internalapi"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbauth "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/authmanager"
+	pbstorage "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/cloudstoragemanager"
 	pbdataset "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
 	pbimage "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/imagemanager"
 	pbjob "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
@@ -28,6 +31,7 @@ import (
 	pbqm "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
 	"go.uber.org/zap"
+	"google.golang.org/grpc"
 	"gorm.io/gorm"
 )
 
@@ -631,4 +635,62 @@ func CheckAllowOperate(params *api.CheckAuthParams) bool {
 	}
 
 	return false
+}
+
+/************************************* gRPC客户端初始化相关接口 */
+
+// GRPCClients 统一的gRPC客户端集合
+type GRPCClients struct {
+	DatasetClient    pbdataset.DatasetManagerServiceClient
+	ImageClient      pbimage.ImageServiceClient
+	ModelClient      pbmodel.ModelServiceClient
+	RuntimeClient    pbruntime.RuntimeServiceClient
+	JobManagerClient pbjob.JobManagerServiceClient
+	QuotaClient      pbquota.QuotaManagerServiceClient
+	AuthClient       pbauth.AuthServiceClient
+	StorageClient    pbstorage.CloudStorageServiceClient
+	QmClient         pbqm.QuotaManagerServiceClient
+}
+
+// InitGRPCClients 初始化所有gRPC客户端（公共函数）
+// 参数:
+//   - qmEndpoint: Quota Manager服务的endpoint
+//   - commonConn: 通用gRPC连接，用于连接大部分服务
+//
+// 返回:
+//   - *GRPCClients: 包含所有初始化好的gRPC客户端
+//   - error: 初始化失败时返回错误
+func InitGRPCClients(
+	qmEndpoint string,
+	commonConn *grpc.ClientConn,
+) (*GRPCClients, error) {
+	// 检查通用连接是否有效
+	if commonConn == nil {
+		zap.S().Errorf("all external service connect err: %v", commonConn)
+		return nil, errors.NewRPCErrorf(codes.CreateServiceError, "common service connection is nil")
+	}
+
+	clients := &GRPCClients{
+		DatasetClient:    pbdataset.NewDatasetManagerServiceClient(commonConn),
+		ImageClient:      pbimage.NewImageServiceClient(commonConn),
+		ModelClient:      pbmodel.NewModelServiceClient(commonConn),
+		RuntimeClient:    pbruntime.NewRuntimeServiceClient(commonConn),
+		JobManagerClient: pbjob.NewJobManagerServiceClient(commonConn),
+		QuotaClient:      pbquota.NewQuotaManagerServiceClient(commonConn),
+		AuthClient:       pbauth.NewAuthServiceClient(commonConn),
+		StorageClient:    pbstorage.NewCloudStorageServiceClient(commonConn),
+	}
+
+	// 初始化quota manager gRPC客户端（独立连接）
+	quotaConn, err := grpc.NewClient(
+		qmEndpoint,
+		grpcdial.Options(grpcdial.SetOptionParams(timeout.InfinityTimeout))...,
+	)
+	if err != nil {
+		zap.S().Errorf("quota service connect err: %v, endPoint: %v", err, qmEndpoint)
+		return nil, errors.NewRPCErrorf(codes.CreateServiceError, "quota service connection failed")
+	}
+	clients.QmClient = pbqm.NewQuotaManagerServiceClient(quotaConn)
+
+	return clients, nil
 }

@@ -12,6 +12,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	batchsvc "gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/service"
 	trainsvc "gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/service"
+	workspacesvc "gitlab.bjuci.io/platform-be/internal/platformcenter/workspacemanager/service"
 
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
@@ -112,8 +113,16 @@ func main() {
 		zap.S().Panic("failed to create batch jobs manager service: %v", err)
 	}
 
+	// 创建workspace服务
+	workspaceService, err := workspacesvc.NewWorkspaceService(trainCenter.GetComponents(), qmEndpoint,
+		platformConn, factory)
+	if err != nil {
+		zap.S().Panic("failed to create workspace service: %v", err)
+	}
+
 	trainCenter.RegisterService(trainService)
 	trainCenter.RegisterService(batchService)
+	trainCenter.RegisterService(workspaceService)
 
 	zap.S().With(
 		"binding-host", args.BindingHost,

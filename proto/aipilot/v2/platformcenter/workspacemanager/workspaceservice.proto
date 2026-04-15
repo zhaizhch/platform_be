@@ -1,7 +1,7 @@
 syntax = "proto3";
 
-option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/workspace";
-package aipilot.v2.platformcenter.workspace;
+option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/workspacemanager";
+package aipilot.v2.platformcenter.workspacemanager;
 
 import "validate/validate.proto";
 import "google/api/annotations.proto";
@@ -10,7 +10,7 @@ import "google/protobuf/struct.proto";
 
 import "aipilot/v2/common/header.proto";
 import "aipilot/v2/common/response.proto";
-import "aipilot/v2/platformcenter/workspace/workspace_message.proto";
+import "aipilot/v2/platformcenter/workspacemanager/workspace_message.proto";
 
 // WorkspaceService 开发环境服务管理
 service WorkspaceService {

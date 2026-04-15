@@ -1,7 +1,7 @@
 syntax = "proto3";
 
-option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/workspace";
-package aipilot.v2.platformcenter.workspace;
+option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/workspacemanager";
+package aipilot.v2.platformcenter.workspacemanager;
 
 import "validate/validate.proto";
 import "google/api/annotations.proto";
