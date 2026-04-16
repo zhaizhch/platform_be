@@ -162,6 +162,12 @@ func (s *servingTaskMgr) validateAndCompleteApp(ctx context.Context, task *api.S
 		servingConfig.CustomBackend.InferPath = "/"
 	}
 
+	if api.ServingTaskType(task.TaskType) == api.ServingTaskTypeAppInternalJupyter &&
+		servingConfig.CustomBackend.GatewayStripPrefix == nil {
+		v := false
+		servingConfig.CustomBackend.GatewayStripPrefix = &v
+	}
+
 	if err := s.validateAppServingConfigExtensions(ctx, servingConfig, task); err != nil {
 		return err
 	}

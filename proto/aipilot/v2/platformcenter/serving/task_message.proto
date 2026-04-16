@@ -325,7 +325,7 @@ message CustomBackendConfig {
     string custom_hostname = 27 [(validate.rules).string = {max_len: 253, ignore_empty: true}];
 
     // 平台鉴权路径放行前缀（仅 auth_mode=platform 时生效）。
-    // 匹配基于 APP 原生路径（rewrite 之后）；命中前缀的请求不调用 AuthorizeAppService。
+    // 匹配基于归一化后的 APP 原生路径（去掉 /apps/... 网关前缀后）；命中前缀的请求不调用 AuthorizeAppService。
     repeated string auth_bypass_path_prefixes = 28 [(validate.rules).repeated = {
         max_items: 32,
         items: {string: {max_len: 255, pattern: "^/.*$"}}
@@ -334,6 +334,11 @@ message CustomBackendConfig {
     // APP 容器 K8s resources.ephemeral-storage 的请求与上限（GiB；可写层、emptyDir、容器日志等计入临时存储）。
     // 0 表示平台默认 1Gi；允许范围 [1, 10]。
     int32 ephemeral_storage_limit_gib = 29 [(validate.rules).int32 = {gte: 0, lte: 10, ignore_empty: true}];
+
+    // 平台默认入口（Dataplane.Endpoint 的 Host）HTTPRoute 是否在转发前剥掉 /apps/... 网关前缀（默认 true，与历史行为一致）。
+    // false 时路径原样转发（如 Jupyter 需配置与之一致的 ServerApp.base_url）。
+    // 不影响 custom_hostname 路由（该路由始终不剥前缀、不设置本字段相关头）。
+    optional bool gateway_strip_prefix = 30;
 
 
 }

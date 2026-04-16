@@ -2,11 +2,13 @@ package auth
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/inferproxy/cache"
 	"gitlab.bjuci.io/platform-be/internal/inferproxy/common"
 
+	"github.com/google/uuid"
 	"go.uber.org/zap"
 )
 
@@ -37,6 +39,24 @@ func (r *Registry) Match(path string) (Handler, string, bool) {
 	for _, h := range r.handlers {
 		if resourceID, ok := h.Match(path); ok {
 			return h, resourceID, true
+		}
+	}
+	return nil, "", false
+}
+
+// MatchAppByTaskIDHeader resolves the app handler when :path was rewritten and no longer
+// contains /apps/... but the gateway set X-Aipilot-App-Task-Id.
+func (r *Registry) MatchAppByTaskIDHeader(taskID string) (Handler, string, bool) {
+	taskID = strings.TrimSpace(taskID)
+	if taskID == "" {
+		return nil, "", false
+	}
+	if _, err := uuid.Parse(taskID); err != nil {
+		return nil, "", false
+	}
+	for _, h := range r.handlers {
+		if h.Name() == AppHandlerName {
+			return h, taskID, true
 		}
 	}
 	return nil, "", false

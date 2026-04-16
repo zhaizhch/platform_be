@@ -37,6 +37,9 @@ var headerHandlers = map[string]HeaderHandler{
 	"x-org-id": func(h string, v *common.HeaderValue) {
 		v.OrganizationID = h
 	},
+	strings.ToLower(dataplane.AppTaskIDHeader): func(h string, v *common.HeaderValue) {
+		v.AppTaskIDHeader = strings.TrimSpace(h)
+	},
 	strings.ToLower(dataplane.AppBypassPathPrefixesHeader): func(h string, v *common.HeaderValue) {
 		parts := strings.Split(h, ",")
 		for _, p := range parts {
@@ -219,6 +222,9 @@ func (s *Service) tryRegistryAuth(
 	}
 
 	handler, resourceID, ok := s.registry.Match(extProCtx.hvalue.Path)
+	if !ok {
+		handler, resourceID, ok = s.registry.MatchAppByTaskIDHeader(extProCtx.hvalue.AppTaskIDHeader)
+	}
 	if !ok {
 		return nil, nil
 	}

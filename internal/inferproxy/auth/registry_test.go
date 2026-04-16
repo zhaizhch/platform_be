@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 // stubHandler is a minimal Handler for testing dispatch logic.
@@ -63,6 +65,32 @@ func TestRegistry_Match_Empty(t *testing.T) {
 	_, _, ok := r.Match("/any")
 	if ok {
 		t.Fatal("expected no match on empty registry")
+	}
+}
+
+func TestRegistry_MatchAppByTaskIDHeader(t *testing.T) {
+	valid := uuid.New().String()
+	r := &Registry{}
+	r.Register(&stubHandler{name: AppHandlerName, matchOK: false})
+
+	h, id, ok := r.MatchAppByTaskIDHeader(valid)
+	if !ok {
+		t.Fatal("expected match by task id header")
+	}
+	if h.Name() != AppHandlerName {
+		t.Fatalf("handler: got %q", h.Name())
+	}
+	if id != valid {
+		t.Fatalf("resource id: got %q", id)
+	}
+
+	_, _, ok = r.MatchAppByTaskIDHeader("")
+	if ok {
+		t.Fatal("expected no match for empty task id")
+	}
+	_, _, ok = r.MatchAppByTaskIDHeader("not-a-uuid")
+	if ok {
+		t.Fatal("expected no match for invalid uuid")
 	}
 }
 

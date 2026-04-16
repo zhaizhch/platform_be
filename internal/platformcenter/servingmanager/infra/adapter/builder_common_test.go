@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
-	"strings"
 	"testing"
 
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
@@ -1956,6 +1955,7 @@ type buildHTTPRoutePathByTaskFamilyCase struct {
 	expectedBackendName   string
 	expectedRuntimeType   string
 	expectedAppExtProc    string // "true" | "false" for APP; empty when not APP
+	expectAppURLRewrite   bool   // APP: true when gateway_strip_prefix (default) strips prefix via URLRewrite
 }
 
 func assertHTTPRouteRulePathByTaskFamily(t *testing.T, tt *buildHTTPRoutePathByTaskFamilyCase, route *gatewayv1.HTTPRoute) {
@@ -1967,31 +1967,53 @@ func assertHTTPRouteRulePathByTaskFamily(t *testing.T, tt *buildHTTPRoutePathByT
 	assert.Equal(t, tt.expectedMatchPath, *rule.Matches[0].Path.Value)
 
 	isApp := tt.ctx.Task != nil && api.ServingTaskType(tt.ctx.Task.TaskType).IsApp()
-	if isApp {
-		if tt.expectedAppExtProc != "" {
-			assert.Equal(t, tt.expectedAppExtProc, route.Labels[types.AppGatewayExtProcLabel])
-		}
-		require.Len(t, rule.Filters, 2)
-		require.Equal(t, gatewayv1.HTTPRouteFilterRequestHeaderModifier, rule.Filters[0].Type)
-		require.NotNil(t, rule.Filters[0].RequestHeaderModifier)
-		require.Len(t, rule.Filters[0].RequestHeaderModifier.Set, 1)
-		proc := ReplaceGatewayPathPlaceholder(
-			tt.ctx.Task.ServingConfig.CustomBackend.InferPath,
-			tt.ctx.Task.ID.String(),
-		)
-		wantPref := strings.TrimSuffix(tt.expectedMatchPath, proc)
-		assert.Equal(t, dataplane.ForwardedPrefixHeader, string(rule.Filters[0].RequestHeaderModifier.Set[0].Name))
-		assert.Equal(t, wantPref, rule.Filters[0].RequestHeaderModifier.Set[0].Value)
-		require.NotNil(t, rule.Filters[1].URLRewrite)
-		require.NotNil(t, rule.Filters[1].URLRewrite.Path)
-		require.NotNil(t, rule.Filters[1].URLRewrite.Path.ReplacePrefixMatch)
-		assert.Equal(t, tt.expectedRewritePath, *rule.Filters[1].URLRewrite.Path.ReplacePrefixMatch)
-	} else {
+	if !isApp {
 		require.Len(t, rule.Filters, 1)
 		require.NotNil(t, rule.Filters[0].URLRewrite)
 		require.NotNil(t, rule.Filters[0].URLRewrite.Path)
 		require.NotNil(t, rule.Filters[0].URLRewrite.Path.ReplacePrefixMatch)
 		assert.Equal(t, tt.expectedRewritePath, *rule.Filters[0].URLRewrite.Path.ReplacePrefixMatch)
+		require.Len(t, rule.BackendRefs, 1)
+		assert.Equal(t, gatewayv1.ObjectName(tt.expectedBackendName), rule.BackendRefs[0].Name)
+		return
+	}
+
+	if tt.expectedAppExtProc != "" {
+		assert.Equal(t, tt.expectedAppExtProc, route.Labels[types.AppGatewayExtProcLabel])
+	}
+	taskID := tt.ctx.Task.ID.String()
+
+	var foundRewrite bool
+	var metaTaskID, metaStrip string
+	for _, f := range rule.Filters {
+		switch f.Type {
+		case gatewayv1.HTTPRouteFilterURLRewrite:
+			foundRewrite = true
+			require.NotNil(t, f.URLRewrite.Path)
+			require.NotNil(t, f.URLRewrite.Path.ReplacePrefixMatch)
+			assert.Equal(t, tt.expectedRewritePath, *f.URLRewrite.Path.ReplacePrefixMatch)
+		case gatewayv1.HTTPRouteFilterRequestHeaderModifier:
+			if f.RequestHeaderModifier == nil {
+				continue
+			}
+			for _, h := range f.RequestHeaderModifier.Set {
+				switch string(h.Name) {
+				case dataplane.AppTaskIDHeader:
+					metaTaskID = h.Value
+				case dataplane.GatewayStripPrefixHeader:
+					metaStrip = h.Value
+				}
+			}
+		}
+	}
+	if tt.expectAppURLRewrite {
+		require.True(t, foundRewrite, "expected URL rewrite filter")
+		require.Equal(t, taskID, metaTaskID)
+		require.Equal(t, "true", metaStrip)
+	} else {
+		require.False(t, foundRewrite, "unexpected URL rewrite")
+		require.Equal(t, taskID, metaTaskID)
+		require.Equal(t, "false", metaStrip)
 	}
 	require.Len(t, rule.BackendRefs, 1)
 	assert.Equal(t, gatewayv1.ObjectName(tt.expectedBackendName), rule.BackendRefs[0].Name)
@@ -2034,6 +2056,7 @@ func TestBuildHTTPRoute_PathByTaskFamily(t *testing.T) {
 			expectedBackendName:   "qwen-32b",
 			expectedRuntimeType:   types.RuntimeTypeInfer,
 			expectedAppExtProc:    "",
+			expectAppURLRewrite:   false,
 		},
 		{
 			name: "App route platform sets app-ext-proc true",
@@ -2068,6 +2091,7 @@ func TestBuildHTTPRoute_PathByTaskFamily(t *testing.T) {
 			expectedBackendName:   "app-22222222",
 			expectedRuntimeType:   types.RuntimeTypeApplication,
 			expectedAppExtProc:    "true",
+			expectAppURLRewrite:   true,
 		},
 		{
 			name: "App route uses apps prefix and task id",
@@ -2102,6 +2126,7 @@ func TestBuildHTTPRoute_PathByTaskFamily(t *testing.T) {
 			expectedBackendName:   "app-22222222",
 			expectedRuntimeType:   types.RuntimeTypeApplication,
 			expectedAppExtProc:    "false",
+			expectAppURLRewrite:   true,
 		},
 		{
 			name: "Internal labelstudio app uses /apps/labelstudio/<task_id>",
@@ -2129,6 +2154,7 @@ func TestBuildHTTPRoute_PathByTaskFamily(t *testing.T) {
 			expectedBackendName:   "app-22222222",
 			expectedRuntimeType:   types.RuntimeTypeApplication,
 			expectedAppExtProc:    "false",
+			expectAppURLRewrite:   true,
 		},
 		{
 			name: "Internal jupyter app uses /apps/jupyter/<task_id>",
@@ -2146,6 +2172,7 @@ func TestBuildHTTPRoute_PathByTaskFamily(t *testing.T) {
 					ServingConfig: &api.ServingConfig{
 						CustomBackend: &api.CustomBackendConfig{
 							Protocol: "custom", ServicePort: 8080, InferPath: "/",
+							GatewayStripPrefix: func() *bool { v := false; return &v }(),
 						},
 					},
 				},
@@ -2156,6 +2183,7 @@ func TestBuildHTTPRoute_PathByTaskFamily(t *testing.T) {
 			expectedBackendName:   "app-22222222",
 			expectedRuntimeType:   types.RuntimeTypeApplication,
 			expectedAppExtProc:    "false",
+			expectAppURLRewrite:   false,
 		},
 		{
 			name: "Agent app uses /apps/agent/<task_id>",
@@ -2183,6 +2211,7 @@ func TestBuildHTTPRoute_PathByTaskFamily(t *testing.T) {
 			expectedBackendName:   "app-22222222",
 			expectedRuntimeType:   types.RuntimeTypeApplication,
 			expectedAppExtProc:    "false",
+			expectAppURLRewrite:   true,
 		},
 	}
 
@@ -2245,11 +2274,30 @@ func TestBuildHTTPRoute_AppCustomHostname(t *testing.T) {
 	assert.Equal(t, gatewayv1.Hostname("gw.platform.example"), main.Spec.Hostnames[0])
 	require.Len(t, main.Spec.Rules, 1)
 	require.Len(t, main.Spec.Rules[0].Filters, 2)
-	require.Equal(t, gatewayv1.HTTPRouteFilterRequestHeaderModifier, main.Spec.Rules[0].Filters[0].Type)
-	require.Len(t, main.Spec.Rules[0].Filters[0].RequestHeaderModifier.Set, 1)
-	wantMainPref := AppGatewayHTTPPathPrefix(int32(api.ServingTaskTypeAppGeneral), appTaskID.String())
-	assert.Equal(t, dataplane.ForwardedPrefixHeader, string(main.Spec.Rules[0].Filters[0].RequestHeaderModifier.Set[0].Name))
-	assert.Equal(t, wantMainPref, main.Spec.Rules[0].Filters[0].RequestHeaderModifier.Set[0].Value)
+	var mainTaskID, mainStrip string
+	for _, f := range main.Spec.Rules[0].Filters {
+		if f.Type != gatewayv1.HTTPRouteFilterRequestHeaderModifier || f.RequestHeaderModifier == nil {
+			continue
+		}
+		for _, h := range f.RequestHeaderModifier.Set {
+			switch string(h.Name) {
+			case dataplane.AppTaskIDHeader:
+				mainTaskID = h.Value
+			case dataplane.GatewayStripPrefixHeader:
+				mainStrip = h.Value
+			}
+		}
+	}
+	assert.Equal(t, appTaskID.String(), mainTaskID)
+	assert.Equal(t, "true", mainStrip)
+	var hasMainRewrite bool
+	for _, f := range main.Spec.Rules[0].Filters {
+		if f.Type == gatewayv1.HTTPRouteFilterURLRewrite {
+			hasMainRewrite = true
+			break
+		}
+	}
+	require.True(t, hasMainRewrite)
 
 	custom, ok := objs[1].(*gatewayv1.HTTPRoute)
 	require.True(t, ok)
@@ -2258,7 +2306,20 @@ func TestBuildHTTPRoute_AppCustomHostname(t *testing.T) {
 	require.Len(t, custom.Spec.Hostnames, 1)
 	assert.Equal(t, gatewayv1.Hostname("my-app.example.com"), custom.Spec.Hostnames[0])
 	require.Len(t, custom.Spec.Rules, 1)
-	assert.Len(t, custom.Spec.Rules[0].Filters, 0)
+	require.Len(t, custom.Spec.Rules[0].Filters, 1)
+	require.Equal(t, gatewayv1.HTTPRouteFilterRequestHeaderModifier, custom.Spec.Rules[0].Filters[0].Type)
+	require.Len(t, custom.Spec.Rules[0].Filters[0].RequestHeaderModifier.Set, 2)
+	var cTaskID, cStrip string
+	for _, h := range custom.Spec.Rules[0].Filters[0].RequestHeaderModifier.Set {
+		switch string(h.Name) {
+		case dataplane.AppTaskIDHeader:
+			cTaskID = h.Value
+		case dataplane.GatewayStripPrefixHeader:
+			cStrip = h.Value
+		}
+	}
+	assert.Equal(t, appTaskID.String(), cTaskID)
+	assert.Equal(t, "false", cStrip)
 	if assert.NotNil(t, custom.Spec.Rules[0].Matches[0].Path) {
 		assert.Equal(t, "/ui", *custom.Spec.Rules[0].Matches[0].Path.Value)
 	}
