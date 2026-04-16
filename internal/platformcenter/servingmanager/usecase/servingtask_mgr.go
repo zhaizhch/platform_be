@@ -2910,6 +2910,12 @@ func (s *servingTaskMgr) createInstanceFromTask(
 		}
 	}
 
+	// APP 无 Prometheus 指标路径时，部署完成即可根据就绪副本数写入健康状态（与 K8s 就绪回调规则一致）
+	if jobStatus != nil && api.ServingTaskType(taskPO.TaskType).IsApp() {
+		instance.HealthStatus = servingHealthStatusFromReplicaCounts(jobStatus.ReadyReplicas, taskPO.DesiredReplicas)
+		instance.LastHealthCheck = time.Now()
+	}
+
 	// 设置 EndpointURL（根据自定义 backend 配置动态构建）
 	instance.EndpointURL = s.buildInstanceEndpointURL(taskPO)
 
@@ -2926,44 +2932,78 @@ func (s *servingTaskMgr) handleInstanceForStateChange(
 		return api.NewErrInternalWithMessage("nil input params or task id is empty")
 	}
 
+	// 部署失败：仍保留实例行时清理健康字段，避免展示过期健康状态
+	if params.State == api.ServingTaskStateDeployFailed {
+		if err := s.resetInstanceHealthStatusToUnknown(ctx, tx, params.TaskID); err != nil {
+			return fmt.Errorf("failed to reset instance health status: %w", err)
+		}
+		return nil
+	}
+
 	if params.State == api.ServingTaskStateDeployed || params.State == api.ServingTaskStateScaling {
-		// 先查询taskPO以获取额外信息
-		taskPO, err := s.taskRepo.Get(ctx, tx, params.TaskID)
-		if err != nil {
-			return fmt.Errorf("failed to get task: %w", err)
-		}
-
-		// 任务状态变为Deployed：先尝试更新instance，如果不存在则创建
-		if params.JobStatus == nil {
-			// 如果没有JobStatus，使用新函数创建instance
-			return s.createInstanceFromTask(ctx, tx, taskPO, nil)
-		}
-
-		// 构建更新数据
-		instanceUpdates := map[string]interface{}{
-			"actual_replicas": params.JobStatus.ReadyReplicas,
-			"instance_state":  params.JobStatus.State.String(),
-			"state_reason":    params.JobStatus.StateMessage,
-			"updated_at":      time.Now(),
-		}
-
-		// 先尝试更新instance
-		result := tx.WithContext(ctx).
-			Model(&api.ServingInstancePO{}).
-			Where("infer_serving_id = ?", params.TaskID).
-			Updates(instanceUpdates)
-
-		if result.Error != nil {
-			return fmt.Errorf("failed to update instance status: %w", result.Error)
-		}
-
-		// 如果没有更新任何记录，说明instance不存在，需要创建
-		if result.RowsAffected == 0 {
-			return s.createInstanceFromTask(ctx, tx, taskPO, params.JobStatus)
-		}
+		return s.handleInstanceForDeployedOrScalingState(ctx, tx, params)
 	}
 
 	return nil
+}
+
+// handleInstanceForDeployedOrScalingState 已部署 / 扩缩容：更新或创建 infer_serving_instances
+func (s *servingTaskMgr) handleInstanceForDeployedOrScalingState(
+	ctx context.Context,
+	tx *gorm.DB,
+	params *api.PostProcessTaskStateChangeParams,
+) error {
+	taskPO, err := s.taskRepo.Get(ctx, tx, params.TaskID)
+	if err != nil {
+		return fmt.Errorf("failed to get task: %w", err)
+	}
+
+	if params.JobStatus == nil {
+		return s.createInstanceFromTask(ctx, tx, taskPO, nil)
+	}
+
+	instanceUpdates := map[string]interface{}{
+		"actual_replicas": params.JobStatus.ReadyReplicas,
+		"instance_state":  params.JobStatus.State.String(),
+		"state_reason":    params.JobStatus.StateMessage,
+		"updated_at":      time.Now(),
+	}
+	if api.ServingTaskType(taskPO.TaskType).IsApp() {
+		instanceUpdates["health_status"] = servingHealthStatusFromReplicaCounts(
+			params.JobStatus.ReadyReplicas,
+			taskPO.DesiredReplicas,
+		)
+		instanceUpdates["last_health_check"] = time.Now()
+	}
+
+	result := tx.WithContext(ctx).
+		Model(&api.ServingInstancePO{}).
+		Where("infer_serving_id = ?", params.TaskID).
+		Updates(instanceUpdates)
+
+	if result.Error != nil {
+		return fmt.Errorf("failed to update instance status: %w", result.Error)
+	}
+	if result.RowsAffected == 0 {
+		return s.createInstanceFromTask(ctx, tx, taskPO, params.JobStatus)
+	}
+	return nil
+}
+
+// resetInstanceHealthStatusToUnknown 将实例健康状态重置为未知并清空上次探测时间（未部署前由删除实例行承担语义）
+func (s *servingTaskMgr) resetInstanceHealthStatusToUnknown(
+	ctx context.Context,
+	tx *gorm.DB,
+	servingID types.UUID,
+) error {
+	if servingID.IsEmpty() {
+		return nil
+	}
+	updates := map[string]interface{}{
+		"health_status":     int32(api.ServingHealthStatusUnknown),
+		"last_health_check": gorm.Expr("NULL"),
+	}
+	return s.instanceRepo.UpdateStatus(ctx, tx, servingID, updates)
 }
 
 // syncInferServiceShadowFieldsOnTaskUpdate 在非 APP 任务上同步 inference_service 影子行的名称/描述等；APP 无影子行。
@@ -3409,6 +3449,18 @@ func (s *servingTaskMgr) checkAllRolesHealthy(containerHealth map[string]*api.Co
 	return true
 }
 
+// servingHealthStatusFromReplicaCounts 与 UpdateHealthByK8sReadiness（K8s 就绪副本）规则一致：
+// desired<=0 或 ready==0 为不健康；0<ready<desired 为降级；否则健康。
+func servingHealthStatusFromReplicaCounts(readyReplicas, desiredReplicas int32) int32 {
+	if desiredReplicas <= 0 || readyReplicas == 0 {
+		return int32(api.ServingHealthStatusUnhealthy)
+	}
+	if readyReplicas < desiredReplicas {
+		return int32(api.ServingHealthStatusDegraded)
+	}
+	return int32(api.ServingHealthStatusHealthy)
+}
+
 // UpdateHealthByK8sReadiness 根据 JobManager 传来的 K8s Readiness 回调更新健康状态
 func (s *servingTaskMgr) UpdateHealthByK8sReadiness(
 	ctx context.Context,
@@ -3445,19 +3497,8 @@ func (s *servingTaskMgr) UpdateHealthByK8sReadiness(
 		return nil
 	}
 
-	// 3. 计算健康状态
-	// 规则：
-	// - ready == 0: Unhealthy (2)
-	// - 0 < ready < desired: Degraded (3)
-	// - ready >= desired: Healthy (1)
-	var healthStatus int32
-	if desiredReplicas <= 0 || readyReplicas == 0 {
-		healthStatus = int32(api.ServingHealthStatusUnhealthy)
-	} else if readyReplicas < desiredReplicas {
-		healthStatus = int32(api.ServingHealthStatusDegraded)
-	} else {
-		healthStatus = int32(api.ServingHealthStatusHealthy)
-	}
+	// 3. 计算健康状态（与状态机后置处理中 APP 部署路径共用规则）
+	healthStatus := servingHealthStatusFromReplicaCounts(readyReplicas, desiredReplicas)
 
 	// 4. 更新数据库
 	updates := map[string]interface{}{
