@@ -24,47 +24,7 @@ func BuildServingConfig(config *pb.ServingConfig) *ServingConfig {
 		UserEnvs:         config.UserEnvs,
 	}
 
-	// 处理自定义后端配置
-	if config.CustomBackend != nil {
-		servingConfig.CustomBackend = &CustomBackendConfig{
-			RuntimeImage:             config.CustomBackend.RuntimeImage,
-			Protocol:                 config.CustomBackend.Protocol,
-			InferPath:                config.CustomBackend.InferPath,
-			ExtraInferPaths:          config.CustomBackend.ExtraInferPaths,
-			ServicePort:              config.CustomBackend.ServicePort,
-			ReadinessPath:            config.CustomBackend.ReadinessPath,
-			StartupTimeoutSec:        config.CustomBackend.StartupTimeoutSec,
-			MetricsPort:              config.CustomBackend.MetricsPort,
-			MetricsPath:              config.CustomBackend.MetricsPath,
-			Annotations:              config.CustomBackend.Annotations,
-			ConfigFileContent:        config.CustomBackend.ConfigFileContent,
-			ConfigMountPath:          config.CustomBackend.ConfigMountPath,
-			AuthMode:                 config.CustomBackend.AuthMode,
-			AuthBypassPathPrefixes:   config.CustomBackend.AuthBypassPathPrefixes,
-			CustomHostname:           config.CustomBackend.CustomHostname,
-			EphemeralStorageLimitGiB: config.CustomBackend.EphemeralStorageLimitGib,
-		}
-		// 处理 oneof command_mode
-		switch cmd := config.CustomBackend.CommandMode.(type) {
-		case *pb.CustomBackendConfig_UserCommand:
-			servingConfig.CustomBackend.UserCommand = cmd.UserCommand
-		case *pb.CustomBackendConfig_Entrypoint:
-			if cmd.Entrypoint != nil {
-				servingConfig.CustomBackend.Entrypoint = &Entrypoint{
-					Command: cmd.Entrypoint.Command,
-					Args:    cmd.Entrypoint.Args,
-				}
-			}
-		}
-		for _, sm := range config.CustomBackend.GetShareDevMounts() {
-			if sm == nil {
-				continue
-			}
-			mount := ShareDevMount{Scope: sm.Scope, SubPath: sm.SubPath, MountPath: sm.MountPath}
-			servingConfig.CustomBackend.ShareDevMounts = append(
-				servingConfig.CustomBackend.ShareDevMounts, mount)
-		}
-	}
+	applyCustomBackendFromProto(servingConfig, config.CustomBackend)
 
 	// 处理 runtime_params
 	if config.RuntimeParams != nil {
@@ -87,6 +47,67 @@ func BuildServingConfig(config *pb.ServingConfig) *ServingConfig {
 	}
 
 	return servingConfig
+}
+
+func applyCustomBackendFromProto(out *ServingConfig, cb *pb.CustomBackendConfig) {
+	if cb == nil {
+		return
+	}
+	out.CustomBackend = &CustomBackendConfig{
+		RuntimeImage:             cb.RuntimeImage,
+		Protocol:                 cb.Protocol,
+		InferPath:                cb.InferPath,
+		ExtraInferPaths:          cb.ExtraInferPaths,
+		ServicePort:              cb.ServicePort,
+		ReadinessPath:            cb.ReadinessPath,
+		StartupTimeoutSec:        cb.StartupTimeoutSec,
+		MetricsPort:              cb.MetricsPort,
+		MetricsPath:              cb.MetricsPath,
+		Annotations:              cb.Annotations,
+		ConfigFileContent:        cb.ConfigFileContent,
+		ConfigMountPath:          cb.ConfigMountPath,
+		AuthMode:                 cb.AuthMode,
+		AuthBypassPathPrefixes:   cb.AuthBypassPathPrefixes,
+		CustomHostname:           cb.CustomHostname,
+		EphemeralStorageLimitGiB: cb.EphemeralStorageLimitGib,
+		HasUI:                    cb.GetHasUi(),
+	}
+	if cb.GatewayStripPrefix != nil {
+		v := cb.GetGatewayStripPrefix()
+		out.CustomBackend.GatewayStripPrefix = &v
+	}
+	if cb.ExposeMetrics != nil {
+		v := *cb.ExposeMetrics
+		out.CustomBackend.ExposeMetrics = &v
+	}
+	for _, ep := range cb.GetExtraServicePorts() {
+		if ep == nil {
+			continue
+		}
+		out.CustomBackend.ExtraServicePorts = append(
+			out.CustomBackend.ExtraServicePorts,
+			ExtraPort{Name: ep.Name, Port: ep.Port, Protocol: ep.Protocol},
+		)
+	}
+	switch cmd := cb.CommandMode.(type) {
+	case *pb.CustomBackendConfig_UserCommand:
+		out.CustomBackend.UserCommand = cmd.UserCommand
+	case *pb.CustomBackendConfig_Entrypoint:
+		if cmd.Entrypoint != nil {
+			out.CustomBackend.Entrypoint = &Entrypoint{
+				Command: cmd.Entrypoint.Command,
+				Args:    cmd.Entrypoint.Args,
+			}
+		}
+	}
+	for _, sm := range cb.GetShareDevMounts() {
+		if sm == nil {
+			continue
+		}
+		out.CustomBackend.ShareDevMounts = append(out.CustomBackend.ShareDevMounts, ShareDevMount{
+			Scope: sm.Scope, SubPath: sm.SubPath, MountPath: sm.MountPath,
+		})
+	}
 }
 
 // BuildServingResourceDemand convert ServingResourceDemand proto object to domain object
@@ -282,6 +303,23 @@ func (sc *ServingConfig) ToDTO() *pb.ServingConfig {
 			AuthBypassPathPrefixes:   sc.CustomBackend.AuthBypassPathPrefixes,
 			CustomHostname:           sc.CustomBackend.CustomHostname,
 			EphemeralStorageLimitGib: sc.CustomBackend.EphemeralStorageLimitGiB,
+			HasUi:                    sc.CustomBackend.HasUI,
+		}
+		if sc.CustomBackend.GatewayStripPrefix != nil {
+			v := *sc.CustomBackend.GatewayStripPrefix
+			cbConfig.GatewayStripPrefix = &v
+		}
+		if sc.CustomBackend.ExposeMetrics != nil {
+			v := *sc.CustomBackend.ExposeMetrics
+			cbConfig.ExposeMetrics = &v
+		}
+		for i := range sc.CustomBackend.ExtraServicePorts {
+			ep := sc.CustomBackend.ExtraServicePorts[i]
+			cbConfig.ExtraServicePorts = append(cbConfig.ExtraServicePorts, &pb.ExtraPort{
+				Name:     ep.Name,
+				Port:     ep.Port,
+				Protocol: ep.Protocol,
+			})
 		}
 		for i := range sc.CustomBackend.ShareDevMounts {
 			sm := sc.CustomBackend.ShareDevMounts[i]

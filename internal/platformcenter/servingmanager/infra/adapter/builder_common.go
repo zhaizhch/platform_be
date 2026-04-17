@@ -32,6 +32,10 @@ import (
 
 const (
 	appServiceIDLabel = "aipilot.bjuci.io/id"
+
+	// Label and gateway header string values (goconst).
+	labelValueTrue  = "true"
+	labelValueFalse = "false"
 )
 
 // 注入到 APP 容器的环境变量，便于在 user_command / 启动脚本中拼 ROOT_URL 等（创建任务后即可用，无需先拿到 UUID 再改配）。
@@ -73,7 +77,7 @@ func buildBaseObjectLabels(ctx *ServingContext) map[string]string {
 		types.PrometheusRuntimeLabel: resolveTaskRuntimeType(ctx.Task),
 	}
 	if shouldExposeMetrics(ctx) {
-		labels[types.PrometheusDiscoveryLabel] = "true"
+		labels[types.PrometheusDiscoveryLabel] = labelValueTrue
 	}
 	return labels
 }
@@ -264,9 +268,10 @@ func resolveCustomBackendPorts(ctx *ServingContext) (servicePort int32, metricsP
 // Returns nil when no HTTPRoute is needed (for example, predefined runtimes without custom backend).
 //
 // 路由规则说明：
-// 1. INFERENCE 任务对外暴露为 `/serving/<served_name>/...`
-// 2. APP 任务对外暴露为 `/apps/<task_id>/...` 或 `/apps/{labelstudio|jupyter|agent}/<task_id>/...`
-// 3. Gateway 入口前缀在转发前会被 rewrite 掉，后端容器看到的仍是原始业务路径
+//  1. INFERENCE 任务对外暴露为 `/serving/<served_name>/...`
+//  2. APP 任务对外暴露为 `/apps/<task_id>/...` 或 `/apps/{labelstudio|jupyter|agent}/<task_id>/...`
+//  3. 默认（custom_backend.gateway_strip_prefix=true）网关会 rewrite 剥掉入口前缀，后端看到 infer_path 下的业务路径；
+//     gateway_strip_prefix=false 时路径原样转发（如 Jupyter + ServerApp.base_url）。custom_hostname 路由始终不 rewrite。
 //
 // 协议说明：
 // - OpenAI 协议默认使用 `/v1`
@@ -281,7 +286,7 @@ func resolveCustomBackendPorts(ctx *ServingContext) (servicePort int32, metricsP
 // - 额外生成一条 HTTPRoute，仅匹配该 Host，按 infer 路径前缀直接转发（不做 URL rewrite）
 //
 // APP 鉴权与 ext_proc：HTTPRoute 标签 aipilot.bjuci.io/app-ext-proc=true|false；EnvoyExtensionPolicy 仅对 true 挂 ext_proc。
-// 主入口规则仅 Set X-Forwarded-Prefix（不再注入 X-Aipilot-App-Auth-Mode）。
+// 主入口 APP 规则（strip 为 true）：Set X-Aipilot-App-Task-Id 与 X-Aipilot-Gateway-Strip-Prefix 供 inferproxy。
 func BuildHTTPRoute(ctx *ServingContext) ([]k8smeta.Object, error) {
 	if ctx.Task.ServingConfig == nil || ctx.Task.ServingConfig.CustomBackend == nil {
 		return nil, nil
@@ -374,9 +379,9 @@ func httpRouteGatewayLabels(task *api.ServingTaskPO) map[string]string {
 			cb = task.ServingConfig.CustomBackend
 		}
 		if effectiveAppAuthModeForGateway(cb) == dataplane.AppAuthModePlatform {
-			labels[types.AppGatewayExtProcLabel] = "true"
+			labels[types.AppGatewayExtProcLabel] = labelValueTrue
 		} else {
-			labels[types.AppGatewayExtProcLabel] = "false"
+			labels[types.AppGatewayExtProcLabel] = labelValueFalse
 		}
 	}
 	return labels
@@ -533,26 +538,42 @@ func buildHTTPRouteRules(
 	}
 
 	pathMatchType := gatewayv1.PathMatchPathPrefix
-	forwardedPrefix := ""
 	authBypassPathPrefixes := ""
+	gatewayStripPrefix := true
 	if isApp {
-		forwardedPrefix = gatewayBasePath
 		authBypassPathPrefixes = appAuthBypassPathPrefixesHeaderValue(cb)
+		gatewayStripPrefix = cb.EffectiveGatewayStripPrefix()
 	}
 
 	rules := make([]gatewayv1.HTTPRouteRule, 0, len(inferPaths))
 	for _, inferPath := range inferPaths {
-		rule := createHTTPRouteRule(
-			inferPath,
-			routeKey,
-			svcName,
-			servicePort,
-			gatewayBasePath,
-			pathMatchType,
-			namespace,
-			forwardedPrefix,
-			authBypassPathPrefixes,
-		)
+		var rule gatewayv1.HTTPRouteRule
+		if isApp && !gatewayStripPrefix {
+			rule = createHTTPRouteRuleAppNoURLRewrite(
+				inferPath,
+				routeKey,
+				svcName,
+				servicePort,
+				gatewayBasePath,
+				pathMatchType,
+				namespace,
+				authBypassPathPrefixes,
+			)
+		} else {
+			rule = createHTTPRouteRule(
+				inferPath,
+				routeKey,
+				svcName,
+				servicePort,
+				gatewayBasePath,
+				pathMatchType,
+				namespace,
+				authBypassPathPrefixes,
+				isApp,
+				routeKey,
+				gatewayStripPrefix && isApp,
+			)
+		}
 		rules = append(rules, rule)
 	}
 
@@ -617,11 +638,50 @@ func createHTTPRouteRuleNoRewrite(
 ) gatewayv1.HTTPRouteRule {
 	processedPath := ReplaceGatewayPathPlaceholder(inferPath, routeKey)
 	filters := appAuthBypassPathPrefixesFilter(authBypassPathPrefixes)
+	filters = append(filters, appGatewayAppMetadataFilter(routeKey, false))
 	return gatewayv1.HTTPRouteRule{
 		Matches: []gatewayv1.HTTPRouteMatch{{
 			Path: &gatewayv1.HTTPPathMatch{
 				Type:  &pathMatchType,
 				Value: &processedPath,
+			},
+		}},
+		Filters: filters,
+		BackendRefs: []gatewayv1.HTTPBackendRef{{
+			BackendRef: gatewayv1.BackendRef{
+				BackendObjectReference: gatewayv1.BackendObjectReference{
+					Name:      gatewayv1.ObjectName(svcName),
+					Namespace: (*gatewayv1.Namespace)(&namespace),
+					Port:      (*gatewayv1.PortNumber)(&servicePort),
+				},
+			},
+		}},
+	}
+}
+
+// createHTTPRouteRuleAppNoURLRewrite 平台入口 APP 规则：匹配网关前缀 + infer 路径，不做 URL rewrite（gateway_strip_prefix=false）。
+func createHTTPRouteRuleAppNoURLRewrite(
+	inferPath string,
+	routeKey string,
+	svcName string,
+	servicePort int32,
+	gatewayBasePath string,
+	pathMatchType gatewayv1.PathMatchType,
+	namespace string,
+	authBypassPathPrefixes string,
+) gatewayv1.HTTPRouteRule {
+	processedPath := ReplaceGatewayPathPlaceholder(inferPath, routeKey)
+	gatewayPath := gatewayBasePath + processedPath
+
+	filters := make([]gatewayv1.HTTPRouteFilter, 0, 2)
+	filters = append(filters, appAuthBypassPathPrefixesFilter(authBypassPathPrefixes)...)
+	filters = append(filters, appGatewayAppMetadataFilter(routeKey, false))
+
+	return gatewayv1.HTTPRouteRule{
+		Matches: []gatewayv1.HTTPRouteMatch{{
+			Path: &gatewayv1.HTTPPathMatch{
+				Type:  &pathMatchType,
+				Value: &gatewayPath,
 			},
 		}},
 		Filters: filters,
@@ -646,18 +706,20 @@ func createHTTPRouteRule(
 	gatewayBasePath string,
 	pathMatchType gatewayv1.PathMatchType,
 	namespace string,
-	forwardedPrefix string,
 	authBypassPathPrefixes string,
+	isApp bool,
+	appTaskID string,
+	setAppMetadata bool,
 ) gatewayv1.HTTPRouteRule {
 	processedPath := ReplaceGatewayPathPlaceholder(inferPath, routeKey)
 	gatewayPath := gatewayBasePath + processedPath
 	rewritePath := processedPath
 
-	filters := make([]gatewayv1.HTTPRouteFilter, 0, 2)
-	if forwardedPrefix != "" {
-		filters = append(filters, appGatewayForwardedPrefixFilter(forwardedPrefix))
-	}
+	filters := make([]gatewayv1.HTTPRouteFilter, 0, 4)
 	filters = append(filters, appAuthBypassPathPrefixesFilter(authBypassPathPrefixes)...)
+	if setAppMetadata && isApp && appTaskID != "" {
+		filters = append(filters, appGatewayAppMetadataFilter(appTaskID, true))
+	}
 	filters = append(filters, gatewayv1.HTTPRouteFilter{
 		Type: gatewayv1.HTTPRouteFilterURLRewrite,
 		URLRewrite: &gatewayv1.HTTPURLRewriteFilter{
@@ -710,14 +772,18 @@ func appAuthBypassPathPrefixesFilter(pathPrefixesHeaderValue string) []gatewayv1
 	}}
 }
 
-func appGatewayForwardedPrefixFilter(forwardedPrefix string) gatewayv1.HTTPRouteFilter {
+func appGatewayAppMetadataFilter(taskID string, stripPrefix bool) gatewayv1.HTTPRouteFilter {
+	v := labelValueFalse
+	if stripPrefix {
+		v = labelValueTrue
+	}
 	return gatewayv1.HTTPRouteFilter{
 		Type: gatewayv1.HTTPRouteFilterRequestHeaderModifier,
 		RequestHeaderModifier: &gatewayv1.HTTPHeaderFilter{
-			Set: []gatewayv1.HTTPHeader{{
-				Name:  gatewayv1.HTTPHeaderName(dataplane.ForwardedPrefixHeader),
-				Value: forwardedPrefix,
-			}},
+			Set: []gatewayv1.HTTPHeader{
+				{Name: gatewayv1.HTTPHeaderName(dataplane.AppTaskIDHeader), Value: taskID},
+				{Name: gatewayv1.HTTPHeaderName(dataplane.GatewayStripPrefixHeader), Value: v},
+			},
 		},
 	}
 }

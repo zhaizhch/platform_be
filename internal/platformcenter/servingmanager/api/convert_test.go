@@ -64,6 +64,43 @@ func TestBuildServingConfig(t *testing.T) {
 		assert.Equal(t, map[string]string{"KEY": "value"}, result.UserEnvs)
 	})
 
+	t.Run("custom backend expose_metrics and extra_service_ports from proto", func(t *testing.T) {
+		em := true
+		pbConfig := &pb.ServingConfig{
+			CustomBackend: &pb.CustomBackendConfig{
+				RuntimeImage:  "img:latest",
+				ExposeMetrics: &em,
+				ExtraServicePorts: []*pb.ExtraPort{
+					{Name: "grpc", Port: 50051, Protocol: "TCP"},
+				},
+				CommandMode: &pb.CustomBackendConfig_UserCommand{UserCommand: "run"},
+			},
+		}
+		result := BuildServingConfig(pbConfig)
+		require.NotNil(t, result.CustomBackend)
+		require.NotNil(t, result.CustomBackend.ExposeMetrics)
+		assert.True(t, *result.CustomBackend.ExposeMetrics)
+		require.Len(t, result.CustomBackend.ExtraServicePorts, 1)
+		assert.Equal(t, "grpc", result.CustomBackend.ExtraServicePorts[0].Name)
+		assert.Equal(t, int32(50051), result.CustomBackend.ExtraServicePorts[0].Port)
+		assert.Equal(t, "TCP", result.CustomBackend.ExtraServicePorts[0].Protocol)
+	})
+
+	t.Run("custom backend has_ui maps from proto", func(t *testing.T) {
+		pbConfig := &pb.ServingConfig{
+			CustomBackend: &pb.CustomBackendConfig{
+				RuntimeImage: "img:latest",
+				HasUi:        true,
+				CommandMode: &pb.CustomBackendConfig_UserCommand{
+					UserCommand: "python app.py",
+				},
+			},
+		}
+		result := BuildServingConfig(pbConfig)
+		require.NotNil(t, result.CustomBackend)
+		assert.True(t, result.CustomBackend.HasUI)
+	})
+
 	t.Run("with VllmParams", func(t *testing.T) {
 		vllmParams, err := structpb.NewStruct(map[string]interface{}{
 			"tensor_parallel_size": 2,
@@ -318,6 +355,41 @@ func TestServingConfig_ToDTO(t *testing.T) {
 		assert.Equal(t, map[string]string{"key": "value"}, result.CustomBackend.Annotations)
 		assert.Equal(t, map[string]string{"KEY": "value"}, result.UserEnvs)
 		assert.Nil(t, result.VllmParams)
+	})
+
+	t.Run("custom_backend expose_metrics and extra_service_ports to proto", func(t *testing.T) {
+		em := false
+		config := &ServingConfig{
+			CustomBackend: &CustomBackendConfig{
+				RuntimeImage:  "img:latest",
+				ExposeMetrics: &em,
+				ExtraServicePorts: []ExtraPort{
+					{Name: "sidecar", Port: 9090, Protocol: "UDP"},
+				},
+				UserCommand: "run",
+			},
+		}
+		result := config.ToDTO()
+		require.NotNil(t, result.CustomBackend)
+		require.NotNil(t, result.CustomBackend.ExposeMetrics)
+		assert.False(t, *result.CustomBackend.ExposeMetrics)
+		require.Len(t, result.CustomBackend.ExtraServicePorts, 1)
+		assert.Equal(t, "sidecar", result.CustomBackend.ExtraServicePorts[0].Name)
+		assert.Equal(t, int32(9090), result.CustomBackend.ExtraServicePorts[0].Port)
+		assert.Equal(t, "UDP", result.CustomBackend.ExtraServicePorts[0].Protocol)
+	})
+
+	t.Run("custom_backend has_ui maps to proto", func(t *testing.T) {
+		config := &ServingConfig{
+			CustomBackend: &CustomBackendConfig{
+				RuntimeImage: "img:latest",
+				HasUI:        true,
+				UserCommand:  "python app.py",
+			},
+		}
+		result := config.ToDTO()
+		require.NotNil(t, result.CustomBackend)
+		assert.True(t, result.CustomBackend.HasUi)
 	})
 
 	t.Run("with VllmParams", func(t *testing.T) {

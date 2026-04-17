@@ -41,6 +41,7 @@ type HeaderValue struct {
 	OrganizationID            string
 	Path                      string
 	EffectivePath             string
+	AppTaskIDHeader           string // X-Aipilot-App-Task-Id from gateway (APP routes)
 	AppAuthBypassPathPrefixes []string
 	RoutingStrategy           string
 	ModelIDFromPath           bool // Flag to indicate ModelID was extracted from path

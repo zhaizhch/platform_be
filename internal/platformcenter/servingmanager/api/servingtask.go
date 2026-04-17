@@ -506,8 +506,12 @@ type CustomBackendConfig struct {
 	AuthMode string `json:"auth_mode,omitempty"`
 
 	// AuthBypassPathPrefixes 仅在 auth_mode=platform 时生效。
-	// 基于 APP 原生路径（rewrite 之后）做前缀匹配；命中则不调用平台鉴权 RPC。
+	// 基于归一化后的 APP 原生路径（去掉 /apps/... 网关前缀后）做前缀匹配；命中则不调用平台鉴权 RPC。
 	AuthBypassPathPrefixes []string `json:"auth_bypass_path_prefixes,omitempty"`
+
+	// GatewayStripPrefix 平台默认入口 HTTPRoute 是否剥掉 /apps/... 前缀再转发（默认 true）。
+	// false 时路径原样转发（如 Jupyter 需配置一致的 ServerApp.base_url）。不影响 custom_hostname 路由。
+	GatewayStripPrefix *bool `json:"gateway_strip_prefix,omitempty"`
 
 	// EphemeralStorageLimitGiB APP 容器 K8s ephemeral-storage 的请求与上限（GiB）。
 	// 含可写层、emptyDir（如 /tmp）、容器日志等；0 表示平台默认 1Gi；允许范围 [1, 10]。
@@ -566,6 +570,14 @@ func (c *CustomBackendConfig) GetEffectiveInferPaths() []string {
 	paths := []string{c.InferPath}
 	paths = append(paths, c.ExtraInferPaths...)
 	return paths
+}
+
+// EffectiveGatewayStripPrefix 平台网关是否剥前缀；未设置时默认 true（与历史行为一致）。
+func (c *CustomBackendConfig) EffectiveGatewayStripPrefix() bool {
+	if c == nil || c.GatewayStripPrefix == nil {
+		return true
+	}
+	return *c.GatewayStripPrefix
 }
 
 // GetPrimaryInferPath 返回主推理路径
