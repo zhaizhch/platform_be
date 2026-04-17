@@ -37,13 +37,6 @@ CREATE INDEX IF NOT EXISTS idx_infer_serving_state ON infer_serving (state) WHER
 CREATE INDEX IF NOT EXISTS idx_infer_serving_name ON infer_serving (name) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_infer_serving_task_type ON infer_serving (task_type) WHERE deleted_at IS NULL;
 
--- APP custom_hostname 全局唯一（与入库值精确一致，不做 trim/lower）
-CREATE UNIQUE INDEX IF NOT EXISTS udx_infer_serving_custom_hostname_active
-ON infer_serving ((serving_config #>> '{custom_backend,custom_hostname}'))
-WHERE deleted_at IS NULL
-  AND (serving_config #>> '{custom_backend,custom_hostname}') IS NOT NULL
-  AND (serving_config #>> '{custom_backend,custom_hostname}') <> '';
-
 
 -- 在线推理服务实例 （实例启动后才会创建，任务停止后删除）
 -- 该表专注于记录推理任务的运行时动态信息，静态配置从infer_serving表获取

@@ -553,8 +553,8 @@ func (r *ServingTaskRepo) UpdateStatus(
 	return nil
 }
 
-// FindTaskIDByCustomHostname 全局按 custom_hostname 精确匹配查找冲突任务 ID（未软删）。
-func (r *ServingTaskRepo) FindTaskIDByCustomHostname(
+// FindTaskIDByAppHostname 全局按 app_hostname 精确匹配查找冲突任务 ID（未软删）。
+func (r *ServingTaskRepo) FindTaskIDByAppHostname(
 	ctx context.Context,
 	tx *gorm.DB,
 	hostname string,
@@ -571,7 +571,7 @@ func (r *ServingTaskRepo) FindTaskIDByCustomHostname(
 	q := tx.WithContext(ctx).Model(&api.ServingTaskPO{}).
 		Where("deleted_at IS NULL").
 		Where(
-			"(serving_config #>> '{custom_backend,custom_hostname}') = ?",
+			"(serving_config #>> '{custom_backend,app_hostname}') = ?",
 			hostname,
 		)
 	if !excludeTaskID.IsEmpty() {

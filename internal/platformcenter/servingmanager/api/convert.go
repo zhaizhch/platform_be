@@ -68,13 +68,16 @@ func applyCustomBackendFromProto(out *ServingConfig, cb *pb.CustomBackendConfig)
 		ConfigMountPath:          cb.ConfigMountPath,
 		AuthMode:                 cb.AuthMode,
 		AuthBypassPathPrefixes:   cb.AuthBypassPathPrefixes,
-		CustomHostname:           cb.CustomHostname,
 		EphemeralStorageLimitGiB: cb.EphemeralStorageLimitGib,
 		HasUI:                    cb.GetHasUi(),
 	}
 	if cb.GatewayStripPrefix != nil {
 		v := cb.GetGatewayStripPrefix()
 		out.CustomBackend.GatewayStripPrefix = &v
+	}
+	if cb.BindAppDedicatedHostname != nil {
+		v := cb.GetBindAppDedicatedHostname()
+		out.CustomBackend.BindAppDedicatedHostname = &v
 	}
 	if cb.ExposeMetrics != nil {
 		v := *cb.ExposeMetrics
@@ -276,8 +279,9 @@ func (r *ServingResourceDemand) setRolesetMode(info *pb.ServingResourceDemand) {
 	}
 }
 
-// ToDTO convert ServingConfig object to proto object
-func (sc *ServingConfig) ToDTO() *pb.ServingConfig {
+// ToDTO convert ServingConfig object to proto object.
+// taskType 用于 APP 场景下补全 bind_app_dedicated_hostname（库内为 nil 时对外为 false）；非 APP 不传该字段。
+func (sc *ServingConfig) ToDTO(taskType ServingTaskType) *pb.ServingConfig {
 	info := &pb.ServingConfig{
 		RuntimeName:      sc.RuntimeName,
 		RuntimeFramework: sc.RuntimeFramework,
@@ -301,13 +305,21 @@ func (sc *ServingConfig) ToDTO() *pb.ServingConfig {
 			ConfigMountPath:          sc.CustomBackend.ConfigMountPath,
 			AuthMode:                 sc.CustomBackend.AuthMode,
 			AuthBypassPathPrefixes:   sc.CustomBackend.AuthBypassPathPrefixes,
-			CustomHostname:           sc.CustomBackend.CustomHostname,
+			AppHostname:              sc.CustomBackend.AppHostname,
 			EphemeralStorageLimitGib: sc.CustomBackend.EphemeralStorageLimitGiB,
 			HasUi:                    sc.CustomBackend.HasUI,
 		}
 		if sc.CustomBackend.GatewayStripPrefix != nil {
 			v := *sc.CustomBackend.GatewayStripPrefix
 			cbConfig.GatewayStripPrefix = &v
+		}
+		switch {
+		case sc.CustomBackend.BindAppDedicatedHostname != nil:
+			v := *sc.CustomBackend.BindAppDedicatedHostname
+			cbConfig.BindAppDedicatedHostname = &v
+		case taskType.IsApp():
+			t := false
+			cbConfig.BindAppDedicatedHostname = &t
 		}
 		if sc.CustomBackend.ExposeMetrics != nil {
 			v := *sc.CustomBackend.ExposeMetrics
@@ -498,7 +510,7 @@ func (s *ServingTaskPO) ToDTO() *pb.ServingTask {
 
 	// 只有当ServingConfig不为nil时才设置ServingConfig
 	if s.ServingConfig != nil {
-		task.ServingConfig = s.ServingConfig.ToDTO()
+		task.ServingConfig = s.ServingConfig.ToDTO(ServingTaskType(s.TaskType))
 	}
 
 	// 只有当LastReplicas不为nil时才设置LastReplicas

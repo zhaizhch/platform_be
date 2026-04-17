@@ -1,4 +1,5 @@
-// Package dataplane holds constants shared between Infercenter (HTTPRoute) and InferProxy (ext_proc).
+// Package dataplane holds constants and helpers shared between Infercenter (HTTPRoute) and InferProxy (ext_proc),
+// including APP hostname derivation from Dataplane.Endpoint and serving task id.
 package dataplane
 
 // App auth mode string values (custom_backend.auth_mode, AuthorizeAppService response, HTTPRoute label logic).

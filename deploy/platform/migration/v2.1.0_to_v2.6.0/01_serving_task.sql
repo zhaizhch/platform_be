@@ -12,12 +12,6 @@ ALTER TABLE infer_serving
 CREATE INDEX IF NOT EXISTS idx_infer_serving_task_type
     ON infer_serving (task_type) WHERE deleted_at IS NULL;
 
-CREATE UNIQUE INDEX IF NOT EXISTS udx_infer_serving_custom_hostname_active
-ON infer_serving ((serving_config #>> '{custom_backend,custom_hostname}'))
-WHERE deleted_at IS NULL
-  AND (serving_config #>> '{custom_backend,custom_hostname}') IS NOT NULL
-  AND (serving_config #>> '{custom_backend,custom_hostname}') <> '';
-
 -- 新增通用 APP 默认运行时定义
 -- 当 serving_config.runtime_name = "app-default" 时使用此运行时定义
 INSERT INTO runtime_definitions (

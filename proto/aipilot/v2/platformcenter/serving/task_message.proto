@@ -303,44 +303,42 @@ message CustomBackendConfig {
     // - "platform": 由平台统一鉴权
     string auth_mode = 23 [(validate.rules).string = {in: ["platform", "passthrough"], ignore_empty: true}];
 
+    // 平台鉴权路径放行前缀（仅 auth_mode=platform 时生效）。
+    // 匹配基于归一化后的 APP 原生路径（去掉 /apps/... 网关前缀后）；命中前缀的请求不调用 AuthorizeAppService。
+    repeated string auth_bypass_path_prefixes = 24 [(validate.rules).repeated = {
+        max_items: 32,
+        items: {string: {max_len: 255, pattern: "^/.*$"}}
+    }];
+
     // === UI 标记（APP 类型专用）===
 
     // 是否包含 Web UI，前端据此展示 UI 入口按钮
-    bool has_ui = 24;
+    bool has_ui = 25;
 
     // === 额外端口（APP 类型专用）===
 
     // 额外的 K8s Service 端口，用于 APP 间集群内部通信
     // 不经过 Envoy gateway，仅通过 K8s Service ClusterIP 内部访问
-    repeated ExtraPort extra_service_ports = 25 [(validate.rules).repeated = {max_items: 5}];
+    repeated ExtraPort extra_service_ports = 26 [(validate.rules).repeated = {max_items: 5}];
 
     // 共享开发存储挂载列表（无 type 字段；读写由平台根据 scope 推导）
-    repeated ShareDevMount share_dev_mounts = 26 [(validate.rules).repeated = {max_items: 8}];
-
-    // === 自定义访问域名（仅 APP 类型，最多一个）===
-    //
-    // 为 APP 额外绑定 Gateway HTTPRoute：匹配该 Host 时，按 infer_path / extra_infer_paths
-    // 的原始路径转发到容器（不做 /apps/<task_id>/ 前缀与 URL rewrite）。
-    // 平台默认入口（Dataplane.Endpoint 的 Host）仍使用原有带 rewrite 的 HTTPRoute。
-    string custom_hostname = 27 [(validate.rules).string = {max_len: 253, ignore_empty: true}];
-
-    // 平台鉴权路径放行前缀（仅 auth_mode=platform 时生效）。
-    // 匹配基于归一化后的 APP 原生路径（去掉 /apps/... 网关前缀后）；命中前缀的请求不调用 AuthorizeAppService。
-    repeated string auth_bypass_path_prefixes = 28 [(validate.rules).repeated = {
-        max_items: 32,
-        items: {string: {max_len: 255, pattern: "^/.*$"}}
-    }];
+    repeated ShareDevMount share_dev_mounts = 27 [(validate.rules).repeated = {max_items: 8}];
 
     // APP 容器 K8s resources.ephemeral-storage 的请求与上限（GiB；可写层、emptyDir、容器日志等计入临时存储）。
     // 0 表示平台默认 1Gi；允许范围 [1, 10]。
-    int32 ephemeral_storage_limit_gib = 29 [(validate.rules).int32 = {gte: 0, lte: 10, ignore_empty: true}];
+    int32 ephemeral_storage_limit_gib = 28 [(validate.rules).int32 = {gte: 0, lte: 10, ignore_empty: true}];
 
     // 平台默认入口（Dataplane.Endpoint 的 Host）HTTPRoute 是否在转发前剥掉 /apps/... 网关前缀（默认 true，与历史行为一致）。
     // false 时路径原样转发（如 Jupyter 需配置与之一致的 ServerApp.base_url）。
-    // 不影响 custom_hostname 路由（该路由始终不剥前缀、不设置本字段相关头）。
-    optional bool gateway_strip_prefix = 30;
+    // 不影响 app_hostname 专用路由（该路由始终不剥前缀、不设置本字段相关头）。
+    optional bool gateway_strip_prefix = 29;
 
+    // 是否绑定平台根据任务 id 与 Dataplane.Endpoint 自动分配的子域名（额外 HTTPRoute）。
+    // unset 或 false：不分配子域名，仅默认入口 /apps/...；true：生成 app_hostname 并绑定专用 Host。
+    optional bool bind_app_dedicated_hostname = 30;
 
+    // 平台生成的专用主机名（FQDN），仅查询/响应时填充；Create/Update 请求须忽略。
+    string app_hostname = 31 [(validate.rules).string = {max_len: 253, ignore_empty: true}];
 }
 
 // DatasetVersionRef 数据集版本引用（供 JM resource_refs DATASET）

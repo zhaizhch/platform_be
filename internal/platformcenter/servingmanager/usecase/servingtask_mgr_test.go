@@ -8,6 +8,7 @@ import (
 
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/config"
+	"gitlab.bjuci.io/platform-be/internal/common/dataplane"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/infra/client"
@@ -130,7 +131,7 @@ func (m *MockServingTaskRepo) GetByJobID(
 	return args.Get(0).(*api.ServingTaskPO), args.Error(1)
 }
 
-func (m *MockServingTaskRepo) FindTaskIDByCustomHostname(
+func (m *MockServingTaskRepo) FindTaskIDByAppHostname(
 	ctx context.Context,
 	tx *gorm.DB,
 	hostname string,
@@ -269,6 +270,7 @@ func TestServingTaskMgr_buildInstanceEndpointURL_App(t *testing.T) {
 		},
 	}
 	mgr := &servingTaskMgr{cfg: cfg}
+	autoHost := dataplane.AppDedicatedHostnameFQDN(tid, cfg.Common.Dataplane.Endpoint)
 	task := &api.ServingTaskPO{
 		ServingTaskInfo: api.ServingTaskInfo{
 			BaseModel: types.BaseModel{ID: tid},
@@ -277,18 +279,26 @@ func TestServingTaskMgr_buildInstanceEndpointURL_App(t *testing.T) {
 		},
 		ServingConfig: &api.ServingConfig{
 			CustomBackend: &api.CustomBackendConfig{
-				InferPath:      "/",
-				CustomHostname: "gogs.example.com",
+				InferPath:   "/",
+				AppHostname: autoHost,
 			},
 		},
 	}
-	assert.Equal(t, "https://gogs.example.com/", mgr.buildInstanceEndpointURL(task))
+	assert.Equal(t, "https://"+autoHost+"/", mgr.buildInstanceEndpointURL(task))
 
-	task.ServingConfig.CustomBackend.CustomHostname = ""
-	assert.Equal(t, "https://dev.example.com/apps/22222222-2222-2222-2222-222222222222/", mgr.buildInstanceEndpointURL(task))
+	task.ServingConfig.CustomBackend.AppHostname = ""
+	assert.Equal(
+		t,
+		"https://dev.example.com/apps/22222222-2222-2222-2222-222222222222/",
+		mgr.buildInstanceEndpointURL(task),
+	)
 
 	task.ServingConfig.CustomBackend.InferPath = "/ui"
-	assert.Equal(t, "https://dev.example.com/apps/22222222-2222-2222-2222-222222222222/ui", mgr.buildInstanceEndpointURL(task))
+	assert.Equal(
+		t,
+		"https://dev.example.com/apps/22222222-2222-2222-2222-222222222222/ui",
+		mgr.buildInstanceEndpointURL(task),
+	)
 }
 
 func TestServingTaskMgr_buildInstanceEndpointURL_InternalAppSameAsApp(t *testing.T) {
@@ -308,7 +318,11 @@ func TestServingTaskMgr_buildInstanceEndpointURL_InternalAppSameAsApp(t *testing
 			CustomBackend: &api.CustomBackendConfig{InferPath: "/"},
 		},
 	}
-	assert.Equal(t, "https://dev.example.com/apps/labelstudio/22222222-2222-2222-2222-222222222222/", mgr.buildInstanceEndpointURL(task))
+	assert.Equal(
+		t,
+		"https://dev.example.com/apps/labelstudio/22222222-2222-2222-2222-222222222222/",
+		mgr.buildInstanceEndpointURL(task),
+	)
 }
 
 func TestServingTaskMgr_buildRuntimeInfoFromTask_AppNil(t *testing.T) {
@@ -322,50 +336,59 @@ func TestServingTaskMgr_buildRuntimeInfoFromTask_AppNil(t *testing.T) {
 	assert.Nil(t, mgr.buildRuntimeInfoFromTask(task))
 }
 
-func TestValidateAppCustomHostname(t *testing.T) {
+func TestValidateAppHostname(t *testing.T) {
 	t.Parallel()
-	got, err := validateAppCustomHostname("my-app.example.com")
+	got, err := validateAppHostname("my-app.example.com")
 	require.NoError(t, err)
 	assert.Equal(t, "my-app.example.com", got)
 
-	_, err = validateAppCustomHostname("  my-app.example.com")
+	_, err = validateAppHostname("  my-app.example.com")
 	assert.Error(t, err)
 
-	_, err = validateAppCustomHostname("MY-app.example.com")
+	_, err = validateAppHostname("MY-app.example.com")
 	assert.Error(t, err)
 
-	_, err = validateAppCustomHostname("single")
+	_, err = validateAppHostname("single")
 	assert.Error(t, err)
 
-	_, err = validateAppCustomHostname("*.example.com")
+	_, err = validateAppHostname("*.example.com")
 	assert.Error(t, err)
 
-	got, err = validateAppCustomHostname("")
+	got, err = validateAppHostname("")
 	require.NoError(t, err)
 	assert.Equal(t, "", got)
 
-	_, err = validateAppCustomHostname("bad..host.example.com")
+	_, err = validateAppHostname("bad..host.example.com")
 	assert.Error(t, err)
 
-	_, err = validateAppCustomHostname("my-app.example.com.")
+	_, err = validateAppHostname("my-app.example.com.")
 	assert.Error(t, err)
 }
 
-func TestServingTaskMgr_ValidateAndCompleteApp_CustomHostnameConflict(t *testing.T) {
-	taskID := types.NewUUID()
+func TestServingTaskMgr_ValidateAndCompleteApp_AppHostnameConflict(t *testing.T) {
+	taskID := types.MustParseUUID("a690fa3a-907f-33fd-1111-222222222222")
 	otherID := types.NewUUID()
+	bindDedicated := true
+	expectedHost := dataplane.AppDedicatedHostnameFQDN(taskID, "https://dev.example.com")
 	mockRepo := &MockServingTaskRepo{}
 	mockRepo.On(
-		"FindTaskIDByCustomHostname",
+		"FindTaskIDByAppHostname",
 		mock.Anything,
 		mock.Anything,
-		"my-app.example.com",
+		expectedHost,
 		taskID,
 	).Return(otherID, nil)
 
 	mgr := &servingTaskMgr{
 		taskRepo: mockRepo,
 		client:   client.NewFakeExternalClient(),
+		cfg: &config.Configuration{
+			Common: config.CommonConfig{
+				Dataplane: config.DataplaneConfig{
+					Endpoint: "https://dev.example.com",
+				},
+			},
+		},
 	}
 	task := &api.ServingTaskPO{
 		ServingTaskInfo: api.ServingTaskInfo{
@@ -376,12 +399,12 @@ func TestServingTaskMgr_ValidateAndCompleteApp_CustomHostnameConflict(t *testing
 		},
 		ServingConfig: &api.ServingConfig{
 			CustomBackend: &api.CustomBackendConfig{
-				RuntimeImage:   "python:3.10-slim",
-				UserCommand:    "python /app/main.py",
-				Protocol:       api.ProtocolCustom,
-				InferPath:      "/api/v1/predict",
-				ServicePort:    8080,
-				CustomHostname: "my-app.example.com",
+				RuntimeImage:             "python:3.10-slim",
+				UserCommand:              "python /app/main.py",
+				Protocol:                 api.ProtocolCustom,
+				InferPath:                "/api/v1/predict",
+				ServicePort:              8080,
+				BindAppDedicatedHostname: &bindDedicated,
 			},
 		},
 		Resources: &api.ServingResourceDemand{

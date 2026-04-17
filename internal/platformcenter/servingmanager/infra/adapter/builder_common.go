@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"net/url"
 	"path"
 	"strings"
 
@@ -271,7 +270,7 @@ func resolveCustomBackendPorts(ctx *ServingContext) (servicePort int32, metricsP
 //  1. INFERENCE 任务对外暴露为 `/serving/<served_name>/...`
 //  2. APP 任务对外暴露为 `/apps/<task_id>/...` 或 `/apps/{labelstudio|jupyter|agent}/<task_id>/...`
 //  3. 默认（custom_backend.gateway_strip_prefix=true）网关会 rewrite 剥掉入口前缀，后端看到 infer_path 下的业务路径；
-//     gateway_strip_prefix=false 时路径原样转发（如 Jupyter + ServerApp.base_url）。custom_hostname 路由始终不 rewrite。
+//     gateway_strip_prefix=false 时路径原样转发（如 Jupyter + ServerApp.base_url）。app_hostname 路由始终不 rewrite。
 //
 // 协议说明：
 // - OpenAI 协议默认使用 `/v1`
@@ -282,7 +281,7 @@ func resolveCustomBackendPorts(ctx *ServingContext) (servicePort int32, metricsP
 // - inference + openai: `/serving/qwen-32b/v1/chat/completions` -> `/v1/chat/completions`
 // - app + custom: `/apps/<task_id>/ui` 或 `/apps/labelstudio/<task_id>/ui` -> `/ui`
 //
-// APP 自定义域名（custom_hostname，至多一个）：
+// APP 专用访问域名（由平台写入 app_hostname，形如 app-<hex>-<hex>.<dataplane host>）：
 // - 额外生成一条 HTTPRoute，仅匹配该 Host，按 infer 路径前缀直接转发（不做 URL rewrite）
 //
 // APP 鉴权与 ext_proc：HTTPRoute 标签 aipilot.bjuci.io/app-ext-proc=true|false；EnvoyExtensionPolicy 仅对 true 挂 ext_proc。
@@ -342,7 +341,7 @@ func BuildHTTPRoute(ctx *ServingContext) ([]k8smeta.Object, error) {
 	out := []k8smeta.Object{httpRoute}
 
 	if isApp {
-		customObj, err := appCustomHostnameHTTPRouteIfAny(
+		customObj, err := appDedicatedHostnameHTTPRouteIfAny(
 			ctx, cb, svcName, gatewayName, gatewayNamespace,
 			gatewayRouteMeta.RouteKey, servicePort,
 		)
@@ -416,13 +415,13 @@ func newHTTPRouteBoundToGateway(
 	}
 }
 
-func appCustomHostnameHTTPRouteIfAny(
+func appDedicatedHostnameHTTPRouteIfAny(
 	ctx *ServingContext,
 	cb *api.CustomBackendConfig,
 	svcName, gatewayName, gatewayNamespace, routeKey string,
 	servicePort int32,
 ) (k8smeta.Object, error) {
-	customHost := strings.TrimSpace(cb.CustomHostname)
+	customHost := strings.TrimSpace(cb.AppHostname)
 	if customHost == "" {
 		return nil, nil
 	}
@@ -494,32 +493,7 @@ func resolveGatewayRouteMeta(ctx *ServingContext) gatewayRouteMeta {
 //	"https://fqdn" -> "fqdn"
 //	"http://localhost:8080" -> "localhost"
 func extractFQDNFromEndpoint(endpoint string) string {
-	if endpoint == "" {
-		return ""
-	}
-
-	// 解析 URL
-	parsedURL, err := url.Parse(endpoint)
-	if err != nil {
-		// 如果解析失败，尝试直接使用 endpoint（可能是纯 hostname）
-		// 移除可能的协议前缀
-		endpoint = strings.TrimPrefix(endpoint, "https://")
-		endpoint = strings.TrimPrefix(endpoint, "http://")
-		// 移除端口号（如果有）
-		if idx := strings.Index(endpoint, ":"); idx != -1 {
-			endpoint = endpoint[:idx]
-		}
-		return endpoint
-	}
-
-	// 提取 hostname（不包含端口）
-	hostname := parsedURL.Hostname()
-	if hostname == "" {
-		// 如果没有 hostname，尝试使用 path 部分（可能是纯 hostname 格式）
-		hostname = strings.TrimPrefix(parsedURL.Path, "/")
-	}
-
-	return hostname
+	return dataplane.HostnameFromEndpoint(endpoint)
 }
 
 // buildHTTPRouteRules 构建 HTTPRoute 规则列表

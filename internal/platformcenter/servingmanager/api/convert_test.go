@@ -315,7 +315,7 @@ func TestServingConfig_ToDTO(t *testing.T) {
 			RuntimeName: "test-runtime",
 			UserEnvs:    map[string]string{"KEY": "value"},
 		}
-		result := config.ToDTO()
+		result := config.ToDTO(ServingTaskTypeInference)
 		assert.NotNil(t, result)
 		assert.Equal(t, "test-runtime", result.RuntimeName)
 		assert.Equal(t, map[string]string{"KEY": "value"}, result.UserEnvs)
@@ -339,7 +339,7 @@ func TestServingConfig_ToDTO(t *testing.T) {
 			},
 			UserEnvs: map[string]string{"KEY": "value"},
 		}
-		result := config.ToDTO()
+		result := config.ToDTO(ServingTaskTypeInference)
 		assert.NotNil(t, result)
 		assert.NotNil(t, result.CustomBackend)
 		assert.Equal(t, "test:latest", result.CustomBackend.RuntimeImage)
@@ -369,7 +369,7 @@ func TestServingConfig_ToDTO(t *testing.T) {
 				UserCommand: "run",
 			},
 		}
-		result := config.ToDTO()
+		result := config.ToDTO(ServingTaskTypeInference)
 		require.NotNil(t, result.CustomBackend)
 		require.NotNil(t, result.CustomBackend.ExposeMetrics)
 		assert.False(t, *result.CustomBackend.ExposeMetrics)
@@ -387,9 +387,49 @@ func TestServingConfig_ToDTO(t *testing.T) {
 				UserCommand:  "python app.py",
 			},
 		}
-		result := config.ToDTO()
+		result := config.ToDTO(ServingTaskTypeInference)
 		require.NotNil(t, result.CustomBackend)
 		assert.True(t, result.CustomBackend.HasUi)
+	})
+
+	t.Run("APP bind_app_dedicated_hostname defaults to false when unset in domain", func(t *testing.T) {
+		config := &ServingConfig{
+			CustomBackend: &CustomBackendConfig{
+				RuntimeImage: "img:latest",
+				UserCommand:  "run",
+			},
+		}
+		result := config.ToDTO(ServingTaskTypeAppGeneral)
+		require.NotNil(t, result.CustomBackend)
+		require.NotNil(t, result.CustomBackend.BindAppDedicatedHostname)
+		assert.False(t, *result.CustomBackend.BindAppDedicatedHostname)
+	})
+
+	t.Run("APP bind_app_dedicated_hostname false is preserved", func(t *testing.T) {
+		f := false
+		config := &ServingConfig{
+			CustomBackend: &CustomBackendConfig{
+				RuntimeImage:             "img:latest",
+				UserCommand:              "run",
+				BindAppDedicatedHostname: &f,
+			},
+		}
+		result := config.ToDTO(ServingTaskTypeAppGeneral)
+		require.NotNil(t, result.CustomBackend)
+		require.NotNil(t, result.CustomBackend.BindAppDedicatedHostname)
+		assert.False(t, *result.CustomBackend.BindAppDedicatedHostname)
+	})
+
+	t.Run("inference custom_backend does not set bind_app_dedicated_hostname when unset", func(t *testing.T) {
+		config := &ServingConfig{
+			CustomBackend: &CustomBackendConfig{
+				RuntimeImage: "img:latest",
+				UserCommand:  "run",
+			},
+		}
+		result := config.ToDTO(ServingTaskTypeInference)
+		require.NotNil(t, result.CustomBackend)
+		assert.Nil(t, result.CustomBackend.BindAppDedicatedHostname)
 	})
 
 	t.Run("with VllmParams", func(t *testing.T) {
@@ -400,7 +440,7 @@ func TestServingConfig_ToDTO(t *testing.T) {
 				"max_model_len":        4096,
 			},
 		}
-		result := config.ToDTO()
+		result := config.ToDTO(ServingTaskTypeInference)
 		assert.NotNil(t, result)
 		assert.NotNil(t, result.VllmParams)
 		assert.Equal(t, float64(2), result.VllmParams.AsMap()["tensor_parallel_size"])

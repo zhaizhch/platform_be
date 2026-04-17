@@ -1958,7 +1958,11 @@ type buildHTTPRoutePathByTaskFamilyCase struct {
 	expectAppURLRewrite   bool   // APP: true when gateway_strip_prefix (default) strips prefix via URLRewrite
 }
 
-func assertHTTPRouteRulePathByTaskFamily(t *testing.T, tt *buildHTTPRoutePathByTaskFamilyCase, route *gatewayv1.HTTPRoute) {
+func assertHTTPRouteRulePathByTaskFamily(
+	t *testing.T,
+	tt *buildHTTPRoutePathByTaskFamilyCase,
+	route *gatewayv1.HTTPRoute,
+) {
 	t.Helper()
 	require.Len(t, route.Spec.Rules, 1)
 	rule := route.Spec.Rules[0]
@@ -2234,13 +2238,15 @@ func TestBuildHTTPRoute_PathByTaskFamily(t *testing.T) {
 	}
 }
 
-func TestBuildHTTPRoute_AppCustomHostname(t *testing.T) {
+func TestBuildHTTPRoute_AppDedicatedHostname(t *testing.T) {
 	appTaskID := types.MustParseUUID("22222222-2222-2222-2222-222222222222")
+	dp := "https://gw.platform.example"
+	customHost := dataplane.AppDedicatedHostnameFQDN(appTaskID, dp)
 	ctx := &ServingContext{
 		Namespace: "ns-app",
 		CommonCfg: &config.CommonConfig{
 			Dataplane: config.DataplaneConfig{
-				Endpoint: "https://gw.platform.example",
+				Endpoint: dp,
 			},
 		},
 		Task: &api.ServingTaskPO{
@@ -2253,10 +2259,10 @@ func TestBuildHTTPRoute_AppCustomHostname(t *testing.T) {
 			},
 			ServingConfig: &api.ServingConfig{
 				CustomBackend: &api.CustomBackendConfig{
-					Protocol:       "custom",
-					ServicePort:    8080,
-					InferPath:      "/ui",
-					CustomHostname: "my-app.example.com",
+					Protocol:    "custom",
+					ServicePort: 8080,
+					InferPath:   "/ui",
+					AppHostname: customHost,
 				},
 			},
 		},
@@ -2304,7 +2310,7 @@ func TestBuildHTTPRoute_AppCustomHostname(t *testing.T) {
 	assert.Equal(t, "app-22222222-custom-host", custom.Name)
 	assert.Equal(t, "false", custom.Labels[types.AppGatewayExtProcLabel])
 	require.Len(t, custom.Spec.Hostnames, 1)
-	assert.Equal(t, gatewayv1.Hostname("my-app.example.com"), custom.Spec.Hostnames[0])
+	assert.Equal(t, gatewayv1.Hostname(customHost), custom.Spec.Hostnames[0])
 	require.Len(t, custom.Spec.Rules, 1)
 	require.Len(t, custom.Spec.Rules[0].Filters, 1)
 	require.Equal(t, gatewayv1.HTTPRouteFilterRequestHeaderModifier, custom.Spec.Rules[0].Filters[0].Type)
