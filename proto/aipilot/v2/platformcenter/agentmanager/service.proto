@@ -1,0 +1,68 @@
+syntax = "proto3";
+
+option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/agentmanager";
+package aipilot.v2.platformcenter.agentmanager;
+
+import "google/api/annotations.proto";
+import "aipilot/v2/platformcenter/agentmanager/message.proto";
+import "aipilot/v2/common/response.proto";
+
+// Agent Service 定义
+service AgentService {
+  // 智能体列表
+  rpc ListAgent(ListAgentRequest) returns (ListAgentResponse) {
+    option (google.api.http) = {
+      get: "/api/v2/agents"
+    };
+  }
+
+  // 创建agent
+  rpc CreateAgent(CreateAgentRequest) returns (aipilot.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      post: "/api/v2/agent"
+      body: "*"
+    };
+  }
+
+  // 删除agent
+  rpc DeleteAgent(DeleteAgentRequest) returns (aipilot.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      delete: "/api/v2/agent/{id}"
+    };
+  }
+
+  // 上架agent
+  rpc PublishAgent(PublishAgentRequest) returns (aipilot.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      post: "/api/v2/agent/{id}/publish"
+      body: "*"
+    };
+  }
+
+  // 下架agent
+  rpc UnpublishAgent(UnpublishAgentRequest) returns (aipilot.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      post: "/api/v2/agent/{id}/unpublish"
+      body: "*"
+    };
+  }
+
+  // 更新agent
+  rpc UpdateAgent(UpdateAgentRequest) returns (aipilot.v2.common.SuccessResponse) {
+    option (google.api.http) = {
+      post: "/api/v2/agent/{id}"
+      body: "*"
+    };
+  }
+
+  // 上传版本文件（来自 Nginx 等网关的临时文件）
+  // Header:
+  // X-Original-File-Name: 原始文件名，透传
+  // X-File-Name: 网关保存的临时文件路径，该参数由nginx配置添加
+  rpc UploadFile(UploadFileRequest) returns (UploadFileResponse) {
+    option (google.api.http) = {
+      post: "/api/v2/agent/{id}/upload"
+      body: "*"
+    };
+  }
+}
