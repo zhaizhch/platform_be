@@ -332,7 +332,7 @@ func TestServingTaskRepo_ReportCountsByState(t *testing.T) {
 	}
 }
 
-func TestServingTaskRepo_FindTaskIDByCustomHostname(t *testing.T) {
+func TestServingTaskRepo_FindTaskIDByAppHostname(t *testing.T) {
 	repo := NewServingTaskRepo()
 	db, mock := setupMockDB(t)
 	ctx := context.Background()
@@ -340,20 +340,20 @@ func TestServingTaskRepo_FindTaskIDByCustomHostname(t *testing.T) {
 	excl := types.MustParseUUID("11111111-1111-1111-1111-111111111111")
 	found := types.MustParseUUID("22222222-2222-2222-2222-222222222222")
 
-	mock.ExpectQuery(`"infer_serving".*custom_backend,custom_hostname.*LIMIT`).
+	mock.ExpectQuery(`"infer_serving".*custom_backend,app_hostname.*LIMIT`).
 		WithArgs(host, excl, 1).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(found.UUID()))
 
-	id, err := repo.FindTaskIDByCustomHostname(ctx, db, host, excl)
+	id, err := repo.FindTaskIDByAppHostname(ctx, db, host, excl)
 	require.NoError(t, err)
 	assert.Equal(t, found, id)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
-func TestServingTaskRepo_FindTaskIDByCustomHostname_emptyHostname(t *testing.T) {
+func TestServingTaskRepo_FindTaskIDByAppHostname_emptyHostname(t *testing.T) {
 	repo := NewServingTaskRepo()
 	db, mock := setupMockDB(t)
-	id, err := repo.FindTaskIDByCustomHostname(context.Background(), db, "", types.NewUUID())
+	id, err := repo.FindTaskIDByAppHostname(context.Background(), db, "", types.NewUUID())
 	require.NoError(t, err)
 	assert.True(t, id.IsEmpty())
 	require.NoError(t, mock.ExpectationsWereMet())

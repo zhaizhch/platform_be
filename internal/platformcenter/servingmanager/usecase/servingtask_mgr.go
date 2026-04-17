@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/config"
+	"gitlab.bjuci.io/platform-be/internal/common/dataplane"
 	"gitlab.bjuci.io/platform-be/internal/common/env"
 	"gitlab.bjuci.io/platform-be/internal/common/hierarchy"
 	"gitlab.bjuci.io/platform-be/internal/common/runtime"
@@ -168,6 +169,9 @@ func (s *servingTaskMgr) validateAndCompleteApp(ctx context.Context, task *api.S
 		servingConfig.CustomBackend.GatewayStripPrefix = &v
 	}
 
+	s.applyAppDedicatedHostname(task)
+	normalizeAppBindHostnamePersist(task)
+
 	if err := s.validateAppServingConfigExtensions(ctx, servingConfig, task); err != nil {
 		return err
 	}
@@ -220,7 +224,43 @@ func defaultAppRuntimeName(taskType api.ServingTaskType) string {
 	}
 }
 
-// validateAppServingConfigExtensions 校验 APP custom_backend 扩展项（端口、存储、配置文件、自定义域名）。
+// normalizeAppBindHostnamePersist APP：未显式设置 bind 时持久化为 false（默认不自动分配子域名）。
+func normalizeAppBindHostnamePersist(task *api.ServingTaskPO) {
+	if task == nil || task.ServingConfig == nil || task.ServingConfig.CustomBackend == nil {
+		return
+	}
+	if !api.ServingTaskType(task.TaskType).IsApp() {
+		return
+	}
+	cb := task.ServingConfig.CustomBackend
+	if cb.BindAppDedicatedHostname == nil {
+		t := false
+		cb.BindAppDedicatedHostname = &t
+	}
+}
+
+// applyAppDedicatedHostname 根据稳定的服务任务 ID 与 Dataplane.Endpoint 生成 APP 专用 FQDN（写入 AppHostname，对应 proto app_hostname）。
+func (s *servingTaskMgr) applyAppDedicatedHostname(task *api.ServingTaskPO) {
+	if task == nil || task.ServingConfig == nil || task.ServingConfig.CustomBackend == nil {
+		return
+	}
+	cb := task.ServingConfig.CustomBackend
+	if s.cfg == nil || strings.TrimSpace(s.cfg.Common.Dataplane.Endpoint) == "" {
+		cb.AppHostname = ""
+		return
+	}
+	bind := false
+	if cb.BindAppDedicatedHostname != nil && *cb.BindAppDedicatedHostname {
+		bind = true
+	}
+	if !bind {
+		cb.AppHostname = ""
+		return
+	}
+	cb.AppHostname = dataplane.AppDedicatedHostnameFQDN(task.ID, s.cfg.Common.Dataplane.Endpoint)
+}
+
+// validateAppServingConfigExtensions 校验 APP custom_backend 扩展项（端口、存储、配置文件、自动生成的访问域名）。
 func (s *servingTaskMgr) validateAppServingConfigExtensions(
 	ctx context.Context,
 	servingConfig *api.ServingConfig,
@@ -242,19 +282,19 @@ func (s *servingTaskMgr) validateAppServingConfigExtensions(
 	if err := validateCustomBackendConfigFile(servingConfig); err != nil {
 		return err
 	}
-	if cb != nil && cb.CustomHostname != "" {
-		host, err := validateAppCustomHostname(cb.CustomHostname)
+	if cb != nil && cb.AppHostname != "" {
+		host, err := validateAppHostname(cb.AppHostname)
 		if err != nil {
 			return err
 		}
-		cb.CustomHostname = host
-		otherID, err := s.taskRepo.FindTaskIDByCustomHostname(ctx, s.db, host, task.ID)
+		cb.AppHostname = host
+		otherID, err := s.taskRepo.FindTaskIDByAppHostname(ctx, s.db, host, task.ID)
 		if err != nil {
 			return err
 		}
 		if !otherID.IsEmpty() {
 			return api.NewErrConflict(
-				fmt.Sprintf("custom_hostname %q is already used by another serving task", host),
+				fmt.Sprintf("app_hostname %q is already used by another serving task", host),
 			)
 		}
 	}
@@ -939,11 +979,11 @@ func (s *servingTaskMgr) validateCustomBackend(config *api.ServingConfig, deploy
 		)
 	}
 
-	if config.CustomBackend != nil && config.CustomBackend.CustomHostname != "" {
+	if config.CustomBackend != nil && config.CustomBackend.BindAppDedicatedHostname != nil {
 		if !api.ServingTaskType(taskType).IsApp() {
 			return api.NewErrValidation(
-				"serving_config.custom_backend.custom_hostname",
-				"custom_hostname is only supported for APP task types",
+				"serving_config.custom_backend.bind_app_dedicated_hostname",
+				"bind_app_dedicated_hostname is only supported for APP task types",
 			)
 		}
 	}
@@ -2846,7 +2886,7 @@ func (s *servingTaskMgr) buildInstanceEndpointURL(task *api.ServingTaskPO) strin
 	return fmt.Sprintf("%s%s/%s%s", base, prefix, svcName, primaryPath)
 }
 
-// buildAppInstanceEndpointURL APP：优先自定义域名，否则平台入口 + /apps/<task_id> + 业务路径（与 Gateway HTTPRoute 一致）
+// buildAppInstanceEndpointURL APP：优先 app_hostname，否则平台入口 + /apps/<task_id> + 业务路径（与 Gateway HTTPRoute 一致）
 func (s *servingTaskMgr) buildAppInstanceEndpointURL(
 	task *api.ServingTaskPO,
 	base string,
@@ -2863,7 +2903,7 @@ func (s *servingTaskMgr) buildAppInstanceEndpointURL(
 	if !strings.HasPrefix(processed, "/") {
 		processed = "/" + processed
 	}
-	if host := strings.TrimSpace(cb.CustomHostname); host != "" {
+	if host := strings.TrimSpace(cb.AppHostname); host != "" {
 		scheme := "https"
 		if u, err := url.Parse(s.cfg.Common.Dataplane.Endpoint); err == nil && u.Scheme != "" {
 			scheme = u.Scheme
@@ -3535,16 +3575,16 @@ func (s *servingTaskMgr) UpdateHealthByK8sReadiness(
 	return nil
 }
 
-// validateAppCustomHostname 校验 APP 自定义域名：使用 Kubernetes apimachinery 的 DNS1123 子域规则
+// validateAppHostname 校验 APP 专用访问主机名：使用 Kubernetes apimachinery 的 DNS1123 子域规则
 // （小写 RFC 1123、总长 ≤253、段内字符集与段长限制）；不做 trim/lower。
 // 额外约束：至少两段标签；禁止尾随点（与 IsFullyQualifiedDomainName 的尾随点语义区分）。
-func validateAppCustomHostname(h string) (string, error) {
-	const fld = "serving_config.custom_backend.custom_hostname"
+func validateAppHostname(h string) (string, error) {
+	const fld = "serving_config.custom_backend.app_hostname"
 	if h == "" {
 		return "", nil
 	}
 	if strings.HasSuffix(h, ".") {
-		return "", api.NewErrValidation(fld, "custom_hostname must not end with a dot")
+		return "", api.NewErrValidation(fld, "app_hostname must not end with a dot")
 	}
 	if errs := validation.IsDNS1123Subdomain(h); len(errs) > 0 {
 		return "", api.NewErrValidation(fld, strings.Join(errs, ", "))
@@ -3552,7 +3592,7 @@ func validateAppCustomHostname(h string) (string, error) {
 	if len(strings.Split(h, ".")) < 2 {
 		return "", api.NewErrValidation(
 			fld,
-			fmt.Sprintf("custom_hostname %q must have at least two dot-separated labels", h),
+			fmt.Sprintf("app_hostname %q must have at least two dot-separated labels", h),
 		)
 	}
 	return h, nil

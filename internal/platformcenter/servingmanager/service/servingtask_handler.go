@@ -1261,6 +1261,12 @@ func buildServingTaskUpdateParams(
 	}
 	if req.ServingConfig != nil {
 		updated.ServingConfig = api.BuildServingConfig(req.ServingConfig)
+		// proto optional：未传 bind_app_dedicated_hostname 时保留库内原值
+		if old.ServingConfig != nil && old.ServingConfig.CustomBackend != nil &&
+			updated.ServingConfig != nil && updated.ServingConfig.CustomBackend != nil &&
+			updated.ServingConfig.CustomBackend.BindAppDedicatedHostname == nil {
+			updated.ServingConfig.CustomBackend.BindAppDedicatedHostname = old.ServingConfig.CustomBackend.BindAppDedicatedHostname
+		}
 	}
 
 	return updated, nil

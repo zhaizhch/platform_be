@@ -217,7 +217,7 @@ APP 的 `ModelInfo` 为合成的 placeholder（`app-{task_id后8位}`），仅�
 | 模型存储卷 | 挂载 | 不挂载 | 仅当绑定真实 model 时挂载 |
 | ServedName | 从模型元数据生成 | `app-{task_id后8位}`（无 model） | 有 model 时同推理；否则 placeholder |
 | 网关路径 | `/serving/<served_name>/...` | 见下文「路径说明（APP）」 | 见下文「路径说明（APP）」 |
-| 控制面 `endpoint_url` | 按推理规则构建 | 优先 `custom_hostname`，否则 `dataplane.endpoint` + `/apps/...` + infer 路径 | 同通用 APP |
+| 控制面 `endpoint_url` | 按推理规则构建 | 优先 `app_hostname`，否则 `dataplane.endpoint` + `/apps/...` + infer 路径 | 同通用 APP |
 | K8s Service selector | `ServedModelIDLabel` | `aipilot.bjuci.io/id` (task ID) | 同左 |
 | Prometheus 采集 | 默认开启 | 默认关闭（可通过 expose_metrics 覆盖） | 同左 |
 | Runtime 类型 | `dl-inference` | `application` | 同左 |

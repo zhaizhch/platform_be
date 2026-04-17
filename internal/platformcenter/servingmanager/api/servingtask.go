@@ -510,7 +510,7 @@ type CustomBackendConfig struct {
 	AuthBypassPathPrefixes []string `json:"auth_bypass_path_prefixes,omitempty"`
 
 	// GatewayStripPrefix 平台默认入口 HTTPRoute 是否剥掉 /apps/... 前缀再转发（默认 true）。
-	// false 时路径原样转发（如 Jupyter 需配置一致的 ServerApp.base_url）。不影响 custom_hostname 路由。
+	// false 时路径原样转发（如 Jupyter 需配置一致的 ServerApp.base_url）。不影响专用 app_hostname 路由。
 	GatewayStripPrefix *bool `json:"gateway_strip_prefix,omitempty"`
 
 	// EphemeralStorageLimitGiB APP 容器 K8s ephemeral-storage 的请求与上限（GiB）。
@@ -526,10 +526,12 @@ type CustomBackendConfig struct {
 	// === 持久存储（APP 类型专用）===
 	ShareDevMounts []ShareDevMount `json:"share_dev_mounts,omitempty"` // 共享开发目录挂载列表
 
-	// === 自定义访问域名（APP 类型专用，最多一个）===
-	// 为 APP 额外生成绑定该 Host 的 HTTPRoute，路径与容器监听路径一致（无 /apps/<id>/ 前缀、无 rewrite）。
-	// 校验：k8s.io/apimachinery DNS1123 子域 + 至少两段标签 + 禁止尾随点；不做 trim/lower。全局唯一。
-	CustomHostname string `json:"custom_hostname,omitempty"`
+	// === APP 专用访问域名 ===
+	// BindAppDedicatedHostname：是否绑定平台自动分配的子域名（对应 proto bind_app_dedicated_hostname）。
+	// true：平台生成 FQDN 并写 AppHostname；nil/false：不自动分配子域名，仅默认 /apps/... 入口。
+	BindAppDedicatedHostname *bool `json:"bind_app_dedicated_hostname,omitempty"`
+	// AppHostname：持久化中的专用访问 FQDN（与 proto app_hostname 一致）。
+	AppHostname string `json:"app_hostname,omitempty"`
 }
 
 // ExtraPort 额外的 K8s Service 端口定义（用于 APP 间内部通信）
