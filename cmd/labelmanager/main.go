@@ -14,12 +14,14 @@ import (
 )
 
 type arguments struct {
-	Name        string
-	BindingHost string
-	ServicePort int
-	MonitorPort int
-	ConfigPath  string
-	LogLevel    int
+	Name                string
+	BindingHost         string
+	ServicePort         int
+	MonitorPort         int
+	ConfigPath          string
+	LogLevel            int
+	CenterEndpoint      string
+	InferCenterEndpoint string
 }
 
 func parseArguments() (args arguments) {
@@ -29,6 +31,8 @@ func parseArguments() (args arguments) {
 	flag.IntVar(&args.MonitorPort, "monitor-port", 34112, "A port for collecting monitor metrics.")
 	flag.StringVar(&args.ConfigPath, "config-path", "", "Path to configuration file.")
 	flag.IntVar(&args.LogLevel, "log-level", 0, "Log level.")
+	flag.StringVar(&args.CenterEndpoint, "center-endpoint", "", "gRPC endpoint of Platform Center.")
+	flag.StringVar(&args.InferCenterEndpoint, "infer-center-endpoint", "", "gRPC endpoint of Infer Center.")
 	flag.Parse()
 	return args
 }
