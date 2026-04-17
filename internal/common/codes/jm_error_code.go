@@ -92,4 +92,25 @@ var (
 		codes.Internal,
 		http.StatusInternalServerError,
 	)
+	// ForceDeletePodInvalidArgs means ForceDeletePod args invalid
+	ForceDeletePodInvalidArgs = Factory.RegisterCode(
+		"060121",
+		"ForceDeletePodInvalidArgs",
+		codes.InvalidArgument,
+		http.StatusBadRequest,
+	)
+	// ForceDeletePodFailed means ForceDeletePod failed
+	ForceDeletePodFailed = Factory.RegisterCode(
+		"060122",
+		"ForceDeletePodFailed",
+		codes.Internal,
+		http.StatusInternalServerError,
+	)
+	// LabelNodeUnavailableFailed means LabelNodeUnavailable failed
+	LabelNodeUnavailableFailed = Factory.RegisterCode(
+		"060123",
+		"LabelNodeUnavailableFailed",
+		codes.Internal,
+		http.StatusInternalServerError,
+	)
 )

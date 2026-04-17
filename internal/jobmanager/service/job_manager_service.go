@@ -197,4 +197,46 @@ func (j *JobManagerService) UpdateJobForTest(ctx context.Context,
 	return &emptypb.Empty{}, j.manager.UpdateJobForTest(ctx, job, newJobState, req.ReadyReplicas)
 }
 
+// LabelNodeUnavailable implements jobmanager.JobManagerServiceServer.
+func (j *JobManagerService) LabelNodeUnavailable(
+	ctx context.Context,
+	req *internalpb.LabelNodeUnavailableRequest,
+) (*emptypb.Empty, error) {
+	if err := resource.Repo.LabelFaultNode(ctx, req.NodeName, req.LabelKey, req.LabelValue); err != nil {
+		zap.S().Errorf("LabelFaultNode node=%s failed: %v", req.NodeName, err)
+		return nil, errors.NewRPCErrorf(
+			codes.LabelNodeUnavailableFailed,
+			"LabelFaultNode node=%s failed: %v",
+			req.NodeName,
+			err,
+		)
+	}
+	return &emptypb.Empty{}, nil
+}
+
+// ForceDeletePod implements jobmanager.JobManagerServiceServer.
+func (j *JobManagerService) ForceDeletePod(
+	ctx context.Context,
+	req *internalpb.ForceDeletePodRequest,
+) (*emptypb.Empty, error) {
+	if req.Namespace == "" || req.PodName == "" {
+		return nil, errors.NewRPCErrorf(
+			codes.ForceDeletePodInvalidArgs,
+			"ForceDeletePod invalid args: namespace/pod_name required",
+		)
+	}
+	if err := resource.Repo.ForceDeletePod(ctx, req.Namespace, req.PodName, req.GracePeriodSeconds); err != nil {
+		zap.S().Errorf("ForceDeletePod %s/%s failed: %v", req.Namespace, req.PodName, err)
+		return nil, errors.NewRPCErrorf(
+			codes.ForceDeletePodFailed,
+			"ForceDeletePod %s/%s failed: %v",
+			req.Namespace,
+			req.PodName,
+			err,
+		)
+	}
+	zap.S().Infof("ForceDeletePod %s/%s", req.Namespace, req.PodName)
+	return &emptypb.Empty{}, nil
+}
+
 var _ internalpb.JobManagerServiceServer = new(JobManagerService)

@@ -25,6 +25,12 @@ service JobManagerService {
   rpc GetPodLog(aipilot.v2.platformcenter.jobmanager.GetPodLogRequest) returns (aipilot.v2.platformcenter.jobmanager.GetPodLogResponse);
   // UpdateJobForTest 更新任务的状态，发送任务事件mq，仅用于负责服务的localfvt测试
   rpc UpdateJobForTest(aipilot.v2.platformcenter.jobmanager.UpdateJobForTestRequest) returns (google.protobuf.Empty);
+
+  // LabelNodeUnavailable 给故障节点打不可用标签
+  rpc LabelNodeUnavailable(LabelNodeUnavailableRequest) returns (google.protobuf.Empty);
+  // ForceDeletePod 强制删除 Pod（供容错流程使用）
+  rpc ForceDeletePod(ForceDeletePodRequest) returns (google.protobuf.Empty);
+
 }
 
 // StopsJobRequest 停止任务请求
@@ -41,4 +47,21 @@ message DeleteJobRequest {
   string id = 11  [(validate.rules).string = {uuid : true}];
   // 强制的，无论任务处于何状态都删除
   bool forced = 12;
+}
+
+
+// LabelNodeUnavailableRequest 给节点打不可用标签请求
+message LabelNodeUnavailableRequest {
+  aipilot.v2.common.Header header = 1;
+  string node_name = 11 [(validate.rules).string.min_len = 1];
+  string label_key = 12 [(validate.rules).string.min_len = 1];
+  string label_value = 13;
+}
+
+// ForceDeletePodRequest 强制删除 Pod 请求
+message ForceDeletePodRequest {
+  aipilot.v2.common.Header header = 1;
+  string namespace = 11 [(validate.rules).string.min_len = 1];
+  string pod_name = 12 [(validate.rules).string.min_len = 1];
+  int64 grace_period_seconds = 13 [(validate.rules).int64.gte = 0];
 }

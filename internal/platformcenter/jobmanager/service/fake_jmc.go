@@ -68,4 +68,22 @@ func (f *fakeJMCService) ScaleJob(
 	return nil, nil
 }
 
+// LabelNodeUnavailable implements jobmanager.JobManagerServiceClient.
+func (f *fakeJMCService) LabelNodeUnavailable(
+	_ context.Context,
+	_ *internalpb.LabelNodeUnavailableRequest,
+	_ ...grpc.CallOption,
+) (*emptypb.Empty, error) {
+	return &emptypb.Empty{}, nil
+}
+
+// ForceDeletePod implements jobmanager.JobManagerServiceClient.
+func (f *fakeJMCService) ForceDeletePod(
+	_ context.Context,
+	_ *internalpb.ForceDeletePodRequest,
+	_ ...grpc.CallOption,
+) (*emptypb.Empty, error) {
+	return &emptypb.Empty{}, nil
+}
+
 var _ internalpb.JobManagerServiceClient = new(fakeJMCService)

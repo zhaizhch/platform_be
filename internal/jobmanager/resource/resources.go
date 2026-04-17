@@ -3,6 +3,7 @@ package resource
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"sync"
 
@@ -13,12 +14,14 @@ import (
 	kubeflowfactory "github.com/kubeflow/training-operator/pkg/client/informers/externalversions"
 	gerrors "github.com/pkg/errors"
 	aibrix "github.com/vllm-project/aibrix/pkg/client/informers/externalversions"
+	"go.uber.org/zap"
 	core "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
 	k8smeta "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/selection"
 	"k8s.io/client-go/informers"
+	"k8s.io/client-go/util/retry"
 	gateway "sigs.k8s.io/gateway-api/pkg/client/informers/externalversions"
 )
 
@@ -67,6 +70,13 @@ type (
 		GetPodLogs(ctx context.Context, podName string, option *core.PodLogOptions) (logs string, err error)
 		// GetPod 查询Pod
 		GetPod(ctx context.Context, podName string) (pod *core.Pod, err error)
+		// LabelFaultNode 为故障节点打上"不可用"标签。
+		// 按需求支持两类标签：
+		//   - types.GPUUnavailableLabel   GPU 部分故障（仅屏蔽 GPU 类 Pod 调度）
+		//   - types.NodeUnavailableLabel  整机故障（屏蔽全部 Pod 调度）
+		LabelFaultNode(ctx context.Context, nodeName, labelKey, labelValue string) error
+		// ForceDeletePod 强制删除指定 Pod。
+		ForceDeletePod(ctx context.Context, namespace, podName string, gracePeriodSeconds int64) error
 	}
 
 	// ResolverInterface 资源解析器接口
@@ -98,6 +108,72 @@ func (r *repo) GetPod(_ context.Context, podName string) (pod *core.Pod, err err
 		return nil, err
 	}
 	return obj.(*core.Pod), nil
+}
+
+func (r *repo) getNode(ctx context.Context, nodeName string) (*core.Node, error) {
+	node, err := r.resourceClients.GetKubeClient().CoreV1().Nodes().Get(ctx, nodeName, k8smeta.GetOptions{})
+	if err != nil {
+		if errors.IsNotFound(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("get node %s failed: %w", nodeName, err)
+	}
+	return node, nil
+}
+
+// LabelFaultNode implements RepoInterface.
+//
+// 设计要点：
+//   - 按需求支持两类标签，由调用方传入：
+//     · types.GPUUnavailableLabel   GPU 部分故障（仅屏蔽 GPU 类 Pod 调度）
+//     · types.NodeUnavailableLabel  整机故障（屏蔽全部 Pod 调度）
+//   - 使用 retry.RetryOnConflict 处理并发 Update 引发的 resourceVersion 冲突；
+//   - 若节点上相同 key/value 的标签已存在则跳过更新，保证幂等。
+func (r *repo) LabelFaultNode(ctx context.Context, nodeName, labelKey, labelValue string) error {
+	if labelKey == "" {
+		return fmt.Errorf("label key must not be empty")
+	}
+
+	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		node, getErr := r.getNode(ctx, nodeName)
+		if getErr != nil {
+			return getErr
+		}
+		if node == nil {
+			zap.S().Warnf("node %s not found", nodeName)
+			return errors.NewNotFound(core.Resource("node"), nodeName)
+		}
+
+		if existing, ok := node.Labels[labelKey]; ok && existing == labelValue {
+			return nil
+		}
+
+		if node.Labels == nil {
+			node.Labels = map[string]string{}
+		}
+		node.Labels[labelKey] = labelValue
+
+		_, updateErr := r.resourceClients.GetKubeClient().CoreV1().Nodes().Update(ctx, node, k8smeta.UpdateOptions{})
+		return updateErr
+	})
+	if err != nil {
+		return fmt.Errorf("label node %s failed: %w", nodeName, err)
+	}
+	return nil
+}
+
+// ForceDeletePod implements RepoInterface.
+func (r *repo) ForceDeletePod(ctx context.Context, namespace, podName string, gracePeriodSeconds int64) error {
+	propagationPolicy := k8smeta.DeletePropagationForeground
+	deleteOpts := k8smeta.DeleteOptions{
+		GracePeriodSeconds: &gracePeriodSeconds,
+		PropagationPolicy:  &propagationPolicy,
+	}
+	err := r.resourceClients.GetKubeClient().CoreV1().Pods(namespace).Delete(ctx, podName, deleteOpts)
+	if err != nil && !errors.IsNotFound(err) {
+		return fmt.Errorf("force delete pod %s/%s failed: %w", namespace, podName, err)
+	}
+	return nil
 }
 
 // GetPodLogs implements RepoInterface.
