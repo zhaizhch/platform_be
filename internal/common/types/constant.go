@@ -44,6 +44,15 @@ const (
 	nodeLabel = "machine" + BJUCILabelPostfix
 	// MachineModelLabel is machine model label
 	MachineModelLabel = nodeLabel + "model"
+	// GPUUnavailableLabel 标记节点 GPU 资源不可用（GPU 部分故障，例如 XID / ECC 隔离）
+	// 由自动容错 / 运维流程在节点发生 GPU 级故障时设置；
+	// 调度层应基于该标签将需要 GPU 的 Pod 屏蔽到其他健康节点。
+	GPUUnavailableLabel = nodeLabel + "gpu-unavailable"
+	// NodeUnavailableLabel 标记节点整机不可用（宕机 / 网络失联 / RDMA 跌落等）
+	// 调度层应基于该标签将所有类型 Pod 屏蔽到其他健康节点。
+	NodeUnavailableLabel = nodeLabel + "node-unavailable"
+	// NodeFaultLabelValueTrue 节点故障类标签的统一取值。
+	NodeFaultLabelValueTrue = "true"
 
 	// ServedModelAibrixLabel is model name label for AIBrix
 	ServedModelAibrixLabel = "model.aibrix.ai/name"
