@@ -1,0 +1,139 @@
+syntax = "proto3";
+
+option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/agentmanager";
+package aipilot.v2.platformcenter.agentmanager;
+
+import "aipilot/v2/common/header.proto";
+import "aipilot/v2/common/paging.proto";
+import "validate/validate.proto";
+import "aipilot/v2/platformcenter/agentmanager/types.proto";
+
+message ListAgentRequest {
+  aipilot.v2.common.Header header= 1;
+  aipilot.v2.common.PagingRequest paging = 2;  // 分页请求参数
+  string name = 11 [(validate.rules).string = {min_len: 0, max_len: 63}];
+  repeated AgentStatus status = 12 [(validate.rules).repeated = {
+    items: {enum:{defined_only:true}} // 只支持枚举值定义范围
+    ignore_empty: true
+  }]; // 用于按健康状态过滤
+  bool is_personal = 13; // 是否查询个人数据
+}
+
+message ListAgentResponse {
+  repeated AgentMetaInfo list = 1;// agent信息列表
+  aipilot.v2.common.PagingInfo paging = 2;  // 分页信息，包含总数、当前页等
+  repeated AgentMetaInfo recommend_list=3; // 推荐应用列表
+}
+
+message AgentMetaInfo {
+  string id = 1; // agent id
+  string name = 2;  // agent name
+  string description = 3; // agent description
+  int64 owner = 4; // agent owner uid
+  string build_type = 5; // agent 构建类型
+  string auth_mode = 6; // agent 健全方式，默认AGENT_AUTH
+  repeated string tags = 8; // agent 标签
+  AgentInfo info = 9; // agent info, swagger/video/text
+  repeated int32 health_status = 10 [(validate.rules).repeated = {
+    items: {int32: {gte: 1, lte: 3}},
+    ignore_empty: true
+  }];        // 多个健康状态，用于按健康状态过滤 (取值范围: 1-3)
+  repeated AgentStatus status = 11 [(validate.rules).repeated = {
+    items: {enum:{defined_only:true}} // 只支持枚举值定义范围
+    ignore_empty: true
+  }]; // 用于按健康状态过滤
+  bool has_web_ui = 12; // 智能体是否有web ui
+  bool is_recommend = 13; // 是否推荐
+  string created_at = 14; // 创建时间
+  string updated_at = 15; // 更新时间
+}
+
+message AgentInfo {
+  ResourceInfo swagger = 1; // swagger 文档资源信息
+  ResourceInfo video = 2; // 视频资源信息
+  ResourceInfo help_doc = 3;  // 帮助文档资源信息
+  ResourceInfo logo = 4;  // 头像资源信息
+  string access_url = 11; // 智能体访问链接
+  string health_check_url = 12; // 手动部署智能体健康检查链接
+  string host  = 13; // 智能体路由域名
+}
+
+message ResourceInfo {
+  string url = 1; // 资源链接
+  string type = 2; // 资源类型
+  string original_name = 3; // 资源原始名称
+}
+
+message CreateAgentRequest {
+  aipilot.v2.common.Header header= 1;
+  string name = 11 [(validate.rules).string = {min_len: 1, max_len: 63}];  // agent name
+  string description = 12 [(validate.rules).string = {min_len: 0, max_len: 1000}]; // agent 描述
+  repeated string tags = 13 [(validate.rules).repeated = {
+    min_items: 0,
+    max_items: 5,
+    items:{string: {min_len: 1, max_len: 8}} // 单个标签最大长度8
+  }];  // agent 标签
+  string host = 14;  // agent正式域名
+  AgentCategory category = 15 [(validate.rules).enum = {defined_only:true}]; // 智能体广场分类项
+  AgentBuildType build_type = 16 [(validate.rules).enum = {defined_only:true}]; // 智能体构建方式，如DIFY/APP
+  bool has_web_ui = 10; // 智能体是否有web ui
+  string access_url = 17; // 手动部署智能体访问链接
+  string health_check_url = 18; // 手动部署智能体健康检查链接
+  string app_id = 19; // 构建方式是APP时，智能体服务ID
+}
+
+message DeleteAgentRequest {
+  aipilot.v2.common.Header header= 1;
+  string id = 11; // agent id
+}
+
+message PublishAgentRequest {
+  aipilot.v2.common.Header header= 1;
+  string id = 11; // agent id
+}
+
+message UnpublishAgentRequest {
+  aipilot.v2.common.Header header= 1;
+  string id = 11; // agent id
+}
+
+message UpdateAgentRequest {
+  aipilot.v2.common.Header header= 1;
+  string id = 11; //agent id
+  string name = 12;  // agent name
+  repeated string tags = 13 [(validate.rules).repeated = {
+    min_items: 0,
+    max_items: 5,
+    items:{string: {min_len: 1, max_len: 8}} // 单个标签最大长度8
+  }];  // agent 标签
+  string domain = 14;  // agent正式域名
+  AgentCategory category = 15 [(validate.rules).enum = {defined_only: true}]; // 智能体广场分类项
+  bool has_web_ui = 16; // 智能体是否有web ui
+  string access_url = 17; // 手动部署智能体访问链接
+  string health_check_url = 18; // 手动部署智能体健康检查链接
+  string description = 19; // agent 描述
+}
+
+// 上传版本文件请求
+message UploadFileRequest {
+  aipilot.v2.common.Header header = 1;
+
+  // 参数
+  string id = 11 [(validate.rules).string = { uuid: true }]; // 智能体ID
+  AgentFileCategory file_category = 12 [(validate.rules).enum = {defined_only:true}]; // 智能体文件资源类别，用于区别视频、logo图片、swagger文件、帮助文档
+  string file_type = 13 ; // 文件类型，如 image/png、video/mp4，markdown，pdf
+}
+
+// 上传版本文件响应
+message UploadFileResponse {
+  string status = 1;        // 上传状态：success/failed
+  UploadFileInfo file_info = 3; // 上传成功的文件信息
+}
+
+// 上传文件信息
+message UploadFileInfo {
+  string name = 1;        // 文件名
+  int64 size = 2;         // 文件大小（字节）
+  string created_at = 3;  // 文件创建时间
+  string modified_at = 4; // 文件更新时间
+}

@@ -1,0 +1,44 @@
+syntax = "proto3";
+
+option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/agentmanager";
+package aipilot.v2.platformcenter.agentmanager;
+
+// 智能体广场分类
+enum AgentCategory {
+  UNSPECIFIED = 0; // 全部
+  RAIL_TRANSIT = 1; // 轨道交通
+  GOVERNMENT_AFFAIRS = 2; // 政务
+  CONSTRUCTION = 3; // 建筑
+  OTHER = 4; // 其他
+}
+
+// 智能体构建分类
+enum AgentBuildType {
+  APP_UNSPECIFIED = 0; // 智能体应用
+  EXTERNAL = 1; // 平台外部署智能体
+  DIFY = 2; // Dify智能体
+  TEMPLATE = 3; // 模版型智能体
+}
+
+// 智能体文件类别
+enum AgentFileCategory {
+  LOGO_UNSPECIFIED = 0; // 智能体的logo文件
+  HELP_DOC = 1; // 智能体帮助文档
+  SWAGGER = 2; // 智能体swagger接口文档
+  VEDIO = 3; // 智能体演示视频
+}
+
+// 智能体状态
+enum AgentStatus {
+  _UNSPECIFIED = 0; // 未指定
+  PUBLISHED = 1; // 上架
+  UNPUBLISHED = 2; // 下架
+  APP_DELETED = 3; // app已删除
+}
+
+// 智能体上架范围
+enum AgentPublishScope {
+  PLATFORM_UNSPECIFIED = 0; // 未指定, 默认平台
+  ORGANIZATION = 1; // 组织
+  PROJECT = 2; // 项目
+}
