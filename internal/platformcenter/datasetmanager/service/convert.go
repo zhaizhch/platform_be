@@ -147,19 +147,31 @@ func convertCreateRequest(
 // convertDatasetModel converts protobuf dataset to business model
 // 转换protobuf数据集模型到业务层模型
 func convertDatasetModel(request *pb.CreateDatasetRequest) (*api.Dataset, error) {
+	category := convertDatasetCategory(request.Dataset.Category)
+	supportsFineTuning := request.Dataset.SupportsFineTuning
+
+	if supportsFineTuning && category == types.DatasetCategoryOthers {
+		category = types.DatasetCategoryContinuePreTraining
+	}
+
+	if err := checkCategoryAndFineTuningParams(supportsFineTuning, category); err != nil {
+		return nil, err
+	}
+
 	dataset := &api.Dataset{
 		BaseModel: types.BaseModel{
 			ID:        types.NewUUID(),
 			CreatedAt: time.Now(),
 			UpdatedAt: time.Now(),
 		},
-		Name:       request.Dataset.Name,
-		Status:     types.DatasetStateUnavailable,
-		Category:   convertDatasetCategory(request.Dataset.Category),
-		Format:     convertDatasetFormat(request.Dataset.Format),
-		Purpose:    convertPurposeFromPB(request.Dataset.Purpose),
-		SourceName: request.Dataset.SourceName,
-		OwnerType:  types.OwnerTypeUser,
+		Name:            request.Dataset.Name,
+		Status:          types.DatasetStateUnavailable,
+		Category:        category,
+		Format:          convertDatasetFormat(request.Dataset.Format),
+		Purpose:         convertPurposeFromPB(request.Dataset.Purpose),
+		SourceName:      request.Dataset.SourceName,
+		OwnerType:       types.OwnerTypeUser,
+		IsForAnnotation: request.Dataset.IsForAnnotation,
 	}
 
 	// Validate dataset format based on category
@@ -192,20 +204,20 @@ func convertDatasetModel(request *pb.CreateDatasetRequest) (*api.Dataset, error)
 // validateDatasetFormatByCategory validates that the dataset format is appropriate for the given category
 func validateDatasetFormatByCategory(category types.DatasetCategory, format types.DatasetFormat) error {
 	switch category {
-	case types.DatasetCategoryLLMFT:
+	case types.DatasetCategorySFT:
 		// For LLM fine-tuning, format must be ALPACA_FT, SHAREGPT_FT, or OPENAI_FT
 		if format != types.DatasetFormatAlpacaFT &&
 			format != types.DatasetFormatShareGPTFT &&
 			format != types.DatasetFormatOpenAIFT {
 			return fmt.Errorf(
-				"for LLM_FT category, format must be ALPACA_FT, SHAREGPT_FT, or OPENAI_FT, got %s",
+				"for SFT category, format must be ALPACA_FT, SHAREGPT_FT, or OPENAI_FT, got %s",
 				format,
 			)
 		}
-	case types.DatasetCategoryPreTraining:
-		// For pre-training, format must be PRE_TRAINING
-		if format != types.DatasetFormatPreTraining {
-			return fmt.Errorf("for PRE_TRAINING category, format must be PRE_TRAINING, got %s", format)
+	case types.DatasetCategoryContinuePreTraining:
+		// For CONTINUE_PRETRAINING, format must be ALPACA_PT
+		if format != types.DatasetFormatAlpacaPT {
+			return fmt.Errorf("for CONTINUE_PRETRAINING category, format must be ALPACA_PT, got %s", format)
 		}
 	case types.DatasetCategoryOthers:
 		// For others, format must be OTHERS
@@ -261,6 +273,22 @@ func convertImportMethod(pbImportMethod pb.ImportMethod) types.DatasetImportMeth
 	default:
 		return types.DatasetImportMethodUnspecified
 	}
+}
+
+func checkCategoryAndFineTuningParams(supportsFineTuning bool, category types.DatasetCategory) error {
+	if supportsFineTuning {
+		if category != types.DatasetCategorySFT && category != types.DatasetCategoryContinuePreTraining {
+			return fmt.Errorf(
+				"when fine tuning is supported, category must be SFT or CONTINUE_PRETRAINING, got %s",
+				category,
+			)
+		}
+	} else {
+		if category != types.DatasetCategoryOthers {
+			return fmt.Errorf("when fine tuning is not supported, category must be OTHERS, got %s", category)
+		}
+	}
+	return nil
 }
 
 // convertImportMethodToProto converts types.DatasetImportMethod to protobuf ImportMethod
@@ -323,19 +351,20 @@ func convertDatasetResultToProto(result *business.DatasetDetailResult, includeVe
 	}
 	response := &pb.Dataset{
 		DatasetItem: &pb.DatasetListItem{
-			Id:             result.Dataset.ID.String(),
-			Name:           result.Dataset.Name,
-			CreatorId:      result.Dataset.CreatorID,
-			OrganizationId: result.Dataset.OrganizationID.String(),
-			ProjectId:      result.Dataset.ProjectID.String(),
-			CreatedAt:      result.Dataset.CreatedAt.Format(time.RFC3339),
-			UpdatedAt:      result.Dataset.UpdatedAt.Format(time.RFC3339),
-			Ownership:      pbcommon.Ownership(result.Dataset.OwnerType),
-			Category:       convertDatasetCategoryToProto(result.Dataset.Category),
-			Format:         convertDatasetFormatToProto(result.Dataset.Format),
-			Purpose:        convertPurposeToProto(result.Dataset.Purpose),
-			SourceName:     result.Dataset.SourceName,
-			Tags:           tags,
+			Id:              result.Dataset.ID.String(),
+			Name:            result.Dataset.Name,
+			CreatorId:       result.Dataset.CreatorID,
+			OrganizationId:  result.Dataset.OrganizationID.String(),
+			ProjectId:       result.Dataset.ProjectID.String(),
+			CreatedAt:       result.Dataset.CreatedAt.Format(time.RFC3339),
+			UpdatedAt:       result.Dataset.UpdatedAt.Format(time.RFC3339),
+			Ownership:       pbcommon.Ownership(result.Dataset.OwnerType),
+			Category:        convertDatasetCategoryToProto(result.Dataset.Category),
+			Format:          convertDatasetFormatToProto(result.Dataset.Format),
+			Purpose:         convertPurposeToProto(result.Dataset.Purpose),
+			SourceName:      result.Dataset.SourceName,
+			Tags:            tags,
+			IsForAnnotation: result.Dataset.IsForAnnotation, // 添加是否用于标注字段
 		},
 	}
 
@@ -483,10 +512,12 @@ func convertDatasetVersionToProto(version *api.DatasetVersion) *pb.DatasetVersio
 // convertDatasetCategoryToProto converts types.DatasetCategory to pb.DatasetCategory
 func convertDatasetCategoryToProto(category types.DatasetCategory) pb.DatasetCategory {
 	switch category {
-	case types.DatasetCategoryLLMFT:
-		return pb.DatasetCategory_LLM_FT
+	case types.DatasetCategorySFT:
+		return pb.DatasetCategory_SFT
 	case types.DatasetCategoryOthers:
 		return pb.DatasetCategory_CAT_OTHERS
+	case types.DatasetCategoryContinuePreTraining:
+		return pb.DatasetCategory_CONTINUE_PRETRAINING
 	default:
 		return pb.DatasetCategory_CAT_OTHERS
 	}
@@ -501,6 +532,8 @@ func convertDatasetFormatToProto(format types.DatasetFormat) pb.DatasetFormat {
 		return pb.DatasetFormat_SHAREGPT_FT
 	case types.DatasetFormatOpenAIFT:
 		return pb.DatasetFormat_OPENAI_FT
+	case types.DatasetFormatAlpacaPT:
+		return pb.DatasetFormat_ALPACA_PT
 	case types.DatasetFormatOthers:
 		return pb.DatasetFormat_FMT_OTHERS
 	default:
@@ -508,27 +541,33 @@ func convertDatasetFormatToProto(format types.DatasetFormat) pb.DatasetFormat {
 	}
 }
 
-// convertPurposeToProto converts types.WorkloadType to pbcommon.WorkloadType
-func convertPurposeToProto(purpose types.WorkloadType) pbcommon.WorkloadType {
+// convertPurposeToProto converts types.DatasetPurpose to pb.DatasetPurpose
+func convertPurposeToProto(purpose types.DatasetPurpose) pb.DatasetPurpose {
 	switch purpose {
-	case types.WorkloadTypeTraining:
-		return pbcommon.WorkloadType_TRAINING
-	case types.WorkloadTypeInfer:
-		return pbcommon.WorkloadType_INFER
-	case types.WorkloadTypeDsPreprocess:
-		return pbcommon.WorkloadType_DS_PREPROCESS
-	case types.WorkloadTypeBatchInfer:
-		return pbcommon.WorkloadType_BATCH_INFER
+	case types.DatasetPurposeRaw:
+		return pb.DatasetPurpose_RAW
+	case types.DatasetPurposeCleaned:
+		return pb.DatasetPurpose_CLEANED
+	case types.DatasetPurposeAnnotated:
+		return pb.DatasetPurpose_ANNOTATED
+	case types.DatasetPurposeFeature:
+		return pb.DatasetPurpose_FEATURE
+	case types.DatasetPurposeAugmented:
+		return pb.DatasetPurpose_AUGMENTED
+	case types.DatasetPurposeInference:
+		return pb.DatasetPurpose_INFERENCE
 	default:
-		return pbcommon.WorkloadType_TRAINING
+		return pb.DatasetPurpose_RAW // 默认返回 RAW
 	}
 }
 
 // convertDatasetCategory 转换数据集类别
 func convertDatasetCategory(pbCategory pb.DatasetCategory) types.DatasetCategory {
 	switch pbCategory {
-	case pb.DatasetCategory_LLM_FT:
-		return types.DatasetCategoryLLMFT
+	case pb.DatasetCategory_SFT:
+		return types.DatasetCategorySFT
+	case pb.DatasetCategory_CONTINUE_PRETRAINING:
+		return types.DatasetCategoryContinuePreTraining
 	case pb.DatasetCategory_CAT_OTHERS:
 		return types.DatasetCategoryOthers
 	default:
@@ -545,6 +584,8 @@ func convertDatasetFormat(pbFormat pb.DatasetFormat) types.DatasetFormat {
 		return types.DatasetFormatShareGPTFT
 	case pb.DatasetFormat_OPENAI_FT:
 		return types.DatasetFormatOpenAIFT
+	case pb.DatasetFormat_ALPACA_PT:
+		return types.DatasetFormatAlpacaPT
 	case pb.DatasetFormat_FMT_OTHERS:
 		return types.DatasetFormatOthers
 	default:
@@ -569,18 +610,22 @@ func convertOwnership(pbOwnership pbcommon.Ownership) types.OwnerType {
 }
 
 // convertPurposeFromPB 转换数据集用途从protobuf格式
-func convertPurposeFromPB(purpose pbcommon.WorkloadType) types.WorkloadType {
+func convertPurposeFromPB(purpose pb.DatasetPurpose) types.DatasetPurpose {
 	switch purpose {
-	case pbcommon.WorkloadType_TRAINING:
-		return types.WorkloadTypeTraining
-	case pbcommon.WorkloadType_INFER:
-		return types.WorkloadTypeInfer
-	case pbcommon.WorkloadType_DS_PREPROCESS:
-		return types.WorkloadTypeDsPreprocess
-	case pbcommon.WorkloadType_BATCH_INFER:
-		return types.WorkloadTypeBatchInfer
+	case pb.DatasetPurpose_RAW:
+		return types.DatasetPurposeRaw
+	case pb.DatasetPurpose_CLEANED:
+		return types.DatasetPurposeCleaned
+	case pb.DatasetPurpose_ANNOTATED:
+		return types.DatasetPurposeAnnotated
+	case pb.DatasetPurpose_FEATURE:
+		return types.DatasetPurposeFeature
+	case pb.DatasetPurpose_AUGMENTED:
+		return types.DatasetPurposeAugmented
+	case pb.DatasetPurpose_INFERENCE:
+		return types.DatasetPurposeInference
 	default:
-		return types.WorkloadTypeTraining // Default to TRAINING
+		return types.DatasetPurposeRaw // 默认返回 RAW
 	}
 }
 

@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS dataset (
     description TEXT, -- 数据集描述信息
     category VARCHAR (255) NOT NULL, -- 数据集分类 LLM_FT/OTHERS
     format VARCHAR (255) NOT NULL, -- 数据集格式 当category为LLM_FT时，format支持ALPACA_FT/SHAREGPT_FT/OPENAI_FT;当category为OTHERS时,format为OTHERS
-    purpose VARCHAR (50) NOT NULL, -- 数据集用途 TRAINING_JOB/INFERENCE_SERVICE
+    purpose VARCHAR (50) NOT NULL, -- 数据集用途 RAW/CLEANED/ANNOTATED/FEATURE/AUGMENTED/INFERENCE
     tags JSONB, -- 数据集标签，JSON格式存储
     status VARCHAR (50) NOT NULL DEFAULT 'UNAVAILABLE', -- 数据集状态 Available/Unavailable/Deleting
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP, -- 创建时间
@@ -19,7 +19,8 @@ CREATE TABLE IF NOT EXISTS dataset (
     deleted_at TIMESTAMP WITH TIME ZONE DEFAULT NULL, -- 删除时间，软删除标记
     available_at TIMESTAMP WITH TIME ZONE DEFAULT NULL, -- 数据集最新可用时间(无可用版本为空)
     source_name VARCHAR (255) NOT NULL, -- 数据源名称
-    extra_info JSONB -- 额外信息，JSON格式存储
+    extra_info JSONB, -- 额外信息，JSON格式存储
+    is_for_annotation BOOLEAN NOT NULL DEFAULT FALSE -- 是否用于标注
 );
 
 -- 用于管理数据集的不同版本，支持版本控制和生命周期管理

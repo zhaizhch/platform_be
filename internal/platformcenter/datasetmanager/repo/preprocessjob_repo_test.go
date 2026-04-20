@@ -57,7 +57,7 @@ func (suite *PreprocessJobRepoSuite) createTestPreprocessJob() *api.PreprocessJo
 		VersionID:       types.NewUUID(),
 		TargetVersionID: types.NewUUID(),
 		Status:          1,
-		Category:        api.DatasetCategoryLLMFT,
+		Category:        api.DatasetCategorySFT,
 		Format:          api.DatasetFormatAlpacaFT,
 		Purpose:         "TRAINING",
 		ComputingQuotaItem: datatypes.JSON(

@@ -11,8 +11,8 @@ const (
 	// DatasetCategoryUnspecified represents an unspecified dataset category.
 	DatasetCategoryUnspecified DatasetCategory = "DATASET_CATEGORY_UNSPECIFIED"
 
-	// DatasetCategoryLLMFT represents a dataset category for LLM fine-tuning.
-	DatasetCategoryLLMFT DatasetCategory = "LLM_FT"
+	// DatasetCategorySFT represents a dataset category for LLM fine-tuning.
+	DatasetCategorySFT DatasetCategory = "SFT"
 
 	// DatasetCategoryCatOthers represents other dataset categories.
 	DatasetCategoryCatOthers DatasetCategory = "CAT_OTHERS"
@@ -26,7 +26,7 @@ func (c DatasetCategory) String() string {
 // IsValid checks if the category is valid
 func (c DatasetCategory) IsValid() bool {
 	switch c {
-	case DatasetCategoryLLMFT, DatasetCategoryCatOthers:
+	case DatasetCategorySFT, DatasetCategoryCatOthers:
 		return true
 	default:
 		return false
@@ -36,8 +36,8 @@ func (c DatasetCategory) IsValid() bool {
 // ToProtobuf converts Go enum to protobuf enum
 func (c DatasetCategory) ToProtobuf() pb.DatasetCategory {
 	switch c {
-	case DatasetCategoryLLMFT:
-		return pb.DatasetCategory_LLM_FT
+	case DatasetCategorySFT:
+		return pb.DatasetCategory_SFT
 	case DatasetCategoryCatOthers:
 		return pb.DatasetCategory_CAT_OTHERS
 	default:

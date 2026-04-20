@@ -52,8 +52,10 @@ message DatasetInfo {
   string description = 3 [(validate.rules).string = { max_len: 1000 }]; // 数据集描述
   DatasetCategory category = 4 [(validate.rules).enum = { defined_only: true, not_in: [0] }]; // 数据集分类
   DatasetFormat format = 5 [(validate.rules).enum = { defined_only: true, not_in: [0] }]; // 数据集格式 
-  aipilot.v2.common.WorkloadType purpose = 6 [(validate.rules).enum = { defined_only: true, in: [1, 5] }]; // 数据集用途，用于 训练 或者 批量推理
+  DatasetPurpose purpose = 6 [(validate.rules).enum = { defined_only: true, in: [1, 2, 3, 4, 5, 6] }]; // 数据集用途：原始数据(1)、清洗后(2)、标注(3)、特征(4)、增强(5)、推理(6)
   map<string, string> tags = 7 [(validate.rules).map = { keys:   { string: { max_len: 32 } }, values: { string: { max_len: 64 } }}]; // 标签，可选
+  bool is_for_annotation = 8; // 是否用于标注
+  bool supports_fine_tuning = 9; // 是否支持精调
 }
 
 // 版本信息
@@ -134,7 +136,7 @@ message DatasetListItem{
   aipilot.v2.common.Ownership ownership = 9; // 所有权
   DatasetCategory category = 10; // 分类
   DatasetFormat format = 11; // 格式
-  aipilot.v2.common.WorkloadType purpose = 12; // 数据集用途
+  DatasetPurpose purpose = 12; // 数据集用途：原始数据(1)、清洗后(2)、标注(3)、特征(4)、增强(5)、推理(6)
   string created_at = 13; // 创建时间
   string updated_at = 14; // 更新时间
   string available_at = 15; // 可用时间
@@ -142,13 +144,14 @@ message DatasetListItem{
   string source_name = 17; // 源名称
   string description = 18; // 数据集描述
   map<string, string> tags = 19; // 数据集标签
+  bool is_for_annotation = 20; // 是否用于标注
 }
 
 // 简化版列出数据集请求（带版本信息，全部数据集+全部可用版本）
 message ListBriefDatasetsRequest {
   aipilot.v2.common.Header header = 1;
   TabTypeFilter tab_type = 11 [(validate.rules).enum = {defined_only: true, not_in: [0]}]; // 用户查看的tab类型，共享还是个人tab页　
-  DatasetCategory category = 12 [(validate.rules).enum = {defined_only: true}]; // 分类，LLM_FT或者OTHERS
+  DatasetCategory category = 12 [(validate.rules).enum = {defined_only: true}]; // 分类，类别为SFT、CONTINUE_PRETRAINING、OTHERS
   bool exclude_preprocess = 13; // 是否过滤掉preprocess为importmethod的版本，如果没有版本，不返回对应的数据集
 }
 
@@ -165,7 +168,7 @@ message BriefDatasetListItem {
   string organization_id = 4; // 组织id
   DatasetCategory category = 5; // 分类
   DatasetFormat format = 6; // 格式
-  aipilot.v2.common.WorkloadType purpose = 7; // 数据集用途
+  DatasetPurpose purpose = 7; // 数据集用途：原始数据(1)、清洗后(2)、标注(3)、特征(4)、增强(5)、推理(6)
   aipilot.v2.common.Ownership scope_type = 8; // 范围,平台共享、组织共享、个人
   repeated BriefDatasetVersionListItem version_items = 9; // 版本信息列表
 }

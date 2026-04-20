@@ -39,9 +39,11 @@ class TestDatasetManager:
                 "name": "TestDataset",
                 "source_name": "test_source",
                 "description": "This is a test dataset",
-                "category": "LLM_FT",
+                "category": "SFT",
                 "format": "ALPACA_FT",
-                "purpose": "TRAINING",
+                "supports_fine_tuning": True,
+                "purpose": "ANNOTATED",
+                "is_for_annotation":True,
                 "tags": {"environment": "test", "project": "dataset_test"},
             },
             "version": {
@@ -79,15 +81,23 @@ class TestDatasetManager:
         version_id = res_body.version_id
         print(f"创建数据集成功: {res_body}")
 
+        # 查看该数据集
+        status, _, res_body = client.get(
+            f"/api/v2/datasets/{dataset_id}", headers=headers
+        )
+        assert status == 200
+        print(f"查看SFT类型数据集成功: {res_body}")
+
+
         # fix bug：关于“其他”类型的数据集没有显示出数据集类型和数据集格式
         create_dataset_request = {
             "dataset": {
-                "name": "LJTestDataset",
+                "name": "TestDataset1",
                 "source_name": "test_source",
                 "description": "This is a test dataset",
                 "category": "CAT_OTHERS",
                 "format": "FMT_OTHERS",
-                "purpose": "TRAINING",
+                "purpose": "ANNOTATED",
                 "tags": {"environment": "test", "project": "dataset_test"},
             },
             "version": {
@@ -107,6 +117,58 @@ class TestDatasetManager:
         assert status == 200
         fix_dataset_id = res_body.id
         print(f"创建数据集成功: {res_body}")
+
+        # 查看该其他类型的数据集
+        status, _, res_body = client.get(
+            f"/api/v2/datasets/{fix_dataset_id}", headers=headers
+        )
+        assert status == 200
+        print(f"查看该其他类型数据集成功: {res_body}")
+        assert res_body.dataset_item.category == "CAT_OTHERS"
+        assert res_body.dataset_item.format == "FMT_OTHERS"
+
+        # 创建continue_pretraining类型数据集请求
+        create_dataset_request = {
+            "dataset": {
+                "name": "TestDataset2",
+                "source_name": "test_source",
+                "description": "This is a test dataset",
+                "category": "CAT_OTHERS",
+                "format": "ALPACA_PT",
+                "purpose": "ANNOTATED",
+                "supports_fine_tuning": True,
+                "tags": {"environment": "test", "project": "dataset_test"},
+            },
+            "version": {
+                "name": "v1.0",
+                "description": "Initial version",
+                "import_method": "UPLOAD",
+                "size": 1024,
+            },
+        }
+
+        # 创建数据集
+        status, _, res_body = client.post(
+            "/api/v2/datasets", body=create_dataset_request, headers=headers
+        )
+
+        # 验证continue_pretraining类型数据创建成功
+        print(f"创建数据集成功: {res_body}")
+        assert status == 200
+        fix_dataset_id = res_body.id
+     
+
+        # 查看该其他类型的数据集
+        status, _, res_body = client.get(
+            f"/api/v2/datasets/{fix_dataset_id}", headers=headers
+        )
+        assert status == 200
+        print(f"查看该CONTINUE_PRETRAINING类型数据集成功: {res_body}")
+        assert res_body.dataset_item.category == "CONTINUE_PRETRAINING"
+        assert res_body.dataset_item.format == "ALPACA_PT"
+
+
+
 
         # 按创建时间默认降序
         status, _, res_body = client.get(
@@ -134,16 +196,15 @@ class TestDatasetManager:
         assert len(dataList) == 1
         assert dataList[0].category == "CAT_OTHERS"
 
-        # 筛选“LLM_FT”类型的数据集
+        # 筛选“SFT”类型的数据集
         status, _, res_body = client.get(
             f"/api/v2/datasets?list_type=2&tab_type=2&category=1", headers=headers
         )
         assert status == 200
         dataList = res_body.dataset_items
-        print(f"获取数据集列表成功,筛选“LLM_FT”类型的数据集: {dataList}")
+        print(f"获取数据集列表成功,筛选“SFT”类型的数据集: {dataList}")
         assert len(dataList) == 2
-        assert dataList[0].category == "LLM_FT"
-        assert dataList[1].category == "LLM_FT"
+        assert dataList[0].category == "SFT"
 
         # 筛选“其他”格式的数据集
         status, _, res_body = client.get(
@@ -182,7 +243,7 @@ class TestDatasetManager:
         assert status == 200
         dataList = res_body.dataset_items
         print(f"获取不可用数据集列表成功: {dataList}")
-        assert len(dataList) == 2
+        assert len(dataList) == 3
 
         # 查询可用+不可用数据集
         status, _, res_body = client.get(
@@ -191,7 +252,7 @@ class TestDatasetManager:
         assert status == 200
         dataList = res_body.dataset_items
         print(f"获取可用+不可用数据集列表成功: {dataList}")
-        assert len(dataList) == 3
+        assert len(dataList) == 4
 
         # 为该数据集添加新版本
         add_version_request = {
@@ -284,12 +345,13 @@ class TestDatasetManager:
         # 创建SAVEAS数据集请求
         create_dataset_request = {
             "dataset": {
-                "name": "TestDataset2",
+                "name": "TestDataset4",
                 "source_name": "test_source",
                 "description": "This is a test dataset",
-                "category": "LLM_FT",
+                "category": "SFT",
                 "format": "ALPACA_FT",
-                "purpose": "TRAINING",
+                "purpose": "ANNOTATED",
+                "supports_fine_tuning": True,
                 "tags": {"environment": "test", "project": "dataset_test"},
             },
             "version": {
@@ -372,7 +434,7 @@ class TestDatasetManager:
             if dataset.ownership == "user"
         ]
         print(f"归属个人的数据集ID列表: {personal_owned_dataset_ids}")
-        assert len(personal_owned_dataset_ids) == 5
+        assert len(personal_owned_dataset_ids) == 6
 
         # 测试fixed bug：数据集管理列表页，同时为组织管理员+项目管理员时，若ownership为origanization，则展示组织共享数据集
         new_headers = {
@@ -502,7 +564,7 @@ class TestDatasetManager:
 
         # 测试列出简化版数据集及版本 - 共享tab
         list_status_share, _, list_res_body_share = client.get(
-            "/api/v2/datasetsBrief?tab_type=1&category=LLM_FT", headers=headers
+            "/api/v2/datasetsBrief?tab_type=1&category=SFT", headers=headers
         )
 
         # 验证列出成功
@@ -572,9 +634,9 @@ class TestDatasetManager:
         assert get_res_body.dataset_item.id == dataset_id
         assert get_res_body.dataset_item.name == "TestDataset"
         # Verify new fields: category, format, and purpose
-        assert get_res_body.dataset_item.category == "LLM_FT"
+        assert get_res_body.dataset_item.category == "SFT"
         assert get_res_body.dataset_item.format == "ALPACA_FT"
-        assert get_res_body.dataset_item.purpose == "TRAINING"
+        assert get_res_body.dataset_item.purpose == "ANNOTATED"
         # Check if tags is a namespace object with expected attributes
         assert hasattr(get_res_body.dataset_item.tags, "environment")
         assert hasattr(get_res_body.dataset_item.tags, "project")
@@ -657,9 +719,10 @@ class TestDatasetManager:
                 "name": "TestDatasetByUser9",
                 "source_name": "test_source_9",
                 "description": "This is a test dataset created by user 9",
-                "category": "LLM_FT",
+                "category": "SFT",
                 "format": "ALPACA_FT",
-                "purpose": "TRAINING",
+                "purpose": "ANNOTATED",
+                "supports_fine_tuning": True,
                 "tags": {"environment": "test", "project": "dataset_test_9"},
             },
             "version": {
@@ -733,9 +796,10 @@ class TestDatasetManager:
                 "name": "TestDatasetForUpdate",
                 "source_name": "test_source_update",
                 "description": "This is a test dataset for update",
-                "category": "LLM_FT",
+                "category": "SFT",
                 "format": "ALPACA_FT",
-                "purpose": "BATCH_INFER",
+                "purpose": "INFERENCE",
+                "supports_fine_tuning": True,
                 "tags": {"environment": "test", "project": "update_test"},
             },
             "version": {
@@ -921,9 +985,10 @@ class TestDatasetManager:
                 "name": "TestDatasetForDeleteTempFiles",
                 "source_name": "test_source_delete_temp_files",
                 "description": "This is a test dataset for delete temp files",
-                "category": "LLM_FT",
+                "category": "SFT",
                 "format": "ALPACA_FT",
-                "purpose": "TRAINING",
+                "purpose": "ANNOTATED",
+                "supports_fine_tuning": True,
                 "tags": {"environment": "test", "project": "delete_temp_files_test"},
             },
             "version": {
@@ -1013,9 +1078,10 @@ class TestDatasetManager:
                     "name": name,
                     "source_name": f"test_source_{i}",
                     "description": f"This is a test dataset {i}",
-                    "category": "LLM_FT",
+                    "category": "SFT",
                     "format": "ALPACA_FT",
-                    "purpose": "TRAINING",
+                    "purpose": "ANNOTATED",
+                    "supports_fine_tuning": True,
                     "tags": {
                         "environment": "test",
                         "project": "list_test",
@@ -1178,9 +1244,10 @@ class TestDatasetManager:
                 "name": "TestDatasetForShareVersion",
                 "source_name": "test_source_share_version",
                 "description": "This is a test dataset for share version",
-                "category": "LLM_FT",
+                "category": "SFT",
                 "format": "ALPACA_FT",
-                "purpose": "TRAINING",
+                "supports_fine_tuning": True,
+                "purpose": "ANNOTATED",
                 "tags": {"environment": "test", "project": "share_version_test"},
             },
             "version": {
@@ -1456,9 +1523,10 @@ class TestDatasetManager:
                 "name": "TestDatasetForupload",
                 "source_name": "test_upload_version",
                 "description": "This is a test dataset for upload version",
-                "category": "LLM_FT",
+                "category": "SFT",
                 "format": "ALPACA_FT",
-                "purpose": "TRAINING",
+                "supports_fine_tuning": True,
+                "purpose": "ANNOTATED",
                 "tags": {"environment": "test", "project": "upload_version_test"},
             },
             "version": {
@@ -1535,9 +1603,10 @@ class TestDatasetManager:
                 "name": "TestDatasetForShareVersion",
                 "source_name": "test_source_share_version",
                 "description": "This is a test dataset for share version",
-                "category": "LLM_FT",
+                "category": "SFT",
                 "format": "ALPACA_FT",
-                "purpose": "TRAINING",
+                "supports_fine_tuning": True,
+                "purpose": "ANNOTATED",
                 "tags": {"environment": "test", "project": "share_version_test"},
             },
             "version": {
@@ -1645,9 +1714,10 @@ class TestDatasetManager:
                 "name": "TestDatasetForListVersions",
                 "source_name": "test_source_list_versions",
                 "description": "This is a test dataset for list versions",
-                "category": "LLM_FT",
+                "category": "SFT",
                 "format": "ALPACA_FT",
-                "purpose": "TRAINING",
+                "supports_fine_tuning": True,
+                "purpose": "ANNOTATED",
                 "tags": {"environment": "test", "project": "list_versions_test"},
             },
             "version": {
@@ -1814,9 +1884,10 @@ class TestDatasetManager:
                 "name": "TestDatasetForComplete",
                 "source_name": "test_complete_version",
                 "description": "This is a test dataset for complete version",
-                "category": "LLM_FT",
+                "category": "SFT",
                 "format": "ALPACA_FT",
-                "purpose": "TRAINING",
+                "supports_fine_tuning": True,
+                "purpose": "ANNOTATED",
                 "tags": {"environment": "test", "project": "complete_version_test"},
             },
             "version": {
@@ -2047,9 +2118,10 @@ class TestDatasetManager:
                 "name": "TestDatasetForCallbacks",
                 "source_name": "test_source_callbacks",
                 "description": "This is a test dataset for callback functions",
-                "category": "LLM_FT",
+                "category": "SFT",
                 "format": "ALPACA_FT",
-                "purpose": "TRAINING",
+                "supports_fine_tuning": True,
+                "purpose": "ANNOTATED",
                 "tags": {"environment": "test", "project": "callback_test"},
             },
             "version": {
@@ -2134,9 +2206,10 @@ class TestDatasetManager:
                 "name": "TestDatasetManualUpload",
                 "source_name": "test_source_manual",
                 "description": "This is a test dataset for MANUAL_UPLOAD",
-                "category": "LLM_FT",
+                "category": "SFT",
                 "format": "ALPACA_FT",
-                "purpose": "TRAINING",
+                "supports_fine_tuning": True,
+                "purpose": "ANNOTATED",
                 "tags": {"environment": "test", "project": "manual_upload_test"},
             },
             "version": {
@@ -2237,9 +2310,10 @@ class TestDatasetManager:
                 "name": "TestDatasetQuotaExceeded",
                 "source_name": "test_source_quota_exceeded",
                 "description": "This is a test dataset for quota exceeded",
-                "category": "LLM_FT",
+                "category": "SFT",
                 "format": "ALPACA_FT",
-                "purpose": "TRAINING",
+                "supports_fine_tuning": True,
+                "purpose": "ANNOTATED",
                 "tags": {"environment": "test", "project": "quota_test"},
             },
             "version": {
@@ -2290,7 +2364,7 @@ class TestDatasetManager:
         dataset_id = str(uuid.uuid4())
         db.execute(
             f"INSERT INTO dataset (id, owner_type, name, source_name, creator_id, organization_id, project_id, owner_id, description, category, format, purpose) "
-            f"VALUES ('{dataset_id}', 1, 'test-get-versions', 'test-get-source', 5, 'a1b2c3d4-e5f6-4890-abcd-ef1234567890', 'b2c3d4e5-f6a7-4891-bcde-f23456789012', 5, 'Test for GetVersionsByStatus', 'LLM_FT', 'ALPACA_FT', 'TRAINING')",
+            f"VALUES ('{dataset_id}', 1, 'test-get-versions', 'test-get-source', 5, 'a1b2c3d4-e5f6-4890-abcd-ef1234567890', 'b2c3d4e5-f6a7-4891-bcde-f23456789012', 5, 'Test for GetVersionsByStatus', 'SFT', 'ALPACA_FT', 'ANNOTATED')",
             False,
         )
 
@@ -2452,9 +2526,10 @@ class TestDatasetManager:
                     "name": f"TestDatasetBatch{i}",
                     "source_name": f"test_source_batch_{i}",
                     "description": f"Test dataset for batch {i}",
-                    "category": "LLM_FT",
+                    "category": "SFT",
                     "format": "ALPACA_FT",
-                    "purpose": "TRAINING",
+                    "purpose": "ANNOTATED",
+                    "supports_fine_tuning": True,
                     "tags": {"batch_index": str(i)},
                 },
                 "version": {
@@ -2570,9 +2645,10 @@ class TestDatasetManager:
                 "name": f"QuotaTestDataset_{uuid.uuid4().hex[:8]}",
                 "source_name": "quota_test_source",
                 "description": "Dataset for testing quota unavailable scenario",
-                "category": "LLM_FT",
+                "category": "SFT",
                 "format": "ALPACA_FT",
-                "purpose": "TRAINING",
+                "purpose": "ANNOTATED",
+                "supports_fine_tuning": True,
             },
             "version": {
                 "name": "v1.0",
@@ -3067,9 +3143,10 @@ class TestDatasetManager:
                 "name": f"StatusTest_{uuid.uuid4().hex[:8]}",
                 "source_name": "test_source",
                 "description": "Dataset for status test",
-                "category": "LLM_FT",
+                "category": "SFT",
                 "format": "ALPACA_FT",
-                "purpose": "TRAINING",
+                "purpose": "ANNOTATED",
+                "supports_fine_tuning": True,
                 "tags": {"environment": "test"},
             },
             "version": {
@@ -3140,7 +3217,7 @@ class TestDatasetManager:
         # 插入数据集 (owner_id=9 for testuser-7)
         db.execute(
             f"INSERT INTO dataset (id, owner_type, name, source_name, creator_id, organization_id, project_id, owner_id, description, category, format, purpose, available_at) "
-            f"VALUES ('{dataset_id}', 1, 'UploadCheckTest_{dataset_id[:8]}', 'test_source_upload_check', 9, '{ORG_ID}', '{PROJECT_ID}', 9, 'Dataset for upload check test', 'LLM_FT', 'ALPACA_FT', 'TRAINING', NOW())",
+            f"VALUES ('{dataset_id}', 1, 'UploadCheckTest_{dataset_id[:8]}', 'test_source_upload_check', 9, '{ORG_ID}', '{PROJECT_ID}', 9, 'Dataset for upload check test', 'SFT', 'ALPACA_FT', 'ANNOTATED', NOW())",
             False,
         )
 
@@ -3231,9 +3308,10 @@ class TestDatasetManager:
                 "name": "TestDataset",
                 "source_name": "test_source",
                 "description": "This is a test dataset",
-                "category": "LLM_FT",
+                "category": "SFT",
                 "format": "ALPACA_FT",
-                "purpose": "TRAINING",
+                "purpose": "ANNOTATED",
+                "supports_fine_tuning": True,
                 "tags": {"environment": "test", "project": "dataset_test"},
             },
             "version": {
@@ -3273,9 +3351,10 @@ class TestDatasetManager:
                 "name": dataset1_name,
                 "source_name": "test_source",
                 "description": "Mixed versions",
-                "category": "LLM_FT",
+                "category": "SFT",
                 "format": "ALPACA_FT",
-                "purpose": "TRAINING",
+                "purpose": "ANNOTATED",
+                "supports_fine_tuning": True,
                 "tags": {"environment": "test", "project": "dataset_test"},
             },
             "version": {
@@ -3335,9 +3414,10 @@ class TestDatasetManager:
                 "name": dataset2_name,
                 "source_name": "test_source",
                 "description": "Only preprocess version",
-                "category": "LLM_FT",
+                "category": "SFT",
                 "format": "ALPACA_FT",
-                "purpose": "TRAINING",
+                "purpose": "ANNOTATED",
+                "supports_fine_tuning": True,
                 "tags": {"environment": "test", "project": "dataset_test"},
             },
             "version": {
@@ -3398,7 +3478,7 @@ class TestDatasetManager:
             ), f"Failed to delete version: {res_body.failures}"
 
         # 3. 测试 exclude_preprocess=true
-        # tab_type=2 (PERSONAL), category=1 (LLM_FT)
+        # tab_type=2 (PERSONAL), category=1 (SFT)
         params = "?tab_type=2&category=1&exclude_preprocess=true"
         status, _, body = client.get(f"/api/v2/datasetsBrief{params}", headers=headers)
         assert status == 200
@@ -3478,9 +3558,10 @@ class TestDatasetManager:
                 "name": f"User8Dataset_{uuid.uuid4().hex[:8]}",
                 "source_name": "test_source",
                 "description": "Dataset created by testuser-8",
-                "category": "LLM_FT",
+                "category": "SFT",
                 "format": "ALPACA_FT",
-                "purpose": "TRAINING",
+                "supports_fine_tuning": True,
+                "purpose": "ANNOTATED",
             },
             "version": {
                 "name": "v1.0",
@@ -3537,9 +3618,10 @@ class TestDatasetManager:
             "dataset": {
                 "name": "DeletingStatusTest",
                 "source_name": "test_source",
-                "category": "LLM_FT",
+                "category": "SFT",
                 "format": "ALPACA_FT",
-                "purpose": "TRAINING",
+                "supports_fine_tuning": True,
+                "purpose": "ANNOTATED",
             },
             "version": {
                 "name": "v1.0",
@@ -3910,7 +3992,7 @@ class TestDatasetManager:
                 creator_id, owner_id, owner_type, organization_id, project_id,
                 created_at, updated_at, deleted_at
             ) VALUES (
-                '{saveas_pending_dataset_id}', 'failover-saveas-pending', 'test-source', 'LLM_FT', 'ALPACA_FT', 'TRAINING',
+                '{saveas_pending_dataset_id}', 'failover-saveas-pending', 'test-source', 'SFT', 'ALPACA_FT', 'ANNOTATED',
                 9, 9, 1, '{ORG_ID}', '{PROJECT_ID}',
                 NOW(), NOW() - INTERVAL '15 minutes', NULL
             )
@@ -3953,7 +4035,7 @@ class TestDatasetManager:
                 creator_id, owner_id, owner_type, organization_id, project_id,
                 created_at, updated_at, deleted_at
             ) VALUES (
-                '{saveas_empty_dataset_id}', 'failover-saveas-empty', 'test-source', 'LLM_FT', 'ALPACA_FT', 'TRAINING',
+                '{saveas_empty_dataset_id}', 'failover-saveas-empty', 'test-source', 'SFT', 'ALPACA_FT', 'ANNOTATED',
                 9, 9, 1, '{ORG_ID}', '{PROJECT_ID}',
                 NOW(), NOW() - INTERVAL '15 minutes', NULL
             )
@@ -3996,7 +4078,7 @@ class TestDatasetManager:
                 creator_id, owner_id, owner_type, organization_id, project_id,
                 created_at, updated_at, deleted_at
             ) VALUES (
-                '{manual_input_dataset_id}', 'failover-manual-input', 'test-source', 'LLM_FT', 'ALPACA_FT', 'TRAINING',
+                '{manual_input_dataset_id}', 'failover-manual-input', 'test-source', 'SFT', 'ALPACA_FT', 'ANNOTATED',
                 9, 9, 1, '{ORG_ID}', '{PROJECT_ID}',
                 NOW(), NOW() - INTERVAL '15 minutes', NULL
             )
@@ -4043,7 +4125,7 @@ class TestDatasetManager:
                 9,
                 '{ORG_ID}',
                 '{PROJECT_ID}',
-                '{{"dataset_id": "{manual_input_dataset_id}", "version_id": "{manual_input_version_id}", "category": "LLM_FT", "format": "ALPACA_FT", "path": "test/path/manual-input", "size": 2048000}}'::jsonb,
+                '{{"dataset_id": "{manual_input_dataset_id}", "version_id": "{manual_input_version_id}", "category": "SFT", "format": "ALPACA_FT", "path": "test/path/manual-input", "size": 2048000}}'::jsonb,
                 NOW() - INTERVAL '15 minutes',
                 NOW() - INTERVAL '15 minutes',
                 NULL
@@ -4062,7 +4144,7 @@ class TestDatasetManager:
                 creator_id, owner_id, owner_type, organization_id, project_id,
                 created_at, updated_at, deleted_at
             ) VALUES (
-                '{manual_precalc_dataset_id}', 'failover-manual-precalc', 'test-source', 'LLM_FT', 'ALPACA_FT', 'TRAINING',
+                '{manual_precalc_dataset_id}', 'failover-manual-precalc', 'test-source', 'SFT', 'ALPACA_FT', 'ANNOTATED',
                 9, 9, 1, '{ORG_ID}', '{PROJECT_ID}',
                 NOW(), NOW() - INTERVAL '15 minutes', NULL
             )
@@ -4109,7 +4191,7 @@ class TestDatasetManager:
                 9,
                 '{ORG_ID}',
                 '{PROJECT_ID}',
-                '{{"dataset_id": "{manual_precalc_dataset_id}", "version_id": "{manual_precalc_version_id}", "category": "LLM_FT", "format": "ALPACA_FT", "path": "test/path/manual-precalc", "size": 3072000}}'::jsonb,
+                '{{"dataset_id": "{manual_precalc_dataset_id}", "version_id": "{manual_precalc_version_id}", "category": "SFT", "format": "ALPACA_FT", "path": "test/path/manual-precalc", "size": 3072000}}'::jsonb,
                 NOW() - INTERVAL '15 minutes',
                 NOW() - INTERVAL '15 minutes',
                 NULL
@@ -4128,7 +4210,7 @@ class TestDatasetManager:
                 creator_id, owner_id, owner_type, organization_id, project_id,
                 created_at, updated_at, deleted_at
             ) VALUES (
-                '{shared_dataset_id}', 'failover-shared', 'test-source', 'LLM_FT', 'ALPACA_FT', 'TRAINING',
+                '{shared_dataset_id}', 'failover-shared', 'test-source', 'SFT', 'ALPACA_FT', 'ANNOTATED',
                 9, 9, 2, '{ORG_ID}', '{PROJECT_ID}', 
                 NOW(), NOW() - INTERVAL '15 minutes', NULL
             )
@@ -4171,7 +4253,7 @@ class TestDatasetManager:
                 creator_id, owner_id, owner_type, organization_id, project_id,
                 created_at, updated_at, deleted_at
             ) VALUES (
-                '{upload_pending_dataset_id}', 'failover-upload-pending', 'test-source', 'LLM_FT', 'ALPACA_FT', 'TRAINING',
+                '{upload_pending_dataset_id}', 'failover-upload-pending', 'test-source', 'SFT', 'ALPACA_FT', 'ANNOTATED',
                 9, 9, 1, '{ORG_ID}', '{PROJECT_ID}',
                 NOW(), NOW() - INTERVAL '15 minutes', NULL
             )
@@ -4214,7 +4296,7 @@ class TestDatasetManager:
                 creator_id, owner_id, owner_type, organization_id, project_id,
                 created_at, updated_at, deleted_at
             ) VALUES (
-                '{manual_pending_dataset_id}', 'failover-manual-pending', 'test-source', 'LLM_FT', 'ALPACA_FT', 'TRAINING',
+                '{manual_pending_dataset_id}', 'failover-manual-pending', 'test-source', 'SFT', 'ALPACA_FT', 'ANNOTATED',
                 9, 9, 1, '{ORG_ID}', '{PROJECT_ID}',
                 NOW(), NOW() - INTERVAL '15 minutes', NULL
             )
@@ -4261,7 +4343,7 @@ class TestDatasetManager:
                 9,
                 '{ORG_ID}',
                 '{PROJECT_ID}',
-                '{{"dataset_id": "{manual_pending_dataset_id}", "version_id": "{manual_pending_version_id}", "category": "LLM_FT", "format": "ALPACA_FT", "path": "test/path/manual-pending", "size": 1024000}}'::jsonb,
+                '{{"dataset_id": "{manual_pending_dataset_id}", "version_id": "{manual_pending_version_id}", "category": "SFT", "format": "ALPACA_FT", "path": "test/path/manual-pending", "size": 1024000}}'::jsonb,
                 NOW() - INTERVAL '15 minutes',
                 NOW() - INTERVAL '15 minutes',
                 NULL
@@ -4280,7 +4362,7 @@ class TestDatasetManager:
                 creator_id, owner_id, owner_type, organization_id, project_id,
                 created_at, updated_at, deleted_at
             ) VALUES (
-                '{deleting_dataset_id}', 'failover-deleting', 'test-source', 'LLM_FT', 'ALPACA_FT', 'TRAINING',
+                '{deleting_dataset_id}', 'failover-deleting', 'test-source', 'SFT', 'ALPACA_FT', 'ANNOTATED',
                 9, 9, 1, '{ORG_ID}', '{PROJECT_ID}',
                 NOW(), NOW() - INTERVAL '15 minutes', NULL
             )

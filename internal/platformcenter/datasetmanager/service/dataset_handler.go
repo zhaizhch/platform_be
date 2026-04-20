@@ -139,7 +139,7 @@ func (s *DatasetManagerService) ListDatasets(
 			Ownership:        pbcommon.Ownership(item.Ownership),
 			Category:         convertDatasetCategoryToProto(types.DatasetCategory(item.Category)),
 			Format:           convertDatasetFormatToProto(types.DatasetFormat(item.Format)),
-			Purpose:          pbcommon.WorkloadType(pbcommon.WorkloadType_value[item.Purpose]),
+			Purpose:          convertPurposeToProto(types.DatasetPurpose(item.Purpose)),
 			CreatedAt:        item.CreatedAt,
 			UpdatedAt:        item.UpdatedAt,
 			AvailableAt:      item.AvailableAt,
@@ -147,6 +147,7 @@ func (s *DatasetManagerService) ListDatasets(
 			SourceName:       item.SourceName,
 			Description:      item.Description,
 			Tags:             item.Tags,
+			IsForAnnotation:  item.IsForAnnotation, // 添加是否用于标注字段
 		}
 	}
 
@@ -345,7 +346,7 @@ func (s *DatasetManagerService) ListBriefDatasetsWithVersions(
 			OrganizationId: item.OrganizationID,
 			Category:       pb.DatasetCategory(pb.DatasetCategory_value[item.Category]),
 			Format:         pb.DatasetFormat(pb.DatasetFormat_value[item.Format]),
-			Purpose:        pbcommon.WorkloadType(pbcommon.WorkloadType_value[item.Purpose]),
+			Purpose:        convertPurposeToProto(types.DatasetPurpose(item.Purpose)),
 			ScopeType:      pbcommon.Ownership(item.ScopeType),
 			VersionItems:   versionItems,
 		}
