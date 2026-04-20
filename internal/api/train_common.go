@@ -381,7 +381,7 @@ type TrainServiceQueryParams struct {
 type WorkspaceServiceQueryParams struct {
 	BaseQueryParams BaseQueryParams // BaseQueryParams contains common query parameters
 	EnvType         []string        // 环境类型
-	DeployStatus    []string        // 部署状态
+	ResourceType    []string        // 资源类型
 }
 
 // CheckAuthParams 鉴权公共结构

@@ -2,7 +2,9 @@ package handler
 
 import (
 	"context"
+	"encoding/json"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/api"
@@ -19,11 +21,13 @@ import (
 	traininternal "gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/workspacemanager/api/entity"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/workspacemanager/workspaceutil"
+	project "gitlab.bjuci.io/platform-be/internal/projectcommon/internalapi"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbserving "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/serving"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/workspacemanager"
 
 	"go.uber.org/zap"
+	"gorm.io/datatypes"
 	"gorm.io/gorm"
 )
 
@@ -207,14 +211,16 @@ func (h *WorkspaceHandler) buildWorkspaceEntityFromRequest(
 		ModelConfig:    convertResourceIdentifiersToAPI(globalConfig.GetModelConfig()),
 		ImageConfig:    convertSingleResourceIdentifierToAPI(globalConfig.GetImageConfig()),
 		RuntimeConfig:  runtimeConfig,
-		ResourceConfig: convertResourceConfig(globalConfig.GetResourceConfig()),
-		NetworkConfig:  networkConfig,
-		StorageConfig:  storageConfig,
-		RunResult:      runResult,
-		TTLHours:       globalConfig.GetTtlHours(),
-		Status:         int32(types.Init), // 初始状态为Init
-		DeployStatus:   0,                 // 初始部署状态
-		Version:        1,
+		ResourceConfig: entity.ComputingQuotaItemWrapper{
+			ComputingQuotaItem: globalConfig.GetResourceConfig().GetResourceGroups(),
+		},
+		NetworkConfig: networkConfig,
+		StorageConfig: storageConfig,
+		RunResult:     runResult,
+		TTLHours:      globalConfig.GetTtlHours(),
+		Status:        int32(types.Init), // 初始状态为Init
+		DeployStatus:  0,                 // 初始部署状态
+		Version:       1,
 	}
 
 	return result
@@ -241,22 +247,6 @@ func (h *WorkspaceHandler) buildWorkspaceEntityFromUpdateRequest(
 	updateEntity.Msg = ""
 
 	return updateEntity
-}
-
-// convertResourceConfig 转换资源配置
-func convertResourceConfig(
-	config *pb.WorkspaceResourceConfig,
-) api.ResourceConfig {
-	if config == nil {
-		return api.ResourceConfig{}
-	}
-
-	resourceConfig := make(api.ResourceConfig)
-	for key, value := range config.GetResourceGroups() {
-		resourceConfig[key] = value
-	}
-
-	return resourceConfig
 }
 
 // convertResourceIdentifiersToAPI 将 ResourceIdentifier 列表从 proto 转换为 api 格式
@@ -461,33 +451,21 @@ func buildServingResourceDemand(
 	}
 
 	// 从 resourceConfig 中提取资源规格
-	// resourceConfig.ResourceGroups 是 map[string]*common.ComputingQuotaItem
-	resourceGroups := resourceConfig.GetResourceGroups()
-	if len(resourceGroups) == 0 {
-		return nil, false
-	}
-
-	// 提取第一个资源组的配置（开发环境通常只有一个资源组）
-	var firstQuotaItem *pbcommon.ComputingQuotaItem
-	for _, quotaItem := range resourceGroups {
-		firstQuotaItem = quotaItem
-		break
-	}
-
-	if firstQuotaItem == nil || firstQuotaItem.GetComputingResourceSpec() == nil {
+	quotaItem := resourceConfig.GetResourceGroups()
+	if quotaItem == nil || quotaItem.GetComputingResourceSpec() == nil {
 		return nil, false
 	}
 
 	// 构建资源规格
-	resourcePerNode := firstQuotaItem.GetComputingResourceSpec()
+	resourcePerNode := quotaItem.GetComputingResourceSpec()
 
 	// 获取副本数，默认为1
 	nodes := int32(1)
-	if firstQuotaItem.GetReplica() > 0 {
-		nodes = firstQuotaItem.GetReplica()
+	if quotaItem.GetReplica() > 0 {
+		nodes = quotaItem.GetReplica()
 	}
 
-	isGPU := firstQuotaItem.GetComputingResourceSpec().GetAcceleratorCount() > 0
+	isGPU := quotaItem.GetComputingResourceSpec().GetAcceleratorCount() > 0
 	demand := &pbserving.ServingResourceDemand{
 		QueueId:  runtimeConfig.GetQueueId(),
 		Priority: runtimeConfig.GetPriority(),
@@ -763,4 +741,432 @@ func prepareWorkspacesForUpdate(
 	}
 
 	return workspacesToUpdate, newFailedIDs
+}
+
+// checkHeaderAndListPermissions 验证请求头部并检查列表权限（用于列表查询）
+func checkHeaderAndListPermissions(
+	ctx context.Context,
+	db *gorm.DB,
+	header *pbcommon.Header,
+) (*api.HeaderAndPermissionCheckResult, error) {
+	// 1. 构建上下文
+	ctx, userID, traceID, logger, err := buildPermissionCheckContext(ctx, header, true)
+	if err != nil {
+		return nil, err
+	}
+	logger.Debugf("request to list workspaces: %v", traceID)
+
+	// 2. 确定权限码并进行通用鉴权
+	permissionCode := getPermissionCode(header)
+	projectIDList, err := traininternal.CheckListPermissionsAndGetOrg(db, header, permissionCode)
+	if err != nil {
+		logger.Errorf("check list permission failed: %v", err)
+		return nil, errors.NewRPCErrorf(codes.WorkspaceExternalServiceError, "auth service occurs error")
+	}
+	if len(projectIDList) == 0 {
+		logger.Warnf("user %d has no accessible projects", userID)
+		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "no accessible projects")
+	}
+
+	return &api.HeaderAndPermissionCheckResult{
+		Context:       ctx,
+		Logger:        logger,
+		UserID:        userID,
+		TraceID:       traceID,
+		ProjectIDList: projectIDList,
+		AllowManage:   header.GetContext().GetInManagementMode(),
+	}, nil
+}
+
+// BuildListWorkspacesParams 构建开发环境列表查询参数
+func BuildListWorkspacesParams(
+	req *pb.ListWorkspacesRequest,
+	userID int64,
+	projectList []types.UUID,
+) api.WorkspaceServiceQueryParams {
+	params := api.WorkspaceServiceQueryParams{
+		BaseQueryParams: api.BaseQueryParams{
+			Paging: types.Paging{
+				Page:     req.Paging.GetPage(),
+				PageSize: req.Paging.GetPageSize(),
+				Sort:     req.Paging.GetSort(),
+				Order:    req.Paging.GetOrder(),
+			},
+			Name:        req.GetName(),
+			UserID:      userID,
+			IsAdmin:     req.GetHeader().GetContext().GetInManagementMode(),
+			ProjectList: projectList,
+		},
+	}
+
+	// 处理环境类型（单个字段，非必填）
+	if req.GetEnvType() != "" {
+		params.EnvType = []string{req.GetEnvType()}
+	} else {
+		// 默认值为jupyter
+		params.EnvType = []string{workspaceutil.EnvTypeJupyter}
+	}
+
+	// 处理组织ID
+	if req.Header.Context.OrganizationId != "" {
+		params.BaseQueryParams.OrganizationID = types.MustParseUUID(req.Header.Context.OrganizationId)
+	}
+
+	// 处理队列ID
+	if req.GetQueueId() != "" {
+		params.BaseQueryParams.QueueID = types.MustParseUUID(req.GetQueueId())
+	}
+
+	// 处理状态列表
+	if len(req.Status) > 0 {
+		states := make([]int, 0, len(req.Status))
+		for _, status := range req.Status {
+			if state, err := strconv.Atoi(status); err == nil {
+				states = append(states, state)
+			}
+		}
+		params.BaseQueryParams.States = states
+	}
+
+	// 处理优先级列表
+	if len(req.Priority) > 0 {
+		params.BaseQueryParams.Priority = req.Priority
+	}
+
+	// 处理资源类型列表（多选）
+	if len(req.ResourceType) > 0 {
+		params.ResourceType = req.ResourceType
+	}
+
+	return params
+}
+
+// ConvertToPBWorkspaceList 将workspace实体转换为PB列表项
+func ConvertToPBWorkspaceList(
+	workspaceEntity *entity.WorkspaceJobsEntity,
+) (*pb.WorkspaceListItem, int64, []*project.OrgUnit) {
+	if workspaceEntity == nil {
+		return nil, -1, nil
+	}
+
+	// 简单字段映射
+	listItem := &pb.WorkspaceListItem{
+		Id:             workspaceEntity.ID,
+		CreatedAt:      workspaceEntity.CreatedAt.String(),
+		UserId:         workspaceEntity.UserID,
+		ProjectId:      workspaceEntity.ProjectID.String(),
+		OrganizationId: workspaceEntity.OrganizationID.String(),
+		WorkspaceId:    workspaceEntity.WorkspaceID.String(),
+		Name:           workspaceEntity.WorkspaceName,
+		EnvType:        workspaceEntity.EnvType,
+		Status:         types.StatusToString(types.State(workspaceEntity.Status)),
+		TtlHours:       workspaceEntity.TTLHours,
+		Msg:            workspaceEntity.Msg,
+	}
+
+	// 添加可能存在的serving_task_id
+	if !workspaceEntity.ServingTaskID.IsEmpty() {
+		listItem.ServingTaskId = workspaceEntity.ServingTaskID.String()
+	}
+
+	// 添加可能存在的job_id,在extra_config中
+	listItem.JobId = extractJobIDFromExtraConfig(workspaceEntity.ExtraConfig, workspaceutil.ExtraConfigJobID)
+
+	// 处理启动时间
+	if workspaceEntity.StartTime != nil {
+		listItem.StartTime = workspaceEntity.StartTime.String()
+	}
+
+	// 处理镜像信息
+	if workspaceEntity.ImageConfig.ID != "" {
+		listItem.ImageId = workspaceEntity.ImageConfig.ID
+		listItem.ImageName = workspaceEntity.ImageConfig.Name
+	}
+
+	// 处理运行时配置
+	if workspaceEntity.RuntimeConfig.QueueID.String() != "" {
+		listItem.QueueId = workspaceEntity.RuntimeConfig.QueueID.String()
+		listItem.Priority = workspaceEntity.RuntimeConfig.Priority
+	}
+
+	// 处理访问URL（从OutputLinks中获取第一个）
+	if len(workspaceEntity.RunResult.OutputLinks) > 0 {
+		listItem.AccessUrl = workspaceEntity.RunResult.OutputLinks[0]
+	}
+
+	// 处理资源类型（根据资源配置判断）
+	if workspaceEntity.ResourceConfig.ComputingQuotaItem != nil &&
+		workspaceEntity.ResourceConfig.ComputingQuotaItem.ComputingResourceSpec != nil {
+		listItem.ResourceType = workspaceEntity.ResourceConfig.ComputingQuotaItem.ComputingResourceSpec.MachineModel
+	}
+
+	// 合并三个append操作为一个
+	queryArray := []*project.OrgUnit{
+		{
+			ID:   workspaceEntity.ProjectID,
+			Type: types.ProjectLevel,
+		},
+		{
+			ID:   workspaceEntity.OrganizationID,
+			Type: types.OrganizationLevel,
+		},
+	}
+
+	// 添加队列ID
+	if workspaceEntity.RuntimeConfig.QueueID.String() != "" {
+		queryArray = append(queryArray, &project.OrgUnit{
+			ID:   workspaceEntity.RuntimeConfig.QueueID,
+			Type: types.QueueLevel,
+		})
+	}
+
+	return listItem, workspaceEntity.UserID, queryArray
+}
+
+// FillAllNames 填充所有名称字段
+func FillAllNames(ctx context.Context,
+	db *gorm.DB,
+	list []*pb.WorkspaceListItem,
+	userIDList []int64,
+	orgList []*project.OrgUnit,
+) ([]*pb.WorkspaceListItem, error) {
+	names, err := traininternal.GetNamesByUserIDs(ctx, db, userIDList)
+	if err != nil {
+		zap.S().Errorf("[WorkspaceList] failed to get user name: %v", err)
+		return nil, errors.NewRPCErrorf(
+			codes.WorkspaceExternalServiceError,
+			"%s",
+			"auth service occurs error:"+err.Error(),
+		)
+	}
+
+	otherNamesMap, err := traininternal.GetNamesByTypeIDs(ctx, db, orgList)
+	if err != nil {
+		zap.S().Errorf("[WorkspaceList] failed to get other names: %v", err)
+		return nil, errors.NewRPCErrorf(
+			codes.WorkspaceExternalServiceError,
+			"%s",
+			"auth service occurs error:"+err.Error(),
+		)
+	}
+
+	for i, item := range list {
+		if item.UserId != 0 {
+			list[i].UserName = names[item.UserId]
+		}
+		if item.ProjectId != "" {
+			list[i].ProjectName = otherNamesMap[item.ProjectId].Name
+		}
+		if item.OrganizationId != "" {
+			list[i].OrganizationName = otherNamesMap[item.OrganizationId].Name
+		}
+		if item.QueueId != "" {
+			list[i].QueueName = otherNamesMap[item.QueueId].Name
+		}
+	}
+
+	return list, nil
+}
+
+// ConvertToPBWorkspaceDetail 将workspace实体转换为PB详情对象
+func ConvertToPBWorkspaceDetail(
+	workspaceEntity *entity.WorkspaceJobsEntity,
+) (*pb.WorkspaceDetail, int64, []*project.OrgUnit) {
+	if workspaceEntity == nil {
+		return nil, -1, nil
+	}
+
+	// 构建基础字段
+	workspaceDetail := &pb.WorkspaceDetail{
+		Id:             workspaceEntity.ID,
+		CreatedAt:      workspaceEntity.CreatedAt.String(),
+		UpdatedAt:      workspaceEntity.UpdatedAt.String(),
+		WorkspaceId:    workspaceEntity.WorkspaceID.String(),
+		ServingTaskId:  workspaceEntity.ServingTaskID.String(),
+		UserId:         workspaceEntity.UserID,
+		ProjectId:      workspaceEntity.ProjectID.String(),
+		OrganizationId: workspaceEntity.OrganizationID.String(),
+		Name:           workspaceEntity.WorkspaceName,
+		Description:    workspaceEntity.Description,
+		EnvType:        workspaceEntity.EnvType,
+		TtlHours:       workspaceEntity.TTLHours,
+		Status:         types.StatusToString(types.State(workspaceEntity.Status)),
+		Msg:            workspaceEntity.Msg,
+		Version:        workspaceEntity.Version,
+	}
+
+	// 处理启动时间
+	if workspaceEntity.StartTime != nil {
+		workspaceDetail.StartTime = workspaceEntity.StartTime.String()
+	}
+
+	// 处理结束时间
+	if workspaceEntity.EndTime != nil {
+		workspaceDetail.EndTime = workspaceEntity.EndTime.String()
+	}
+
+	// 处理运行时配置
+	workspaceDetail.RuntimeConfig = convertRuntimeConfigToPB(workspaceEntity.RuntimeConfig)
+
+	// 处理资源配置
+	if workspaceEntity.ResourceConfig.ComputingQuotaItem != nil {
+		workspaceDetail.ResourceConfig = &pb.WorkspaceResourceConfig{
+			ResourceGroups: workspaceEntity.ResourceConfig.ComputingQuotaItem,
+		}
+	}
+
+	// 处理镜像配置
+	workspaceDetail.ImageConfig = convertAPIResourceIdentifierToPB(workspaceEntity.ImageConfig)
+
+	// 处理数据集配置
+	workspaceDetail.DatasetsConfig = convertAPIResourceIdentifiersToPB(workspaceEntity.DatasetsConfig)
+
+	// 处理模型配置
+	workspaceDetail.ModelConfig = convertAPIResourceIdentifiersToPB(workspaceEntity.ModelConfig)
+
+	// 处理存储配置
+	workspaceDetail.StorageConfig = convertStorageConfigToPB(workspaceEntity.StorageConfig)
+
+	// 处理扩展配置
+	workspaceDetail.ExtraConfig = convertExtraConfigToPB(workspaceEntity.ExtraConfig, workspaceutil.ExtraConfigJobID)
+
+	// 处理服务端口
+	workspaceDetail.ServicePort = strconv.Itoa(int(workspaceEntity.NetworkConfig.ServicePort))
+
+	// 构建组织单元列表用于后续名称填充
+	queryArray := []*project.OrgUnit{
+		{
+			ID:   workspaceEntity.ProjectID,
+			Type: types.ProjectLevel,
+		},
+		{
+			ID:   workspaceEntity.OrganizationID,
+			Type: types.OrganizationLevel,
+		},
+	}
+
+	// 添加队列ID
+	if workspaceEntity.RuntimeConfig.QueueID.String() != "" {
+		queryArray = append(queryArray, &project.OrgUnit{
+			ID:   workspaceEntity.RuntimeConfig.QueueID,
+			Type: types.QueueLevel,
+		})
+	}
+
+	return workspaceDetail, workspaceEntity.UserID, queryArray
+}
+
+// convertRuntimeConfigToPB 转换运行时配置
+func convertRuntimeConfigToPB(runtimeConfig entity.WorkspaceRuntimeConfig) *pb.WorkspaceRuntimeConfig {
+	result := &pb.WorkspaceRuntimeConfig{
+		Envs:         runtimeConfig.Envs,
+		Priority:     runtimeConfig.Priority,
+		PostCommands: runtimeConfig.PostCommands,
+		SaveOutput:   runtimeConfig.SaveOutput,
+	}
+
+	if runtimeConfig.QueueID.String() != "" {
+		result.QueueId = runtimeConfig.QueueID.String()
+	}
+
+	if runtimeConfig.ExtraParams != nil {
+		// 需要将 map[string]interface{} 转换为 google.protobuf.Struct
+		// 这里简化处理，实际可能需要更复杂的转换逻辑
+		result.ExtraParams = nil
+	}
+
+	return result
+}
+
+// convertAPIResourceIdentifierToPB 转换单个资源标识符
+func convertAPIResourceIdentifierToPB(resource api.ResourceIdentifier) *pbcommon.ResourceIdentifier {
+	if resource.ID == "" && resource.Name == "" && resource.Rev == "" {
+		return nil
+	}
+
+	return &pbcommon.ResourceIdentifier{
+		Id:   resource.ID,
+		Name: resource.Name,
+		Rev:  resource.Rev,
+	}
+}
+
+// convertAPIResourceIdentifiersToPB 转换资源标识符列表
+func convertAPIResourceIdentifiersToPB(resources api.ResourceIdentifiers) []*pbcommon.ResourceIdentifier {
+	if len(resources) == 0 {
+		return nil
+	}
+
+	result := make([]*pbcommon.ResourceIdentifier, len(resources))
+	for i, resource := range resources {
+		result[i] = convertAPIResourceIdentifierToPB(resource)
+	}
+
+	return result
+}
+
+// convertStorageConfigToPB 转换存储配置
+func convertStorageConfigToPB(storageConfig entity.WorkspaceStorageConfig) *pb.WorkspaceStorageConfig {
+	if storageConfig.WorkDirectory == "" {
+		return nil
+	}
+
+	return &pb.WorkspaceStorageConfig{
+		WorkDirectory: storageConfig.WorkDirectory,
+	}
+}
+
+// parseExtraConfig 解析 ExtraConfig JSON
+func parseExtraConfig(extraConfig datatypes.JSON) (map[string]interface{}, error) {
+	if extraConfig == nil || len(extraConfig) == 0 {
+		return nil, nil
+	}
+
+	var configMap map[string]interface{}
+	if err := json.Unmarshal(extraConfig, &configMap); err != nil {
+		return nil, err
+	}
+
+	return configMap, nil
+}
+
+// convertExtraConfigToPB 转换扩展配置
+func convertExtraConfigToPB(extraConfig datatypes.JSON, key string) *pb.WorkspaceExtraConfig {
+	configMap, err := parseExtraConfig(extraConfig)
+	if err != nil || configMap == nil {
+		return nil
+	}
+
+	// 如果不存在指定的 key，返回 nil
+	if _, exists := configMap[key]; !exists {
+		return nil
+	}
+
+	// 构建 WorkspaceExtraConfig
+	result := &pb.WorkspaceExtraConfig{}
+
+	// 将原始的 configMap 转换为 extra_params
+	if len(configMap) > 0 {
+		// 这里简化处理，将所有内容放入 extra_params
+		result.ExtraParams = nil
+	}
+
+	return result
+}
+
+// extractJobIDFromExtraConfig 从 ExtraConfig 中提取指定 key 的值
+func extractJobIDFromExtraConfig(extraConfig datatypes.JSON, key string) string {
+	configMap, err := parseExtraConfig(extraConfig)
+	if err != nil || configMap == nil {
+		return ""
+	}
+
+	// 提取指定 key 的值
+	if value, exists := configMap[key]; exists {
+		if valueStr, ok := value.(string); ok {
+			return valueStr
+		}
+	}
+
+	return ""
 }

@@ -164,7 +164,7 @@ func (r *WorkspaceServiceRepo) addConfigFieldsToUpdate(
 	}
 
 	// 检查 ResourceConfig 字段是否为非零值
-	if len(workspace.ResourceConfig) > 0 {
+	if workspace.ResourceConfig.ComputingQuotaItem != nil {
 		updates["resource_config"] = workspace.ResourceConfig
 	}
 
@@ -427,11 +427,6 @@ func (r *WorkspaceServiceRepo) applyFilters(query *gorm.DB, param *api.Workspace
 		query = query.Where("status IN ?", param.BaseQueryParams.States)
 	}
 
-	// DeployStatus 组合查询
-	if len(param.DeployStatus) > 0 {
-		query = query.Where("deploy_status IN ?", param.DeployStatus)
-	}
-
 	// QueueID 过滤 (存储在 runtime_config JSON 字段中)
 	if !param.BaseQueryParams.QueueID.IsEmpty() {
 		query = query.Where("runtime_config->>'queue_id' = ?", param.BaseQueryParams.QueueID.String())
@@ -442,12 +437,41 @@ func (r *WorkspaceServiceRepo) applyFilters(query *gorm.DB, param *api.Workspace
 		query = query.Where("runtime_config->>'priority' IN ?", param.BaseQueryParams.Priority)
 	}
 
+	// ResourceType 过滤 (machine_model 存储在 resource_config JSON 字段中)
+	// resource_config 结构: {"computing_resource_spec": {"machine_model": "A100"}, ...}
+	if len(param.ResourceType) > 0 {
+		// 使用 ->> 操作符提取 machine_model 并进行比较
+		conditions := make([]string, 0, len(param.ResourceType))
+		values := make([]interface{}, 0, len(param.ResourceType))
+		for _, resourceType := range param.ResourceType {
+			// 直接查询 computing_resource_spec.machine_model
+			conditions = append(conditions,
+				"resource_config->'computing_resource_spec'->>'machine_model' = ?")
+			values = append(values, resourceType)
+		}
+		if len(conditions) > 0 {
+			query = query.Where("("+joinConditions(conditions, " OR ")+")", values...)
+		}
+	}
+
 	// StartTime 过滤
 	if param.BaseQueryParams.StartTime != nil {
 		query = query.Where("start_time >= ?", param.BaseQueryParams.StartTime)
 	}
 
 	return query
+}
+
+// joinConditions 连接多个 SQL 条件
+func joinConditions(conditions []string, separator string) string {
+	if len(conditions) == 0 {
+		return ""
+	}
+	result := conditions[0]
+	for i := 1; i < len(conditions); i++ {
+		result += separator + conditions[i]
+	}
+	return result
 }
 
 // BatchUpdateStatus 批量更新状态进行轻量级更新并检出未成功的任务

@@ -310,22 +310,13 @@ func TestWorkspaceHandler_BuildWorkspaceEntityFromRequest(t *testing.T) {
 				SaveOutput:   true,
 			},
 			ResourceConfig: &pb.WorkspaceResourceConfig{
-				ResourceGroups: map[string]*pbcommon.ComputingQuotaItem{
-					"cpu": {
-						ComputingResourceSpec: &pbcommon.ComputingResourceSpec{
-							CpuCores: 4,
-						},
-						Replica:  1,
-						Priority: "medium",
+				ResourceGroups: &pbcommon.ComputingQuotaItem{
+					ComputingResourceSpec: &pbcommon.ComputingResourceSpec{
+						MachineModel:     "A100",
+						AcceleratorCount: 2,
 					},
-					"gpu": {
-						ComputingResourceSpec: &pbcommon.ComputingResourceSpec{
-							MachineModel:     "A100",
-							AcceleratorCount: 2,
-						},
-						Replica:  1,
-						Priority: "high",
-					},
+					Replica:  1,
+					Priority: "high",
 				},
 			},
 			StorageConfig: &pb.WorkspaceStorageConfig{
@@ -376,9 +367,8 @@ func TestWorkspaceHandler_BuildWorkspaceEntityFromRequest(t *testing.T) {
 
 	// 验证资源配置
 	assert.NotNil(t, request.ResourceConfig)
-	assert.Equal(t, 2, len(request.ResourceConfig))
-	assert.Contains(t, request.ResourceConfig, "cpu")
-	assert.Contains(t, request.ResourceConfig, "gpu")
+	assert.Equal(t, "A100", request.ResourceConfig.ComputingResourceSpec.MachineModel)
+	assert.Equal(t, int32(2), request.ResourceConfig.ComputingResourceSpec.AcceleratorCount)
 
 	// 验证存储配置
 	assert.Equal(t, "/home/workspace", request.StorageConfig.WorkDirectory)
@@ -402,44 +392,6 @@ func TestWorkspaceHandler_DealManagerError(t *testing.T) {
 	err3 := handler.dealManagerError(errors.New("some other error"))
 	assert.Error(t, err3)
 	assert.Contains(t, err3.Error(), "failed to get workspace")
-}
-
-func TestConvertResourceConfig(t *testing.T) {
-	// 测试正常转换
-	config := &pb.WorkspaceResourceConfig{
-		ResourceGroups: map[string]*pbcommon.ComputingQuotaItem{
-			"cpu": {
-				ComputingResourceSpec: &pbcommon.ComputingResourceSpec{
-					CpuCores: 4,
-				},
-				Replica:  1,
-				Priority: "medium",
-			},
-			"gpu": {
-				ComputingResourceSpec: &pbcommon.ComputingResourceSpec{
-					MachineModel:     "A100",
-					AcceleratorCount: 2,
-				},
-				Replica:  1,
-				Priority: "high",
-			},
-			"mem": {
-				ComputingResourceSpec: &pbcommon.ComputingResourceSpec{
-					HostMemMib: 8192,
-				},
-				Replica:  1,
-				Priority: "low",
-			},
-		},
-	}
-	result := convertResourceConfig(config)
-	assert.NotNil(t, result)
-	assert.Equal(t, 3, len(result))
-
-	// 测试nil输入
-	resultNil := convertResourceConfig(nil)
-	assert.NotNil(t, resultNil)
-	assert.Equal(t, 0, len(resultNil))
 }
 
 func TestConvertResourceIdentifiersToAPI(t *testing.T) {
@@ -537,15 +489,13 @@ func TestBuildTaskRequest(t *testing.T) {
 				},
 			},
 			ResourceConfig: &pb.WorkspaceResourceConfig{
-				ResourceGroups: map[string]*pbcommon.ComputingQuotaItem{
-					"gpu": {
-						ComputingResourceSpec: &pbcommon.ComputingResourceSpec{
-							MachineModel:     "A100",
-							AcceleratorCount: 2,
-						},
-						Replica:  1,
-						Priority: "high",
+				ResourceGroups: &pbcommon.ComputingQuotaItem{
+					ComputingResourceSpec: &pbcommon.ComputingResourceSpec{
+						MachineModel:     "A100",
+						AcceleratorCount: 2,
 					},
+					Replica:  1,
+					Priority: "high",
 				},
 			},
 		},
@@ -797,16 +747,14 @@ func TestBuildServingResourceDemand(t *testing.T) {
 	}
 
 	resourceConfig := &pb.WorkspaceResourceConfig{
-		ResourceGroups: map[string]*pbcommon.ComputingQuotaItem{
-			"gpu": {
-				ComputingResourceSpec: &pbcommon.ComputingResourceSpec{
-					MachineModel:     "A100",
-					AcceleratorCount: 4,
-					CpuCores:         16,
-				},
-				Replica:  2,
-				Priority: "high",
+		ResourceGroups: &pbcommon.ComputingQuotaItem{
+			ComputingResourceSpec: &pbcommon.ComputingResourceSpec{
+				MachineModel:     "A100",
+				AcceleratorCount: 4,
+				CpuCores:         16,
 			},
+			Replica:  2,
+			Priority: "high",
 		},
 	}
 
@@ -837,14 +785,12 @@ func TestBuildServingResourceDemand_DefaultReplica(t *testing.T) {
 
 	// 测试 replica 为 0 的情况，应该默认为 1
 	resourceConfig := &pb.WorkspaceResourceConfig{
-		ResourceGroups: map[string]*pbcommon.ComputingQuotaItem{
-			"cpu": {
-				ComputingResourceSpec: &pbcommon.ComputingResourceSpec{
-					CpuCores: 8,
-				},
-				Replica:  0, // replica 为 0
-				Priority: "medium",
+		ResourceGroups: &pbcommon.ComputingQuotaItem{
+			ComputingResourceSpec: &pbcommon.ComputingResourceSpec{
+				CpuCores: 8,
 			},
+			Replica:  0, // replica 为 0
+			Priority: "medium",
 		},
 	}
 
@@ -865,11 +811,11 @@ func TestBuildServingResourceDemand_NilInputs(t *testing.T) {
 	demand2, _ := buildServingResourceDemand(&pb.WorkspaceRuntimeConfig{}, nil)
 	assert.Nil(t, demand2)
 
-	// 测试 resourceGroups 为空
+	// 测试 resourceGroups 为 nil
 	demand3, _ := buildServingResourceDemand(
 		&pb.WorkspaceRuntimeConfig{},
 		&pb.WorkspaceResourceConfig{
-			ResourceGroups: map[string]*pbcommon.ComputingQuotaItem{},
+			ResourceGroups: nil,
 		},
 	)
 	assert.Nil(t, demand3)
@@ -878,10 +824,8 @@ func TestBuildServingResourceDemand_NilInputs(t *testing.T) {
 	demand4, _ := buildServingResourceDemand(
 		&pb.WorkspaceRuntimeConfig{},
 		&pb.WorkspaceResourceConfig{
-			ResourceGroups: map[string]*pbcommon.ComputingQuotaItem{
-				"gpu": {
-					ComputingResourceSpec: nil,
-				},
+			ResourceGroups: &pbcommon.ComputingQuotaItem{
+				ComputingResourceSpec: nil,
 			},
 		},
 	)

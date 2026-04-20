@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+	"time"
 
+	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	workspaceentity "gitlab.bjuci.io/platform-be/internal/platformcenter/workspacemanager/api/entity"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/workspacemanager/workspaceutil"
@@ -133,15 +135,13 @@ func TestBuildWorkspaceEntityFromRequest(t *testing.T) {
 				SaveOutput:   true,
 			},
 			ResourceConfig: &pb.WorkspaceResourceConfig{
-				ResourceGroups: map[string]*pbcommon.ComputingQuotaItem{
-					"gpu": {
-						ComputingResourceSpec: &pbcommon.ComputingResourceSpec{
-							MachineModel:     "A100",
-							AcceleratorCount: 2,
-						},
-						Replica:  1,
-						Priority: "high",
+				ResourceGroups: &pbcommon.ComputingQuotaItem{
+					ComputingResourceSpec: &pbcommon.ComputingResourceSpec{
+						MachineModel:     "A100",
+						AcceleratorCount: 2,
 					},
+					Replica:  1,
+					Priority: "high",
 				},
 			},
 			StorageConfig: &pb.WorkspaceStorageConfig{
@@ -197,8 +197,8 @@ func TestBuildWorkspaceEntityFromRequest(t *testing.T) {
 
 	// 验证资源配置
 	assert.NotNil(t, entity.ResourceConfig)
-	assert.Equal(t, 1, len(entity.ResourceConfig))
-	assert.Contains(t, entity.ResourceConfig, "gpu")
+	assert.Equal(t, "A100", entity.ResourceConfig.ComputingResourceSpec.MachineModel)
+	assert.Equal(t, int32(2), entity.ResourceConfig.ComputingResourceSpec.AcceleratorCount)
 
 	// 验证存储配置
 	assert.Equal(t, "/workspace/test", entity.StorageConfig.WorkDirectory)
@@ -304,15 +304,13 @@ func TestBuildTaskRequest_Complete(t *testing.T) {
 				},
 			},
 			ResourceConfig: &pb.WorkspaceResourceConfig{
-				ResourceGroups: map[string]*pbcommon.ComputingQuotaItem{
-					"gpu": {
-						ComputingResourceSpec: &pbcommon.ComputingResourceSpec{
-							MachineModel:     "A100",
-							AcceleratorCount: 2,
-						},
-						Replica:  1,
-						Priority: "high",
+				ResourceGroups: &pbcommon.ComputingQuotaItem{
+					ComputingResourceSpec: &pbcommon.ComputingResourceSpec{
+						MachineModel:     "A100",
+						AcceleratorCount: 2,
 					},
+					Replica:  1,
+					Priority: "high",
 				},
 			},
 		},
@@ -384,14 +382,12 @@ func TestBuildTaskRequest_WithoutModel(t *testing.T) {
 				Priority: "medium",
 			},
 			ResourceConfig: &pb.WorkspaceResourceConfig{
-				ResourceGroups: map[string]*pbcommon.ComputingQuotaItem{
-					"cpu": {
-						ComputingResourceSpec: &pbcommon.ComputingResourceSpec{
-							CpuCores: 8,
-						},
-						Replica:  1,
-						Priority: "medium",
+				ResourceGroups: &pbcommon.ComputingQuotaItem{
+					ComputingResourceSpec: &pbcommon.ComputingResourceSpec{
+						CpuCores: 8,
 					},
+					Replica:  1,
+					Priority: "medium",
 				},
 			},
 		},
@@ -583,17 +579,15 @@ func TestBuildServingResourceDemand_GPU(t *testing.T) {
 	}
 
 	resourceConfig := &pb.WorkspaceResourceConfig{
-		ResourceGroups: map[string]*pbcommon.ComputingQuotaItem{
-			"gpu": {
-				ComputingResourceSpec: &pbcommon.ComputingResourceSpec{
-					MachineModel:     "A100",
-					AcceleratorCount: 8,
-					CpuCores:         32,
-					HostMemMib:       65536,
-				},
-				Replica:  4,
-				Priority: "high",
+		ResourceGroups: &pbcommon.ComputingQuotaItem{
+			ComputingResourceSpec: &pbcommon.ComputingResourceSpec{
+				MachineModel:     "A100",
+				AcceleratorCount: 8,
+				CpuCores:         32,
+				HostMemMib:       65536,
 			},
+			Replica:  4,
+			Priority: "high",
 		},
 	}
 
@@ -622,15 +616,13 @@ func TestBuildServingResourceDemand_CPU(t *testing.T) {
 	}
 
 	resourceConfig := &pb.WorkspaceResourceConfig{
-		ResourceGroups: map[string]*pbcommon.ComputingQuotaItem{
-			"cpu": {
-				ComputingResourceSpec: &pbcommon.ComputingResourceSpec{
-					CpuCores:   16,
-					HostMemMib: 32768,
-				},
-				Replica:  2,
-				Priority: "low",
+		ResourceGroups: &pbcommon.ComputingQuotaItem{
+			ComputingResourceSpec: &pbcommon.ComputingResourceSpec{
+				CpuCores:   16,
+				HostMemMib: 32768,
 			},
+			Replica:  2,
+			Priority: "low",
 		},
 	}
 
@@ -655,24 +647,15 @@ func TestBuildServingResourceDemand_MultipleResourceGroups(t *testing.T) {
 		Priority: "medium",
 	}
 
-	// 测试有多个资源组的情况，应该取第一个
+	// 现在只有一个资源组，直接配置
 	resourceConfig := &pb.WorkspaceResourceConfig{
-		ResourceGroups: map[string]*pbcommon.ComputingQuotaItem{
-			"gpu": {
-				ComputingResourceSpec: &pbcommon.ComputingResourceSpec{
-					MachineModel:     "V100",
-					AcceleratorCount: 4,
-				},
-				Replica:  2,
-				Priority: "high",
+		ResourceGroups: &pbcommon.ComputingQuotaItem{
+			ComputingResourceSpec: &pbcommon.ComputingResourceSpec{
+				MachineModel:     "V100",
+				AcceleratorCount: 4,
 			},
-			"cpu": {
-				ComputingResourceSpec: &pbcommon.ComputingResourceSpec{
-					CpuCores: 8,
-				},
-				Replica:  1,
-				Priority: "medium",
-			},
+			Replica:  2,
+			Priority: "high",
 		},
 	}
 
@@ -681,9 +664,10 @@ func TestBuildServingResourceDemand_MultipleResourceGroups(t *testing.T) {
 	assert.NotNil(t, demand)
 	resourceMode := demand.GetResource()
 	assert.NotNil(t, resourceMode)
-	// 应该取其中一个资源组的配置（map遍历顺序不确定，但至少有一个）
-	assert.Greater(t, resourceMode.Nodes, int32(0))
+	assert.Equal(t, int32(2), resourceMode.Nodes)
 	assert.NotNil(t, resourceMode.ResourcePerNode)
+	assert.Equal(t, "V100", resourceMode.ResourcePerNode.MachineModel)
+	assert.Equal(t, int32(4), resourceMode.ResourcePerNode.AcceleratorCount)
 }
 
 // 测试 buildPermissionCheckContext 函数
@@ -1255,4 +1239,389 @@ func TestValidateExtendWorkspaceStatus_DisallowedStates(t *testing.T) {
 	err := validateExtendWorkspaceStatus(workspaceDeleting)
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "not allowed to extend")
+}
+
+// ==================== ConvertToPBWorkspaceList Tests ====================
+
+// TestConvertToPBWorkspaceList_NilEntity 测试nil实体的情况
+func TestConvertToPBWorkspaceList_NilEntity(t *testing.T) {
+	listItem, userID, orgUnits := ConvertToPBWorkspaceList(nil)
+	assert.Nil(t, listItem)
+	assert.Equal(t, int64(-1), userID)
+	assert.Nil(t, orgUnits)
+}
+
+// TestConvertToPBWorkspaceList_Complete 测试完整的workspace实体转换
+func TestConvertToPBWorkspaceList_Complete(t *testing.T) {
+	workspaceID := types.NewUUID()
+	projectID := types.NewUUID()
+	orgID := types.NewUUID()
+	queueID := types.NewUUID()
+
+	now := time.Now()
+	startTime := time.Now().Add(-1 * time.Hour)
+
+	workspaceEntity := &workspaceentity.WorkspaceJobsEntity{
+		BaseModelIntID: types.BaseModelIntID{
+			ID:        123,
+			CreatedAt: now,
+			UpdatedAt: now,
+		},
+		WorkspaceID:    workspaceID,
+		UserID:         456,
+		ProjectID:      projectID,
+		OrganizationID: orgID,
+		WorkspaceName:  "test-workspace",
+		EnvType:        "jupyter",
+		Status:         int32(1), // Running
+		TTLHours:       24,
+		Msg:            "Running normally",
+		StartTime:      &startTime,
+		ImageConfig: api.ResourceIdentifier{
+			ID:   "image-123",
+			Name: "test-image",
+		},
+		RuntimeConfig: workspaceentity.WorkspaceRuntimeConfig{
+			QueueID:  queueID,
+			Priority: "high",
+		},
+		RunResult: workspaceentity.RunResult{
+			OutputLinks: []string{"http://example.com/jupyter"},
+		},
+		ResourceConfig: workspaceentity.ComputingQuotaItemWrapper{
+			ComputingQuotaItem: &pbcommon.ComputingQuotaItem{
+				ComputingResourceSpec: &pbcommon.ComputingResourceSpec{
+					MachineModel:     "A100",
+					AcceleratorCount: 2,
+				},
+			},
+		},
+	}
+
+	listItem, userID, orgUnits := ConvertToPBWorkspaceList(workspaceEntity)
+
+	// 验证返回值
+	assert.NotNil(t, listItem)
+	assert.Equal(t, int64(456), userID)
+	assert.NotNil(t, orgUnits)
+	assert.Equal(t, 3, len(orgUnits)) // Project、Organization和Queue
+
+	// 验证基本字段
+	assert.Equal(t, int64(123), listItem.Id)
+	assert.Equal(t, now.String(), listItem.CreatedAt)
+	assert.Equal(t, int64(456), listItem.UserId)
+	assert.Equal(t, projectID.String(), listItem.ProjectId)
+	assert.Equal(t, orgID.String(), listItem.OrganizationId)
+	assert.Equal(t, workspaceID.String(), listItem.WorkspaceId)
+	assert.Equal(t, "test-workspace", listItem.Name)
+	assert.Equal(t, "jupyter", listItem.EnvType)
+	assert.Equal(t, "Pending", listItem.Status) // Status 1 = Pending
+	assert.Equal(t, int32(24), listItem.TtlHours)
+	assert.Equal(t, "Running normally", listItem.Msg)
+
+	// 验证启动时间
+	assert.Equal(t, startTime.String(), listItem.StartTime)
+
+	// 验证镜像信息
+	assert.Equal(t, "image-123", listItem.ImageId)
+	assert.Equal(t, "test-image", listItem.ImageName)
+
+	// 验证运行时配置
+	assert.Equal(t, queueID.String(), listItem.QueueId)
+	assert.Equal(t, "high", listItem.Priority)
+
+	// 验证访问URL
+	assert.Equal(t, "http://example.com/jupyter", listItem.AccessUrl)
+
+	// 验证资源类型（GPU）
+	assert.Equal(t, "A100", listItem.ResourceType)
+
+	// 验证OrgUnits
+	assert.Equal(t, projectID, orgUnits[0].ID)
+	assert.Equal(t, types.ProjectLevel, orgUnits[0].Type)
+	assert.Equal(t, orgID, orgUnits[1].ID)
+	assert.Equal(t, types.OrganizationLevel, orgUnits[1].Type)
+}
+
+// TestConvertToPBWorkspaceList_Minimal 测试最小化配置
+func TestConvertToPBWorkspaceList_Minimal(t *testing.T) {
+	workspaceID := types.NewUUID()
+	projectID := types.NewUUID()
+	orgID := types.NewUUID()
+
+	workspaceEntity := &workspaceentity.WorkspaceJobsEntity{
+		BaseModelIntID: types.BaseModelIntID{
+			ID:        1,
+			CreatedAt: time.Now(),
+		},
+		WorkspaceID:    workspaceID,
+		UserID:         100,
+		ProjectID:      projectID,
+		OrganizationID: orgID,
+		WorkspaceName:  "minimal-workspace",
+		EnvType:        "vscode",
+		Status:         int32(0), // Init
+		TTLHours:       1,
+		ResourceConfig: workspaceentity.ComputingQuotaItemWrapper{
+			ComputingQuotaItem: &pbcommon.ComputingQuotaItem{
+				ComputingResourceSpec: &pbcommon.ComputingResourceSpec{
+					MachineModel:     "CPU-Standard",
+					AcceleratorCount: 0,
+				},
+			},
+		},
+	}
+
+	listItem, userID, orgUnits := ConvertToPBWorkspaceList(workspaceEntity)
+
+	assert.NotNil(t, listItem)
+	assert.Equal(t, int64(100), userID)
+	assert.Equal(t, 2, len(orgUnits))
+
+	// 验证可选字段为空
+	assert.Empty(t, listItem.StartTime)
+	assert.Empty(t, listItem.ImageId)
+	assert.Empty(t, listItem.ImageName)
+	assert.Empty(t, listItem.QueueId)
+	assert.Empty(t, listItem.Priority)
+	assert.Empty(t, listItem.AccessUrl)
+
+	// 验证资源类型（CPU）
+	assert.Equal(t, "CPU-Standard", listItem.ResourceType)
+}
+
+// TestConvertToPBWorkspaceList_WithQueue 测试带队列的配置
+func TestConvertToPBWorkspaceList_WithQueue(t *testing.T) {
+	workspaceID := types.NewUUID()
+	projectID := types.NewUUID()
+	orgID := types.NewUUID()
+	queueID := types.NewUUID()
+
+	workspaceEntity := &workspaceentity.WorkspaceJobsEntity{
+		BaseModelIntID: types.BaseModelIntID{
+			ID:        1,
+			CreatedAt: time.Now(),
+		},
+		WorkspaceID:    workspaceID,
+		UserID:         100,
+		ProjectID:      projectID,
+		OrganizationID: orgID,
+		WorkspaceName:  "workspace-with-queue",
+		EnvType:        "ssh",
+		Status:         int32(0),
+		RuntimeConfig: workspaceentity.WorkspaceRuntimeConfig{
+			QueueID: queueID,
+		},
+		ResourceConfig: workspaceentity.ComputingQuotaItemWrapper{
+			ComputingQuotaItem: nil,
+		},
+	}
+
+	listItem, _, orgUnits := ConvertToPBWorkspaceList(workspaceEntity)
+
+	assert.NotNil(t, listItem)
+	// 应该有3个OrgUnit：Project、Organization、Queue
+	assert.Equal(t, 3, len(orgUnits))
+	assert.Equal(t, queueID, orgUnits[2].ID)
+	assert.Equal(t, types.QueueLevel, orgUnits[2].Type)
+}
+
+// ==================== parseExtraConfig Tests ====================
+
+// TestParseExtraConfig_Nil 测试nil输入
+func TestParseExtraConfig_Nil(t *testing.T) {
+	result, err := parseExtraConfig(nil)
+	assert.NoError(t, err)
+	assert.Nil(t, result)
+}
+
+// TestParseExtraConfig_Empty 测试空JSON
+func TestParseExtraConfig_Empty(t *testing.T) {
+	result, err := parseExtraConfig(datatypes.JSON{})
+	assert.NoError(t, err)
+	assert.Nil(t, result)
+}
+
+// TestParseExtraConfig_ValidJSON 测试有效的JSON
+func TestParseExtraConfig_ValidJSON(t *testing.T) {
+	jsonData := datatypes.JSON(`{"job_id": "test-job-123", "other_key": "value"}`)
+	result, err := parseExtraConfig(jsonData)
+
+	assert.NoError(t, err)
+	assert.NotNil(t, result)
+	assert.Equal(t, "test-job-123", result["job_id"])
+	assert.Equal(t, "value", result["other_key"])
+}
+
+// TestParseExtraConfig_InvalidJSON 测试无效的JSON
+func TestParseExtraConfig_InvalidJSON(t *testing.T) {
+	jsonData := datatypes.JSON(`{invalid json}`)
+	result, err := parseExtraConfig(jsonData)
+
+	assert.Error(t, err)
+	assert.Nil(t, result)
+}
+
+// TestParseExtraConfig_ComplexJSON 测试复杂的JSON结构
+func TestParseExtraConfig_ComplexJSON(t *testing.T) {
+	jsonData := datatypes.JSON(`{
+		"job_id": "complex-job-456",
+		"nested": {"key": "value"},
+		"array": [1, 2, 3],
+		"number": 123,
+		"boolean": true
+	}`)
+	result, err := parseExtraConfig(jsonData)
+
+	assert.NoError(t, err)
+	assert.NotNil(t, result)
+	assert.Equal(t, "complex-job-456", result["job_id"])
+	assert.IsType(t, map[string]interface{}{}, result["nested"])
+	assert.IsType(t, []interface{}{}, result["array"])
+}
+
+// ==================== convertExtraConfigToPB Tests ====================
+
+// TestConvertExtraConfigToPB_Nil 测试nil输入
+func TestConvertExtraConfigToPB_Nil(t *testing.T) {
+	result := convertExtraConfigToPB(nil, workspaceutil.ExtraConfigJobID)
+	assert.Nil(t, result)
+}
+
+// TestConvertExtraConfigToPB_Empty 测试空JSON
+func TestConvertExtraConfigToPB_Empty(t *testing.T) {
+	result := convertExtraConfigToPB(datatypes.JSON{}, workspaceutil.ExtraConfigJobID)
+	assert.Nil(t, result)
+}
+
+// TestConvertExtraConfigToPB_KeyNotExists 测试key不存在
+func TestConvertExtraConfigToPB_KeyNotExists(t *testing.T) {
+	jsonData := datatypes.JSON(`{"other_key": "value"}`)
+	result := convertExtraConfigToPB(jsonData, workspaceutil.ExtraConfigJobID)
+	assert.Nil(t, result)
+}
+
+// TestConvertExtraConfigToPB_KeyExists 测试key存在
+func TestConvertExtraConfigToPB_KeyExists(t *testing.T) {
+	jsonData := datatypes.JSON(`{"job_id": "test-job-789"}`)
+	result := convertExtraConfigToPB(jsonData, workspaceutil.ExtraConfigJobID)
+
+	assert.NotNil(t, result)
+	// ExtraParams 当前实现为 nil
+	assert.Nil(t, result.ExtraParams)
+}
+
+// TestConvertExtraConfigToPB_CustomKey 测试自定义key
+func TestConvertExtraConfigToPB_CustomKey(t *testing.T) {
+	jsonData := datatypes.JSON(`{"custom_key": "custom_value"}`)
+	result := convertExtraConfigToPB(jsonData, "custom_key")
+
+	assert.NotNil(t, result)
+}
+
+// TestConvertExtraConfigToPB_MultipleKeys 测试多个key
+func TestConvertExtraConfigToPB_MultipleKeys(t *testing.T) {
+	jsonData := datatypes.JSON(`{
+		"job_id": "multi-key-job",
+		"another_key": "another_value",
+		"third_key": 123
+	}`)
+	result := convertExtraConfigToPB(jsonData, workspaceutil.ExtraConfigJobID)
+
+	assert.NotNil(t, result)
+}
+
+// TestConvertExtraConfigToPB_InvalidJSON 测试无效JSON
+func TestConvertExtraConfigToPB_InvalidJSON(t *testing.T) {
+	jsonData := datatypes.JSON(`{invalid}`)
+	result := convertExtraConfigToPB(jsonData, workspaceutil.ExtraConfigJobID)
+	assert.Nil(t, result)
+}
+
+// ==================== extractJobIDFromExtraConfig Tests ====================
+
+// TestExtractJobIDFromExtraConfig_Nil 测试nil输入
+func TestExtractJobIDFromExtraConfig_Nil(t *testing.T) {
+	result := extractJobIDFromExtraConfig(nil, workspaceutil.ExtraConfigJobID)
+	assert.Equal(t, "", result)
+}
+
+// TestExtractJobIDFromExtraConfig_Empty 测试空JSON
+func TestExtractJobIDFromExtraConfig_Empty(t *testing.T) {
+	result := extractJobIDFromExtraConfig(datatypes.JSON{}, workspaceutil.ExtraConfigJobID)
+	assert.Equal(t, "", result)
+}
+
+// TestExtractJobIDFromExtraConfig_KeyNotExists 测试key不存在
+func TestExtractJobIDFromExtraConfig_KeyNotExists(t *testing.T) {
+	jsonData := datatypes.JSON(`{"other_key": "value"}`)
+	result := extractJobIDFromExtraConfig(jsonData, workspaceutil.ExtraConfigJobID)
+	assert.Equal(t, "", result)
+}
+
+// TestExtractJobIDFromExtraConfig_KeyExists 测试key存在且为字符串
+func TestExtractJobIDFromExtraConfig_KeyExists(t *testing.T) {
+	jsonData := datatypes.JSON(`{"job_id": "extracted-job-123"}`)
+	result := extractJobIDFromExtraConfig(jsonData, workspaceutil.ExtraConfigJobID)
+	assert.Equal(t, "extracted-job-123", result)
+}
+
+// TestExtractJobIDFromExtraConfig_KeyExistsButNotString 测试key存在但不是字符串
+func TestExtractJobIDFromExtraConfig_KeyExistsButNotString(t *testing.T) {
+	jsonData := datatypes.JSON(`{"job_id": 12345}`)
+	result := extractJobIDFromExtraConfig(jsonData, workspaceutil.ExtraConfigJobID)
+	assert.Equal(t, "", result) // 不是字符串类型，返回空
+}
+
+// TestExtractJobIDFromExtraConfig_CustomKey 测试自定义key
+func TestExtractJobIDFromExtraConfig_CustomKey(t *testing.T) {
+	jsonData := datatypes.JSON(`{"custom_key": "custom_value_123"}`)
+	result := extractJobIDFromExtraConfig(jsonData, "custom_key")
+	assert.Equal(t, "custom_value_123", result)
+}
+
+// TestExtractJobIDFromExtraConfig_EmptyStringValue 测试空字符串值
+func TestExtractJobIDFromExtraConfig_EmptyStringValue(t *testing.T) {
+	jsonData := datatypes.JSON(`{"job_id": ""}`)
+	result := extractJobIDFromExtraConfig(jsonData, workspaceutil.ExtraConfigJobID)
+	assert.Equal(t, "", result)
+}
+
+// TestExtractJobIDFromExtraConfig_MultipleKeys 测试多个key时提取正确的key
+func TestExtractJobIDFromExtraConfig_MultipleKeys(t *testing.T) {
+	jsonData := datatypes.JSON(`{
+		"job_id": "correct-job-id",
+		"other_id": "wrong-id",
+		"another_key": "value"
+	}`)
+	result := extractJobIDFromExtraConfig(jsonData, workspaceutil.ExtraConfigJobID)
+	assert.Equal(t, "correct-job-id", result)
+}
+
+// TestExtractJobIDFromExtraConfig_InvalidJSON 测试无效JSON
+func TestExtractJobIDFromExtraConfig_InvalidJSON(t *testing.T) {
+	jsonData := datatypes.JSON(`{invalid json}`)
+	result := extractJobIDFromExtraConfig(jsonData, workspaceutil.ExtraConfigJobID)
+	assert.Equal(t, "", result)
+}
+
+// TestExtractJobIDFromExtraConfig_NullValue 测试null值
+func TestExtractJobIDFromExtraConfig_NullValue(t *testing.T) {
+	jsonData := datatypes.JSON(`{"job_id": null}`)
+	result := extractJobIDFromExtraConfig(jsonData, workspaceutil.ExtraConfigJobID)
+	assert.Equal(t, "", result)
+}
+
+// TestExtractJobIDFromExtraConfig_BooleanValue 测试布尔值
+func TestExtractJobIDFromExtraConfig_BooleanValue(t *testing.T) {
+	jsonData := datatypes.JSON(`{"job_id": true}`)
+	result := extractJobIDFromExtraConfig(jsonData, workspaceutil.ExtraConfigJobID)
+	assert.Equal(t, "", result) // 不是字符串类型
+}
+
+// TestExtractJobIDFromExtraConfig_ArrayValue 测试数组值
+func TestExtractJobIDFromExtraConfig_ArrayValue(t *testing.T) {
+	jsonData := datatypes.JSON(`{"job_id": ["id1", "id2"]}`)
+	result := extractJobIDFromExtraConfig(jsonData, workspaceutil.ExtraConfigJobID)
+	assert.Equal(t, "", result) // 不是字符串类型
 }

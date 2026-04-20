@@ -236,6 +236,55 @@ func (s *WorkspaceService) BatchStopWorkspace(
 	return s.workspaceHandler.BatchStopWorkspace(ctx, req)
 }
 
+// ListWorkspaces 获取开发环境列表
+//
+// @Summary		获取开发环境列表
+// @Description	根据过滤条件获取开发环境列表（管理员可以查看所有）
+// @Tags		开发环境管理
+// @Accept		json
+// @Produce		proto
+//
+// @Param		request	query	pb.ListWorkspacesRequest	true	"查询开发环境列表请求参数"
+//
+// @Success		200		{object}	pb.ListWorkspacesResponse	"成功返回开发环境列表"
+// @Failure		400		{object}	commonpb.ErrorResponse		"请求参数错误"
+// @Failure		401		{object}	commonpb.ErrorResponse		"未授权访问"
+// @Failure		403		{object}	commonpb.ErrorResponse		"权限不足"
+// @Failure		500		{object}	commonpb.ErrorResponse		"内部服务器错误"
+//
+// @Router			/api/v2/workspaces [get]
+func (s *WorkspaceService) ListWorkspaces(
+	ctx context.Context,
+	req *pb.ListWorkspacesRequest,
+) (*pb.ListWorkspacesResponse, error) {
+	return s.workspaceHandler.ListWorkspaces(ctx, req)
+}
+
+// GetWorkspace 获取开发环境详情
+//
+// @Summary		获取开发环境详情
+// @Description	根据ID获取开发环境的详细信息（管理员可以查看）
+// @Tags		开发环境管理
+// @Accept		json
+// @Produce		proto
+//
+// @Param		workspace_id	path	string	true	"开发环境ID"
+//
+// @Success		200		{object}	pb.GetWorkspaceDetailResponse	"成功返回开发环境详情"
+// @Failure		400		{object}	commonpb.ErrorResponse			"请求参数错误"
+// @Failure		401		{object}	commonpb.ErrorResponse			"未授权访问"
+// @Failure		403		{object}	commonpb.ErrorResponse			"权限不足"
+// @Failure		404		{object}	commonpb.ErrorResponse			"开发环境不存在"
+// @Failure		500		{object}	commonpb.ErrorResponse			"内部服务器错误"
+//
+// @Router			/api/v2/workspaces/{workspace_id} [get]
+func (s *WorkspaceService) GetWorkspace(
+	ctx context.Context,
+	req *pb.QueryWorkspaceRequest,
+) (*pb.GetWorkspaceDetailResponse, error) {
+	return s.workspaceHandler.GetWorkspace(ctx, req)
+}
+
 // AttachToServer binds the WorkspaceService to the given gRPC server.
 func (s *WorkspaceService) AttachToServer(server *grpc.Server) {
 	pb.RegisterWorkspaceServiceServer(server, s)

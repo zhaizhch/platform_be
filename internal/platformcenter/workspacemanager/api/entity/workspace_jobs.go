@@ -8,6 +8,7 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
 	"gorm.io/datatypes"
 )
@@ -16,37 +17,77 @@ import (
 type WorkspaceJobsEntity struct {
 	types.BaseModelIntID `gorm:"embedded"` // 包含 id, create_at, update_at, delete_at
 
-	WorkspaceID    types.UUID              `gorm:"column:workspace_id"`               // 开发环境唯一标识（UUID）
-	ServingTaskID  types.UUID              `gorm:"column:serving_task_id"`            // Serving 任务 ID
-	StartTime      *time.Time              `gorm:"column:start_time"`                 // 开发环境启动时间
-	EndTime        *time.Time              `gorm:"column:end_time"`                   // 开发环境结束时间
-	TTLHours       int32                   `gorm:"column:ttl_hours;default:48"`       // 到期释放时间，单位小时
-	UserID         int64                   `gorm:"column:user_id"`                    // 用户 ID
-	ProjectID      types.UUID              `gorm:"column:project_id"`                 // 工作空间标识
-	OrganizationID types.UUID              `gorm:"column:organization_id"`            // 组织名称
-	WorkspaceName  string                  `gorm:"column:workspace_name"`             // 开发环境名称
-	Description    string                  `gorm:"column:description"`                // 开发环境描述
-	EnvType        string                  `gorm:"column:env_type"`                   // 开发环境类型：jupyter, ssh, vscode 等
-	DatasetsConfig api.ResourceIdentifiers `gorm:"column:datasets_config;type:jsonb"` // 数据集配置
-	ModelConfig    api.ResourceIdentifiers `gorm:"column:model_config;type:jsonb"`    // 模型配置
-	ImageConfig    api.ResourceIdentifier  `gorm:"column:image_config;type:jsonb"`    // 镜像配置
-	RuntimeConfig  WorkspaceRuntimeConfig  `gorm:"column:runtime_config;type:jsonb"`  // 运行时配置
-	ResourceConfig api.ResourceConfig      `gorm:"column:resource_config;type:jsonb"` // 资源配置
-	NetworkConfig  WorkspaceNetworkConfig  `gorm:"column:network_config;type:jsonb"`  // 网络配置
-	StorageConfig  WorkspaceStorageConfig  `gorm:"column:storage_config;type:jsonb"`  // 存储配置
-	ExtraConfig    datatypes.JSON          `gorm:"column:extra_config"`               // 扩展配置
-	AccessInfo     AccessInfo              `gorm:"column:access_info;type:jsonb"`     // 访问信息
-	Credentials    datatypes.JSON          `gorm:"column:credentials"`                // 凭证信息
-	Status         int32                   `gorm:"column:status;default:0"`           // 开发环境生命周期状态
-	DeployStatus   int32                   `gorm:"column:deploy_status;default:0"`    // 部署状态
-	RunResult      RunResult               `gorm:"column:run_result;type:jsonb"`      // 运行结果
-	Msg            string                  `gorm:"column:msg"`                        // 结果消息
-	Version        int32                   `gorm:"column:version;default:1"`          // 版本号
+	WorkspaceID    types.UUID                `gorm:"column:workspace_id"`               // 开发环境唯一标识（UUID）
+	ServingTaskID  types.UUID                `gorm:"column:serving_task_id"`            // Serving 任务 ID
+	StartTime      *time.Time                `gorm:"column:start_time"`                 // 开发环境启动时间
+	EndTime        *time.Time                `gorm:"column:end_time"`                   // 开发环境结束时间
+	TTLHours       int32                     `gorm:"column:ttl_hours;default:48"`       // 到期释放时间，单位小时
+	UserID         int64                     `gorm:"column:user_id"`                    // 用户 ID
+	ProjectID      types.UUID                `gorm:"column:project_id"`                 // 工作空间标识
+	OrganizationID types.UUID                `gorm:"column:organization_id"`            // 组织名称
+	WorkspaceName  string                    `gorm:"column:workspace_name"`             // 开发环境名称
+	Description    string                    `gorm:"column:description"`                // 开发环境描述
+	EnvType        string                    `gorm:"column:env_type"`                   // 开发环境类型：jupyter, ssh, vscode 等
+	DatasetsConfig api.ResourceIdentifiers   `gorm:"column:datasets_config;type:jsonb"` // 数据集配置
+	ModelConfig    api.ResourceIdentifiers   `gorm:"column:model_config;type:jsonb"`    // 模型配置
+	ImageConfig    api.ResourceIdentifier    `gorm:"column:image_config;type:jsonb"`    // 镜像配置
+	RuntimeConfig  WorkspaceRuntimeConfig    `gorm:"column:runtime_config;type:jsonb"`  // 运行时配置
+	ResourceConfig ComputingQuotaItemWrapper `gorm:"column:resource_config;type:jsonb"` // 资源配置
+	NetworkConfig  WorkspaceNetworkConfig    `gorm:"column:network_config;type:jsonb"`  // 网络配置
+	StorageConfig  WorkspaceStorageConfig    `gorm:"column:storage_config;type:jsonb"`  // 存储配置
+	ExtraConfig    datatypes.JSON            `gorm:"column:extra_config"`               // 扩展配置
+	AccessInfo     AccessInfo                `gorm:"column:access_info;type:jsonb"`     // 访问信息
+	Credentials    datatypes.JSON            `gorm:"column:credentials"`                // 凭证信息
+	Status         int32                     `gorm:"column:status;default:0"`           // 开发环境生命周期状态
+	DeployStatus   int32                     `gorm:"column:deploy_status;default:0"`    // 部署状态
+	RunResult      RunResult                 `gorm:"column:run_result;type:jsonb"`      // 运行结果
+	Msg            string                    `gorm:"column:msg"`                        // 结果消息
+	Version        int32                     `gorm:"column:version;default:1"`          // 版本号
 }
 
 // TableName 表名设置
 func (WorkspaceJobsEntity) TableName() string {
 	return "workspace_jobs"
+}
+
+// ComputingQuotaItemWrapper 是 commonpb.ComputingQuotaItem 的包装类型，实现 SQL 扫描接口
+type ComputingQuotaItemWrapper struct {
+	*commonpb.ComputingQuotaItem
+}
+
+// Value 实现 driver.Valuer 接口，用于将 ComputingQuotaItem 序列化为 JSON 存储到数据库
+func (c *ComputingQuotaItemWrapper) Value() (driver.Value, error) {
+	if c == nil || c.ComputingQuotaItem == nil {
+		return nil, nil
+	}
+	return json.Marshal(c.ComputingQuotaItem)
+}
+
+// Scan 实现 sql.Scanner 接口，用于从数据库中读取 JSON 并反序列化为 ComputingQuotaItem
+func (c *ComputingQuotaItemWrapper) Scan(value interface{}) error {
+	if value == nil {
+		c.ComputingQuotaItem = nil
+		return nil
+	}
+
+	var bytes []byte
+	switch v := value.(type) {
+	case []byte:
+		bytes = v
+	case string:
+		bytes = []byte(v)
+	default:
+		return nil
+	}
+
+	// 如果字节数组为空，设置为 nil
+	if len(bytes) == 0 {
+		c.ComputingQuotaItem = nil
+		return nil
+	}
+
+	c.ComputingQuotaItem = &commonpb.ComputingQuotaItem{}
+	return json.Unmarshal(bytes, c.ComputingQuotaItem)
 }
 
 // WorkspaceStorageConfig 开发环境存储配置结构体
