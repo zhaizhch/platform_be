@@ -20,7 +20,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/entity"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/api/infra/external"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/manager"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/internalapi"
+	traininternalapi "gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/internalapi"
 	project "gitlab.bjuci.io/platform-be/internal/projectcommon/internalapi"
 	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/batchmanager"
@@ -35,7 +35,6 @@ import (
 
 	kubeflowv1 "github.com/kubeflow/training-operator/pkg/apis/kubeflow.org/v1"
 	"go.uber.org/zap"
-	"google.golang.org/grpc"
 	"gorm.io/gorm"
 )
 
@@ -69,30 +68,22 @@ func (h *BatchHandler) GetJobManagerClient() pbjm.JobManagerServiceClient {
 // NewBatchHandler 创建批处理任务处理器实例
 func NewBatchHandler(batchManager manager.BatchJobsManagerInterface,
 	db *gorm.DB,
-	qmEndpoint string,
-	commonConn *grpc.ClientConn,
+	grpcClients *traininternalapi.GRPCClients,
 	factory *runtime.FactoryWithAdapter,
 ) (*BatchHandler, error) {
-	// 使用公共函数初始化gRPC客户端
-	clients, err := internalapi.InitGRPCClients(qmEndpoint, commonConn)
-	if err != nil {
-		zap.S().Errorf("Failed to initialize gRPC clients: %v", err)
-		return nil, err
-	}
-
 	handler := &BatchHandler{
 		batchManager: batchManager,
 		db:           db,
 		factory:      factory,
 		// 直接赋值所有客户端
-		datasetClient: clients.DatasetClient,
-		imageClient:   clients.ImageClient,
-		modelClient:   clients.ModelClient,
-		runtimeClient: clients.RuntimeClient,
-		jmClient:      clients.JobManagerClient,
-		quotaClient:   clients.QuotaClient,
-		storageClient: clients.StorageClient,
-		qmClient:      clients.QmClient,
+		datasetClient: grpcClients.DatasetClient,
+		imageClient:   grpcClients.ImageClient,
+		modelClient:   grpcClients.ModelClient,
+		runtimeClient: grpcClients.RuntimeClient,
+		jmClient:      grpcClients.JobManagerClient,
+		quotaClient:   grpcClients.QuotaClient,
+		storageClient: grpcClients.StorageClient,
+		qmClient:      grpcClients.QmClient,
 	}
 
 	return handler, nil
@@ -135,7 +126,7 @@ func (h *BatchHandler) GetBatchJobDetail(
 		ProjectID: _task.ProjectID,
 		Header:    req.Header,
 	}
-	if !internalapi.CheckAllowOperate(checkAuthParams) {
+	if !traininternalapi.CheckAllowOperate(checkAuthParams) {
 		logger.Errorf("[train-service] params %+v is not allowed to get detail", checkAuthParams)
 		return nil, errors.NewRPCError(codes.PermissionDenied, "permission denied")
 	}
@@ -279,7 +270,7 @@ func (h *BatchHandler) DeleteBatchJob(
 		ProjectID: batchJob.ProjectID,
 		Header:    req.Header,
 	}
-	if !internalapi.CheckAllowOperate(checkAuthParams) {
+	if !traininternalapi.CheckAllowOperate(checkAuthParams) {
 		logger.Errorf("[batch-service] params %+v is not allowed to get detail", checkAuthParams)
 		return nil, errors.NewRPCError(codes.PermissionDenied, "permission denied")
 	}
@@ -290,7 +281,7 @@ func (h *BatchHandler) DeleteBatchJob(
 	}
 
 	// 4. 调用 manager 取消任务，传递任务实体
-	resp, err := internalapi.DeleteJobs(
+	resp, err := traininternalapi.DeleteJobs(
 		ctx,
 		req.GetHeader(),
 		[]types.UUID{types.MustParseUUID(batchJob.JobID.String())},
@@ -354,7 +345,7 @@ func (h *BatchHandler) CancelBatchJob(
 		ProjectID: batchJob.ProjectID,
 		Header:    req.Header,
 	}
-	if !internalapi.CheckAllowOperate(checkAuthParams) {
+	if !traininternalapi.CheckAllowOperate(checkAuthParams) {
 		logger.Errorf("[batch-service] params %+v is not allowed to cancel task", checkAuthParams)
 		return nil, errors.NewRPCError(codes.PermissionDenied, "permission denied")
 	}
@@ -365,7 +356,7 @@ func (h *BatchHandler) CancelBatchJob(
 	}
 
 	// 4. 调用 jm manager 取消任务
-	resp, err := internalapi.StopJobs(
+	resp, err := traininternalapi.StopJobs(
 		ctx,
 		req.GetHeader(),
 		types.MustParseUUIDList([]string{req.GetJobId()}),
@@ -439,7 +430,7 @@ func (h *BatchHandler) BatchDeleteBatchJob(
 	}
 
 	// 5.1 调用 manager 取消任务，传递任务实体
-	resp, err := internalapi.DeleteJobs(
+	resp, err := traininternalapi.DeleteJobs(
 		ctx,
 		req.GetHeader(),
 		validJobIDs,
@@ -532,7 +523,7 @@ func (h *BatchHandler) BatchCancelBatchJob(
 		for i, task := range validTasks {
 			validIDs[i] = task.JobID
 		}
-		resp, err := internalapi.StopJobs(ctx, req.GetHeader(), validIDs, h.jmClient)
+		resp, err := traininternalapi.StopJobs(ctx, req.GetHeader(), validIDs, h.jmClient)
 		if err != nil {
 			zap.S().Errorf("[batch-service] cancel batch job failed: %v", err)
 			return nil, err
@@ -611,7 +602,7 @@ func (h *BatchHandler) CreateBatchJob(
 			batchJobEntity.RunResult.StorageTokenInfo)
 	}
 	// 3.2 获取vendor
-	machineModel, err := internalapi.GetPhysicalMachineModel(
+	machineModel, err := traininternalapi.GetPhysicalMachineModel(
 		ctx,
 		req.GetResourceConfig()[(string(kubeflowv1.PyTorchJobReplicaTypeWorker))].GetComputingResourceSpec().
 			GetMachineModel(),
@@ -670,7 +661,7 @@ func (h *BatchHandler) checkExternalResource(
 	}
 
 	// 镜像
-	imageResponse, err := internalapi.CheckImageStatus(ctx, req.GetHeader(), req.GetImageConfig(), h.imageClient)
+	imageResponse, err := traininternalapi.CheckImageStatus(ctx, req.GetHeader(), req.GetImageConfig(), h.imageClient)
 	if err != nil {
 		zap.S().Errorf("check image status failed: %v", err)
 		return nil, errors.NewRPCErrorf(codes.BatchJobExternalServiceError, "failed to check image status: %v", err)
@@ -693,7 +684,7 @@ func (h *BatchHandler) checkExternalResourceInLowCodeMode(
 	batchJob *entity.BatchJobsEntity,
 ) (*entity.BatchJobsEntity, error) {
 	// 获取vendor 不支持天数
-	machineModel, err := internalapi.GetPhysicalMachineModel(
+	machineModel, err := traininternalapi.GetPhysicalMachineModel(
 		ctx,
 		req.GetResourceConfig()[(string(kubeflowv1.PyTorchJobReplicaTypeWorker))].GetComputingResourceSpec().
 			GetMachineModel(),
@@ -709,7 +700,7 @@ func (h *BatchHandler) checkExternalResourceInLowCodeMode(
 	}
 
 	// runtime获取
-	runtimeResp, err := internalapi.GetRuntime(
+	runtimeResp, err := traininternalapi.GetRuntime(
 		ctx,
 		req.GetHeader(),
 		req.GetResourceConfig()[string(kubeflowv1.PyTorchJobReplicaTypeWorker)],
@@ -747,7 +738,7 @@ func (h *BatchHandler) checkCommonResources(
 	batchJob *entity.BatchJobsEntity,
 ) (*entity.BatchJobsEntity, error) {
 	// 资源详情
-	modelResponse, err := internalapi.CheckModelStatus(ctx, req.GetHeader(), req.GetModelConfig(), h.modelClient)
+	modelResponse, err := traininternalapi.CheckModelStatus(ctx, req.GetHeader(), req.GetModelConfig(), h.modelClient)
 	if err != nil {
 		zap.S().Errorf("check model status failed: %v", err)
 		return nil, errors.NewRPCErrorf(codes.BatchJobExternalServiceError, "failed to check model status: %v", err)
@@ -765,7 +756,7 @@ func (h *BatchHandler) checkCommonResources(
 
 	// 数据集
 	if len(req.GetDatasetsConfig()) > 0 {
-		datasetResponse, err := internalapi.CheckDatasetStatus(
+		datasetResponse, err := traininternalapi.CheckDatasetStatus(
 			ctx,
 			req.GetHeader(),
 			req.GetDatasetsConfig(),
@@ -794,7 +785,7 @@ func (h *BatchHandler) checkCommonResources(
 	}
 
 	// quota
-	resp, err := internalapi.PreCheckQuota(ctx,
+	resp, err := traininternalapi.PreCheckQuota(ctx,
 		req.GetHeader(),
 		req.GetRuntimeConfig().QueueId,
 		req.GetRuntimeConfig().Priority,

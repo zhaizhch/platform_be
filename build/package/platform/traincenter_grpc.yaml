@@ -4,6 +4,7 @@ meta:
   ports:
     grpc: 23111
     restful: 23112
+    metrics: 23113
   # 环境变量配置
   env:
     SERVICE_TOKEN: "Bearer 019b448a-2e02-7c11-8895-50d1885b5267#NTw1k+ZoY1RP8vMiJ/6yJBCLzYarkTNr9K2Dwnpj4nw="
@@ -34,9 +35,10 @@ commands:
       gateway-port: ${meta.ports.restful}
       monitor-port: ${meta.ports.metrics}
       config-path: configs/**/[^.]*.yaml
-      template-dir: template
+      template-path: template
       center-endpoint: ${PlatformCenter:exposes.grpc}
       qm-endpoint: ${QuotaManagerServer:exposes.grpc}
+      infer-endpoint: ${InferCenter:exposes.grpc}
 
 localfvt:
   scope: case
@@ -51,6 +53,8 @@ localfvt:
       target: commands.start.flags.center-endpoint
     - action: local-endpoint
       target: commands.start.flags.qm-endpoint
+    - action: local-endpoint
+      target: commands.start.flags.infer-endpoint
     - action: append-kv-pairs
       target: commands.start.flags
       values:

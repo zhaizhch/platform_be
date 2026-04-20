@@ -20,11 +20,10 @@ import (
 	pbmodel "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/modelrepo"
 	pbquota "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
 	pbruntime "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/runtimemanager"
+	pbserving "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/serving"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/workspacemanager"
 	pbqm "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
-	"go.uber.org/zap"
-	"google.golang.org/grpc"
 	"gorm.io/gorm"
 )
 
@@ -43,36 +42,30 @@ type WorkspaceHandler struct {
 	runtimeClient pbruntime.RuntimeServiceClient
 	authClient    pbauth.AuthServiceClient
 	storageClient pbstorage.CloudStorageServiceClient
+	servingClient pbserving.OnlineInferenceServiceClient
 }
 
 // NewWorkspaceHandler 创建一个新的开发环境处理器实例
 func NewWorkspaceHandler(
 	workspaceMgr manager.WorkspaceManagerInterface,
 	db *gorm.DB,
-	qmEndpoint string,
-	commonConn *grpc.ClientConn,
+	grpcClients *traininternalapi.GRPCClients,
 	factory *runtime.FactoryWithAdapter,
 ) (*WorkspaceHandler, error) {
-	// 使用公共函数初始化gRPC客户端
-	clients, err := traininternalapi.InitGRPCClients(qmEndpoint, commonConn)
-	if err != nil {
-		zap.S().Errorf("Failed to initialize gRPC clients: %v", err)
-		return nil, err
-	}
-
 	handler := &WorkspaceHandler{
 		workspaceMgr: workspaceMgr,
 		factory:      factory,
 		db:           db,
 		// 直接赋值所有客户端
-		datasetClient: clients.DatasetClient,
-		imageClient:   clients.ImageClient,
-		modelClient:   clients.ModelClient,
-		runtimeClient: clients.RuntimeClient,
-		quotaClient:   clients.QuotaClient,
-		authClient:    clients.AuthClient,
-		storageClient: clients.StorageClient,
-		qmClient:      clients.QmClient,
+		datasetClient: grpcClients.DatasetClient,
+		imageClient:   grpcClients.ImageClient,
+		modelClient:   grpcClients.ModelClient,
+		runtimeClient: grpcClients.RuntimeClient,
+		quotaClient:   grpcClients.QuotaClient,
+		authClient:    grpcClients.AuthClient,
+		storageClient: grpcClients.StorageClient,
+		qmClient:      grpcClients.QmClient,
+		servingClient: grpcClients.ServingClient,
 	}
 
 	return handler, nil
@@ -114,7 +107,25 @@ func (h *WorkspaceHandler) CreateWorkspace(
 	workspaceID := types.NewUUID()
 	workspaceEntity := h.buildWorkspaceEntityFromRequest(req, workspaceID, checkResult.UserID)
 
-	// 4. 保存到数据库
+	// 4.调用ServingManager进行app创建
+	// 4.1 构建ServingTaskRequest
+	servingTaskReq := buildTaskRequest(req, workspaceID)
+	if servingTaskReq == nil {
+		logger.Errorf("[workspace-service] build task request failed: %v", err)
+		return nil, errors.NewRPCError(codes.WorkspaceInvalidParams, "build task request failed")
+	}
+
+	// 4.2 调用ServingManager进行app创建
+	servingTaskResp, err := h.servingClient.CreateServingTask(ctx, servingTaskReq)
+	if err != nil {
+		logger.Errorf("[workspace-service] create serving task failed: %v", err)
+		return nil, errors.NewRPCError(codes.WorkspaceExternalServiceError, "create serving task failed")
+	}
+
+	// 4.3 保存servingTaskID 每次创建新的app时，都保存最新的servingTaskID
+	workspaceEntity.ServingTaskID = types.MustParseUUID(servingTaskResp.GetId())
+
+	// 5. 保存到数据库
 	if err := h.workspaceMgr.AddWorkspace(ctx, workspaceEntity); err != nil {
 		logger.Errorf("[workspace-service] add workspace failed: %v", err)
 

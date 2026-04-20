@@ -23,6 +23,9 @@ class TestWorkspaceManager:
         platformcenter = ctx.grpc_server("PlatformCenter")
         platformcenter.start()
 
+        infercenter = ctx.grpc_server("InferCenter")
+        infercenter.start()
+
         traincenter = ctx.grpc_server("TrainCenter")
         traincenter.start()
 
@@ -44,25 +47,12 @@ class TestWorkspaceManager:
                 "description": "Test workspace description",
                 "env_type": "jupyter",
                 "ttl_hours": 24,
+                "service_port": 8888,
                 "image_config": {
                     "id": "6c1e5e7f-1c65-4a3c-9bbf-47144c3a5a03",
                     "name": "test-image",
                     "rev": "v1.0"
                 },
-                "datasets_config": [
-                    {
-                        "id": "2eab4d84-7cfd-b474-4334-80e3447e7f4f",
-                        "name": "test-dataset",
-                        "rev": "v1"
-                    }
-                ],
-                "model_config": [
-                    {
-                        "id": "e95bc8dc-625b-4476-83e0-f405cbd76599",
-                        "name": "test-model",
-                        "rev": "latest"
-                    }
-                ],
                 "runtime_config": {
                     "queue_id": self.queue_id,
                     "priority": self.priority,
@@ -77,8 +67,8 @@ class TestWorkspaceManager:
                     "resource_groups": {
                         "gpu": {
                             "computing_resource_spec": {
-                                "machine_model": "A100-2",
-                                "accelerator_count": 1,
+                                "machine_model": "A100",
+                                "accelerator_count": 0,
                                 "cpu_cores": 4,
                                 "host_mem_mib": 2048
                             },

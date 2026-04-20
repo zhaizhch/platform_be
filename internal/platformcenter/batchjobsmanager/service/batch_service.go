@@ -15,6 +15,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/handler"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/manager"
+	traininternalapi "gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/trainutils"
 	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/batchmanager"
@@ -37,14 +38,13 @@ type BatchService struct {
 
 // NewBatchService 创建 BatchService 实例
 func NewBatchService(comp components.PlatformComponents,
-	qmEndpoint string,
-	commonConn *grpc.ClientConn,
+	grpcClients *traininternalapi.GRPCClients,
 	factory *runtime.FactoryWithAdapter,
 ) (server.PlatformService, error) {
 	// 从components中获取gorm.DB实例并初始化manager
 	db := comp.GetDB()
 	batchManager := manager.NewBatchJobsManager(comp.GetDB())
-	batchHandler, err := handler.NewBatchHandler(batchManager, db, qmEndpoint, commonConn, factory)
+	batchHandler, err := handler.NewBatchHandler(batchManager, db, grpcClients, factory)
 	if err != nil {
 		return nil, err
 	}

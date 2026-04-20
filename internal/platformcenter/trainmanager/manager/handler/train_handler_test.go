@@ -8,6 +8,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
+	traininternalapi "gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/internalapi"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/trainmanager"
 
 	"github.com/stretchr/testify/assert"
@@ -243,17 +244,21 @@ func TestNewTrainHandler(t *testing.T) {
 	mockTaskMgr := new(MockTrainTaskManager)
 	var metricsHandler *MetricsHandler // 使用 nil 指针
 
-	// 测试缺少必要依赖时的情况
+	// 创建 mock 的 GRPCClients
+	mockGRPCClients := &traininternalapi.GRPCClients{}
+
+	// 测试正常创建handler的情况（即使某些依赖为nil也能创建）
 	handler, err := NewTrainHandler(mockTaskMgr,
 		metricsHandler,
 		nil,
-		"",  // 空的quota manager endpoint
-		nil, // nil的commonConn
+		mockGRPCClients,
 		nil)
 
-	// 因为缺少必要的gRPC连接，这里会返回错误，这是预期的行为
-	assert.Error(t, err)
-	assert.Nil(t, handler)
+	// 当前实现不进行参数验证，总是返回成功的handler
+	assert.NoError(t, err)
+	assert.NotNil(t, handler)
+	assert.Equal(t, mockTaskMgr, handler.taskMgr)
+	assert.Equal(t, metricsHandler, handler.metricsHandler)
 }
 
 func TestTrainHandler_checkCancelPermission(t *testing.T) {

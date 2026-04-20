@@ -37,7 +37,6 @@ import (
 
 	kubeflowv1 "github.com/kubeflow/training-operator/pkg/apis/kubeflow.org/v1"
 	"go.uber.org/zap"
-	"google.golang.org/grpc"
 	"gorm.io/gorm"
 )
 
@@ -65,31 +64,24 @@ func NewTrainHandler(
 	taskMgr manager.TrainTaskManagerInterface,
 	metricsHandler *MetricsHandler,
 	db *gorm.DB,
-	qmEndpoint string,
-	commonConn *grpc.ClientConn,
+	grpcClients *internalapi.GRPCClients,
 	factory *runtime.FactoryWithAdapter,
 ) (*TrainHandler, error) {
-	// 使用公共函数初始化gRPC客户端
-	clients, err := internalapi.InitGRPCClients(qmEndpoint, commonConn)
-	if err != nil {
-		zap.S().Errorf("Failed to initialize gRPC clients: %v", err)
-		return nil, err
-	}
-
+	// 直接使用传入的gRPC客户端
 	handler := &TrainHandler{
 		taskMgr:        taskMgr,
 		metricsHandler: metricsHandler,
 		db:             db,
 		factory:        factory,
-		datasetClient:  clients.DatasetClient,
-		imageClient:    clients.ImageClient,
-		modelClient:    clients.ModelClient,
-		runtimeClient:  clients.RuntimeClient,
-		jmClient:       clients.JobManagerClient,
-		quotaClient:    clients.QuotaClient,
-		authClient:     clients.AuthClient,
-		storageClient:  clients.StorageClient,
-		qmClient:       clients.QmClient,
+		datasetClient:  grpcClients.DatasetClient,
+		imageClient:    grpcClients.ImageClient,
+		modelClient:    grpcClients.ModelClient,
+		runtimeClient:  grpcClients.RuntimeClient,
+		jmClient:       grpcClients.JobManagerClient,
+		quotaClient:    grpcClients.QuotaClient,
+		authClient:     grpcClients.AuthClient,
+		storageClient:  grpcClients.StorageClient,
+		qmClient:       grpcClients.QmClient,
 	}
 
 	return handler, nil

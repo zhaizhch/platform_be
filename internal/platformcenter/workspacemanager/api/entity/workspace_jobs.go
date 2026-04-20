@@ -32,7 +32,7 @@ type WorkspaceJobsEntity struct {
 	ImageConfig    api.ResourceIdentifier  `gorm:"column:image_config;type:jsonb"`    // 镜像配置
 	RuntimeConfig  WorkspaceRuntimeConfig  `gorm:"column:runtime_config;type:jsonb"`  // 运行时配置
 	ResourceConfig api.ResourceConfig      `gorm:"column:resource_config;type:jsonb"` // 资源配置
-	NetworkConfig  datatypes.JSON          `gorm:"column:network_config"`             // 网络配置
+	NetworkConfig  WorkspaceNetworkConfig  `gorm:"column:network_config;type:jsonb"`  // 网络配置
 	StorageConfig  WorkspaceStorageConfig  `gorm:"column:storage_config;type:jsonb"`  // 存储配置
 	ExtraConfig    datatypes.JSON          `gorm:"column:extra_config"`               // 扩展配置
 	AccessInfo     AccessInfo              `gorm:"column:access_info;type:jsonb"`     // 访问信息
@@ -67,6 +67,40 @@ func (d *WorkspaceStorageConfig) Value() (driver.Value, error) {
 func (d *WorkspaceStorageConfig) Scan(value interface{}) error {
 	if value == nil {
 		*d = WorkspaceStorageConfig{}
+		return nil
+	}
+
+	var bytes []byte
+	switch v := value.(type) {
+	case []byte:
+		bytes = v
+	case string:
+		bytes = []byte(v)
+	default:
+		return nil
+	}
+
+	return json.Unmarshal(bytes, d)
+}
+
+// WorkspaceNetworkConfig 开发环境网络配置结构体
+type WorkspaceNetworkConfig struct {
+	// 服务端口
+	ServicePort int32 `json:"service_port,omitempty"`
+}
+
+// Value 实现 driver.Valuer 接口，用于将 WorkspaceNetworkConfig 序列化为 JSON 存储到数据库
+func (d *WorkspaceNetworkConfig) Value() (driver.Value, error) {
+	if d.ServicePort == 0 {
+		return nil, nil
+	}
+	return json.Marshal(d)
+}
+
+// Scan 实现 sql.Scanner 接口，用于从数据库中读取 JSON 并反序列化为 WorkspaceNetworkConfig
+func (d *WorkspaceNetworkConfig) Scan(value interface{}) error {
+	if value == nil {
+		*d = WorkspaceNetworkConfig{}
 		return nil
 	}
 
