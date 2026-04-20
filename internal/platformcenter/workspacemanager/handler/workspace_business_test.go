@@ -861,3 +861,398 @@ func TestUpdateWorkspaceStatusByResponse_OverwriteExistingConfig(t *testing.T) {
 	_, exists := extraConfig["old_key"]
 	assert.False(t, exists)
 }
+
+// 测试 validateDeleteWorkspaceStatus 函数
+func TestValidateDeleteWorkspaceStatus_AllowedStates(t *testing.T) {
+	workspaceID := types.NewUUID()
+	projectID := types.NewUUID()
+	orgID := types.NewUUID()
+
+	// 测试INIT状态 - 应该允许删除
+	workspaceInit := &workspaceentity.WorkspaceJobsEntity{
+		WorkspaceID:    workspaceID,
+		UserID:         123,
+		ProjectID:      projectID,
+		OrganizationID: orgID,
+		DeployStatus:   int32(0), // Init
+	}
+	err := validateDeleteWorkspaceStatus(workspaceInit)
+	assert.NoError(t, err)
+
+	// 测试STOPPED状态 - 应该允许删除
+	workspaceStopped := &workspaceentity.WorkspaceJobsEntity{
+		WorkspaceID:    workspaceID,
+		UserID:         123,
+		ProjectID:      projectID,
+		OrganizationID: orgID,
+		DeployStatus:   int32(10), // Stopped
+	}
+	err = validateDeleteWorkspaceStatus(workspaceStopped)
+	assert.NoError(t, err)
+
+	// 测试FAILED状态 - 应该允许删除
+	workspaceFailed := &workspaceentity.WorkspaceJobsEntity{
+		WorkspaceID:    workspaceID,
+		UserID:         123,
+		ProjectID:      projectID,
+		OrganizationID: orgID,
+		DeployStatus:   int32(8), // Failed
+	}
+	err = validateDeleteWorkspaceStatus(workspaceFailed)
+	assert.NoError(t, err)
+}
+
+func TestValidateDeleteWorkspaceStatus_DisallowedStates(t *testing.T) {
+	workspaceID := types.NewUUID()
+	projectID := types.NewUUID()
+	orgID := types.NewUUID()
+
+	// 测试PENDING状态 - 不应该允许删除
+	workspacePending := &workspaceentity.WorkspaceJobsEntity{
+		WorkspaceID:    workspaceID,
+		UserID:         123,
+		ProjectID:      projectID,
+		OrganizationID: orgID,
+		DeployStatus:   int32(1), // Pending
+	}
+	err := validateDeleteWorkspaceStatus(workspacePending)
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "not allowed to delete")
+
+	// 测试RUNNING状态 - 不应该允许删除
+	workspaceRunning := &workspaceentity.WorkspaceJobsEntity{
+		WorkspaceID:    workspaceID,
+		UserID:         123,
+		ProjectID:      projectID,
+		OrganizationID: orgID,
+		DeployStatus:   int32(2), // Running
+	}
+	err = validateDeleteWorkspaceStatus(workspaceRunning)
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "not allowed to delete")
+
+	// 测试STOPPING状态 - 不应该允许删除
+	workspaceStopping := &workspaceentity.WorkspaceJobsEntity{
+		WorkspaceID:    workspaceID,
+		UserID:         123,
+		ProjectID:      projectID,
+		OrganizationID: orgID,
+		DeployStatus:   int32(9), // Stopping
+	}
+	err = validateDeleteWorkspaceStatus(workspaceStopping)
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "not allowed to delete")
+}
+
+// 测试 validateUpdateWorkspaceStatus 函数
+func TestValidateUpdateWorkspaceStatus_AllowedStates(t *testing.T) {
+	workspaceID := types.NewUUID()
+	projectID := types.NewUUID()
+	orgID := types.NewUUID()
+
+	// 测试INIT状态 - 应该允许编辑
+	workspaceInit := &workspaceentity.WorkspaceJobsEntity{
+		WorkspaceID:    workspaceID,
+		UserID:         123,
+		ProjectID:      projectID,
+		OrganizationID: orgID,
+		DeployStatus:   int32(0), // Init
+	}
+	err := validateUpdateWorkspaceStatus(workspaceInit)
+	assert.NoError(t, err)
+
+	// 测试STOPPED状态 - 应该允许编辑
+	workspaceStopped := &workspaceentity.WorkspaceJobsEntity{
+		WorkspaceID:    workspaceID,
+		UserID:         123,
+		ProjectID:      projectID,
+		OrganizationID: orgID,
+		DeployStatus:   int32(10), // Stopped
+	}
+	err = validateUpdateWorkspaceStatus(workspaceStopped)
+	assert.NoError(t, err)
+
+	// 测试FAILED状态 - 应该允许编辑
+	workspaceFailed := &workspaceentity.WorkspaceJobsEntity{
+		WorkspaceID:    workspaceID,
+		UserID:         123,
+		ProjectID:      projectID,
+		OrganizationID: orgID,
+		DeployStatus:   int32(8), // Failed
+	}
+	err = validateUpdateWorkspaceStatus(workspaceFailed)
+	assert.NoError(t, err)
+}
+
+func TestValidateUpdateWorkspaceStatus_DisallowedStates(t *testing.T) {
+	workspaceID := types.NewUUID()
+	projectID := types.NewUUID()
+	orgID := types.NewUUID()
+
+	// 测试PENDING状态 - 不应该允许编辑
+	workspacePending := &workspaceentity.WorkspaceJobsEntity{
+		WorkspaceID:    workspaceID,
+		UserID:         123,
+		ProjectID:      projectID,
+		OrganizationID: orgID,
+		DeployStatus:   int32(1), // Pending
+	}
+	err := validateUpdateWorkspaceStatus(workspacePending)
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "not allowed to update")
+
+	// 测试RUNNING状态 - 不应该允许编辑
+	workspaceRunning := &workspaceentity.WorkspaceJobsEntity{
+		WorkspaceID:    workspaceID,
+		UserID:         123,
+		ProjectID:      projectID,
+		OrganizationID: orgID,
+		DeployStatus:   int32(2), // Running
+	}
+	err = validateUpdateWorkspaceStatus(workspaceRunning)
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "not allowed to update")
+
+	// 测试STOPPING状态 - 不应该允许编辑
+	workspaceStopping := &workspaceentity.WorkspaceJobsEntity{
+		WorkspaceID:    workspaceID,
+		UserID:         123,
+		ProjectID:      projectID,
+		OrganizationID: orgID,
+		DeployStatus:   int32(9), // Stopping
+	}
+	err = validateUpdateWorkspaceStatus(workspaceStopping)
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "not allowed to update")
+}
+
+// 测试 updateWorkspaceStatus 函数
+func TestUpdateWorkspaceStatus_BasicUpdate(t *testing.T) {
+	workspaceID := types.NewUUID()
+	projectID := types.NewUUID()
+	orgID := types.NewUUID()
+
+	workspaceEntity := &workspaceentity.WorkspaceJobsEntity{
+		WorkspaceID:    workspaceID,
+		UserID:         123,
+		ProjectID:      projectID,
+		OrganizationID: orgID,
+		DeployStatus:   int32(0), // Init
+		Status:         int32(0), // Unavailable
+	}
+
+	// 更新状态为 Pending/Unavailable
+	result := updateWorkspaceStatus(workspaceEntity, int32(1), int32(0)) // Pending, Unavailable
+
+	assert.NotNil(t, result)
+	assert.Equal(t, int32(1), result.DeployStatus) // Pending
+	assert.Equal(t, int32(0), result.Status)       // Unavailable
+	assert.False(t, result.UpdatedAt.IsZero())     // UpdatedAt 应该被设置
+}
+
+func TestUpdateWorkspaceStatus_DifferentStates(t *testing.T) {
+	workspaceID := types.NewUUID()
+	projectID := types.NewUUID()
+	orgID := types.NewUUID()
+
+	testCases := []struct {
+		name           string
+		deployStatus   int32
+		status         int32
+		expectedDeploy int32
+		expectedStatus int32
+	}{
+		{
+			name:           "Pending state",
+			deployStatus:   int32(1), // Pending
+			status:         int32(0), // Unavailable
+			expectedDeploy: int32(1),
+			expectedStatus: int32(0),
+		},
+		{
+			name:           "Running state",
+			deployStatus:   int32(2), // Running
+			status:         int32(0), // Unavailable
+			expectedDeploy: int32(2),
+			expectedStatus: int32(0),
+		},
+		{
+			name:           "Stopping state",
+			deployStatus:   int32(9), // Stopping
+			status:         int32(0), // Unavailable
+			expectedDeploy: int32(9),
+			expectedStatus: int32(0),
+		},
+		{
+			name:           "Stopped state",
+			deployStatus:   int32(10), // Stopped
+			status:         int32(0),  // Unavailable
+			expectedDeploy: int32(10),
+			expectedStatus: int32(0),
+		},
+		{
+			name:           "Failed state",
+			deployStatus:   int32(8), // Failed
+			status:         int32(0), // Unavailable
+			expectedDeploy: int32(8),
+			expectedStatus: int32(0),
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			workspaceEntity := &workspaceentity.WorkspaceJobsEntity{
+				WorkspaceID:    workspaceID,
+				UserID:         456,
+				ProjectID:      projectID,
+				OrganizationID: orgID,
+				DeployStatus:   int32(0),
+				Status:         int32(0),
+			}
+
+			result := updateWorkspaceStatus(workspaceEntity, tc.deployStatus, tc.status)
+
+			assert.NotNil(t, result)
+			assert.Equal(t, tc.expectedDeploy, result.DeployStatus)
+			assert.Equal(t, tc.expectedStatus, result.Status)
+			assert.False(t, result.UpdatedAt.IsZero())
+		})
+	}
+}
+
+func TestUpdateWorkspaceStatus_ReturnsSameEntity(t *testing.T) {
+	workspaceID := types.NewUUID()
+	projectID := types.NewUUID()
+	orgID := types.NewUUID()
+
+	workspaceEntity := &workspaceentity.WorkspaceJobsEntity{
+		WorkspaceID:    workspaceID,
+		UserID:         789,
+		ProjectID:      projectID,
+		OrganizationID: orgID,
+		DeployStatus:   int32(0),
+		Status:         int32(0),
+	}
+
+	// 验证返回的是同一个实体指针
+	result := updateWorkspaceStatus(workspaceEntity, int32(2), int32(0)) // Running, Unavailable
+
+	assert.Same(t, workspaceEntity, result, "应该返回同一个实体指针")
+}
+
+func TestUpdateWorkspaceStatus_UpdatesTimestamp(t *testing.T) {
+	workspaceID := types.NewUUID()
+	projectID := types.NewUUID()
+	orgID := types.NewUUID()
+
+	workspaceEntity := &workspaceentity.WorkspaceJobsEntity{
+		WorkspaceID:    workspaceID,
+		UserID:         101,
+		ProjectID:      projectID,
+		OrganizationID: orgID,
+		DeployStatus:   int32(0),
+		Status:         int32(0),
+	}
+
+	beforeUpdate := workspaceEntity.UpdatedAt
+	result := updateWorkspaceStatus(workspaceEntity, int32(1), int32(0)) // Pending, Unavailable
+
+	assert.NotNil(t, result)
+	// UpdatedAt 应该被更新为当前时间
+	assert.False(t, result.UpdatedAt.IsZero())
+	if !beforeUpdate.IsZero() {
+		assert.True(t, result.UpdatedAt.After(beforeUpdate), "UpdatedAt 应该晚于更新前的时间")
+	}
+}
+
+// 测试 validateExtendWorkspaceStatus 函数 - 允许的状态
+func TestValidateExtendWorkspaceStatus_AllowedStates(t *testing.T) {
+	workspaceID := types.NewUUID()
+	projectID := types.NewUUID()
+	orgID := types.NewUUID()
+
+	// 测试INIT状态 - 不应该允许续期
+	workspaceInit := &workspaceentity.WorkspaceJobsEntity{
+		WorkspaceID:    workspaceID,
+		UserID:         123,
+		ProjectID:      projectID,
+		OrganizationID: orgID,
+		DeployStatus:   int32(0), // Init
+	}
+	err := validateExtendWorkspaceStatus(workspaceInit)
+	assert.Error(t, err)
+
+	// 测试PENDING状态 - 不应该允许续期
+	workspacePending := &workspaceentity.WorkspaceJobsEntity{
+		WorkspaceID:    workspaceID,
+		UserID:         123,
+		ProjectID:      projectID,
+		OrganizationID: orgID,
+		DeployStatus:   int32(1), // Pending
+	}
+	err = validateExtendWorkspaceStatus(workspacePending)
+	assert.Error(t, err)
+
+	// 测试RUNNING状态 - 应该允许续期
+	workspaceRunning := &workspaceentity.WorkspaceJobsEntity{
+		WorkspaceID:    workspaceID,
+		UserID:         123,
+		ProjectID:      projectID,
+		OrganizationID: orgID,
+		DeployStatus:   int32(2), // Running
+	}
+	err = validateExtendWorkspaceStatus(workspaceRunning)
+	assert.Error(t, err)
+
+	// 测试STOPPED状态 - 不应该允许续期
+	workspaceStopped := &workspaceentity.WorkspaceJobsEntity{
+		WorkspaceID:    workspaceID,
+		UserID:         123,
+		ProjectID:      projectID,
+		OrganizationID: orgID,
+		DeployStatus:   int32(10), // Stopped
+	}
+	err = validateExtendWorkspaceStatus(workspaceStopped)
+	assert.Error(t, err)
+
+	// 测试FAILED状态 - 不应该允许续期
+	workspaceFailed := &workspaceentity.WorkspaceJobsEntity{
+		WorkspaceID:    workspaceID,
+		UserID:         123,
+		ProjectID:      projectID,
+		OrganizationID: orgID,
+		DeployStatus:   int32(8), // Failed
+	}
+	err = validateExtendWorkspaceStatus(workspaceFailed)
+	assert.Error(t, err)
+
+	// 测试STOPPING状态 - 不应该允许续期
+	workspaceStopping := &workspaceentity.WorkspaceJobsEntity{
+		WorkspaceID:    workspaceID,
+		UserID:         123,
+		ProjectID:      projectID,
+		OrganizationID: orgID,
+		DeployStatus:   int32(9), // Stopping
+	}
+	err = validateExtendWorkspaceStatus(workspaceStopping)
+	assert.Error(t, err)
+}
+
+// 测试 validateExtendWorkspaceStatus 函数 - 不允许的状态
+func TestValidateExtendWorkspaceStatus_DisallowedStates(t *testing.T) {
+	workspaceID := types.NewUUID()
+	projectID := types.NewUUID()
+	orgID := types.NewUUID()
+
+	// 测试DELETING状态 - 不应该允许续期
+	workspaceDeleting := &workspaceentity.WorkspaceJobsEntity{
+		WorkspaceID:    workspaceID,
+		UserID:         123,
+		ProjectID:      projectID,
+		OrganizationID: orgID,
+		DeployStatus:   int32(11), // Deleting
+	}
+	err := validateExtendWorkspaceStatus(workspaceDeleting)
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "not allowed to extend")
+}

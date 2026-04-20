@@ -11,6 +11,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/runtime"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	traininternalapi "gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/internalapi"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/workspacemanager/api/entity"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/workspacemanager/manager"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/workspacemanager/workspaceutil"
 	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
@@ -238,6 +239,285 @@ func (h *WorkspaceHandler) StopWorkspace(
 
 	logger.Infof("[workspace-service] workspace stopped successfully with ID: %s", workspaceID.String())
 	return &commonpb.SuccessResponse{}, nil
+}
+
+// DeleteWorkspace 删除开发环境
+/*
+ 1. 校验并解析请求对象，同时进行权限验证（管理员不能操作）
+ 2. 获取workspace信息
+ 3. 验证workspace状态（只有INIT/STOPPED/FAILED可以删除）
+ 4. 更新workspace状态为stopping/unavailable
+ 5. 调用ServingManager删除对应的serving task
+ 6. 从数据库中删除workspace记录
+*/
+func (h *WorkspaceHandler) DeleteWorkspace(
+	ctx context.Context,
+	req *pb.QueryWorkspaceRequest,
+) (*commonpb.SuccessResponse, error) {
+	// 1-5. 准备工作空间操作（权限验证、获取workspace、验证所有权）
+	// 注意：删除操作不允许管理员执行，仅限本人/本项目及工程
+	ctx, logger, workspaceID, workspaceEntity, err := h.prepareWorkspaceOperation(ctx,
+		req, workspaceutil.OperationDeleteWorkspace, false)
+	if err != nil {
+		return nil, err
+	}
+
+	// 6. 验证workspace是否有关联的serving task
+	if err := validateServingTaskExists(workspaceEntity); err != nil {
+		logger.Error(err)
+		return nil, err
+	}
+
+	// 7. 检查workspace状态，只有INIT/STOPPED/FAILED状态才能删除
+	if err := validateDeleteWorkspaceStatus(workspaceEntity); err != nil {
+		logger.Error(err)
+		return nil, err
+	}
+
+	// 8. 调用ServingManager删除serving task
+	deleteReq := &pbserving.InferenceResourceOpRequest{
+		Header: req.GetHeader(),
+		Id:     workspaceEntity.ServingTaskID.String(),
+	}
+	_, err = h.servingClient.DeleteServingTask(ctx, deleteReq)
+	if err != nil {
+		// 只要不是返回404，则返回错误
+		if !errors.IsError(err, codes.ServingTaskNotFound) {
+			logger.Errorf("[workspace-service] delete serving task failed: %v", err)
+			return nil, errors.NewRPCError(codes.WorkspaceExternalServiceError, "delete serving task failed")
+		}
+	}
+
+	// 9. 软删除workspace记录
+	if err := h.workspaceMgr.DeleteWorkspace(ctx, workspaceEntity); err != nil {
+		logger.Errorf("[workspace-service] update workspace status failed: %v", err)
+		return nil, h.dealManagerError(err)
+	}
+
+	logger.Infof("[workspace-service] workspace deleted successfully with ID: %s", workspaceID.String())
+	return &commonpb.SuccessResponse{}, nil
+}
+
+// UpdateWorkspace 编辑开发环境
+/*
+ 1. 校验并解析请求对象，同时进行权限验证（管理员不能操作）
+ 2. 获取workspace信息
+ 3. 验证workspace状态（只有INIT/STOPPED/FAILED可以编辑）
+ 4. 合并更新配置到现有workspace实体
+ 5. 调用ServingManager更新对应的serving task
+ 6. 更新数据库中的workspace记录
+*/
+func (h *WorkspaceHandler) UpdateWorkspace(
+	ctx context.Context,
+	req *pb.UpdateWorkspaceRequest,
+) (*commonpb.SuccessResponse, error) {
+	// 1-5. 准备工作空间操作（权限验证、获取workspace、验证所有权）
+	// 注意：编辑操作不允许管理员执行，仅限本人/本项目及工程
+	queryReq := &pb.QueryWorkspaceRequest{
+		Header:      req.GetHeader(),
+		WorkspaceId: req.GetWorkspaceId(),
+	}
+	ctx, logger, workspaceID, workspaceEntity, err := h.prepareWorkspaceOperation(ctx,
+		queryReq, workspaceutil.OperationUpdateWorkspace, false)
+	if err != nil {
+		return nil, err
+	}
+
+	// 6 检查workspace状态，只有INIT/STOPPED/FAILED状态才能编辑
+	if err := validateUpdateWorkspaceStatus(workspaceEntity); err != nil {
+		logger.Error(err)
+		return nil, err
+	}
+
+	// 7. 合并更新配置到现有workspace实体
+	updatedEntity := h.buildWorkspaceEntityFromUpdateRequest(req, workspaceID,
+		req.GetHeader().GetUser().GetId())
+	updatedEntity = updateWorkspaceStatus(updatedEntity, int32(types.Init), int32(types.Unavailable))
+
+	// 8 调用ServingManager进行app创建
+	// 构建ServingTaskRequest
+	servingTaskReq := buildUpdateTaskRequest(req, workspaceEntity.ServingTaskID)
+	if servingTaskReq == nil {
+		logger.Errorf("[workspace-service] build task request failed: %v", err)
+		return nil, errors.NewRPCError(codes.WorkspaceInvalidParams, "build task request failed")
+	}
+
+	// 9. 调用ServingManager更新serving task
+	_, err = h.servingClient.UpdateServingTask(ctx, servingTaskReq)
+	if err != nil {
+		logger.Errorf("[workspace-service] update serving task failed: %v", err)
+		return nil, errors.NewRPCError(codes.WorkspaceExternalServiceError, "update serving task failed")
+	}
+
+	// 10. 更新数据库中的workspace记录
+	if err := h.workspaceMgr.UpdateWorkspace(ctx, updatedEntity); err != nil {
+		logger.Errorf("[workspace-service] update workspace failed: %v", err)
+		return nil, h.dealManagerError(err)
+	}
+
+	logger.Infof("[workspace-service] workspace updated successfully with ID: %s", workspaceID.String())
+	return &commonpb.SuccessResponse{}, nil
+}
+
+// ExtendWorkspaceLease 续期开发环境（延长TTL）
+/*
+ 1. 校验并解析请求对象，同时进行权限验证（管理员不能操作）
+ 2. 获取workspace信息
+ 3. 验证workspace状态（除了DELETING状态都可以续期）
+ 4. 校验TTL参数（必须>0且<=336小时）
+ 5. 更新TTLHours字段为新的值
+*/
+func (h *WorkspaceHandler) ExtendWorkspaceLease(
+	ctx context.Context,
+	req *pb.ExtendWorkspaceRequest,
+) (*commonpb.SuccessResponse, error) {
+	// 1-5. 准备工作空间操作（权限验证、获取workspace、验证所有权）
+	// 注意：续期操作不允许管理员执行，仅限本人/本项目及工程
+	queryReq := &pb.QueryWorkspaceRequest{
+		Header:      req.GetHeader(),
+		WorkspaceId: req.GetWorkspaceId(),
+	}
+	ctx, logger, workspaceID, workspaceEntity, err := h.prepareWorkspaceOperation(ctx,
+		queryReq, workspaceutil.OperationExtendWorkspace, false)
+	if err != nil {
+		return nil, err
+	}
+
+	// 6. 检查workspace状态，仅RUNNING状态都可以续期
+	if err := validateExtendWorkspaceStatus(workspaceEntity); err != nil {
+		logger.Error(err)
+		return nil, err
+	}
+
+	// 7. 更新TTLHours字段为新的值
+	workspaceEntity.TTLHours = req.GetTtlHours()
+	if err := h.workspaceMgr.UpdateWorkspace(ctx, workspaceEntity); err != nil {
+		logger.Errorf("[workspace-service] update workspace TTL failed: %v", err)
+		return nil, h.dealManagerError(err)
+	}
+
+	logger.Infof("[workspace-service] workspace extended successfully with ID: %s, new TTL: %d hours",
+		workspaceID.String(), workspaceEntity.TTLHours)
+	return &commonpb.SuccessResponse{}, nil
+}
+
+// BatchStopWorkspace 批量停止开发环境
+/*
+ 1. 校验并解析请求对象，同时进行权限验证（仅管理员能操作）
+ 2. 批量获取workspace信息
+ 3. 验证每个workspace的状态（只有PENDING/RUNNING/STOPPING可以停止）
+ 4. 收集有效的serving-task-id，调用ServingManager的BatchStopServingTask接口
+ 5. 根据BatchStopServingTask返回的成功ID，批量更新workspace状态
+ 6. 返回最终的批量操作结果
+*/
+func (h *WorkspaceHandler) BatchStopWorkspace(
+	ctx context.Context,
+	req *pb.BatchWorkspaceRequest,
+) (*pb.BatchWorkspaceResponse, error) {
+	// 1. 校验并解析请求对象，同时进行权限验证（仅管理员能操作）
+	if !req.GetHeader().GetContext().GetInManagementMode() {
+		return nil, errors.NewRPCError(codes.PermissionDenied,
+			"[workspace-service] batch stop workspace is only allowed for administrators")
+	}
+
+	checkResult, err := checkHeaderAndManagementPermissions(ctx, h.db, req.Header)
+	if err != nil {
+		return nil, err
+	}
+	ctx = checkResult.Context
+	logger := checkResult.Logger
+	logger.Infof(
+		"[workspace-service] admin user: %d begin to BatchStopWorkspace: count=%d",
+		req.GetHeader().GetUser().GetId(),
+		len(req.GetWorkspaceIds()),
+	)
+
+	// 2. 解析workspace ID列表
+	workspaceIDs := make([]types.UUID, len(req.GetWorkspaceIds()))
+	for i, idStr := range req.GetWorkspaceIds() {
+		workspaceIDs[i] = types.MustParseUUID(idStr)
+	}
+
+	// 3. 批量获取workspace信息
+	workspaces, err := h.workspaceMgr.BatchGetLite(ctx, workspaceIDs)
+	if err != nil {
+		logger.Errorf("[workspace-service] batch get workspaces failed: %v", err)
+		return nil, h.dealManagerError(err)
+	}
+
+	// 构建workspace映射（workspaceID -> workspaceEntity）
+	workspaceMap := make(map[types.UUID]*entity.WorkspaceJobsEntity, len(workspaces))
+	for _, ws := range workspaces {
+		workspaceMap[ws.WorkspaceID] = ws
+	}
+
+	// 4. 验证并收集有效的serving-task-id
+	validationResult := validateAndCollectServingTasks(ctx, workspaceIDs, workspaceMap)
+	failedIDs := validationResult.failedIDs
+	servingTaskIDs := validationResult.servingTaskIDs
+	servingTaskToWorkspace := validationResult.servingTaskToWorkspace
+
+	// 如果没有有效的serving task，直接返回
+	if len(servingTaskIDs) == 0 {
+		logger.Warn("[workspace-service] no valid workspaces to stop")
+		return &pb.BatchWorkspaceResponse{
+			Success:            false,
+			FailedWorkspaceIds: failedIDs,
+		}, nil
+	}
+
+	// 5. 调用ServingManager的BatchStopServingTask接口
+	batchStopReq := &pbserving.BatchStopServingTaskRequest{
+		Header: req.GetHeader(),
+		Ids:    servingTaskIDs,
+	}
+	batchStopResp, err := h.servingClient.BatchStopServingTask(ctx, batchStopReq)
+	if err != nil {
+		logger.Errorf("[workspace-service] batch stop serving tasks failed: %v", err)
+		failedIDs = handleBatchStopServingError(servingTaskIDs, servingTaskToWorkspace, failedIDs)
+		return &pb.BatchWorkspaceResponse{
+			Success:            false,
+			FailedWorkspaceIds: failedIDs,
+		}, nil
+	}
+
+	// 6. 根据BatchStopServingTask返回的结果，准备需要更新的workspace列表
+	workspacesToUpdate, newFailedIDs := prepareWorkspacesForUpdate(
+		batchStopResp, servingTaskToWorkspace, workspaceMap)
+	failedIDs = append(failedIDs, newFailedIDs...)
+
+	// 7. 批量更新workspace状态
+	var batchUpdateFailedIDs []string
+	if len(workspacesToUpdate) > 0 {
+		batchUpdateFailedIDs, err = h.workspaceMgr.BatchUpdateWorkspaces(ctx,
+			workspacesToUpdate, int32(types.Unavailable))
+		if err != nil {
+			logger.Errorf("[workspace-service] batch update workspaces failed: %v", err)
+			// 如果批量更新失败，将所有待更新的workspace标记为失败
+			for _, ws := range workspacesToUpdate {
+				failedIDs = append(failedIDs, ws.WorkspaceID.String())
+			}
+		} else if len(batchUpdateFailedIDs) > 0 {
+			// 部分更新失败
+			logger.Warnf("[workspace-service] batch update workspaces partially failed: %v", batchUpdateFailedIDs)
+			failedIDs = append(failedIDs, batchUpdateFailedIDs...)
+		}
+	}
+
+	// 8. 构造最终响应
+	successCount := len(workspacesToUpdate) - len(batchUpdateFailedIDs)
+	response := &pb.BatchWorkspaceResponse{
+		Success:            true,
+		FailedWorkspaceIds: failedIDs,
+	}
+
+	logger.Infof(
+		"[workspace-service] batch stop workspace completed: success=%d, failure=%d",
+		successCount,
+		len(failedIDs),
+	)
+
+	return response, nil
 }
 
 // dealManagerError 处理manager返回的错误

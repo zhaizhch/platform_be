@@ -162,10 +162,6 @@ const (
 	Stopping State = 9
 	// Stopped state
 	Stopped State = 10
-	// Deleting state
-	Deleting State = 11
-	// Deleted state
-	Deleted State = 12
 )
 
 const (

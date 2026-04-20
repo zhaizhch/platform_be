@@ -78,7 +78,7 @@ service WorkspaceService {
 
 
   // 续期开发环境（延长TTL）
-  rpc ExtendWorkspace(QueryWorkspaceRequest) returns (aipilot.v2.common.SuccessResponse) {
+  rpc ExtendWorkspace(ExtendWorkspaceRequest) returns (aipilot.v2.common.SuccessResponse) {
     option (google.api.http) = {
       post: "/api/v2/workspaces/{workspace_id}/extend"
       body: "*"
@@ -89,14 +89,6 @@ service WorkspaceService {
   rpc BatchStopWorkspace(BatchWorkspaceRequest) returns (BatchWorkspaceResponse) {
     option (google.api.http) = {
       post: "/api/v2/workspaces/stop"
-      body: "*"
-    };
-  }
-
-  // 批量删除开发环境
-  rpc BatchDeleteWorkspace(BatchWorkspaceRequest) returns (BatchWorkspaceResponse) {
-    option (google.api.http) = {
-      post: "/api/v2/workspaces/delete"
       body: "*"
     };
   }

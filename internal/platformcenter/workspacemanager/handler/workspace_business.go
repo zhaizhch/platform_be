@@ -220,6 +220,29 @@ func (h *WorkspaceHandler) buildWorkspaceEntityFromRequest(
 	return result
 }
 
+// buildWorkspaceEntityFromUpdateRequest 从编辑请求构建开发环境实体
+// 使用装饰器模式复用 buildWorkspaceEntityFromRequest 方法
+func (h *WorkspaceHandler) buildWorkspaceEntityFromUpdateRequest(
+	req *pb.UpdateWorkspaceRequest,
+	workspaceID types.UUID,
+	userID int64,
+) *entity.WorkspaceJobsEntity {
+	// 将 UpdateWorkspaceRequest 转换为 CreateWorkspaceRequest 格式
+	createReq := &pb.CreateWorkspaceRequest{
+		Header: req.GetHeader(),
+		Config: req.GetConfig(),
+	}
+
+	// 复用 buildWorkspaceEntityFromRequest 方法
+	updateEntity := h.buildWorkspaceEntityFromRequest(createReq, workspaceID, userID)
+	updateEntity.StartTime = nil
+	updateEntity.EndTime = nil
+	updateEntity.RunResult = entity.RunResult{}
+	updateEntity.Msg = ""
+
+	return updateEntity
+}
+
 // convertResourceConfig 转换资源配置
 func convertResourceConfig(
 	config *pb.WorkspaceResourceConfig,
@@ -307,6 +330,38 @@ func buildTaskRequest(req *pb.CreateWorkspaceRequest,
 	}
 
 	return taskRequest
+}
+
+// buildUpdateTaskRequest 从编辑请求构建 Serving Task 更新请求
+// 使用装饰器模式复用 buildTaskRequest 方法
+func buildUpdateTaskRequest(
+	req *pb.UpdateWorkspaceRequest,
+	workspaceID types.UUID,
+) *pbserving.UpdateServingTaskRequest {
+	// 将 UpdateWorkspaceRequest 转换为 CreateWorkspaceRequest 格式
+	createReq := &pb.CreateWorkspaceRequest{
+		Header: req.GetHeader(),
+		Config: req.GetConfig(),
+	}
+
+	// 复用 buildTaskRequest 方法
+	createTaskRequest := buildTaskRequest(createReq, workspaceID)
+
+	// 将 CreateServingTaskRequest 转换为 UpdateServingTaskRequest
+	updateTaskRequest := &pbserving.UpdateServingTaskRequest{
+		Header:          createTaskRequest.GetHeader(),
+		Id:              workspaceID.String(), // 设置要更新的 serving task ID
+		Name:            createTaskRequest.GetName(),
+		Description:     &createTaskRequest.Description, // 转为 optional
+		DesiredReplicas: createTaskRequest.GetDesiredReplicas(),
+		DeployMode:      createTaskRequest.GetDeployMode(),
+		ModelId:         createTaskRequest.GetModelId(),
+		ModelRev:        createTaskRequest.GetModelRev(),
+		Demand:          createTaskRequest.GetDemand(),
+		ServingConfig:   createTaskRequest.GetServingConfig(),
+	}
+
+	return updateTaskRequest
 }
 
 // buildServingConfig 构建 ServingConfig
@@ -485,7 +540,10 @@ func (h *WorkspaceHandler) prepareWorkspaceOperation(
 	}
 	ctx = checkResult.Context
 	logger := checkResult.Logger
-	checkResult.AllowManage = allowManage
+	// 只有为false时，不允许管理权限且覆盖从接口拿到的管理员身份验证
+	if !allowManage {
+		checkResult.AllowManage = allowManage
+	}
 
 	logger.Infof(
 		"[workspace-service] user: %d begin to %s: %s",
@@ -558,4 +616,151 @@ func clearWorkspaceExtraConfig(workspaceEntity *entity.WorkspaceJobsEntity) *ent
 	workspaceEntity.ExtraConfig = nil
 
 	return workspaceEntity
+}
+
+// validateDeleteWorkspaceStatus 验证workspace是否可以被删除
+// 只有INIT/STOPPED/FAILED状态的workspace才能被删除
+func validateDeleteWorkspaceStatus(workspaceEntity *entity.WorkspaceJobsEntity) error {
+	deployStatus := types.State(workspaceEntity.DeployStatus)
+	switch deployStatus {
+	case types.Init, types.Stopped, types.Failed:
+		return nil
+	default:
+		return errors.NewRPCErrorf(
+			codes.WorkspaceOperateStatusConflict,
+			"[workspace-service] workspace is in a state that is not allowed to delete, current status: %s",
+			types.StatusToString(deployStatus))
+	}
+}
+
+// validateUpdateWorkspaceStatus 验证workspace是否可以被编辑
+// 只有INIT/STOPPED/FAILED状态的workspace才能被编辑
+func validateUpdateWorkspaceStatus(workspaceEntity *entity.WorkspaceJobsEntity) error {
+	deployStatus := types.State(workspaceEntity.DeployStatus)
+	switch deployStatus {
+	case types.Init, types.Stopped, types.Failed:
+		return nil
+	default:
+		return errors.NewRPCErrorf(
+			codes.WorkspaceOperateStatusConflict,
+			"[workspace-service] workspace is in a state that is not allowed to update, current status: %s",
+			types.StatusToString(deployStatus))
+	}
+}
+
+// validateExtendWorkspaceStatus 验证workspace是否可以被续期
+// 仅RUNNING状态都可以进行续期
+func validateExtendWorkspaceStatus(workspaceEntity *entity.WorkspaceJobsEntity) error {
+	deployStatus := types.State(workspaceEntity.DeployStatus)
+	switch deployStatus {
+	case types.Running:
+		return nil
+	default:
+		return errors.NewRPCErrorf(
+			codes.WorkspaceOperateStatusConflict,
+			"[workspace-service] workspace is in a state that is not allowed to extend, current status: %s",
+			types.StatusToString(deployStatus))
+	}
+}
+
+// validateBatchStopWorkspaceStatus 验证workspace是否可以被批量停止
+// 只有PENDING/RUNNING/STOPPING状态的workspace才能被批量停止
+func validateBatchStopWorkspaceStatus(workspaceEntity *entity.WorkspaceJobsEntity) bool {
+	deployStatus := types.State(workspaceEntity.DeployStatus)
+
+	return deployStatus == types.Pending || deployStatus == types.Running ||
+		deployStatus == types.Stopping
+}
+
+// batchStopValidationResult 批量停止验证结果
+type batchStopValidationResult struct {
+	failedIDs              []string
+	servingTaskIDs         []string
+	servingTaskToWorkspace map[string]types.UUID
+}
+
+// validateAndCollectServingTasks 验证workspace并收集有效的serving-task-id
+func validateAndCollectServingTasks(
+	ctx context.Context,
+	workspaceIDs []types.UUID,
+	workspaceMap map[types.UUID]*entity.WorkspaceJobsEntity,
+) *batchStopValidationResult {
+	logger := trace.GetLogger(ctx)
+	result := &batchStopValidationResult{
+		failedIDs:              make([]string, 0),
+		servingTaskIDs:         make([]string, 0),
+		servingTaskToWorkspace: make(map[string]types.UUID),
+	}
+
+	for _, workspaceID := range workspaceIDs {
+		workspaceEntity, exists := workspaceMap[workspaceID]
+		if !exists {
+			// workspace不存在
+			logger.Warnf("[workspace-service] workspace not found: %s", workspaceID.String())
+			result.failedIDs = append(result.failedIDs, workspaceID.String())
+			continue
+		}
+
+		// 验证workspace状态（只有PENDING/RUNNING/STOPPING可以停止）
+		if !validateBatchStopWorkspaceStatus(workspaceEntity) {
+			logger.Warnf("[workspace-service] workspace status not allowed to stop: %s, status: %s",
+				workspaceID.String(), types.StatusToString(types.State(workspaceEntity.DeployStatus)))
+			result.failedIDs = append(result.failedIDs, workspaceID.String())
+			continue
+		}
+
+		// 收集有效的serving-task-id
+		result.servingTaskIDs = append(result.servingTaskIDs, workspaceEntity.ServingTaskID.String())
+		result.servingTaskToWorkspace[workspaceEntity.ServingTaskID.String()] = workspaceID
+	}
+
+	return result
+}
+
+// handleBatchStopServingError 处理批量停止serving task失败的情况
+func handleBatchStopServingError(
+	servingTaskIDs []string,
+	servingTaskToWorkspace map[string]types.UUID,
+	failedIDs []string,
+) []string {
+	// 如果批量停止失败，将所有待处理的workspace标记为失败
+	for _, servingTaskID := range servingTaskIDs {
+		if workspaceID, ok := servingTaskToWorkspace[servingTaskID]; ok {
+			failedIDs = append(failedIDs, workspaceID.String())
+		}
+	}
+	return failedIDs
+}
+
+// prepareWorkspacesForUpdate 根据serving停止结果准备需要更新的workspace列表
+func prepareWorkspacesForUpdate(
+	batchStopResp *pbcommon.BatchResponse,
+	servingTaskToWorkspace map[string]types.UUID,
+	workspaceMap map[types.UUID]*entity.WorkspaceJobsEntity,
+) ([]*entity.WorkspaceJobsEntity, []string) {
+	// 解析成功的 serving-task-id 列表
+	successServingTaskIDs := make(map[string]bool)
+	for _, id := range batchStopResp.GetSucceededIds() {
+		successServingTaskIDs[id] = true
+	}
+
+	// 构建需要更新的workspace列表和新的失败列表
+	workspacesToUpdate := make([]*entity.WorkspaceJobsEntity, 0)
+	newFailedIDs := make([]string, 0)
+
+	for servingTaskID, workspaceID := range servingTaskToWorkspace {
+		if successServingTaskIDs[servingTaskID] {
+			// 这个 serving task 成功停止，需要更新对应的 workspace
+			if workspaceEntity, ok := workspaceMap[workspaceID]; ok {
+				workspaceEntity = updateWorkspaceStatus(workspaceEntity,
+					int32(types.Stopping), int32(types.Unavailable))
+				workspacesToUpdate = append(workspacesToUpdate, workspaceEntity)
+			}
+		} else {
+			// 这个 serving task 停止失败，将对应的 workspace 加入失败列表
+			newFailedIDs = append(newFailedIDs, workspaceID.String())
+		}
+	}
+
+	return workspacesToUpdate, newFailedIDs
 }
