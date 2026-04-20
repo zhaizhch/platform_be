@@ -50,8 +50,8 @@ type ServingTaskUsecase interface {
 	ScaleServingTask(ctx context.Context, task *api.ServingTaskPO) error
 	// CancelScaleServingTask 取消指定ID推理任务的扩缩容操作（仅发送JM，状态已在handler层更新）
 	CancelScaleServingTask(ctx context.Context, task *api.ServingTaskPO) error
-	// StartServingTask 启动指定的推理任务
-	StartServingTask(ctx context.Context, task *api.ServingTaskPO) error
+	// StartServingTask 启动指定的推理任务，成功时返回已写入任务的 Job ID（与 JobManager 一致）
+	StartServingTask(ctx context.Context, task *api.ServingTaskPO) (jobID types.UUID, err error)
 	// StopServingTask 停止指定ID的推理任务
 	StopServingTask(ctx context.Context, task *api.ServingTaskPO) error
 	// ReportScopedServingTasks 统计指定范围内的推理任务数量

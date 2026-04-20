@@ -1813,7 +1813,7 @@ func (s *servingTaskMgr) submitDeployingSendingJobToJM(
 		if rollbackErr != nil {
 			logger.Errorf("failed to rollback task state for serving task %v: %v", submitTask.ID, rollbackErr)
 			logger.Infof("serving task %v will be retried by housekeeping later", submitTask.ID)
-			return nil
+			// 仍返回 JM 错误：避免调用方（如 StartServingTask）在提交失败时仍返回 Success+JobID
 		}
 		return api.NewErrJMRejected(err)
 	}
@@ -1822,11 +1822,11 @@ func (s *servingTaskMgr) submitDeployingSendingJobToJM(
 }
 
 // StartServingTask 启动指定的推理任务
-func (s *servingTaskMgr) StartServingTask(ctx context.Context, task *api.ServingTaskPO) error {
+func (s *servingTaskMgr) StartServingTask(ctx context.Context, task *api.ServingTaskPO) (types.UUID, error) {
 	// 从 context 中获取 header
 	header, _ := types.HeaderFromContext(ctx)
 	if header == nil {
-		return api.NewErrInternalWithMessage("header not found in context or invalid")
+		return types.UUID{}, api.NewErrInternalWithMessage("header not found in context or invalid")
 	}
 	logger := trace.GetLogger(ctx)
 	logger.Infof("starting serving task %v", task.ID)
@@ -1835,19 +1835,19 @@ func (s *servingTaskMgr) StartServingTask(ctx context.Context, task *api.Serving
 	mmodels, runtimeDef, err := s.validateTaskForOperation(task)
 	if err != nil {
 		logger.Errorf("task validation failed for %v: %v", task.ID, err)
-		return err
+		return types.UUID{}, err
 	}
 
 	// 2. 获取加速卡资源元信息
 	resourceMap, err := s.buildResourceMap(ctx, header, mmodels)
 	if err != nil {
-		return err
+		return types.UUID{}, err
 	}
 
 	// 2.1 如果 custom_backend.runtime_image 是平台镜像 UUID，则在提交 JM 前解析为可拉取的 FQIN（不回写 DB）
 	customImageFQIN, hasCustomImageFQIN, err := s.resolveCustomBackendImageFQIN(ctx, header, task)
 	if err != nil {
-		return err
+		return types.UUID{}, err
 	}
 
 	// 3 构建K8s对象（用于早期验证模板/资源配置是否可生成）
@@ -1858,7 +1858,7 @@ func (s *servingTaskMgr) StartServingTask(ctx context.Context, task *api.Serving
 	_, err = s.buildK8sObjects(runtimeDef, &resourceMap, buildTask)
 	if err != nil {
 		logger.Errorf("failed to build k8s objects for %v: %v", task.ID, err)
-		return err
+		return types.UUID{}, err
 	}
 
 	// 4. 提交任务到JM
@@ -1866,7 +1866,7 @@ func (s *servingTaskMgr) StartServingTask(ctx context.Context, task *api.Serving
 	updatedTask, err := s.updateTaskStateToDeploying(ctx, task)
 	if err != nil {
 		logger.Errorf("failed to update task state when starting %v: %v", task.ID, err)
-		return err
+		return types.UUID{}, err
 	}
 	submitTask := updatedTask
 	if hasCustomImageFQIN {
@@ -1875,16 +1875,19 @@ func (s *servingTaskMgr) StartServingTask(ctx context.Context, task *api.Serving
 	k8sObjects, err := s.buildK8sObjects(runtimeDef, &resourceMap, submitTask)
 	if err != nil {
 		logger.Errorf("failed to build k8s objects for %v: %v", updatedTask.ID, err)
-		return err
+		return types.UUID{}, err
 	}
 	logger.Infof("generated %d k8s objects (workload type: %v)", len(k8sObjects), task.DeployMode)
 
 	if updatedTask.State != int32(api.ServingTaskStateDeploying) ||
 		updatedTask.OngoingStatus != int32(api.ServingOngoingStatusSending) {
 		logger.Warnf("serving task %v is already deployed, skipping job submission", task.ID)
-		return nil
+		return updatedTask.JobID, nil
 	}
-	return s.submitDeployingSendingJobToJM(ctx, header, submitTask, k8sObjects, updatedTask)
+	if err := s.submitDeployingSendingJobToJM(ctx, header, submitTask, k8sObjects, updatedTask); err != nil {
+		return types.UUID{}, err
+	}
+	return updatedTask.JobID, nil
 }
 
 // RetryDeploySubmitForStuckSending 对长时间处于 deploying+sending 的任务重试 SubmitJob（须 ctx 含业务 Header）
