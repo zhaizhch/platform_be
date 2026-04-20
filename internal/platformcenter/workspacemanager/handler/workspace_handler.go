@@ -12,6 +12,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	traininternalapi "gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/workspacemanager/manager"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/workspacemanager/workspaceutil"
 	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbauth "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/authmanager"
 	pbstorage "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/cloudstoragemanager"
@@ -129,7 +130,7 @@ func (h *WorkspaceHandler) CreateWorkspace(
 	if err := h.workspaceMgr.AddWorkspace(ctx, workspaceEntity); err != nil {
 		logger.Errorf("[workspace-service] add workspace failed: %v", err)
 
-		return nil, dealManagerError(err)
+		return nil, h.dealManagerError(err)
 	}
 
 	logger.Infof("[workspace-service] workspace created successfully with ID: %s", workspaceID.String())
@@ -140,8 +141,107 @@ func (h *WorkspaceHandler) CreateWorkspace(
 	}, nil
 }
 
+// StartWorkspace 启动开发环境
+/*
+ 1. 校验并解析请求对象，同时进行权限验证
+ 2. 获取workspace信息
+ 3. 调用ServingManager启动对应的serving task
+ 4. 更新workspace状态
+*/
+func (h *WorkspaceHandler) StartWorkspace(
+	ctx context.Context,
+	req *pb.QueryWorkspaceRequest,
+) (*commonpb.SuccessResponse, error) {
+	// 1-5. 准备工作空间操作（权限验证、获取workspace、验证所有权）
+	ctx, logger, workspaceID, workspaceEntity, err := h.prepareWorkspaceOperation(ctx,
+		req, workspaceutil.OperationStartWorkspace, false)
+	if err != nil {
+		return nil, err
+	}
+
+	// 6. 检查workspace状态，只有未部署状态才能启动
+	if workspaceEntity.DeployStatus != int32(types.Init) {
+		err := errors.NewRPCErrorf(
+			codes.WorkspaceOperateStatusConflict,
+			"[workspace-service] workspace is in a state that is not allowed to start")
+		logger.Error(err)
+		return nil, err
+	}
+
+	// 7. 调用ServingManager启动serving task
+	startReq := &pbserving.InferenceResourceOpRequest{
+		Header: req.GetHeader(),
+		Id:     workspaceEntity.ServingTaskID.String(),
+	}
+	resp, err := h.servingClient.StartServingTask(ctx, startReq)
+	if err != nil {
+		logger.Errorf("[workspace-service] start serving task failed: %v", err)
+		return nil, errors.NewRPCError(codes.WorkspaceExternalServiceError, "start serving task failed")
+	}
+
+	// 8. 更新workspace状态
+	workspaceEntity = updateWorkspaceStatusByResponse(workspaceEntity, resp)
+	workspaceEntity = updateWorkspaceStatus(workspaceEntity, int32(types.Pending), int32(types.Unavailable))
+	if err := h.workspaceMgr.UpdateWorkspace(ctx, workspaceEntity); err != nil {
+		logger.Errorf("[workspace-service] update workspace failed: %v", err)
+		return nil, h.dealManagerError(err)
+	}
+
+	logger.Infof("[workspace-service] workspace started successfully with ID: %s", workspaceID.String())
+	return &commonpb.SuccessResponse{}, nil
+}
+
+// StopWorkspace 停止开发环境
+/*
+ 1. 校验并解析请求对象，同时进行权限验证
+ 2. 获取workspace信息
+ 3. 调用ServingManager停止对应的serving task
+*/
+func (h *WorkspaceHandler) StopWorkspace(
+	ctx context.Context,
+	req *pb.QueryWorkspaceRequest,
+) (*commonpb.SuccessResponse, error) {
+	// 1-5. 准备工作空间操作（权限验证、获取workspace、验证所有权）
+	ctx, logger, workspaceID, workspaceEntity, err := h.prepareWorkspaceOperation(ctx,
+		req, workspaceutil.OperationStopWorkspace, true)
+	if err != nil {
+		return nil, err
+	}
+
+	// 6. 检查workspace状态，INIT状态不可以停止，其他状态都可以
+	if workspaceEntity.DeployStatus == int32(types.Init) {
+		err := errors.NewRPCErrorf(
+			codes.WorkspaceOperateStatusConflict,
+			"[workspace-service] workspace is in a state that is not allowed to stop")
+		logger.Error(err)
+		return nil, err
+	}
+
+	// 7. 调用ServingManager停止serving task
+	stopReq := &pbserving.InferenceResourceOpRequest{
+		Header: req.GetHeader(),
+		Id:     workspaceEntity.ServingTaskID.String(),
+	}
+	_, err = h.servingClient.StopServingTask(ctx, stopReq)
+	if err != nil {
+		logger.Errorf("[workspace-service] stop serving task failed: %v", err)
+		return nil, errors.NewRPCError(codes.WorkspaceExternalServiceError, "stop serving task failed")
+	}
+
+	// 8. 更新workspace状态
+	workspaceEntity = clearWorkspaceExtraConfig(workspaceEntity)
+	workspaceEntity = updateWorkspaceStatus(workspaceEntity, int32(types.Stopping), int32(types.Unavailable))
+	if err := h.workspaceMgr.UpdateWorkspace(ctx, workspaceEntity); err != nil {
+		logger.Errorf("[workspace-service] update workspace failed: %v", err)
+		return nil, h.dealManagerError(err)
+	}
+
+	logger.Infof("[workspace-service] workspace stopped successfully with ID: %s", workspaceID.String())
+	return &commonpb.SuccessResponse{}, nil
+}
+
 // dealManagerError 处理manager返回的错误
-func dealManagerError(err error) error {
+func (h *WorkspaceHandler) dealManagerError(err error) error {
 	var errorCode codes.ErrorCode
 	switch {
 	case stderrors.Is(err, api.ErrNotFound):
