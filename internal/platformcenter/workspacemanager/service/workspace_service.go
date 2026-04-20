@@ -59,7 +59,7 @@ func NewWorkspaceService(comp components.PlatformComponents,
 // CreateWorkspace 创建开发环境
 //
 // @Summary		创建开发环境
-// @Description	创建一个新的开发环境（Jupyter、SSH、VSCode等）
+// @Description	创建一个新的开发环境(Jupyter、SSH、VSCode等)
 // @Tags		开发环境管理
 // @Accept		json
 // @Produce		proto
@@ -78,6 +78,58 @@ func (s *WorkspaceService) CreateWorkspace(
 	req *pb.CreateWorkspaceRequest,
 ) (*commonpb.SuccessResponse, error) {
 	return s.workspaceHandler.CreateWorkspace(ctx, req)
+}
+
+// StartWorkspace 启动开发环境
+//
+// @Summary		启动开发环境
+// @Description	启动一个已创建的开叧环境
+// @Tags		开发环境管理
+// @Accept		json
+// @Produce		proto
+//
+// @Param		workspace_id	path	string	true	"开发环境ID"
+//
+// @Success		200		{object}	commonpb.SuccessResponse "成功启动开发环境"
+// @Failure		400		{object}	commonpb.ErrorResponse	 "请求参数错误"
+// @Failure		401		{object}	commonpb.ErrorResponse	 "未授权访问"
+// @Failure		403		{object}	commonpb.ErrorResponse	 "权限不足"
+// @Failure		404		{object}	commonpb.ErrorResponse	 "开发环境不存在"
+// @Failure		409		{object}	commonpb.ErrorResponse	 "状态冲突"
+// @Failure		500		{object}	commonpb.ErrorResponse	 "内部服务器错误"
+//
+// @Router			/api/v2/workspaces/{workspace_id}/start [post]
+func (s *WorkspaceService) StartWorkspace(
+	ctx context.Context,
+	req *pb.QueryWorkspaceRequest,
+) (*commonpb.SuccessResponse, error) {
+	return s.workspaceHandler.StartWorkspace(ctx, req)
+}
+
+// StopWorkspace 停止开发环境
+//
+// @Summary		停止开发环境
+// @Description	停止一个正在运行的开发环境
+// @Tags		开发环境管理
+// @Accept		json
+// @Produce		proto
+//
+// @Param		workspace_id	path	string	true	"开发环境ID"
+//
+// @Success		200		{object}	commonpb.SuccessResponse "成功停止开发环境"
+// @Failure		400		{object}	commonpb.ErrorResponse	 "请求参数错误"
+// @Failure		401		{object}	commonpb.ErrorResponse	 "未授权访问"
+// @Failure		403		{object}	commonpb.ErrorResponse	 "权限不足"
+// @Failure		404		{object}	commonpb.ErrorResponse	 "开发环境不存在"
+// @Failure		409		{object}	commonpb.ErrorResponse	 "状态冲突"
+// @Failure		500		{object}	commonpb.ErrorResponse	 "内部服务器错误"
+//
+// @Router			/api/v2/workspaces/{workspace_id}/stop [post]
+func (s *WorkspaceService) StopWorkspace(
+	ctx context.Context,
+	req *pb.QueryWorkspaceRequest,
+) (*commonpb.SuccessResponse, error) {
+	return s.workspaceHandler.StopWorkspace(ctx, req)
 }
 
 // AttachToServer binds the WorkspaceService to the given gRPC server.

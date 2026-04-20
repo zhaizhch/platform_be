@@ -158,6 +158,21 @@ const (
 	Succeed State = 7
 	// Failed state
 	Failed State = 8
+	// Stopping  state
+	Stopping State = 9
+	// Stopped state
+	Stopped State = 10
+	// Deleting state
+	Deleting State = 11
+	// Deleted state
+	Deleted State = 12
+)
+
+const (
+	// Unavailable 不可用
+	Unavailable State = iota
+	// Available 可用
+	Available State = 1
 )
 
 // StatusToString 函数 将状态数字转状态名称映射
@@ -359,4 +374,18 @@ func (entityNames EntityNameMap) GetEntityName(entityType OwnerType, id UUID) (s
 const (
 	// PlatformEntityID 平台实体ID
 	PlatformEntityID = "00000000-0000-0000-0000-000000000001"
+)
+
+// ServingHealthStatus 健康状态：0=未知，1=健康，2=不健康，3=降级
+type ServingHealthStatus int32
+
+const (
+	// ServingHealthStatusUnknown indicates unknown health status
+	ServingHealthStatusUnknown ServingHealthStatus = iota
+	// ServingHealthStatusHealthy indicates healthy status
+	ServingHealthStatusHealthy
+	// ServingHealthStatusUnhealthy indicates unhealthy status
+	ServingHealthStatusUnhealthy
+	// ServingHealthStatusDegraded indicates degraded status
+	ServingHealthStatusDegraded
 )

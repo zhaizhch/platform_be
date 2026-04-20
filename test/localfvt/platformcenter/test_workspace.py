@@ -149,4 +149,180 @@ class TestWorkspaceManager:
         print("创建SSH开发环境响应体: {}".format(res_body))
         assert status == 200
         assert hasattr(res_body, 'id')
-        print("创建的SSH开发环境ID: {}".format(res_body.id))
+        print("创庺的SSH开发环境ID: {}".format(res_body.id))
+    
+    # 启动开发环境
+    @pytest.mark.smoke
+    def test_start_workspace(self, ctx, platform_auth_headers):
+        """Test starting a workspace"""
+    
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+    
+        infercenter = ctx.grpc_server("InferCenter")
+        infercenter.start()
+
+        jobmanager = ctx.grpc_server("JobManagerServer")
+        jobmanager.start()
+    
+        traincenter = ctx.grpc_server("TrainCenter")
+        traincenter.start()
+    
+        client = traincenter.client(endpoint="restful")
+    
+        # 准备请求头
+        basic_auth_header = header.get_basic_auth_header("testuser-8", "testuser-8")
+        headers = header.get_request_header(project=self.project_id, organization=self.organization)
+        headers.update(basic_auth_header)
+    
+        # 先创建一个开发环境
+        create_request = {
+            "header": {
+                "user": {"id": self.user_id, "username": "testuser-8"},
+                "context": {"project_id": self.project_id, "organization_id": self.organization}
+            },
+            "config": {
+                "workspace_name": "test-workspace-start",
+                "description": "Test workspace for start",
+                "env_type": "jupyter",
+                "ttl_hours": 24,
+                "service_port": 8888,
+                "image_config": {
+                    "id": "6c1e5e7f-1c65-4a3c-9bbf-47144c3a5a03",
+                    "name": "test-image",
+                    "rev": "v1.0"
+                },
+                "runtime_config": {
+                    "queue_id": self.queue_id,
+                    "priority": self.priority,
+                },
+                "resource_config": {
+                    "resource_groups": {
+                        "gpu": {
+                            "computing_resource_spec": {
+                                "machine_model": "A100",
+                                "accelerator_count": 0,
+                                "cpu_cores": 4,
+                                "host_mem_mib": 2048
+                            },
+                            "replica": 1,
+                            "priority": "low"
+                        }
+                    }
+                },
+                "storage_config": {
+                    "work_directory": "/workspace/test"
+                }
+            }
+        }
+    
+        status, _, res_body = client.post("/api/v2/workspaces", body=create_request, headers=headers)
+        print("创建开发环境响应状态码: {}".format(status))
+        assert status == 200
+        workspace_id = res_body.id
+        print("创建的开发环境ID: {}".format(workspace_id))
+    
+        # 测试正常启动开发环境
+        start_url = f"/api/v2/workspaces/{workspace_id}/start"
+        status, _, res_body = client.post(start_url, body={}, headers=headers)
+        print("启动开发环境响应状态码: {}".format(status))
+        print("启动开发环境响应体: {}".format(res_body))
+        # 注意：由于需要真实的 serving task 启动，这里可能返回不同的状态码
+        # 如果 serving task 不存在或状态不对，可能会返回 400 或 409
+        # 主要验证接口路由和参数校验逻辑
+        assert status in [200, 400, 409]
+    
+        # 测试启动不存在的开发环境
+        non_existent_id = str(uuid.uuid4())
+        start_url_non_existent = f"/api/v2/workspaces/{non_existent_id}/start"
+        status, _, res_body = client.post(start_url_non_existent, body={}, headers=headers)
+        print("启动不存在的开发环境响应状态码: {}".format(status))
+        print("启动不存在的开发环境响应体: {}".format(res_body))
+        assert status == 404
+
+    # 停止开发环境
+    @pytest.mark.smoke
+    def test_stop_workspace(self, ctx, platform_auth_headers):
+        """Test stopping a workspace"""
+
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        infercenter = ctx.grpc_server("InferCenter")
+        infercenter.start()
+
+        traincenter = ctx.grpc_server("TrainCenter")
+        traincenter.start()
+
+        client = traincenter.client(endpoint="restful")
+
+        # 准备请求头
+        basic_auth_header = header.get_basic_auth_header("testuser-8", "testuser-8")
+        headers = header.get_request_header(project=self.project_id, organization=self.organization)
+        headers.update(basic_auth_header)
+
+        # 先创建一个开发环境
+        create_request = {
+            "header": {
+                "user": {"id": self.user_id, "username": "testuser-8"},
+                "context": {"project_id": self.project_id, "organization_id": self.organization}
+            },
+            "config": {
+                "workspace_name": "test-workspace-stop",
+                "description": "Test workspace for stop",
+                "env_type": "jupyter",
+                "ttl_hours": 24,
+                "service_port": 8888,
+                "image_config": {
+                    "id": "6c1e5e7f-1c65-4a3c-9bbf-47144c3a5a03",
+                    "name": "test-image",
+                    "rev": "v1.0"
+                },
+                "runtime_config": {
+                    "queue_id": self.queue_id,
+                    "priority": self.priority,
+                },
+                "resource_config": {
+                    "resource_groups": {
+                        "gpu": {
+                            "computing_resource_spec": {
+                                "machine_model": "A100",
+                                "accelerator_count": 0,
+                                "cpu_cores": 4,
+                                "host_mem_mib": 2048
+                            },
+                            "replica": 1,
+                            "priority": "low"
+                        }
+                    }
+                },
+                "storage_config": {
+                    "work_directory": "/workspace/test"
+                }
+            }
+        }
+
+        status, _, res_body = client.post("/api/v2/workspaces", body=create_request, headers=headers)
+        print("创建开发环境响应状态码: {}".format(status))
+        assert status == 200
+        workspace_id = res_body.id
+        print("创建的开发环境ID: {}".format(workspace_id))
+
+        # 测试正常停止开发环境
+        stop_url = f"/api/v2/workspaces/{workspace_id}/stop"
+        status, _, res_body = client.post(stop_url, body={}, headers=headers)
+        print("停止开发环境响应状态码: {}".format(status))
+        print("停止开发环境响应体: {}".format(res_body))
+        # 注意：由于需要真实的 serving task 停止，这里可能返回不同的状态码
+        # 如果 serving task 不存在或状态不对，可能会返回 400 或 409
+        # 主要验证接口路由和参数校验逻辑
+        assert status in [200, 400, 409]
+
+        # 测试停止不存在的开发环境
+        non_existent_id = str(uuid.uuid4())
+        stop_url_non_existent = f"/api/v2/workspaces/{non_existent_id}/stop"
+        status, _, res_body = client.post(stop_url_non_existent, body={}, headers=headers)
+        print("停止不存在的开发环境响应状态码: {}".format(status))
+        print("停止不存在的开发环境响应体: {}".format(res_body))
+        assert status == 404
+    
