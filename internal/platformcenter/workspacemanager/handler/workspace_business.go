@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"path/filepath"
+	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
@@ -13,6 +14,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/offlinejob/crd"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/common/util"
 	quotaapi "gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
 	traininternal "gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/workspacemanager/api/entity"
@@ -21,8 +23,38 @@ import (
 	pbserving "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/serving"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/workspacemanager"
 
+	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
+
+// buildPermissionCheckContext 构建权限检查上下文（提取公共逻辑）
+func buildPermissionCheckContext(
+	ctx context.Context,
+	header *pbcommon.Header,
+	validateHeader bool,
+) (context.Context, int64, string, *zap.SugaredLogger, error) {
+	// 校验请求头部
+	if validateHeader {
+		if err := types.ValidateHeader(header, true, true, false, true); err != nil {
+			return ctx, 0, "", nil, errors.NewRPCErrorf(codes.InvalidParams, "invalid header params")
+		}
+	}
+
+	userID, _, _, traceID := types.GetHeaderInfo(header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	return ctx, userID, traceID, logger, nil
+}
+
+// getPermissionCode 根据管理模式获取权限码
+func getPermissionCode(header *pbcommon.Header) api.PlatformPermission {
+	permissionCode := api.PermissionViewProjectMeta
+	if header.GetContext().GetInManagementMode() {
+		permissionCode = api.PermissionViewUserTask
+	}
+	return permissionCode
+}
 
 // checkHeaderAndCreatePermissions 验证请求头部并检查管理权限
 func checkHeaderAndCreatePermissions(
@@ -32,34 +64,29 @@ func checkHeaderAndCreatePermissions(
 	queueID types.UUID,
 	priority string,
 ) (*api.HeaderAndPermissionCheckResult, error) {
-	// 1. 校验并解析请求对象，获得项目ID
-	if err := types.ValidateHeader(header, true, true, false, true); err != nil {
+	// 1. 构建上下文
+	ctx, userID, traceID, logger, err := buildPermissionCheckContext(ctx, header, true)
+	if err != nil {
 		return nil, err
 	}
-
-	userID, _, _, traceID := types.GetHeaderInfo(header)
-	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	logger := trace.GetLogger(ctx)
-	logger.Debugf("request to process : %v", traceID)
-
-	// 查看详情 单独删除/取消 创建 都走该逻辑
-	permissionCode := api.PermissionViewProjectMeta
+	logger.Debugf("request to process: %v", traceID)
 
 	// 2. 对project/queue 进行鉴权 判断是否可以使用该队列
 	queueName, err := traininternal.CheckQueueWithParentID(db,
 		types.MustParseUUID(header.GetContext().GetProjectId()),
 		queueID)
 	if err != nil {
-		logger.Errorf("check auth failed: %v", err)
+		logger.Errorf("check queue auth failed: %v", err)
 		return nil, errors.NewRPCErrorf(codes.WorkspaceFailedWithQueue, "auth service occurs error")
 	}
 
 	// 3. 对project/user 进行鉴权
+	permissionCode := api.PermissionViewProjectMeta
 	permission := traininternal.CheckQueuePermission(queueID, priority)
 	allowManage, err := traininternal.CheckManagementPermissions(db, header, permissionCode,
 		&permission, true)
 	if err != nil {
-		logger.Errorf("check auth failed: %v", err)
+		logger.Errorf("check management permission failed: %v", err)
 		return nil, errors.NewRPCErrorf(codes.WorkspaceExternalServiceError, "auth service occurs error")
 	}
 	if !allowManage {
@@ -74,6 +101,41 @@ func checkHeaderAndCreatePermissions(
 		UserID:      userID,
 		TraceID:     traceID,
 		QueueName:   queueName,
+		AllowManage: allowManage,
+	}, nil
+}
+
+// checkHeaderAndManagementPermissions 验证请求头部并检查管理权限（用于启动/停止/删除/登陆等操作）
+func checkHeaderAndManagementPermissions(
+	ctx context.Context,
+	db *gorm.DB,
+	header *pbcommon.Header,
+) (*api.HeaderAndPermissionCheckResult, error) {
+	// 1. 构建上下文
+	ctx, userID, traceID, logger, err := buildPermissionCheckContext(ctx, header, true)
+	if err != nil {
+		return nil, err
+	}
+	logger.Debugf("request to process workspace operation: %v", traceID)
+
+	// 2. 确定权限码并进行通用鉴权
+	permissionCode := getPermissionCode(header)
+	allowManage, err := traininternal.CheckManagementPermissions(db, header, permissionCode,
+		nil, false)
+	if err != nil {
+		logger.Errorf("check management permission failed: %v", err)
+		return nil, errors.NewRPCErrorf(codes.WorkspaceExternalServiceError, "auth service occurs error")
+	}
+	if !allowManage {
+		logger.Errorf("permission denied or project is frozen for user %d", userID)
+		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "permission denied or project is frozen")
+	}
+
+	return &api.HeaderAndPermissionCheckResult{
+		Context:     ctx,
+		Logger:      logger,
+		UserID:      userID,
+		TraceID:     traceID,
 		AllowManage: allowManage,
 	}, nil
 }
@@ -383,4 +445,117 @@ func buildServingResourceDemand(
 	}
 
 	return demand, isGPU
+}
+
+// validateWorkspaceOwnership 验证workspace的所有权（项目和用户）
+func validateWorkspaceOwnership(
+	workspaceEntity *entity.WorkspaceJobsEntity,
+	projID types.UUID,
+	checkResult *api.HeaderAndPermissionCheckResult,
+) error {
+	// 管理员可以执行该操作workspace
+	if checkResult.AllowManage {
+		return nil
+	}
+	// workspace所属项目及用户必须与当前用户一致
+	if workspaceEntity.ProjectID != projID {
+		return errors.NewRPCError(codes.WorkspaceInvalidParams,
+			"[workspace-service] workspace does not belong to the specified project")
+	}
+	if workspaceEntity.UserID != checkResult.UserID {
+		return errors.NewRPCError(codes.WorkspaceInvalidParams,
+			"[workspace-service] workspace does not belong to the specified user")
+	}
+
+	return nil
+}
+
+// prepareWorkspaceOperation 准备工作空间操作的公共逻辑
+// 返回: context, logger, workspaceID, workspaceEntity, error
+func (h *WorkspaceHandler) prepareWorkspaceOperation(
+	ctx context.Context,
+	req *pb.QueryWorkspaceRequest,
+	operationName string,
+	allowManage bool,
+) (context.Context, *zap.SugaredLogger, types.UUID, *entity.WorkspaceJobsEntity, error) {
+	// 1. 校验并解析请求对象，同时进行权限验证
+	checkResult, err := checkHeaderAndManagementPermissions(ctx, h.db, req.Header)
+	if err != nil {
+		return ctx, nil, types.UUID{}, nil, err
+	}
+	ctx = checkResult.Context
+	logger := checkResult.Logger
+	checkResult.AllowManage = allowManage
+
+	logger.Infof(
+		"[workspace-service] user: %d begin to %s: %s",
+		req.GetHeader().GetUser().GetId(),
+		operationName,
+		req.GetHeader().GetTrace().GetId(),
+	)
+
+	// 2. 解析workspace ID
+	workspaceID := types.MustParseUUID(req.WorkspaceId)
+
+	// 3. 获取workspace信息
+	workspaceEntity, err := h.workspaceMgr.GetWorkspaceLite(ctx, workspaceID)
+	if err != nil {
+		logger.Errorf("[workspace-service] get workspace failed: %v", err)
+		return ctx, logger, workspaceID, nil, h.dealManagerError(err)
+	}
+
+	// 4. 验证workspace属于当前项目及用户
+	projID := types.MustParseUUID(req.Header.GetContext().GetProjectId())
+	if err := validateWorkspaceOwnership(workspaceEntity, projID, checkResult); err != nil {
+		logger.Error(err)
+		return ctx, logger, workspaceID, nil, err
+	}
+
+	return ctx, logger, workspaceID, workspaceEntity, nil
+}
+
+// validateServingTaskExists 验证workspace是否有关联的serving task
+func validateServingTaskExists(workspaceEntity *entity.WorkspaceJobsEntity) error {
+	if workspaceEntity.ServingTaskID.IsEmpty() {
+		return errors.NewRPCError(codes.WorkspaceInvalidParams,
+			"[workspace-service] workspace has no associated serving task")
+	}
+
+	return nil
+}
+
+// updateWorkspaceStatus 更新workspace状态
+func updateWorkspaceStatus(workspaceEntity *entity.WorkspaceJobsEntity,
+	deployStatus int32, status int32,
+) *entity.WorkspaceJobsEntity {
+	workspaceEntity.DeployStatus = deployStatus
+	workspaceEntity.Status = status
+	workspaceEntity.UpdatedAt = time.Now()
+
+	return workspaceEntity
+}
+
+// updateWorkspaceStatusByResponse 根据响应更新workspace状态
+func updateWorkspaceStatusByResponse(workspaceEntity *entity.WorkspaceJobsEntity,
+	resp *pbcommon.SuccessResponse,
+) *entity.WorkspaceJobsEntity {
+	if resp == nil || resp.GetId() == "" {
+		return workspaceEntity
+	}
+	// 将job_id以key-value形式存入ExtraConfig
+	extraConfig := map[string]string{
+		workspaceutil.ExtraConfigJobID: resp.GetId(),
+	}
+	if jsonBytes, err := util.ConvertToJSON(extraConfig); err == nil {
+		workspaceEntity.ExtraConfig = jsonBytes
+	}
+
+	return workspaceEntity
+}
+
+// clearWorkspaceJobID 清除workspace ExtraConfig中的job_id
+func clearWorkspaceExtraConfig(workspaceEntity *entity.WorkspaceJobsEntity) *entity.WorkspaceJobsEntity {
+	workspaceEntity.ExtraConfig = nil
+
+	return workspaceEntity
 }

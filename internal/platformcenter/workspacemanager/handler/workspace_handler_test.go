@@ -374,18 +374,21 @@ func TestWorkspaceHandler_BuildWorkspaceEntityFromRequest(t *testing.T) {
 }
 
 func TestWorkspaceHandler_DealManagerError(t *testing.T) {
+	// 创建 handler 实例
+	handler := &WorkspaceHandler{}
+
 	// 测试ErrNotFound的情况
-	err1 := dealManagerError(commonApi.ErrNotFound)
+	err1 := handler.dealManagerError(commonApi.ErrNotFound)
 	assert.Error(t, err1)
 	assert.Contains(t, err1.Error(), "failed to get workspace")
 
 	// 测试ErrAlreadyExists的情况
-	err2 := dealManagerError(commonApi.ErrAlreadyExists)
+	err2 := handler.dealManagerError(commonApi.ErrAlreadyExists)
 	assert.Error(t, err2)
 	assert.Contains(t, err2.Error(), "failed to get workspace")
 
 	// 测试其他错误的情况
-	err3 := dealManagerError(errors.New("some other error"))
+	err3 := handler.dealManagerError(errors.New("some other error"))
 	assert.Error(t, err3)
 	assert.Contains(t, err3.Error(), "failed to get workspace")
 }
@@ -872,4 +875,241 @@ func TestBuildServingResourceDemand_NilInputs(t *testing.T) {
 		},
 	)
 	assert.Nil(t, demand4)
+}
+
+func TestWorkspaceHandler_StartWorkspace_Success(t *testing.T) {
+	// 注意：StartWorkspace 现在使用 prepareWorkspaceOperation，该函数需要真实的数据库连接进行权限检查
+	// 因此这个单元测试无法完全执行，需要在集成测试或 LocalFVT 中验证完整流程
+	// 这里仅保留测试框架，实际测试应该在有数据库环境的集成测试中进行
+	t.Skip("此测试需要数据库连接，请在集成测试中验证")
+}
+
+func TestWorkspaceHandler_StartWorkspace_StateConflict(t *testing.T) {
+	// 注意：StartWorkspace 现在使用 prepareWorkspaceOperation，该函数需要真实的数据库连接进行权限检查
+	// 因此这个单元测试无法完全执行，需要在集成测试或 LocalFVT 中验证完整流程
+	// 这里仅保留测试框架，实际测试应该在有数据库环境的集成测试中进行
+	t.Skip("此测试需要数据库连接，请在集成测试中验证")
+}
+
+func TestWorkspaceHandler_StartWorkspace_ProjectMismatch(t *testing.T) {
+	// 注意：StartWorkspace 现在使用 prepareWorkspaceOperation，该函数需要真实的数据库连接进行权限检查
+	// 因此这个单元测试无法完全执行，需要在集成测试或 LocalFVT 中验证完整流程
+	// 这里仅保留测试框架，实际测试应该在有数据库环境的集成测试中进行
+	t.Skip("此测试需要数据库连接，请在集成测试中验证")
+}
+
+func TestWorkspaceHandler_StopWorkspace_Success(t *testing.T) {
+	// 注意：StopWorkspace 现在使用 prepareWorkspaceOperation，该函数需要真实的数据库连接进行权限检查
+	// 因此这个单元测试无法完全执行，需要在集成测试或 LocalFVT 中验证完整流程
+	// 这里仅保留测试框架，实际测试应该在有数据库环境的集成测试中进行
+	t.Skip("此测试需要数据库连接，请在集成测试中验证")
+}
+
+func TestWorkspaceHandler_StopWorkspace_StateConflict(t *testing.T) {
+	// 注意：StopWorkspace 现在使用 prepareWorkspaceOperation，该函数需要真实的数据库连接进行权限检查
+	// 因此这个单元测试无法完全执行，需要在集成测试或 LocalFVT 中验证完整流程
+	// 这里仅保留测试框架，实际测试应该在有数据库环境的集成测试中进行
+	t.Skip("此测试需要数据库连接，请在集成测试中验证")
+}
+
+func TestWorkspaceHandler_StopWorkspace_ProjectMismatch(t *testing.T) {
+	// 注意：StopWorkspace 现在使用 prepareWorkspaceOperation，该函数需要真实的数据库连接进行权限检查
+	// 因此这个单元测试无法完全执行，需要在集成测试或 LocalFVT 中验证完整流程
+	// 这里仅保留测试框架，实际测试应该在有数据库环境的集成测试中进行
+	t.Skip("此测试需要数据库连接，请在集成测试中验证")
+}
+
+func TestWorkspaceHandler_StopWorkspace_UserMismatch(t *testing.T) {
+	// 注意：StopWorkspace 现在使用 prepareWorkspaceOperation，该函数需要真实的数据库连接进行权限检查
+	// 因此这个单元测试无法完全执行，需要在集成测试或 LocalFVT 中验证完整流程
+	// 这里仅保留测试框架，实际测试应该在有数据库环境的集成测试中进行
+	t.Skip("此测试需要数据库连接，请在集成测试中验证")
+}
+
+// 测试 validateWorkspaceOwnership 函数 - 非管理员模式
+func TestValidateWorkspaceOwnership_Success(t *testing.T) {
+	workspaceID := types.NewUUID()
+	projectID := types.NewUUID()
+	orgID := types.NewUUID()
+
+	workspaceEntity := &entity.WorkspaceJobsEntity{
+		WorkspaceID:    workspaceID,
+		UserID:         123,
+		ProjectID:      projectID,
+		OrganizationID: orgID,
+	}
+
+	checkResult := &commonApi.HeaderAndPermissionCheckResult{
+		UserID:      123,
+		AllowManage: false, // 非管理员
+	}
+
+	err := validateWorkspaceOwnership(workspaceEntity, projectID, checkResult)
+	assert.NoError(t, err)
+}
+
+// 测试 validateWorkspaceOwnership 函数 - 管理员模式
+func TestValidateWorkspaceOwnership_AdminMode(t *testing.T) {
+	workspaceID := types.NewUUID()
+	projectID := types.NewUUID()
+	wrongProjectID := types.NewUUID()
+	orgID := types.NewUUID()
+
+	workspaceEntity := &entity.WorkspaceJobsEntity{
+		WorkspaceID:    workspaceID,
+		UserID:         123,
+		ProjectID:      projectID,
+		OrganizationID: orgID,
+	}
+
+	// 管理员模式下，即使项目和用户不匹配也应该通过
+	checkResult := &commonApi.HeaderAndPermissionCheckResult{
+		UserID:      999,  // 不同的用户 ID
+		AllowManage: true, // 管理员
+	}
+
+	err := validateWorkspaceOwnership(workspaceEntity, wrongProjectID, checkResult)
+	assert.NoError(t, err) // 管理员可以操作任何 workspace
+}
+
+func TestValidateWorkspaceOwnership_ProjectMismatch(t *testing.T) {
+	workspaceID := types.NewUUID()
+	projectID := types.NewUUID()
+	wrongProjectID := types.NewUUID()
+	orgID := types.NewUUID()
+
+	workspaceEntity := &entity.WorkspaceJobsEntity{
+		WorkspaceID:    workspaceID,
+		UserID:         123,
+		ProjectID:      projectID,
+		OrganizationID: orgID,
+	}
+
+	checkResult := &commonApi.HeaderAndPermissionCheckResult{
+		UserID:      123,
+		AllowManage: false,
+	}
+
+	err := validateWorkspaceOwnership(workspaceEntity, wrongProjectID, checkResult)
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "does not belong to the specified project")
+}
+
+// 测试 prepareWorkspaceOperation 函数
+// 注意：由于 prepareWorkspaceOperation 依赖 checkHeaderAndManagementPermissions，
+// 该函数需要真实的数据库连接，所以在单元测试中会因权限检查失败而提前返回
+// 这里主要验证函数的基本结构和错误处理
+func TestPrepareWorkspaceOperation_WithInvalidDB(t *testing.T) {
+	mockWorkspaceMgr := new(MockWorkspaceManager)
+	handler := &WorkspaceHandler{
+		workspaceMgr: mockWorkspaceMgr,
+		db:           nil, // 没有数据库连接
+	}
+
+	workspaceID := types.NewUUID()
+	projectID := types.NewUUID()
+	orgID := types.NewUUID()
+
+	req := &pb.QueryWorkspaceRequest{
+		Header: &pbcommon.Header{
+			User: &pbcommon.User{
+				Id:       123,
+				Username: "testuser",
+			},
+			Context: &pbcommon.Context{
+				ProjectId:      projectID.String(),
+				OrganizationId: orgID.String(),
+			},
+			Trace: &pbcommon.Trace{
+				Id: "test-trace-id",
+			},
+		},
+		WorkspaceId: workspaceID.String(),
+	}
+
+	ctx, _, returnedWorkspaceID, workspaceEntity, err := handler.prepareWorkspaceOperation(
+		context.Background(), req, "TestOperation", false)
+
+	// 验证返回值的基本结构
+	assert.NotNil(t, ctx)
+	// 由于权限检查需要数据库，会失败并返回空 UUID
+	assert.Equal(t, types.UUID{}, returnedWorkspaceID)
+	assert.Nil(t, workspaceEntity)
+	assert.Error(t, err) // 预期会因缺少数据库连接而失败
+
+	// GetWorkspaceLite 不应该被调用，因为权限检查会先失败
+	mockWorkspaceMgr.AssertNotCalled(t, "GetWorkspaceLite")
+}
+
+func TestValidateWorkspaceOwnership_UserMismatch(t *testing.T) {
+	workspaceID := types.NewUUID()
+	projectID := types.NewUUID()
+	orgID := types.NewUUID()
+
+	workspaceEntity := &entity.WorkspaceJobsEntity{
+		WorkspaceID:    workspaceID,
+		UserID:         123,
+		ProjectID:      projectID,
+		OrganizationID: orgID,
+	}
+
+	checkResult := &commonApi.HeaderAndPermissionCheckResult{
+		UserID:      456, // 不同的用户 ID
+		AllowManage: false,
+	}
+
+	err := validateWorkspaceOwnership(workspaceEntity, projectID, checkResult)
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "does not belong to the specified user")
+}
+
+func TestValidateWorkspaceOwnership_BothMismatch(t *testing.T) {
+	workspaceID := types.NewUUID()
+	projectID := types.NewUUID()
+	wrongProjectID := types.NewUUID()
+	orgID := types.NewUUID()
+
+	workspaceEntity := &entity.WorkspaceJobsEntity{
+		WorkspaceID:    workspaceID,
+		UserID:         123,
+		ProjectID:      projectID,
+		OrganizationID: orgID,
+	}
+
+	checkResult := &commonApi.HeaderAndPermissionCheckResult{
+		UserID:      456, // 不同的用户 ID
+		AllowManage: false,
+	}
+
+	// 先检查项目，应该返回项目不匹配错误
+	err := validateWorkspaceOwnership(workspaceEntity, wrongProjectID, checkResult)
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "does not belong to the specified project")
+}
+
+// 测试 validateServingTaskExists 函数
+func TestValidateServingTaskExists_Success(t *testing.T) {
+	workspaceID := types.NewUUID()
+	servingTaskID := types.NewUUID()
+
+	workspaceEntity := &entity.WorkspaceJobsEntity{
+		WorkspaceID:   workspaceID,
+		ServingTaskID: servingTaskID,
+	}
+
+	err := validateServingTaskExists(workspaceEntity)
+	assert.NoError(t, err)
+}
+
+func TestValidateServingTaskExists_EmptyServingTaskID(t *testing.T) {
+	workspaceID := types.NewUUID()
+
+	workspaceEntity := &entity.WorkspaceJobsEntity{
+		WorkspaceID:   workspaceID,
+		ServingTaskID: types.UUID{}, // 空的 UUID
+	}
+
+	err := validateServingTaskExists(workspaceEntity)
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "has no associated serving task")
 }

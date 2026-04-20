@@ -2,13 +2,17 @@ package handler
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	workspaceentity "gitlab.bjuci.io/platform-be/internal/platformcenter/workspacemanager/api/entity"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/workspacemanager/workspaceutil"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/workspacemanager"
 
 	"github.com/stretchr/testify/assert"
+	"gorm.io/datatypes"
 )
 
 func TestValidateCreateWorkspaceRequest(t *testing.T) {
@@ -680,4 +684,180 @@ func TestBuildServingResourceDemand_MultipleResourceGroups(t *testing.T) {
 	// 应该取其中一个资源组的配置（map遍历顺序不确定，但至少有一个）
 	assert.Greater(t, resourceMode.Nodes, int32(0))
 	assert.NotNil(t, resourceMode.ResourcePerNode)
+}
+
+// 测试 buildPermissionCheckContext 函数
+func TestBuildPermissionCheckContext_Success(t *testing.T) {
+	ctx := context.Background()
+	header := &pbcommon.Header{
+		User: &pbcommon.User{
+			Id:       123,
+			Username: "testuser",
+		},
+		Context: &pbcommon.Context{
+			ProjectId:      types.NewUUID().String(),
+			OrganizationId: types.NewUUID().String(),
+		},
+		Trace: &pbcommon.Trace{
+			Id: "test-trace-id",
+		},
+	}
+
+	returnedCtx, userID, traceID, logger, err := buildPermissionCheckContext(ctx, header, true)
+
+	assert.NoError(t, err)
+	assert.NotNil(t, returnedCtx)
+	assert.Equal(t, int64(123), userID)
+	assert.Equal(t, "test-trace-id", traceID)
+	assert.NotNil(t, logger)
+}
+
+func TestBuildPermissionCheckContext_InvalidHeader(t *testing.T) {
+	ctx := context.Background()
+
+	// 测试 nil header
+	_, _, _, _, err := buildPermissionCheckContext(ctx, nil, true)
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "invalid header params")
+
+	// 测试缺少必要字段的 header
+	invalidHeader := &pbcommon.Header{}
+	_, _, _, _, err = buildPermissionCheckContext(ctx, invalidHeader, true)
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "invalid header params")
+}
+
+func TestBuildPermissionCheckContext_SkipValidation(t *testing.T) {
+	ctx := context.Background()
+	// 即使 header 不完整，如果 validateHeader 为 false，也应该成功
+	header := &pbcommon.Header{
+		User: &pbcommon.User{
+			Id: 456,
+		},
+		Trace: &pbcommon.Trace{
+			Id: "trace-without-validation",
+		},
+	}
+
+	returnedCtx, userID, traceID, logger, err := buildPermissionCheckContext(ctx, header, false)
+
+	assert.NoError(t, err)
+	assert.NotNil(t, returnedCtx)
+	assert.Equal(t, int64(456), userID)
+	assert.Equal(t, "trace-without-validation", traceID)
+	assert.NotNil(t, logger)
+}
+
+// 测试 getPermissionCode 函数
+func TestGetPermissionCode_NormalMode(t *testing.T) {
+	header := &pbcommon.Header{
+		Context: &pbcommon.Context{
+			InManagementMode: false, // 非管理模式
+		},
+	}
+
+	permissionCode := getPermissionCode(header)
+	assert.Equal(t, "ViewProjectMeta", permissionCode.String())
+}
+
+func TestGetPermissionCode_ManagementMode(t *testing.T) {
+	header := &pbcommon.Header{
+		Context: &pbcommon.Context{
+			InManagementMode: true, // 管理模式
+		},
+	}
+
+	permissionCode := getPermissionCode(header)
+	assert.Equal(t, "ViewUserTask", permissionCode.String())
+}
+
+func TestGetPermissionCode_NilContext(t *testing.T) {
+	header := &pbcommon.Header{
+		Context: nil,
+	}
+
+	// 应该返回默认权限码
+	permissionCode := getPermissionCode(header)
+	assert.Equal(t, "ViewProjectMeta", permissionCode.String())
+}
+
+// 测试 updateWorkspaceStatusByResponse 函数
+func TestUpdateWorkspaceStatusByResponse_Success(t *testing.T) {
+	workspaceEntity := &workspaceentity.WorkspaceJobsEntity{
+		WorkspaceID: types.NewUUID(),
+		ExtraConfig: nil,
+	}
+
+	resp := &pbcommon.SuccessResponse{
+		Id: "test-job-id-12345",
+	}
+
+	result := updateWorkspaceStatusByResponse(workspaceEntity, resp)
+
+	assert.NotNil(t, result)
+	assert.NotNil(t, result.ExtraConfig)
+	// 验证 ExtraConfig 中包含 job_id
+	var extraConfig map[string]string
+	err := json.Unmarshal(result.ExtraConfig, &extraConfig)
+	assert.NoError(t, err)
+	assert.Equal(t, "test-job-id-12345", extraConfig[workspaceutil.ExtraConfigJobID])
+}
+
+func TestUpdateWorkspaceStatusByResponse_NilResponse(t *testing.T) {
+	originalExtraConfig := datatypes.JSON(`{"existing_key": "value"}`)
+	workspaceEntity := &workspaceentity.WorkspaceJobsEntity{
+		WorkspaceID: types.NewUUID(),
+		ExtraConfig: originalExtraConfig,
+	}
+
+	// 传入 nil response
+	result := updateWorkspaceStatusByResponse(workspaceEntity, nil)
+
+	assert.NotNil(t, result)
+	// ExtraConfig 应该保持不变
+	assert.Equal(t, originalExtraConfig, result.ExtraConfig)
+}
+
+func TestUpdateWorkspaceStatusByResponse_EmptyJobID(t *testing.T) {
+	originalExtraConfig := datatypes.JSON(`{"existing_key": "value"}`)
+	workspaceEntity := &workspaceentity.WorkspaceJobsEntity{
+		WorkspaceID: types.NewUUID(),
+		ExtraConfig: originalExtraConfig,
+	}
+
+	// 传入空 ID 的 response
+	resp := &pbcommon.SuccessResponse{
+		Id: "",
+	}
+
+	result := updateWorkspaceStatusByResponse(workspaceEntity, resp)
+
+	assert.NotNil(t, result)
+	// ExtraConfig 应该保持不变
+	assert.Equal(t, originalExtraConfig, result.ExtraConfig)
+}
+
+func TestUpdateWorkspaceStatusByResponse_OverwriteExistingConfig(t *testing.T) {
+	// 测试覆盖已存在的 ExtraConfig
+	workspaceEntity := &workspaceentity.WorkspaceJobsEntity{
+		WorkspaceID: types.NewUUID(),
+		ExtraConfig: datatypes.JSON(`{"old_key": "old_value"}`),
+	}
+
+	resp := &pbcommon.SuccessResponse{
+		Id: "new-job-id-67890",
+	}
+
+	result := updateWorkspaceStatusByResponse(workspaceEntity, resp)
+
+	assert.NotNil(t, result)
+	assert.NotNil(t, result.ExtraConfig)
+	// 验证 ExtraConfig 被覆盖为新的 job_id
+	var extraConfig map[string]string
+	err := json.Unmarshal(result.ExtraConfig, &extraConfig)
+	assert.NoError(t, err)
+	assert.Equal(t, "new-job-id-67890", extraConfig[workspaceutil.ExtraConfigJobID])
+	// 旧的 key 应该不存在
+	_, exists := extraConfig["old_key"]
+	assert.False(t, exists)
 }

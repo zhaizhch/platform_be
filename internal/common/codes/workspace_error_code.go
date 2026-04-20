@@ -136,4 +136,12 @@ var (
 		codes.InvalidArgument,
 		http.StatusUnprocessableEntity,
 	)
+
+	// WorkspaceOperateStatusConflict means workspace operate status conflict
+	WorkspaceOperateStatusConflict = Factory.RegisterCode(
+		"900019",
+		"WorkspaceOperateStatusConflict",
+		codes.FailedPrecondition,
+		http.StatusConflict,
+	)
 )

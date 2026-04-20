@@ -298,7 +298,8 @@ func (r *WorkspaceServiceRepo) GetLite(
 	if err := tx.WithContext(ctx).Model(&entity.WorkspaceJobsEntity{}).
 		Where("workspace_id = ?", workspaceID).
 		Where("deleted_at IS NULL").
-		Select("workspace_id, user_id, project_id, organization_id, status, deploy_status, version, env_type").
+		Select("workspace_id, serving_task_id, user_id, project_id, organization_id, status," +
+			" deploy_status, version, env_type").
 		First(&workspace).Error; err != nil {
 		return nil, err
 	}

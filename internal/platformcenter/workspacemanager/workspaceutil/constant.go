@@ -28,6 +28,13 @@ const (
 
 	// DefaultDesiredReplicas 期望副本数常量
 	DefaultDesiredReplicas = 1 // 开发环境默认为单副本
+
+	// OperationStartWorkspace 工作空间操作名称常量
+	OperationStartWorkspace = "StartWorkspace" // 启动工作空间
+	OperationStopWorkspace  = "StopWorkspace"  // 停止工作空间
+
+	// ExtraConfigJobID ExtraConfig key 常量
+	ExtraConfigJobID = "job_id" // job_id 在 ExtraConfig 中的 key
 )
 
 // Entrypoint 容器入口点配置变量（因为slice不能作为const）
