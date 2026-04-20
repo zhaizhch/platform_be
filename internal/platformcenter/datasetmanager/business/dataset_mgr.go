@@ -708,6 +708,7 @@ func convertDatasetToDatasetListItem(dataset *api.Dataset) DatasetListItem {
 		SourceName:       dataset.SourceName,
 		Description:      util.DerefString(dataset.Description),
 		Tags:             tags,
+		IsForAnnotation:  dataset.IsForAnnotation, // 添加是否用于标注字段
 	}
 
 	return item

@@ -44,9 +44,10 @@ class TestPreprocessManager:
                 "name": "TestDataset",
                 "source_name": "test_source",
                 "description": "This is a test dataset",
-                "category": "LLM_FT",
+                "category": "SFT",
                 "format": "ALPACA_FT",
-                "purpose": "TRAINING",
+                "purpose": "ANNOTATED",
+                "supports_fine_tuning": True,
                 "tags": {"environment": "test", "project": "dataset_test"},
             },
             "version": {
@@ -139,7 +140,7 @@ class TestPreprocessManager:
         assert res_body.preprocess_job_list_item.preprocess_id == job_id
         assert res_body.preprocess_job_list_item.name == "preprocess"
         assert res_body.preprocess_job_list_item.status == "Pending"
-        assert res_body.category == "LLM_FT"
+        assert res_body.category == "SFT"
         assert res_body.format == "ALPACA_FT"
         assert res_body.preprocess_job_list_item.creator_id == "9"
         assert res_body.preprocess_job_list_item.estimated_size_bytes == "4096"
@@ -342,9 +343,10 @@ class TestPreprocessManager:
                 "name": "TestDataset",
                 "source_name": "test_source",
                 "description": "This is a test dataset",
-                "category": "LLM_FT",
+                "category": "SFT",
                 "format": "ALPACA_FT",
-                "purpose": "TRAINING",
+                "purpose": "ANNOTATED",
+                "supports_fine_tuning": True,
                 "tags": {"environment": "test", "project": "dataset_test"},
             },
             "version": {
@@ -464,7 +466,7 @@ class TestPreprocessManager:
                 "description": "This is a test dataset with invalid purpose",
                 "category": "CAT_OTHERS",
                 "format": "FMT_OTHERS",
-                "purpose": "TRAINING",
+                "purpose": "ANNOTATED",
                 "tags": {"environment": "test", "project": "dataset_test"},
             },
             "version": {
@@ -606,9 +608,9 @@ class TestPreprocessManager:
                 NOW(),
                 'test_source_failover_init',
                 'Test dataset for preprocess failover init',
-                'LLM_FT',
+                'SFT',
                 'ALPACA_FT',
-                'TRAINING',
+                'ANNOTATED',
                 '{{"environment": "test", "project": "failover_test"}}'::jsonb
             )
         """, False)
@@ -683,9 +685,9 @@ class TestPreprocessManager:
                 '{dataset_id}',
                 '{version_id}',
                 '{target_version_id}',
-                'LLM_FT',
+                'SFT',
                 'ALPACA_FT',
-                'TRAINING',
+                'ANNOTATED',
                 0,  -- Init
                 0,  -- job_status Init
                 '',
@@ -736,9 +738,9 @@ class TestPreprocessManager:
                 NOW(),
                 'test_source_failover',
                 'Test dataset for preprocess failover',
-                'LLM_FT',
+                'SFT',
                 'ALPACA_FT',
-                'TRAINING',
+                'ANNOTATED',
                 '{{"environment": "test", "project": "failover_test"}}'::jsonb
             )
         """, False)
@@ -836,9 +838,9 @@ class TestPreprocessManager:
                 '{dataset_id}',
                 '{version_id}',
                 '{target_version_id_running}',
-                'LLM_FT',
+                'SFT',
                 'ALPACA_FT',
-                'TRAINING',
+                'ANNOTATED',
                 1,  -- Pending (待同步为Running)
                 1,  -- job_status also Pending
                 '',
@@ -887,9 +889,9 @@ class TestPreprocessManager:
                 '{dataset_id}',
                 '{version_id}',
                 '{target_version_id_succeeded}',
-                'LLM_FT',
+                'SFT',
                 'ALPACA_FT',
-                'TRAINING',
+                'ANNOTATED',
                 1,  -- Pending (待同步为Succeed)
                 1,  -- job_status also Pending
                 '',
@@ -941,9 +943,9 @@ class TestPreprocessManager:
                 '{dataset_id}',
                 '{version_id}',
                 '{target_version_id_preprocess_complete}',
-                'LLM_FT',
+                'SFT',
                 'ALPACA_FT',
-                'TRAINING',
+                'ANNOTATED',
                 2,  -- Succeed
                 2,  -- job_status Succeed
                 '',

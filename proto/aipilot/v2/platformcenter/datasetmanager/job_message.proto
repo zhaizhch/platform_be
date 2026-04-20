@@ -43,7 +43,7 @@ message PreprocessJob {
   PreprocessJobListItem preprocess_job_list_item = 1;
   DatasetCategory category = 2; // 数据集分类
   DatasetFormat format = 3; // 数据集格式
-  aipilot.v2.common.WorkloadType purpose = 4; // 数据集用途
+  DatasetPurpose purpose = 4; // 数据集用途
   aipilot.v2.common.ComputingQuotaItem computing_quota = 5; //计算资源规格，包括机型、CPU、内存等信息，预处理任务资源
   string queue_id = 6; //队列id
   string job_status = 7; // 从jobmanager获得的任务状态

@@ -70,6 +70,7 @@ type DatasetListItem struct {
 	SourceName       string            `json:"source_name"`
 	Description      string            `json:"description"`
 	Tags             map[string]string `json:"tags"`
+	IsForAnnotation  bool              `json:"is_for_annotation"` // 是否用于标注
 }
 
 // DatasetDetailResult 数据集详情结果

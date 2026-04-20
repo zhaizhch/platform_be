@@ -28,7 +28,7 @@ class TestTicketManagerCreate:
             "data_import_info": {
                 "dataset_id": str(uuid.uuid4()),
                 "version_id": str(uuid.uuid4()),
-                "category": "LLM_FT",
+                "category": "SFT",
                 "format": "ALPACA_FT",
                 "path": "/test/data/import/without_ref",
                 "size": 1024000,
@@ -66,7 +66,7 @@ class TestTicketManagerCreate:
             "data_import_info": {
                 "dataset_id": str(uuid.uuid4()),
                 "version_id": str(uuid.uuid4()),
-                "category": "LLM_FT",
+                "category": "SFT",
                 "format": "ALPACA_FT",
                 "path": "/test/data/base",
                 "size": 512000,
@@ -107,7 +107,7 @@ class TestTicketManagerCreate:
             "data_import_info": {
                 "dataset_id": str(uuid.uuid4()),
                 "version_id": str(uuid.uuid4()),
-                "category": "LLM_FT",
+                "category": "SFT",
                 "format": "ALPACA_FT",
                 "path": "/test/data/import/with_ref",
                 "size": 2048000,
@@ -200,7 +200,7 @@ class TestTicketManagerCreate:
             "data_import_info": {
                 "dataset_id": dataset_id,
                 "version_id": version_id,
-                "category": "LLM_FT",
+                "category": "SFT",
                 "format": "ALPACA_FT",
                 "path": "/test/data/duplicate/first",
                 "size": 1024000,
@@ -230,7 +230,7 @@ class TestTicketManagerCreate:
             "data_import_info": {
                 "dataset_id": dataset_id,  # 相同的dataset_id
                 "version_id": version_id,  # 相同的version_id
-                "category": "LLM_FT",
+                "category": "SFT",
                 "format": "ALPACA_FT",
                 "path": "/test/data/duplicate/second",
                 "size": 2048000,
@@ -268,9 +268,10 @@ class TestTicketManagerCreate:
                 "name": "TestDataset",
                 "source_name": "test_source",
                 "description": "This is a test dataset",
-                "category": "LLM_FT",
+                "category": "SFT",
                 "format": "ALPACA_FT",
-                "purpose": "TRAINING",
+                "purpose": "ANNOTATED",
+                "supports_fine_tuning": True,
                 "tags": {"environment": "test", "project": "dataset_test"},
             },
             "version": {
@@ -299,7 +300,7 @@ class TestTicketManagerCreate:
             "data_import_info": {
                 "dataset_id": datasetID,
                 "version_id": versionID,
-                "category": "LLM_FT",
+                "category": "SFT",
                 "format": "ALPACA_FT",
                 "path": "/test/data/import/without_ref",
                 "size": 1024000,
@@ -381,7 +382,7 @@ class TestTicketManagerList:
             "data_import_info": {
                 "dataset_id": str(uuid.uuid4()),
                 "version_id": str(uuid.uuid4()),
-                "category": "LLM_FT",
+                "category": "SFT",
                 "format": "ALPACA_FT",
                 "path": "/test/data/import/list_test",
                 "size": 1024000,
@@ -546,7 +547,7 @@ class TestTicketManagerList:
                 "data_import_info": {
                     "dataset_id": str(uuid.uuid4()),
                     "version_id": str(uuid.uuid4()),
-                    "category": "LLM_FT",
+                    "category": "SFT",
                     "format": "ALPACA_FT",
                     "path": f"/test/data/import/pagination_test_{i+1}",
                     "size": 1024000 * (i + 1),
@@ -611,7 +612,7 @@ class TestTicketManagerList:
             "data_import_info": {
                 "dataset_id": str(uuid.uuid4()),
                 "version_id": str(uuid.uuid4()),
-                "category": "LLM_FT",
+                "category": "SFT",
                 "format": "ALPACA_FT",
                 "path": "/test/data/import/org_test",
                 "size": 1024000,
@@ -658,7 +659,7 @@ class TestTicketManagerList:
             "data_import_info": {
                 "dataset_id": str(uuid.uuid4()),
                 "version_id": str(uuid.uuid4()),
-                "category": "LLM_FT",
+                "category": "SFT",
                 "format": "ALPACA_FT",
                 "path": "/test/data/import/combined_filter_test",
                 "size": 1024000,
@@ -700,7 +701,7 @@ class TestTicketManagerList:
             "data_import_info": {
                 "dataset_id": str(uuid.uuid4()),
                 "version_id": str(uuid.uuid4()),
-                "category": "LLM_FT",
+                "category": "SFT",
                 "format": "ALPACA_FT",
                 "path": "/test/data/base",
                 "size": 512000,
@@ -773,7 +774,7 @@ class TestTicketManagerGetByID:
             "data_import_info": {
                 "dataset_id": str(uuid.uuid4()),
                 "version_id": str(uuid.uuid4()),
-                "category": "LLM_FT",
+                "category": "SFT",
                 "format": "ALPACA_FT",
                 "path": "/test/data/import/get_by_id_test",
                 "size": 1024000,
@@ -852,7 +853,7 @@ class TestTicketManagerUpdate:
             "data_import_info": {
                 "dataset_id": str(uuid.uuid4()),
                 "version_id": str(uuid.uuid4()),
-                "category": "LLM_FT",
+                "category": "SFT",
                 "format": "ALPACA_FT",
                 "path": "/test/data/import/update_test",
                 "size": 1024000,
@@ -926,9 +927,10 @@ class TestTicketManagerUpdate:
                 "name": "TestDatasetManualUpload",
                 "source_name": "test_source_manual",
                 "description": "This is a test dataset for MANUAL_UPLOAD",
-                "category": "LLM_FT",
+                "category": "SFT",
                 "format": "ALPACA_FT",
-                "purpose": "TRAINING",
+                "purpose": "ANNOTATED",
+                "supports_fine_tuning": True,
                 "tags": {"environment": "test", "project": "manual_upload_test"},
             },
             "version": {
@@ -974,9 +976,10 @@ class TestTicketManagerUpdate:
                 "name": "TestDatasetManualUpload1",
                 "source_name": "test_source_manual",
                 "description": "This is a test dataset for MANUAL_UPLOAD",
-                "category": "LLM_FT",
+                "category": "SFT",
                 "format": "ALPACA_FT",
-                "purpose": "TRAINING",
+                "purpose": "ANNOTATED",
+                "supports_fine_tuning": True,
                 "tags": {"environment": "test", "project": "manual_upload_test"},
             },
             "version": {
@@ -1191,7 +1194,7 @@ class TestTicketManagerStats:
             "data_import_info": {
                 "dataset_id": str(uuid.uuid4()),
                 "version_id": str(uuid.uuid4()),
-                "category": "LLM_FT",
+                "category": "SFT",
                 "format": "ALPACA_FT",
                 "path": "/test/data/import/stats_test",
                 "size": 1024000,
@@ -1474,9 +1477,10 @@ class TestTicketManagerStats:
                 "name": "TestDataset",
                 "source_name": "test_source",
                 "description": "This is a test dataset",
-                "category": "LLM_FT",
+                "category": "SFT",
                 "format": "ALPACA_FT",
-                "purpose": "TRAINING",
+                "purpose": "ANNOTATED",
+                "supports_fine_tuning": True,
                 "tags": {"environment": "test", "project": "dataset_test"},
             },
             "version": {
@@ -1505,7 +1509,7 @@ class TestTicketManagerStats:
             "data_import_info": {
                 "dataset_id": datasetID,
                 "version_id": versionID,
-                "category": "LLM_FT",
+                "category": "SFT",
                 "format": "ALPACA_FT",
                 "path": "/test/data/import/without_ref",
                 "size": 1024000,
@@ -1809,7 +1813,7 @@ class TestTicketManagerStats:
                 creator_id, owner_id, owner_type, organization_id, project_id,
                 created_at, updated_at, deleted_at
             ) VALUES (
-                '{dataset_id_1}', 'failover-ticket-available', 'test-source', 'LLM_FT', 'ALPACA_FT', 'TRAINING',
+                '{dataset_id_1}', 'failover-ticket-available', 'test-source', 'SFT', 'ALPACA_FT', 'ANNOTATED',
                 {CREATOR_ID}, {CREATOR_ID}, 1, '{ORG_ID}', '{PROJECT_ID}',
                 NOW(), NOW() - INTERVAL '15 minutes', NULL
             )
@@ -1847,7 +1851,7 @@ class TestTicketManagerStats:
         )
         
         # Insert ticket with PROCESSING status (should be closed by failover)
-        extra_info_1 = f'{{"dataset_id": "{dataset_id_1}", "version_id": "{version_id_1}", "category": "LLM_FT", "format": "ALPACA_FT", "path": "/test", "size": 1024000}}'
+        extra_info_1 = f'{{"dataset_id": "{dataset_id_1}", "version_id": "{version_id_1}", "category": "SFT", "format": "ALPACA_FT", "path": "/test", "size": 1024000}}'
         db.execute(
             f"""
             INSERT INTO ticket (
@@ -1875,7 +1879,7 @@ class TestTicketManagerStats:
                 creator_id, owner_id, owner_type, organization_id, project_id,
                 created_at, updated_at, deleted_at
             ) VALUES (
-                '{dataset_id_2}', 'failover-ticket-calculating', 'test-source', 'LLM_FT', 'ALPACA_FT', 'TRAINING',
+                '{dataset_id_2}', 'failover-ticket-calculating', 'test-source', 'SFT', 'ALPACA_FT', 'ANNOTATED',
                 {CREATOR_ID}, {CREATOR_ID}, 1, '{ORG_ID}', '{PROJECT_ID}',
                 NOW(), NOW() - INTERVAL '15 minutes', NULL
             )
@@ -1910,7 +1914,7 @@ class TestTicketManagerStats:
             False,
         )
         
-        extra_info_2 = f'{{"dataset_id": "{dataset_id_2}", "version_id": "{version_id_2}", "category": "LLM_FT", "format": "ALPACA_FT", "path": "/test", "size": 2048000}}'
+        extra_info_2 = f'{{"dataset_id": "{dataset_id_2}", "version_id": "{version_id_2}", "category": "SFT", "format": "ALPACA_FT", "path": "/test", "size": 2048000}}'
         db.execute(
             f"""
             INSERT INTO ticket (
@@ -1938,7 +1942,7 @@ class TestTicketManagerStats:
                 creator_id, owner_id, owner_type, organization_id, project_id,
                 created_at, updated_at, deleted_at
             ) VALUES (
-                '{dataset_id_3}', 'failover-ticket-quota-pending', 'test-source', 'LLM_FT', 'ALPACA_FT', 'TRAINING',
+                '{dataset_id_3}', 'failover-ticket-quota-pending', 'test-source', 'SFT', 'ALPACA_FT', 'ANNOTATED',
                 {CREATOR_ID}, {CREATOR_ID}, 1, '{ORG_ID}', '{PROJECT_ID}',
                 NOW(), NOW() - INTERVAL '15 minutes', NULL
             )
@@ -1973,7 +1977,7 @@ class TestTicketManagerStats:
             False,
         )
         
-        extra_info_3 = f'{{"dataset_id": "{dataset_id_3}", "version_id": "{version_id_3}", "category": "LLM_FT", "format": "ALPACA_FT", "path": "/test", "size": 3072000}}'
+        extra_info_3 = f'{{"dataset_id": "{dataset_id_3}", "version_id": "{version_id_3}", "category": "SFT", "format": "ALPACA_FT", "path": "/test", "size": 3072000}}'
         db.execute(
             f"""
             INSERT INTO ticket (
@@ -2001,7 +2005,7 @@ class TestTicketManagerStats:
                 creator_id, owner_id, owner_type, organization_id, project_id,
                 created_at, updated_at, deleted_at
             ) VALUES (
-                '{dataset_id_4}', 'failover-ticket-calculated', 'test-source', 'LLM_FT', 'ALPACA_FT', 'TRAINING',
+                '{dataset_id_4}', 'failover-ticket-calculated', 'test-source', 'SFT', 'ALPACA_FT', 'ANNOTATED',
                 {CREATOR_ID}, {CREATOR_ID}, 1, '{ORG_ID}', '{PROJECT_ID}',
                 NOW(), NOW() - INTERVAL '15 minutes', NULL
             )
@@ -2036,7 +2040,7 @@ class TestTicketManagerStats:
             False,
         )
         
-        extra_info_4 = f'{{"dataset_id": "{dataset_id_4}", "version_id": "{version_id_4}", "category": "LLM_FT", "format": "ALPACA_FT", "path": "/test", "size": 4096000}}'
+        extra_info_4 = f'{{"dataset_id": "{dataset_id_4}", "version_id": "{version_id_4}", "category": "SFT", "format": "ALPACA_FT", "path": "/test", "size": 4096000}}'
         db.execute(
             f"""
             INSERT INTO ticket (
@@ -2064,7 +2068,7 @@ class TestTicketManagerStats:
                 creator_id, owner_id, owner_type, organization_id, project_id,
                 created_at, updated_at, deleted_at
             ) VALUES (
-                '{dataset_id_5}', 'failover-ticket-calc-failed', 'test-source', 'LLM_FT', 'ALPACA_FT', 'TRAINING',
+                '{dataset_id_5}', 'failover-ticket-calc-failed', 'test-source', 'SFT', 'ALPACA_FT', 'ANNOTATED',
                 {CREATOR_ID}, {CREATOR_ID}, 1, '{ORG_ID}', '{PROJECT_ID}',
                 NOW(), NOW() - INTERVAL '15 minutes', NULL
             )
@@ -2099,7 +2103,7 @@ class TestTicketManagerStats:
             False,
         )
         
-        extra_info_5 = f'{{"dataset_id": "{dataset_id_5}", "version_id": "{version_id_5}", "category": "LLM_FT", "format": "ALPACA_FT", "path": "/test", "size": 5120000}}'
+        extra_info_5 = f'{{"dataset_id": "{dataset_id_5}", "version_id": "{version_id_5}", "category": "SFT", "format": "ALPACA_FT", "path": "/test", "size": 5120000}}'
         db.execute(
             f"""
             INSERT INTO ticket (

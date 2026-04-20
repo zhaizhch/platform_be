@@ -218,13 +218,13 @@ func (s *TicketManagerService) convertExtraInfo(
 		var allowedExtensions []string
 		var recommendCommand string
 		switch dataImportInfo.Category {
-		case string(types.DatasetCategoryLLMFT):
+		case string(types.DatasetCategorySFT):
 			allowedExtensions = constants.LLMFTExtensions
-			// Generate rsync command for LLM_FT format
+			// Generate rsync command for SFT format
 			recommendCommand = generateRsyncCommand(allowedExtensions)
-		case string(types.DatasetCategoryPreTraining):
+		case string(types.DatasetCategoryContinuePreTraining):
 			allowedExtensions = constants.PreTrainingExtensions
-			// Generate rsync command for PRE_TRAINING format
+			// Generate rsync command for ALPACA_PT format
 			recommendCommand = generateRsyncCommand(allowedExtensions)
 		default:
 			// For other formats, show common file extensions

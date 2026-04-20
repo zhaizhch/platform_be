@@ -76,10 +76,10 @@ type DatasetCategory string
 const (
 	// DatasetCategoryUnspecified 未指定分类
 	DatasetCategoryUnspecified DatasetCategory = "CATEGORY_UNSPECIFIED"
-	// DatasetCategoryLLMFT 大语言模型微调数据集
-	DatasetCategoryLLMFT DatasetCategory = "LLM_FT"
-	// DatasetCategoryPreTraining 预训练数据集
-	DatasetCategoryPreTraining DatasetCategory = "PRE_TRAINING"
+	// DatasetCategorySFT 大语言模型微调数据集
+	DatasetCategorySFT DatasetCategory = "SFT"
+	// DatasetCategoryContinuePreTraining 预训练数据集
+	DatasetCategoryContinuePreTraining DatasetCategory = "CONTINUE_PRETRAINING"
 	// DatasetCategoryOthers 其他类型数据集
 	DatasetCategoryOthers DatasetCategory = "OTHERS"
 )
@@ -96,8 +96,26 @@ const (
 	DatasetFormatShareGPTFT DatasetFormat = "SHAREGPT_FT"
 	// DatasetFormatOpenAIFT OpenAI微调格式
 	DatasetFormatOpenAIFT DatasetFormat = "OPENAI_FT"
-	// DatasetFormatPreTraining 预训练格式
-	DatasetFormatPreTraining DatasetFormat = "PRE_TRAINING"
+	// DatasetFormatAlpacaPT 预训练格式
+	DatasetFormatAlpacaPT DatasetFormat = "ALPACA_PT"
 	// DatasetFormatOthers 其他格式
 	DatasetFormatOthers DatasetFormat = "OTHERS"
+)
+
+// DatasetPurpose 数据集用途枚举
+type DatasetPurpose string
+
+const (
+	// DatasetPurposeRaw 原始数据
+	DatasetPurposeRaw DatasetPurpose = "RAW"
+	// DatasetPurposeCleaned 已清洗数据
+	DatasetPurposeCleaned DatasetPurpose = "CLEANED"
+	// DatasetPurposeAnnotated 已标注数据
+	DatasetPurposeAnnotated DatasetPurpose = "ANNOTATED"
+	// DatasetPurposeFeature 特征数据
+	DatasetPurposeFeature DatasetPurpose = "FEATURE"
+	// DatasetPurposeAugmented 增强数据
+	DatasetPurposeAugmented DatasetPurpose = "AUGMENTED"
+	// DatasetPurposeInference 推理样本数据
+	DatasetPurposeInference DatasetPurpose = "INFERENCE"
 )

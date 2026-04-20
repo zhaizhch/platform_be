@@ -945,8 +945,8 @@ func (s *DatasetManagerService) GetVersionsByStatus(
 			pbFormat = pb.DatasetFormat_OPENAI_FT
 		case types.DatasetFormatOthers:
 			pbFormat = pb.DatasetFormat_FMT_OTHERS
-		case types.DatasetFormatPreTraining:
-			pbFormat = pb.DatasetFormat_FMT_PRE_TRAINING
+		case types.DatasetFormatAlpacaPT:
+			pbFormat = pb.DatasetFormat_ALPACA_PT
 		default:
 			pbFormat = pb.DatasetFormat_DATASET_FORMAT_UNSPECIFIED
 		}

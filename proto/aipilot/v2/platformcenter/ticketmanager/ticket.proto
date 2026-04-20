@@ -87,8 +87,8 @@ message ActivityLog {
 message DataImportCreateInfo {
   string dataset_id = 1 [(validate.rules).string = {ignore_empty: false, uuid: true}];
   string version_id = 2 [(validate.rules).string = {ignore_empty: false, uuid: true}];
-  string category = 3 [(validate.rules).string = {in: ["LLM_FT", "OTHERS"]}];
-  string format = 4 [(validate.rules).string = {in: ["ALPACA_FT", "SHAREGPT_FT", "OPENAI_FT", "OTHERS"]}];
+  string category = 3 [(validate.rules).string = {in: ["SFT", "CONTINUE_PRETRAINING","OTHERS"]}];
+  string format = 4 [(validate.rules).string = {in: ["ALPACA_FT", "SHAREGPT_FT", "OPENAI_FT", "ALPACA_PT","OTHERS"]}];
   string path = 5 [(validate.rules).string = {ignore_empty: false, min_len: 1, max_len: 200}];
   int64 size = 6 [(validate.rules).int64 = {gte: 0}]; // Size in bytes
 } 

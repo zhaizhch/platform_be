@@ -6,19 +6,30 @@ package aipilot.v2.platformcenter.datasetmanager;
 // 数据集种类
 enum DatasetCategory {
   DATASET_CATEGORY_UNSPECIFIED = 0;
-  LLM_FT = 1;  // 微调类型数据
-  CAT_PRE_TRAINING = 2; // 预训练类型数据
+  SFT = 1;  // 微调类型数据
+  CONTINUE_PRETRAINING = 2; // 预训练类型数据
   CAT_OTHERS = 3; //其他类型数据
 }
 
 // 数据集格式
 enum DatasetFormat {
   DATASET_FORMAT_UNSPECIFIED = 0;
-  ALPACA_FT = 1;  // 当DatasetCategory为LLM_FT时，数据格式为ALPACA_FT
-  SHAREGPT_FT = 2; // 当DatasetCategory为LLM_FT时，数据格式为SHAREGPT_FT
-  OPENAI_FT = 3;  // 当DatasetCategory为LLM_FT时，数据格式为OPENAI_FT
-  FMT_PRE_TRAINING = 4; // 当DatasetCategory为PRE_TRAINING时
+  ALPACA_FT = 1;  // 当DatasetCategory为SFT时，数据格式为ALPACA_FT
+  SHAREGPT_FT = 2; // 当DatasetCategory为SFT时，数据格式为SHAREGPT_FT
+  OPENAI_FT = 3;  // 当DatasetCategory为SFT时，数据格式为OPENAI_FT
+  ALPACA_PT = 4; // 当DatasetCategory为CONTINUE_PRETRAINING时
   FMT_OTHERS = 5; // 当DatasetCategory为CAT_OTHERS时
+}
+
+// 数据集用途类型
+enum DatasetPurpose {
+  DATASET_PURPOSE_UNSPECIFIED = 0; // 未指定
+  RAW = 1;          // 原始数据
+  CLEANED = 2;      // 清洗后数据
+  ANNOTATED = 3;    // 标注数据
+  FEATURE = 4;      // 特征数据
+  AUGMENTED = 5;    // 增强数据
+  INFERENCE = 6;    // 推理数据
 }
 
 // 版本状态
