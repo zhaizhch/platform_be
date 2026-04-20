@@ -23,6 +23,7 @@ type Arguments struct {
 	FakeDataWorkerClient       bool   `json:"fakeDataWorkerClient"`
 	DataWorkerEndpoint         string `json:"dataWorkerEndpoint"`
 	FakeModelWorkerClient      bool   `json:"fakeModelWorkerClient"`
+	LabelManagerEndpoint       string `json:"labelManagerEndpoint"`
 	// For infercenter & traincenter
 	CenterEndpoint         string `json:"centerEndpoint"`
 	QMEndpoint             string `json:"qmEndpoint"`
@@ -91,6 +92,8 @@ func (args *Arguments) defineForCommon() {
 	pflag.StringVar(&args.DataWorkerEndpoint, name, args.DataWorkerEndpoint, usage)
 	name, usage = "fake-model-worker-client", "Use fake worker client instead of real worker client for model repo."
 	pflag.BoolVar(&args.FakeModelWorkerClient, name, args.FakeModelWorkerClient, usage)
+	name, usage = "label-manager-endpoint", "gRPC endpoint of Label Manager Controller."
+	pflag.StringVar(&args.LabelManagerEndpoint, name, args.LabelManagerEndpoint, usage)
 }
 
 func (args *Arguments) defineForInfercenterAndTraincenter() {

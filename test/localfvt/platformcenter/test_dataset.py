@@ -1989,7 +1989,7 @@ class TestDatasetManager:
 
     @pytest.mark.regression
     def test_internal_callback_functions(
-        self, ctx, platform_auth_headers, precreated_orgs_and_projects
+        self, ctx, platform_auth_headers, precreated_orgs_and_projects, internal_service_token
     ):
         """Test internal callback functions: DeleteDatasetCallback, FileSizeCallback, VersionUpdateStatus"""
 
@@ -2070,41 +2070,13 @@ class TestDatasetManager:
         dataset_id = res_body.id
         version_id = res_body.version_id
         print(f"Created dataset for callback testing: {res_body}")
-
-        # 获取 service token 通过调用 platformctl
-        import os
-        import time
-        platformctl = ctx.platformctl("PlatformctlTool")
-        current_dir = os.getcwd()
-        tmp_file = os.path.join(current_dir, "platformctl.stdout")
-        platformctl.set_stdout(tmp_file)
-        platformctl.start()
-        
-        # 等待 platformctl 输出 service token
-        start_time = time.time()
-        api_key = None
-        while time.time() - start_time < 30:
-            if os.path.exists(tmp_file):
-                file_size = os.path.getsize(tmp_file)
-                if file_size > 0:
-                    with open(tmp_file, 'r', encoding='utf-8') as f:
-                        content = f.read()
-                    if "APIKey:" in content:
-                        key_part = content.split("APIKey:")[1]
-                        api_key = key_part.split('\n', 1)[0].strip()
-                        if len(api_key) > 0:
-                            break
-            time.sleep(0.5)
-        else:
-            raise Exception("Failed to get service token from platformctl")
-        
-        os.remove(tmp_file)
+        print(f"DEBUG: internal_service_token = {internal_service_token}")
 
         # Test FileSizeCallback with real dataset IDs
         file_size_callback_request = dataset_message_pb2.FileSizeCallbackRequest(
             header=header_pb2.Header(
                 user=header_pb2.User(id=2),  # Using service user ID as required by IsServiceUser check
-                token=f"APIKey {api_key}",   # Using proper Bearer prefix for service-to-service calls
+                token=internal_service_token,   # Internal service token from conftest fixture
             ),
             dataset_id=dataset_id,  # Using real dataset ID
             version_id=version_id,  # Using real version ID
@@ -2128,7 +2100,7 @@ class TestDatasetManager:
         version_update_request = dataset_message_pb2.VersionCompleteRequest(
             header=header_pb2.Header(
                 user=header_pb2.User(id=2),  # Using service user ID as required by IsServiceUser check
-                token=f"APIKey {api_key}",   # Using proper Bearer prefix for service-to-service calls
+                token=internal_service_token,   # Internal service token from conftest fixture
             ),
             dataset_id=dataset_id,  # Using real dataset ID
             version_id=version_id,  # Using real version ID
