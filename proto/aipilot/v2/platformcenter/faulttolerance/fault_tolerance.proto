@@ -1,0 +1,91 @@
+// Package faulttolerance.v1 定义了自动容错模块与监控告警系统之间的 webhook 通信协议。
+// 监控告警系统在捕获到节点级硬件故障后，通过此协议将故障事件实时推送至 Platform-BE，
+// 触发后端的自动故障恢复逻辑。
+
+syntax = "proto3";
+
+option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/faulttolerance";
+package aipilot.v2.platformcenter.faulttolerance;
+
+import "google/api/annotations.proto";
+import "validate/validate.proto";
+
+import "aipilot/v2/common/header.proto";
+
+// ==============================
+// 服务定义
+// ==============================
+
+// FaultToleranceService 自动容错 webhook 服务
+// 对外暴露给监控告警系统，接收节点硬件熔断事件
+service FaultToleranceService {
+    // ReportNodeFault 接收监控系统推送的节点级别故障事件。
+    // 服务端在完成防抖校验与持久化后立即返回，容错恢复逻辑在后台异步执行。
+    rpc ReportNodeFault(NodeFaultRequest) returns (NodeFaultResponse) {
+        option (google.api.http) = {
+            post: "/api/v2/faulttolerance/report_node_fault"
+            body: "*"
+        };
+    }
+}
+
+
+// ==============================
+// 枚举类型定义
+// ==============================
+
+// FaultLevel 故障严重等级
+// 用于区分告警级别，决定是否触发主动干预
+enum FaultLevel {
+    // 未指定（零值，保留）
+    FAULT_LEVEL_UNSPECIFIED = 0;
+    // WARNING: 告警级别，暂不需要剔除替换节点，仅记录审计日志
+    FAULT_LEVEL_WARNING = 1;
+    // FATAL: 致命阻塞级别，必须立即干预作业，执行 Pod Force Delete
+    FAULT_LEVEL_FATAL = 2;
+}
+
+// FaultType 故障种类
+// 描述触发本次容错处理的底层硬件或网络故障类型
+enum FaultType {
+    // 未指定（零值，保留）
+    FAULT_TYPE_UNSPECIFIED = 0;
+    // GPU XID/XIL 隔离保护错误，通常表示 GPU 核心异常
+    GPU_XID_ERROR = 1;
+    // GPU ECC 显存严重报错，通常表示显存硬件损坏
+    GPU_ECC_ERROR = 2;
+    // 机器网络/系统服务失联，K8s Node 不可达
+    NODE_DOWN = 3;
+}
+
+// ==============================
+// 消息体定义
+// ==============================
+
+// NodeFaultRequest 节点异常通报请求
+// 监控告警系统（AlertManager/Node Agent）通过此消息将节点故障事件推送至 Platform-BE
+message NodeFaultRequest {
+    aipilot.v2.common.Header header = 1;
+    // node_name: K8s 集群中该 Node 的对象名称（即 metadata.name），为必填字段
+    string node_name = 11 [(validate.rules).string.min_len = 1];
+    // fault_type: 本次故障的类型，对应 FaultType 枚举
+    FaultType fault_type = 12[(validate.rules).enum = {defined_only: true}];
+    // fault_level: 本次故障的严重等级，对应 FaultLevel 枚举
+    FaultLevel fault_level = 13[(validate.rules).enum = {defined_only: true}];
+    // timestamp: 纳秒级故障发生时间戳（由监控侧填入，用于幂等校验）
+    int64 timestamp = 14 [(validate.rules).int64.gt = 0];
+    // detail_message: 原始告警日志片段或错误堆栈，便于后续审计排查
+    string detail_message = 15;
+    // pods_name: 监控侧已感知到的受影响 Pod 名称列表（可选辅助信息）
+    repeated string pods_name = 16;
+}
+
+// NodeFaultResponse 节点异常处理结果回复
+// Platform-BE 接收并持久化告警后立即返回，不等待异步恢复完成，以确保监控侧快速流转
+message NodeFaultResponse {
+    // success: 是否成功接收并持久化该告警事件
+    bool success = 1;
+    // message: 当 success=false 时，携带拒绝原因（如防抖命中）
+    string message = 2;
+}
+
