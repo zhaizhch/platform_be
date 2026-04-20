@@ -28,6 +28,7 @@ import (
 	pbmodel "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/modelrepo"
 	pbquota "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
 	pbruntime "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/runtimemanager"
+	pbserving "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/serving"
 	pbqm "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
 	"go.uber.org/zap"
@@ -650,6 +651,7 @@ type GRPCClients struct {
 	AuthClient       pbauth.AuthServiceClient
 	StorageClient    pbstorage.CloudStorageServiceClient
 	QmClient         pbqm.QuotaManagerServiceClient
+	ServingClient    pbserving.OnlineInferenceServiceClient
 }
 
 // InitGRPCClients 初始化所有gRPC客户端（公共函数）
@@ -663,6 +665,7 @@ type GRPCClients struct {
 func InitGRPCClients(
 	qmEndpoint string,
 	commonConn *grpc.ClientConn,
+	inferConn *grpc.ClientConn,
 ) (*GRPCClients, error) {
 	// 检查通用连接是否有效
 	if commonConn == nil {
@@ -679,6 +682,7 @@ func InitGRPCClients(
 		QuotaClient:      pbquota.NewQuotaManagerServiceClient(commonConn),
 		AuthClient:       pbauth.NewAuthServiceClient(commonConn),
 		StorageClient:    pbstorage.NewCloudStorageServiceClient(commonConn),
+		ServingClient:    pbserving.NewOnlineInferenceServiceClient(inferConn),
 	}
 
 	// 初始化quota manager gRPC客户端（独立连接）

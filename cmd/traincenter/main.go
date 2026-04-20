@@ -2,33 +2,25 @@
 package main
 
 import (
+	"flag"
 	"path/filepath"
 
 	"gitlab.bjuci.io/platform-be/internal/common/client"
 	"gitlab.bjuci.io/platform-be/internal/common/components"
-	"gitlab.bjuci.io/platform-be/internal/common/config"
+	"gitlab.bjuci.io/platform-be/internal/common/grpcdial"
 	"gitlab.bjuci.io/platform-be/internal/common/interceptor/authn"
+	"gitlab.bjuci.io/platform-be/internal/common/interceptor/timeout"
 	"gitlab.bjuci.io/platform-be/internal/common/runtime"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	batchsvc "gitlab.bjuci.io/platform-be/internal/platformcenter/batchjobsmanager/service"
+	traininternalapi "gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/internalapi"
 	trainsvc "gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/service"
 	workspacesvc "gitlab.bjuci.io/platform-be/internal/platformcenter/workspacemanager/service"
 
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
+	"google.golang.org/grpc"
 )
-
-// mergeConfigWithArgs 将配置文件中的配置与命令行参数合并
-func mergeConfigWithArgs(args *config.Arguments, cfg *config.Configuration) {
-	if cfg == nil {
-		return
-	}
-
-	// 从通用配置中提取 train center 相关配置
-	trainCfg := cfg.Train
-
-	zap.S().Info("TrainCenter config: %+v, %+v", args, trainCfg)
-}
 
 // authFuncBuilder 认证函数构建器
 func authFuncBuilder(comps components.PlatformComponents) (authn.AuthFunc, error) {
@@ -40,18 +32,67 @@ func authFuncBuilder(comps components.PlatformComponents) (authn.AuthFunc, error
 	return authn.ValidateAuth, nil
 }
 
+type arguments struct {
+	Name string
+
+	BindingHost string
+	ServicePort int
+	MonitorPort int
+	GatewayPort int
+
+	LogLevel     int
+	ConfigPath   string
+	TemplatePath string
+
+	CenterEndpoint string
+	QMEndpoint     string
+	InferEndpoint  string
+
+	FakeK8SClient          bool
+	FakeCenterClient       bool
+	FakeQuotaManagerClient bool
+	DisableAuth            bool
+}
+
+func parseArguments() (args arguments) {
+	flag.StringVar(&args.Name, "name", "train-center", "Name of this server instance.")
+
+	flag.StringVar(&args.ConfigPath, "config-path", filepath.Join("configs", "*", "*.yaml"),
+		"Path to configuration file.")
+	flag.StringVar(&args.BindingHost, "binding-host", "", "Bind servers to the specified IP.")
+	flag.IntVar(&args.ServicePort, "service-port", 23111, "The server's grpc serving port.")
+	flag.IntVar(&args.MonitorPort, "monitor-port", 23112, "A port for collect monitor metrics.")
+	flag.IntVar(&args.GatewayPort, "gateway-port", 23113, "The server's gateway serving port.")
+
+	flag.IntVar(&args.LogLevel, "log-level", 0, "level of this server instance's log.")
+	flag.StringVar(&args.TemplatePath, "template-path", "template", "Path to template directory.")
+
+	flag.StringVar(&args.CenterEndpoint, "center-endpoint", "localhost:21111", "endpoint of center service")
+	flag.StringVar(&args.QMEndpoint, "qm-endpoint", "localhost:31111", "endpoint of quota manager service")
+	flag.StringVar(&args.InferEndpoint, "infer-endpoint", "", "endpoint of inference center")
+
+	flag.BoolVar(&args.FakeK8SClient, "fake-k8s-client", false, "train center with fake k8s client environment")
+	flag.BoolVar(
+		&args.FakeCenterClient,
+		"fake-center-client",
+		false,
+		"train center with fake center client environment",
+	)
+	flag.BoolVar(
+		&args.FakeQuotaManagerClient,
+		"fake-qm-client",
+		false,
+		"train center with fake quota manager client environment",
+	)
+	flag.BoolVar(&args.DisableAuth, "disable-auth", false, "disable authentication")
+
+	flag.Parse()
+
+	return args
+}
+
 func main() {
-	args := (&config.Arguments{
-		BindingHost:    "",
-		ServicePort:    23111,
-		MonitorPort:    23112,
-		GatewayPort:    23113,
-		ConfigPath:     filepath.Join("configs", "*", "*.yaml"),
-		TemplatePath:   "template",
-		LogLevel:       0,
-		CenterEndpoint: "localhost:21111",
-		QMEndpoint:     "localhost:31111",
-	}).Parse()
+	args := parseArguments()
 
 	authBuilder := authFuncBuilder
 	if args.DisableAuth {
@@ -83,39 +124,38 @@ func main() {
 		QmClient:       nil, // 这里传nil，因为infercenter启动阶段不依赖
 	}
 
-	platformConn := client.CreateConnectionOrDie(opts.ResourceClientOptions)
+	platformConn, inferConn := createConnectionOrDie(&args)
 	trainCenter, err := server.NewPlatformServer(&opts)
 	if err != nil {
 		panic(err)
 	}
 
 	// 在 NewPlatformServer 之后获取配置
-	cfg := config.GetConfig()
-	if cfg != nil {
-		// 合并配置
-		mergeConfigWithArgs(args, cfg)
-	}
 	factory, err := runtime.NewFactoryWithAdapter(args.TemplatePath)
 	if err != nil {
 		zap.S().Panic("failed to initialize template factory: %v", err)
 	}
 
+	// 初始化gRPC客户端（只初始化一次）
+	grpcClients, err := traininternalapi.InitGRPCClients(args.QMEndpoint, platformConn, inferConn)
+	if err != nil {
+		zap.S().Panic("failed to initialize gRPC clients: %v", err)
+	}
+
 	// 创建训练中心，
-	qmEndpoint := args.QMEndpoint
-	trainService, err := trainsvc.NewTrainService(trainCenter.GetComponents(), qmEndpoint, platformConn, factory)
+	trainService, err := trainsvc.NewTrainService(trainCenter.GetComponents(), grpcClients, factory)
 	if err != nil {
 		zap.S().Panic("failed to create train manager service: %v", err)
 	}
 
 	// 创建批处理任务中心服务
-	batchService, err := batchsvc.NewBatchService(trainCenter.GetComponents(), qmEndpoint, platformConn, factory)
+	batchService, err := batchsvc.NewBatchService(trainCenter.GetComponents(), grpcClients, factory)
 	if err != nil {
 		zap.S().Panic("failed to create batch jobs manager service: %v", err)
 	}
 
 	// 创建workspace服务
-	workspaceService, err := workspacesvc.NewWorkspaceService(trainCenter.GetComponents(), qmEndpoint,
-		platformConn, factory)
+	workspaceService, err := workspacesvc.NewWorkspaceService(trainCenter.GetComponents(), grpcClients, factory)
 	if err != nil {
 		zap.S().Panic("failed to create workspace service: %v", err)
 	}
@@ -131,8 +171,31 @@ func main() {
 		"monitor-port", args.MonitorPort,
 		"center-endpoint", args.CenterEndpoint,
 		"qm-endpoint", args.QMEndpoint,
-	).Info("starting train/batch-job center with arguments")
+	).Info("starting train/batch-job/workspace center with arguments")
 
 	// 启动服务
 	trainCenter.Serve()
+}
+
+func createConnectionOrDie(arg *arguments) (*grpc.ClientConn, *grpc.ClientConn) {
+	var platformConn *grpc.ClientConn
+	var inferConn *grpc.ClientConn
+
+	platformConn, err := grpc.NewClient(
+		arg.CenterEndpoint,
+		grpcdial.Options(grpcdial.SetOptionParams(timeout.InfinityTimeout))...)
+	if err != nil {
+		zap.S().Panicf("Failed to create grpc client: %v", err)
+	}
+	zap.S().Debugf("grpc client created: grpc center endpoint: %s", arg.CenterEndpoint)
+
+	inferConn, err = grpc.NewClient(
+		arg.InferEndpoint,
+		grpcdial.Options(grpcdial.SetOptionParams(timeout.InfinityTimeout))...)
+	if err != nil {
+		zap.S().Panicf("Failed to create grpc client: %v", err)
+	}
+	zap.S().Debugf("grpc client created: inference center endpoint: %s", arg.InferEndpoint)
+
+	return platformConn, inferConn
 }

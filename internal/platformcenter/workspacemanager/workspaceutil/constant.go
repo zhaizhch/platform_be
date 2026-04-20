@@ -1,0 +1,38 @@
+// Package workspaceutil provides workspaceutil functions for workspace.
+package workspaceutil
+
+// Workspace 开发环境相关常量
+const (
+	// CustomBackendProtocol  自定义后端配置常量
+	CustomBackendProtocol          = "custom"      // 协议类型
+	CustomBackendInferPath         = "/"           // 推理路径
+	CustomBackendStartupTimeoutSec = 600           // 启动超时时间（秒）
+	CustomBackendAuthMode          = "passthrough" // 认证模式
+	CustomBackendHasUI             = true          // 是否有UI界面
+
+	// ShareDevMountScope 共享开发挂载配置常量
+	ShareDevMountScope = "user"           // 挂载范围
+	ShareDevMountPath  = "/workspace/app" // 挂载路径
+
+	// ServingRuntimeName ServingConfig 服务配置常量
+	ServingRuntimeName = "app-default" // 运行时名称
+
+	// TaskTypeApp 任务类型常量
+	TaskTypeApp = 210 // APP类型（开发环境属于APP）
+
+	// DeployModeNonDistributed 部署模式常量
+	DeployModeNonDistributed int32 = 1 // 非分布式模式（CPU/GPU）
+
+	// DeployModeNonDistributedWithGPU  （CPU/GPU）
+	DeployModeNonDistributedWithGPU int32 = 2
+
+	// DefaultDesiredReplicas 期望副本数常量
+	DefaultDesiredReplicas = 1 // 开发环境默认为单副本
+)
+
+// Entrypoint 容器入口点配置变量（因为slice不能作为const）
+var (
+	EntrypointCommand = "tini" // 容器入口命令
+	// EntrypointArgs todo 需要后续更新最终参数
+	EntrypointArgs = []string{"-g", "--", "start.sh", "start-notebook.py"} // 容器启动参数
+)

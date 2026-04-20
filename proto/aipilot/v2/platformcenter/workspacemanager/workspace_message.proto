@@ -49,6 +49,9 @@ message WorkspaceConfig {
 
   // TTL时长（小时）
   int32 ttl_hours = 12 [(validate.rules).int32 = {gte: 1, lte: 720}];
+
+  // servicePort 端口
+  int32 service_port = 13 [(validate.rules).int32 = {gte: 1, lte: 65535}];
 }
 
 // CreateWorkspaceRequest 创建开发环境请求
@@ -255,6 +258,9 @@ message WorkspaceDetail {
 
   // 版本号
   int32 version = 29;
+
+  // servicePort 端口
+  int32 service_port = 30;
 }
 
 // ListWorkspacesRequest 获取开发环境列表请求

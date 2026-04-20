@@ -169,7 +169,7 @@ func (r *WorkspaceServiceRepo) addConfigFieldsToUpdate(
 	}
 
 	// 检查 NetworkConfig 字段是否为非零值
-	if !isJSONZero(workspace.NetworkConfig) {
+	if !isWorkspaceNetworkConfigZero(workspace.NetworkConfig) {
 		updates["network_config"] = workspace.NetworkConfig
 	}
 
@@ -212,6 +212,11 @@ func isWorkspaceRuntimeConfigZero(wrc entity.WorkspaceRuntimeConfig) bool {
 // isWorkspaceStorageConfigZero 检查 WorkspaceStorageConfig 是否为零值
 func isWorkspaceStorageConfigZero(wsc entity.WorkspaceStorageConfig) bool {
 	return wsc.WorkDirectory == ""
+}
+
+// isWorkspaceNetworkConfigZero 检查 WorkspaceNetworkConfig 是否为零值
+func isWorkspaceNetworkConfigZero(wnc entity.WorkspaceNetworkConfig) bool {
+	return wnc.ServicePort == 0
 }
 
 // isJSONZero 检查 JSON 类型是否为零值

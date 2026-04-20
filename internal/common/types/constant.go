@@ -132,6 +132,8 @@ const (
 	WorkloadTypeBatchInfer WorkloadType = "BATCH_INFER"
 	// WorkloadTypeTrainingFT 训练负载-微调
 	WorkloadTypeTrainingFT WorkloadType = "TRAINING_FT"
+	// WorkloadTypeWorkspace 工作空间
+	WorkloadTypeWorkspace WorkloadType = "WORKSPACE"
 )
 
 // State is job state

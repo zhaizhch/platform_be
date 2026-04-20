@@ -7,6 +7,7 @@ import (
 
 	commonApi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	traininternalapi "gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/workspacemanager/api/entity"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/workspacemanager"
@@ -114,18 +115,21 @@ func (m *MockWorkspaceManager) BatchUpdateWorkspaces(
 func TestNewWorkspaceHandler(t *testing.T) {
 	mockWorkspaceMgr := new(MockWorkspaceManager)
 
-	// 测试缺少必要依赖时的情况
+	// 创建 mock 的 GRPCClients
+	mockGRPCClients := &traininternalapi.GRPCClients{}
+
+	// 测试正常创建 handler
 	handler, err := NewWorkspaceHandler(
 		mockWorkspaceMgr,
-		nil, // db
-		"",  // 空的quota manager endpoint
-		nil, // nil的commonConn
-		nil, // factory
+		nil,             // db
+		mockGRPCClients, // grpcClients
+		nil,             // factory
 	)
 
-	// 因为缺少必要的gRPC连接，这里会返回错误，这是预期的行为
-	assert.Error(t, err)
-	assert.Nil(t, handler)
+	// 应该成功创建 handler，即使某些依赖为 nil
+	assert.NoError(t, err)
+	assert.NotNil(t, handler)
+	assert.Equal(t, mockWorkspaceMgr, handler.workspaceMgr)
 }
 
 func TestWorkspaceHandler_CreateWorkspace_Success(t *testing.T) {
@@ -323,7 +327,8 @@ func TestWorkspaceHandler_BuildWorkspaceEntityFromRequest(t *testing.T) {
 
 	assert.NotNil(t, request)
 	assert.Equal(t, workspaceID, request.WorkspaceID)
-	assert.NotEmpty(t, request.ServingTaskID) // 应该生成一个新的UUID
+	// ServingTaskID 现在不在 buildWorkspaceEntityFromRequest 中生成，而是在其他地方处理
+	// assert.NotEmpty(t, request.ServingTaskID)
 	assert.Equal(t, userID, request.UserID)
 	assert.Equal(t, projectID, request.ProjectID)
 	assert.Equal(t, orgID, request.OrganizationID)
@@ -475,4 +480,396 @@ func TestConvertSingleResourceIdentifierToAPI(t *testing.T) {
 	assert.Equal(t, "", resultNil.ID)
 	assert.Equal(t, "", resultNil.Name)
 	assert.Equal(t, "", resultNil.Rev)
+}
+
+func TestBuildTaskRequest(t *testing.T) {
+	workspaceID := types.NewUUID()
+	projectID := types.NewUUID()
+	orgID := types.NewUUID()
+	queueID := types.NewUUID()
+
+	req := &pb.CreateWorkspaceRequest{
+		Header: &pbcommon.Header{
+			User: &pbcommon.User{
+				Id: 123,
+			},
+			Context: &pbcommon.Context{
+				ProjectId:      projectID.String(),
+				OrganizationId: orgID.String(),
+			},
+		},
+		Config: &pb.WorkspaceConfig{
+			WorkspaceName: "test-workspace",
+			Description:   "Test workspace for task request",
+			EnvType:       "jupyter",
+			ServicePort:   8888,
+			ImageConfig: &pbcommon.ResourceIdentifier{
+				Id:   "test-image",
+				Name: "Test Image",
+				Rev:  "v1",
+			},
+			ModelConfig: []*pbcommon.ResourceIdentifier{
+				{
+					Id:   "model-1",
+					Name: "Test Model",
+					Rev:  "latest",
+				},
+			},
+			RuntimeConfig: &pb.WorkspaceRuntimeConfig{
+				QueueId:  queueID.String(),
+				Priority: "high",
+				Envs: map[string]string{
+					"TEST_ENV": "value",
+				},
+			},
+			ResourceConfig: &pb.WorkspaceResourceConfig{
+				ResourceGroups: map[string]*pbcommon.ComputingQuotaItem{
+					"gpu": {
+						ComputingResourceSpec: &pbcommon.ComputingResourceSpec{
+							MachineModel:     "A100",
+							AcceleratorCount: 2,
+						},
+						Replica:  1,
+						Priority: "high",
+					},
+				},
+			},
+		},
+	}
+
+	taskRequest := buildTaskRequest(req, workspaceID)
+
+	assert.NotNil(t, taskRequest)
+	assert.Equal(t, "test-workspace", taskRequest.Name)
+	assert.Equal(t, "Test workspace for task request", taskRequest.Description)
+	assert.Equal(t, int32(1), taskRequest.DesiredReplicas) // 应该使用常量 DefaultDesiredReplicas
+	assert.Equal(t, int32(2), taskRequest.DeployMode)      // 应该使用常量 DeployModeNonDistributedWithGPU (因为有GPU)
+	assert.Equal(t, int32(210), taskRequest.TaskType)      // 应该使用常量 TaskTypeApp
+	assert.Equal(t, "model-1", taskRequest.ModelId)
+	assert.Equal(t, "latest", taskRequest.ModelRev)
+
+	// 验证 ServingConfig
+	assert.NotNil(t, taskRequest.ServingConfig)
+	assert.Equal(t, "app-default", taskRequest.ServingConfig.RuntimeName) // 应该使用常量 ServingRuntimeName
+	assert.NotNil(t, taskRequest.ServingConfig.CustomBackend)
+	assert.Equal(
+		t,
+		"custom",
+		taskRequest.ServingConfig.CustomBackend.Protocol,
+	) // 应该使用常量 CustomBackendProtocol
+	assert.Equal(
+		t,
+		"/",
+		taskRequest.ServingConfig.CustomBackend.InferPath,
+	) // 应该使用常量 CustomBackendInferPath
+	assert.Equal(
+		t,
+		int32(600),
+		taskRequest.ServingConfig.CustomBackend.StartupTimeoutSec,
+	) // 应该使用常量 CustomBackendStartupTimeoutSec
+	assert.Equal(
+		t,
+		"passthrough",
+		taskRequest.ServingConfig.CustomBackend.AuthMode,
+	) // 应该使用常量 CustomBackendAuthMode
+	assert.True(
+		t,
+		taskRequest.ServingConfig.CustomBackend.HasUi,
+	) // 应该使用常量 CustomBackendHasUI
+
+	// 验证 Entrypoint
+	assert.NotNil(t, taskRequest.ServingConfig.CustomBackend.CommandMode)
+	entrypoint := taskRequest.ServingConfig.CustomBackend.GetEntrypoint()
+	assert.NotNil(t, entrypoint)
+	assert.Equal(t, []string{"tini"}, entrypoint.Command)
+	assert.Equal(t, []string{"-g", "--", "start.sh", "start-notebook.py"}, entrypoint.Args)
+
+	// 验证 ShareDevMounts
+	assert.Equal(t, 1, len(taskRequest.ServingConfig.CustomBackend.ShareDevMounts))
+	assert.Equal(
+		t,
+		"user",
+		taskRequest.ServingConfig.CustomBackend.ShareDevMounts[0].Scope,
+	) // 应该使用常量 ShareDevMountScope
+	assert.Equal(
+		t,
+		"/workspace/app",
+		taskRequest.ServingConfig.CustomBackend.ShareDevMounts[0].MountPath,
+	) // 应该使用常量 ShareDevMountPath
+}
+
+func TestBuildServingConfig(t *testing.T) {
+	workspaceID := types.NewUUID()
+	projectID := types.NewUUID()
+	orgID := types.NewUUID()
+
+	req := &pb.CreateWorkspaceRequest{
+		Header: &pbcommon.Header{
+			User: &pbcommon.User{
+				Id: 456,
+			},
+			Context: &pbcommon.Context{
+				ProjectId:      projectID.String(),
+				OrganizationId: orgID.String(),
+			},
+		},
+		Config: &pb.WorkspaceConfig{
+			ServicePort: 9999,
+			DatasetsConfig: []*pbcommon.ResourceIdentifier{
+				{
+					Id:   "dataset-test",
+					Name: "Test Dataset",
+					Rev:  "v2",
+				},
+			},
+			ImageConfig: &pbcommon.ResourceIdentifier{
+				Id:   "image-test",
+				Name: "Test Image",
+				Rev:  "v1",
+			},
+		},
+	}
+
+	runtimeConfig := &pb.WorkspaceRuntimeConfig{
+		Envs: map[string]string{
+			"ENV1": "value1",
+			"ENV2": "value2",
+		},
+	}
+
+	servingConfig := buildServingConfig(req.Config, runtimeConfig, req, workspaceID)
+
+	assert.NotNil(t, servingConfig)
+	assert.Equal(t, "app-default", servingConfig.RuntimeName) // 应该使用常量 ServingRuntimeName
+	assert.Equal(t, "", servingConfig.RuntimeFramework)
+
+	// 验证环境变量
+	assert.NotNil(t, servingConfig.UserEnvs)
+	assert.Equal(t, "value1", servingConfig.UserEnvs["ENV1"])
+	assert.Equal(t, "value2", servingConfig.UserEnvs["ENV2"])
+
+	// 验证数据集引用
+	assert.Equal(t, 1, len(servingConfig.DatasetRefs))
+	assert.Equal(t, "dataset-test", servingConfig.DatasetRefs[0].Id)
+	assert.Equal(t, "v2", servingConfig.DatasetRefs[0].Revision)
+
+	// 验证自定义后端配置
+	assert.NotNil(t, servingConfig.CustomBackend)
+	assert.Equal(t, "image-test", servingConfig.CustomBackend.RuntimeImage)
+	assert.Equal(t, int32(9999), servingConfig.CustomBackend.ServicePort)
+}
+
+func TestBuildServingConfig_WithNilEnvs(t *testing.T) {
+	workspaceID := types.NewUUID()
+	projectID := types.NewUUID()
+	orgID := types.NewUUID()
+
+	req := &pb.CreateWorkspaceRequest{
+		Header: &pbcommon.Header{
+			User: &pbcommon.User{
+				Id: 789,
+			},
+			Context: &pbcommon.Context{
+				ProjectId:      projectID.String(),
+				OrganizationId: orgID.String(),
+			},
+		},
+		Config: &pb.WorkspaceConfig{
+			ServicePort: 8080,
+			ImageConfig: &pbcommon.ResourceIdentifier{
+				Id:   "image-nil-envs",
+				Name: "Test Image",
+				Rev:  "v1",
+			},
+		},
+	}
+
+	// 测试 runtimeConfig.Envs 为 nil 的情况
+	runtimeConfig := &pb.WorkspaceRuntimeConfig{
+		Envs: nil,
+	}
+
+	servingConfig := buildServingConfig(req.Config, runtimeConfig, req, workspaceID)
+
+	assert.NotNil(t, servingConfig)
+	assert.NotNil(t, servingConfig.UserEnvs)
+	assert.Equal(t, 0, len(servingConfig.UserEnvs)) // 应该是空的 map，而不是 nil
+}
+
+func TestBuildCustomBackendConfig(t *testing.T) {
+	workspaceID := types.NewUUID()
+	projectID := types.NewUUID()
+	orgID := types.NewUUID()
+
+	req := &pb.CreateWorkspaceRequest{
+		Header: &pbcommon.Header{
+			User: &pbcommon.User{
+				Id: 999,
+			},
+			Context: &pbcommon.Context{
+				ProjectId:      projectID.String(),
+				OrganizationId: orgID.String(),
+			},
+		},
+		Config: &pb.WorkspaceConfig{
+			ServicePort: 7777,
+		},
+	}
+
+	imageConfig := &pbcommon.ResourceIdentifier{
+		Id:   "custom-image",
+		Name: "Custom Image",
+		Rev:  "v3",
+	}
+
+	customBackend := buildCustomBackendConfig(imageConfig, req, workspaceID)
+
+	assert.NotNil(t, customBackend)
+	assert.Equal(t, "custom-image", customBackend.RuntimeImage)
+	assert.Equal(t, "custom", customBackend.Protocol) // 应该使用常量 CustomBackendProtocol
+	assert.Equal(t, "/", customBackend.InferPath)     // 应该使用常量 CustomBackendInferPath
+	assert.Equal(t, int32(7777), customBackend.ServicePort)
+	assert.Equal(t, int32(600), customBackend.StartupTimeoutSec) // 应该使用常量 CustomBackendStartupTimeoutSec
+	assert.Equal(t, "passthrough", customBackend.AuthMode)       // 应该使用常量 CustomBackendAuthMode
+	assert.True(t, customBackend.HasUi)                          // 应该使用常量 CustomBackendHasUI
+
+	// 验证 Entrypoint
+	assert.NotNil(t, customBackend.CommandMode)
+	entrypoint := customBackend.GetEntrypoint()
+	assert.NotNil(t, entrypoint)
+	assert.Equal(t, []string{"tini"}, entrypoint.Command)
+	assert.Equal(t, []string{"-g", "--", "start.sh", "start-notebook.py"}, entrypoint.Args)
+
+	// 验证 ShareDevMounts
+	assert.Equal(t, 1, len(customBackend.ShareDevMounts))
+	assert.Equal(t, "user", customBackend.ShareDevMounts[0].Scope)               // 应该使用常量 ShareDevMountScope
+	assert.Equal(t, "/workspace/app", customBackend.ShareDevMounts[0].MountPath) // 应该使用常量 ShareDevMountPath
+	// SubPath 应该包含 workspace ID
+	assert.Contains(t, customBackend.ShareDevMounts[0].SubPath, workspaceID.String())
+}
+
+func TestBuildCustomBackendConfig_NilImageConfig(t *testing.T) {
+	workspaceID := types.NewUUID()
+	projectID := types.NewUUID()
+	orgID := types.NewUUID()
+
+	req := &pb.CreateWorkspaceRequest{
+		Header: &pbcommon.Header{
+			User: &pbcommon.User{
+				Id: 888,
+			},
+			Context: &pbcommon.Context{
+				ProjectId:      projectID.String(),
+				OrganizationId: orgID.String(),
+			},
+		},
+		Config: &pb.WorkspaceConfig{
+			ServicePort: 6666,
+		},
+	}
+
+	// 测试 imageConfig 为 nil 的情况
+	customBackend := buildCustomBackendConfig(nil, req, workspaceID)
+
+	assert.Nil(t, customBackend)
+}
+
+func TestBuildServingResourceDemand(t *testing.T) {
+	queueID := types.NewUUID().String()
+
+	runtimeConfig := &pb.WorkspaceRuntimeConfig{
+		QueueId:  queueID,
+		Priority: "high",
+	}
+
+	resourceConfig := &pb.WorkspaceResourceConfig{
+		ResourceGroups: map[string]*pbcommon.ComputingQuotaItem{
+			"gpu": {
+				ComputingResourceSpec: &pbcommon.ComputingResourceSpec{
+					MachineModel:     "A100",
+					AcceleratorCount: 4,
+					CpuCores:         16,
+				},
+				Replica:  2,
+				Priority: "high",
+			},
+		},
+	}
+
+	demand, _ := buildServingResourceDemand(runtimeConfig, resourceConfig)
+
+	assert.NotNil(t, demand)
+	assert.Equal(t, queueID, demand.QueueId)
+	assert.Equal(t, "high", demand.Priority)
+
+	// 验证资源模式
+	assert.NotNil(t, demand.Mode)
+	resourceMode := demand.GetResource()
+	assert.NotNil(t, resourceMode)
+	assert.Equal(t, int32(2), resourceMode.Nodes) // 应该使用 replica 值
+	assert.NotNil(t, resourceMode.ResourcePerNode)
+	assert.Equal(t, "A100", resourceMode.ResourcePerNode.MachineModel)
+	assert.Equal(t, int32(4), resourceMode.ResourcePerNode.AcceleratorCount)
+	assert.Equal(t, int32(16), resourceMode.ResourcePerNode.CpuCores)
+}
+
+func TestBuildServingResourceDemand_DefaultReplica(t *testing.T) {
+	queueID := types.NewUUID().String()
+
+	runtimeConfig := &pb.WorkspaceRuntimeConfig{
+		QueueId:  queueID,
+		Priority: "medium",
+	}
+
+	// 测试 replica 为 0 的情况，应该默认为 1
+	resourceConfig := &pb.WorkspaceResourceConfig{
+		ResourceGroups: map[string]*pbcommon.ComputingQuotaItem{
+			"cpu": {
+				ComputingResourceSpec: &pbcommon.ComputingResourceSpec{
+					CpuCores: 8,
+				},
+				Replica:  0, // replica 为 0
+				Priority: "medium",
+			},
+		},
+	}
+
+	demand, _ := buildServingResourceDemand(runtimeConfig, resourceConfig)
+
+	assert.NotNil(t, demand)
+	resourceMode := demand.GetResource()
+	assert.NotNil(t, resourceMode)
+	assert.Equal(t, int32(1), resourceMode.Nodes) // 应该默认为 1
+}
+
+func TestBuildServingResourceDemand_NilInputs(t *testing.T) {
+	// 测试 runtimeConfig 为 nil
+	demand1, _ := buildServingResourceDemand(nil, &pb.WorkspaceResourceConfig{})
+	assert.Nil(t, demand1)
+
+	// 测试 resourceConfig 为 nil
+	demand2, _ := buildServingResourceDemand(&pb.WorkspaceRuntimeConfig{}, nil)
+	assert.Nil(t, demand2)
+
+	// 测试 resourceGroups 为空
+	demand3, _ := buildServingResourceDemand(
+		&pb.WorkspaceRuntimeConfig{},
+		&pb.WorkspaceResourceConfig{
+			ResourceGroups: map[string]*pbcommon.ComputingQuotaItem{},
+		},
+	)
+	assert.Nil(t, demand3)
+
+	// 测试 ComputingResourceSpec 为 nil
+	demand4, _ := buildServingResourceDemand(
+		&pb.WorkspaceRuntimeConfig{},
+		&pb.WorkspaceResourceConfig{
+			ResourceGroups: map[string]*pbcommon.ComputingQuotaItem{
+				"gpu": {
+					ComputingResourceSpec: nil,
+				},
+			},
+		},
+	)
+	assert.Nil(t, demand4)
 }

@@ -7,6 +7,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/components"
 	"gitlab.bjuci.io/platform-be/internal/common/runtime"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
+	traininternalapi "gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/workspacemanager/handler"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/workspacemanager/manager"
 	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
@@ -31,8 +32,7 @@ type WorkspaceService struct {
 
 // NewWorkspaceService 创建 WorkspaceService 实例
 func NewWorkspaceService(comp components.PlatformComponents,
-	qmEndpoint string,
-	commonConn *grpc.ClientConn,
+	grpcClients *traininternalapi.GRPCClients,
 	factory *runtime.FactoryWithAdapter,
 ) (server.PlatformService, error) {
 	// 从components中获取gorm.DB实例并初始化manager
@@ -40,7 +40,7 @@ func NewWorkspaceService(comp components.PlatformComponents,
 	workspaceMgr := manager.NewWorkspaceManager(db)
 
 	// 初始化workspaceHandler
-	workspaceHandler, err := handler.NewWorkspaceHandler(workspaceMgr, db, qmEndpoint, commonConn, factory)
+	workspaceHandler, err := handler.NewWorkspaceHandler(workspaceMgr, db, grpcClients, factory)
 	if err != nil {
 		return nil, err
 	}

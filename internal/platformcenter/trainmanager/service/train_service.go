@@ -14,6 +14,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/manager"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/manager/handler"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/trainutils"
@@ -41,8 +42,7 @@ type TrainService struct {
 
 // NewTrainService 创建 TrainService 实例
 func NewTrainService(comp components.PlatformComponents,
-	qmEndpoint string,
-	commonConn *grpc.ClientConn,
+	grpcClients *internalapi.GRPCClients,
 	factory *runtime.FactoryWithAdapter,
 ) (server.PlatformService, error) {
 	// 从components中获取gorm.DB实例并初始化manager
@@ -52,7 +52,7 @@ func NewTrainService(comp components.PlatformComponents,
 
 	// 初始化metricsHandler用于训练处理器和自身使用
 	metricsHandler := handler.NewMetricsHandler(taskMgr, db)
-	trainHandler, err := handler.NewTrainHandler(taskMgr, metricsHandler, db, qmEndpoint, commonConn, factory)
+	trainHandler, err := handler.NewTrainHandler(taskMgr, metricsHandler, db, grpcClients, factory)
 	if err != nil {
 		return nil, err
 	}
