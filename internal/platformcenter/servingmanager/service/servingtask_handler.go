@@ -776,7 +776,7 @@ func (s *Service) CancelScaleServingTask(
 //   - 当服务处于 未部署 时执行启动
 //
 // 请求：使用 InferenceResourceOpRequest，需包含服务 id 与项目 project_id。
-// 返回：common.SuccessResponse。
+// 返回：common.SuccessResponse；成功时 id 字段为本次启动对应的 Job ID（与 JobManager 一致）。
 // 可能的错误：
 //   - 401 Unauthorized：未通过认证 （一般是上层拦截器负责，但调用IAM接口也可能返回该错误）
 //   - 403 PermissionDenied：无权限
@@ -845,13 +845,14 @@ func (s *Service) StartServingTask(
 
 	logger.Infof("starting to deploy serving task: %v", _id)
 	// 4，调用业务逻辑层启动指定的在线推理任务
-	if err := s.taskMgr.StartServingTask(ctx, _task); err != nil {
+	jobID, err := s.taskMgr.StartServingTask(ctx, _task)
+	if err != nil {
 		handledErr := handleOperateTaskError(err)
 		logger.Errorf("failed to start serving task %v: %v", _id, handledErr)
 		return nil, handledErr
 	}
 
-	return &common.SuccessResponse{}, nil
+	return &common.SuccessResponse{Id: jobID.String()}, nil
 }
 
 // StopServingTask 处理单个推理任务的停止请求。

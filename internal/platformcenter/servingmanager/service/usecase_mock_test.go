@@ -144,9 +144,9 @@ func (m *MockServingTaskUsecase) CancelScaleServingTask(
 func (m *MockServingTaskUsecase) StartServingTask(
 	ctx context.Context,
 	task *api.ServingTaskPO,
-) error {
+) (types.UUID, error) {
 	args := m.Called(ctx, task)
-	return args.Error(0)
+	return args.Get(0).(types.UUID), args.Error(1)
 }
 
 func (m *MockServingTaskUsecase) StopServingTask(

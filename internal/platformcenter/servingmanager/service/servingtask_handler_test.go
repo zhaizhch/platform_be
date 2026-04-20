@@ -1602,13 +1602,15 @@ func TestStartServingTask(t *testing.T) {
 			},
 		}
 
+		jobID := types.NewUUID()
 		mockTaskMgr.On("GetServingTaskPO", mock.Anything, taskID).Return(mockTaskPO, nil)
-		mockTaskMgr.On("StartServingTask", mock.Anything, mock.Anything).Return(nil)
+		mockTaskMgr.On("StartServingTask", mock.Anything, mock.Anything).Return(jobID, nil)
 
 		resp, err := s.StartServingTask(context.Background(), req)
 
 		assert.NoError(t, err)
 		assert.NotNil(t, resp)
+		assert.Equal(t, jobID.String(), resp.Id)
 		mockTaskMgr.AssertExpectations(t)
 	})
 
