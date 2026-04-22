@@ -132,6 +132,110 @@ func (s *WorkspaceService) StopWorkspace(
 	return s.workspaceHandler.StopWorkspace(ctx, req)
 }
 
+// DeleteWorkspace 删除开发环境
+//
+// @Summary		删除开发环境
+// @Description	删除一个开发环境（仅限本人/本项目及工程，管理员不能操作）
+// @Tags		开发环境管理
+// @Accept		json
+// @Produce		proto
+//
+// @Param		workspace_id	path	string	true	"开发环境ID"
+//
+// @Success		200		{object}	commonpb.SuccessResponse "成功删除开发环境"
+// @Failure		400		{object}	commonpb.ErrorResponse	 "请求参数错误"
+// @Failure		401		{object}	commonpb.ErrorResponse	 "未授权访问"
+// @Failure		403		{object}	commonpb.ErrorResponse	 "权限不足（管理员不能操作）"
+// @Failure		404		{object}	commonpb.ErrorResponse	 "开发环境不存在"
+// @Failure		409		{object}	commonpb.ErrorResponse	 "状态冲突（只有INIT/STOPPED/FAILED可删除）"
+// @Failure		500		{object}	commonpb.ErrorResponse	 "内部服务器错误"
+//
+// @Router			/api/v2/workspaces/{workspace_id} [delete]
+func (s *WorkspaceService) DeleteWorkspace(
+	ctx context.Context,
+	req *pb.QueryWorkspaceRequest,
+) (*commonpb.SuccessResponse, error) {
+	return s.workspaceHandler.DeleteWorkspace(ctx, req)
+}
+
+// UpdateWorkspace 编辑开发环境
+//
+// @Summary		编辑开发环境
+// @Description	编辑一个开发环境的配置（仅限本人/本项目及工程，管理员不能操作）
+// @Tags		开发环境管理
+// @Accept		json
+// @Produce		proto
+//
+// @Param		workspace_id	path	string					true	"开发环境ID"
+// @Param		request		body	pb.UpdateWorkspaceRequest	true	"编辑开发环境请求参数"
+//
+// @Success		200		{object}	commonpb.SuccessResponse "成功编辑开发环境"
+// @Failure		400		{object}	commonpb.ErrorResponse	 "请求参数错误"
+// @Failure		401		{object}	commonpb.ErrorResponse	 "未授权访问"
+// @Failure		403		{object}	commonpb.ErrorResponse	 "权限不足（管理员不能操作）"
+// @Failure		404		{object}	commonpb.ErrorResponse	 "开发环境不存在"
+// @Failure		409		{object}	commonpb.ErrorResponse	 "状态冲突（只有INIT/STOPPED/FAILED可编辑）"
+// @Failure		500		{object}	commonpb.ErrorResponse	 "内部服务器错误"
+//
+// @Router			/api/v2/workspaces/{workspace_id} [put]
+func (s *WorkspaceService) UpdateWorkspace(
+	ctx context.Context,
+	req *pb.UpdateWorkspaceRequest,
+) (*commonpb.SuccessResponse, error) {
+	return s.workspaceHandler.UpdateWorkspace(ctx, req)
+}
+
+// ExtendWorkspace 续期开发环境
+//
+// @Summary		续期开发环境
+// @Description	延长开发环境的TTL时间（仅限本人/本项目及工程，管理员不能操作）
+// @Tags		开发环境管理
+// @Accept		json
+// @Produce		proto
+//
+// @Param		workspace_id	path	string						true	"开发环境ID"
+// @Param		request		body	pb.ExtendWorkspaceRequest	true	"续期开发环境请求参数"
+//
+// @Success		200		{object}	commonpb.SuccessResponse "成功续期开发环境"
+// @Failure		400		{object}	commonpb.ErrorResponse	 "请求参数错误（TTL必须>0且<=336小时）"
+// @Failure		401		{object}	commonpb.ErrorResponse	 "未授权访问"
+// @Failure		403		{object}	commonpb.ErrorResponse	 "权限不足（管理员不能操作）"
+// @Failure		404		{object}	commonpb.ErrorResponse	 "开发环境不存在"
+// @Failure		409		{object}	commonpb.ErrorResponse	 "状态冲突（DELETING状态不可续期）"
+// @Failure		500		{object}	commonpb.ErrorResponse	 "内部服务器错误"
+//
+// @Router			/api/v2/workspaces/{workspace_id}/extend [post]
+func (s *WorkspaceService) ExtendWorkspace(
+	ctx context.Context,
+	req *pb.ExtendWorkspaceRequest,
+) (*commonpb.SuccessResponse, error) {
+	return s.workspaceHandler.ExtendWorkspaceLease(ctx, req)
+}
+
+// BatchStopWorkspace 批量停止开发环境
+//
+// @Summary		批量停止开发环境
+// @Description	批量停止多个正在运行的开发环境（仅管理员能操作）
+// @Tags		开发环境管理
+// @Accept		json
+// @Produce		proto
+//
+// @Param		request	body	pb.BatchWorkspaceRequest	true	"批量停止开发环境请求参数"
+//
+// @Success		200		{object}	pb.BatchWorkspaceResponse "批量停止开发环境响应"
+// @Failure		400		{object}	commonpb.ErrorResponse		 "请求参数错误"
+// @Failure		401		{object}	commonpb.ErrorResponse		 "未授权访问"
+// @Failure		403		{object}	commonpb.ErrorResponse		 "权限不足（仅管理员能操作）"
+// @Failure		500		{object}	commonpb.ErrorResponse		 "内部服务器错误"
+//
+// @Router			/api/v2/workspaces/batch_stop [post]
+func (s *WorkspaceService) BatchStopWorkspace(
+	ctx context.Context,
+	req *pb.BatchWorkspaceRequest,
+) (*pb.BatchWorkspaceResponse, error) {
+	return s.workspaceHandler.BatchStopWorkspace(ctx, req)
+}
+
 // AttachToServer binds the WorkspaceService to the given gRPC server.
 func (s *WorkspaceService) AttachToServer(server *grpc.Server) {
 	pb.RegisterWorkspaceServiceServer(server, s)

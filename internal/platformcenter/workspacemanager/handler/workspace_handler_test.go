@@ -112,6 +112,17 @@ func (m *MockWorkspaceManager) BatchUpdateWorkspaces(
 	return args.Get(0).([]string), args.Error(1)
 }
 
+func (m *MockWorkspaceManager) GetBatchWorkspaces(
+	ctx context.Context,
+	workspaceIDs []types.UUID,
+) ([]*entity.WorkspaceJobsEntity, error) {
+	args := m.Called(ctx, workspaceIDs)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).([]*entity.WorkspaceJobsEntity), args.Error(1)
+}
+
 func TestNewWorkspaceHandler(t *testing.T) {
 	mockWorkspaceMgr := new(MockWorkspaceManager)
 
@@ -1112,4 +1123,520 @@ func TestValidateServingTaskExists_EmptyServingTaskID(t *testing.T) {
 	err := validateServingTaskExists(workspaceEntity)
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "has no associated serving task")
+}
+
+// 测试 DeleteWorkspace 函数
+// 注意：DeleteWorkspace 现在使用 prepareWorkspaceOperation，该函数需要真实的数据库连接进行权限检查
+// 因此这个单元测试无法完全执行，需要在集成测试或 LocalFVT 中验证完整流程
+func TestWorkspaceHandler_DeleteWorkspace_Success(t *testing.T) {
+	// 由于DeleteWorkspace需要真实的数据库连接和权限检查，以及serving client的mock
+	// 这里仅保留测试框架，实际测试应该在有数据库环境的集成测试中进行
+	t.Skip("此测试需要数据库连接和serving client mock，请在集成测试中验证")
+}
+
+func TestWorkspaceHandler_DeleteWorkspace_StateConflict(t *testing.T) {
+	// 测试删除处于不允许状态的workspace
+	t.Skip("此测试需要数据库连接，请在集成测试中验证")
+}
+
+func TestWorkspaceHandler_DeleteWorkspace_AdminNotAllowed(t *testing.T) {
+	// 测试管理员不能删除workspace（仅限本人/本项目及工程）
+	t.Skip("此测试需要数据库连接，请在集成测试中验证")
+}
+
+// 测试 UpdateWorkspace 函数
+// 注意：UpdateWorkspace 现在使用 prepareWorkspaceOperation，该函数需要真实的数据库连接进行权限检查
+// 因此这个单元测试无法完全执行，需要在集成测试或 LocalFVT 中验证完整流程
+func TestWorkspaceHandler_UpdateWorkspace_Success(t *testing.T) {
+	// 由于UpdateWorkspace需要真实的数据库连接和权限检查，以及serving client的mock
+	// 这里仅保留测试框架，实际测试应该在有数据库环境的集成测试中进行
+	t.Skip("此测试需要数据库连接和serving client mock，请在集成测试中验证")
+}
+
+func TestWorkspaceHandler_UpdateWorkspace_StateConflict(t *testing.T) {
+	// 测试编辑处于不允许状态的workspace
+	t.Skip("此测试需要数据库连接，请在集成测试中验证")
+}
+
+func TestWorkspaceHandler_UpdateWorkspace_AdminNotAllowed(t *testing.T) {
+	// 测试管理员不能编辑workspace（仅限本人/本项目及工程）
+	t.Skip("此测试需要数据库连接，请在集成测试中验证")
+}
+
+// 测试 ExtendWorkspaceLease 函数
+// 注意：ExtendWorkspaceLease 现在使用 prepareWorkspaceOperation，该函数需要真实的数据库连接进行权限检查
+// 因此这个单元测试无法完全执行，需要在集成测试或 LocalFVT 中验证完整流程
+func TestWorkspaceHandler_ExtendWorkspace_Success(t *testing.T) {
+	// 由于ExtendWorkspace需要真实的数据库连接和权限检查
+	// 这里仅保留测试框架，实际测试应该在有数据库环境的集成测试中进行
+	t.Skip("此测试需要数据库连接，请在集成测试中验证")
+}
+
+func TestWorkspaceHandler_ExtendWorkspace_StateConflict(t *testing.T) {
+	// 测试续期处于DELETING状态的workspace
+	t.Skip("此测试需要数据库连接，请在集成测试中验证")
+}
+
+func TestWorkspaceHandler_ExtendWorkspace_AdminNotAllowed(t *testing.T) {
+	// 测试管理员不能续期workspace（仅限本人/本项目及工程）
+	t.Skip("此测试需要数据库连接，请在集成测试中验证")
+}
+
+func TestWorkspaceHandler_ExtendWorkspace_TTLValidation(t *testing.T) {
+	// 测试TTL参数校验逻辑
+	// 注意：由于ExtendWorkspace需要先通过prepareWorkspaceOperation的header和权限检查
+	// 而这些检查需要真实的数据库连接，因此无法在单元测试中直接测试TTL校验
+	// TTL校验实际上由proto validate规则保证（gt: 0, lte: 336）
+	// 这里仅保留测试框架，实际TTL校验测试应该在集成测试或LocalFVT中进行
+	t.Skip("此测试需要数据库连接进行权限检查，请在集成测试或LocalFVT中验证TTL校验")
+}
+
+// 测试 BatchStopWorkspace 函数
+// 注意：BatchStopWorkspace 需要真实的数据库连接进行权限检查
+func TestWorkspaceHandler_BatchStopWorkspace_Success(t *testing.T) {
+	// 由于BatchStopWorkspace需要真实的数据库连接和权限检查
+	// 这里仅保留测试框架，实际测试应该在有数据库环境的集成测试中进行
+	t.Skip("此测试需要数据库连接，请在集成测试中验证")
+}
+
+func TestWorkspaceHandler_BatchStopWorkspace_NonAdminNotAllowed(t *testing.T) {
+	// 测试非管理员不能批量停止workspace
+	mockWorkspaceMgr := new(MockWorkspaceManager)
+	handler := &WorkspaceHandler{
+		workspaceMgr: mockWorkspaceMgr,
+		db:           nil,
+	}
+
+	projectID := types.NewUUID()
+	orgID := types.NewUUID()
+	workspaceID1 := types.NewUUID()
+	workspaceID2 := types.NewUUID()
+
+	req := &pb.BatchWorkspaceRequest{
+		Header: &pbcommon.Header{
+			User: &pbcommon.User{
+				Id: 123,
+			},
+			Context: &pbcommon.Context{
+				ProjectId:        projectID.String(),
+				OrganizationId:   orgID.String(),
+				InManagementMode: false, // 非管理员模式
+			},
+		},
+		WorkspaceIds: []string{
+			workspaceID1.String(),
+			workspaceID2.String(),
+		},
+	}
+
+	resp, err := handler.BatchStopWorkspace(context.Background(), req)
+
+	// 应该返回权限错误
+	assert.Error(t, err)
+	assert.Nil(t, resp)
+	assert.Contains(t, err.Error(), "only allowed for administrators")
+}
+
+func TestWorkspaceHandler_BatchStopWorkspace_StatusConflict(t *testing.T) {
+	// 测试状态冲突的workspace不能被批量停止
+	t.Skip("此测试需要数据库连接，请在集成测试中验证")
+}
+
+// ==================== Business Layer Tests ====================
+
+// TestValidateAndCollectServingTasks_Success 测试成功收集有效的serving-task-id
+func TestValidateAndCollectServingTasks_Success(t *testing.T) {
+	ctx := context.Background()
+
+	// 准备测试数据
+	workspaceID1 := types.NewUUID()
+	workspaceID2 := types.NewUUID()
+	workspaceID3 := types.NewUUID()
+	servingTaskID1 := types.NewUUID()
+	servingTaskID2 := types.NewUUID()
+	servingTaskID3 := types.NewUUID()
+
+	workspaceIDs := []types.UUID{workspaceID1, workspaceID2, workspaceID3}
+
+	workspaceMap := map[types.UUID]*entity.WorkspaceJobsEntity{
+		workspaceID1: {
+			WorkspaceID:   workspaceID1,
+			ServingTaskID: servingTaskID1,
+			DeployStatus:  int32(types.Running), // RUNNING状态可以停止
+		},
+		workspaceID2: {
+			WorkspaceID:   workspaceID2,
+			ServingTaskID: servingTaskID2,
+			DeployStatus:  int32(types.Pending), // PENDING状态可以停止
+		},
+		workspaceID3: {
+			WorkspaceID:   workspaceID3,
+			ServingTaskID: servingTaskID3,
+			DeployStatus:  int32(types.Stopping), // STOPPING状态可以停止
+		},
+	}
+
+	// 执行测试
+	result := validateAndCollectServingTasks(ctx, workspaceIDs, workspaceMap)
+
+	// 验证结果
+	assert.NotNil(t, result)
+	assert.Empty(t, result.failedIDs, "所有workspace都应该有效")
+	assert.Len(t, result.servingTaskIDs, 3, "应该收集到3个serving-task-id")
+	assert.Len(t, result.servingTaskToWorkspace, 3, "映射应该有3个元素")
+
+	// 验证收集的serving-task-id
+	expectedServingTaskIDs := map[string]bool{
+		servingTaskID1.String(): true,
+		servingTaskID2.String(): true,
+		servingTaskID3.String(): true,
+	}
+	for _, id := range result.servingTaskIDs {
+		assert.True(t, expectedServingTaskIDs[id], "serving-task-id应该在预期列表中")
+	}
+
+	// 验证映射关系
+	assert.Equal(t, workspaceID1, result.servingTaskToWorkspace[servingTaskID1.String()])
+	assert.Equal(t, workspaceID2, result.servingTaskToWorkspace[servingTaskID2.String()])
+	assert.Equal(t, workspaceID3, result.servingTaskToWorkspace[servingTaskID3.String()])
+}
+
+// TestValidateAndCollectServingTasks_WorkspaceNotFound 测试workspace不存在的情况
+func TestValidateAndCollectServingTasks_WorkspaceNotFound(t *testing.T) {
+	ctx := context.Background()
+
+	// 准备测试数据
+	workspaceID1 := types.NewUUID()
+	workspaceID2 := types.NewUUID()
+	workspaceID3 := types.NewUUID() // 这个不在workspaceMap中
+	servingTaskID1 := types.NewUUID()
+
+	workspaceIDs := []types.UUID{workspaceID1, workspaceID2, workspaceID3}
+
+	workspaceMap := map[types.UUID]*entity.WorkspaceJobsEntity{
+		workspaceID1: {
+			WorkspaceID:   workspaceID1,
+			ServingTaskID: servingTaskID1,
+			DeployStatus:  int32(types.Running),
+		},
+		// workspaceID2 和 workspaceID3 不在map中
+	}
+
+	// 执行测试
+	result := validateAndCollectServingTasks(ctx, workspaceIDs, workspaceMap)
+
+	// 验证结果
+	assert.NotNil(t, result)
+	assert.Len(t, result.failedIDs, 2, "应该有2个失败的workspace（不存在）")
+	assert.Contains(t, result.failedIDs, workspaceID2.String())
+	assert.Contains(t, result.failedIDs, workspaceID3.String())
+	assert.Len(t, result.servingTaskIDs, 1, "只应该收集到1个有效的serving-task-id")
+	assert.Equal(t, servingTaskID1.String(), result.servingTaskIDs[0])
+}
+
+// TestValidateAndCollectServingTasks_InvalidStatus 测试状态不允许停止的情况
+func TestValidateAndCollectServingTasks_InvalidStatus(t *testing.T) {
+	ctx := context.Background()
+
+	// 准备测试数据
+	workspaceID1 := types.NewUUID()
+	workspaceID2 := types.NewUUID()
+	workspaceID3 := types.NewUUID()
+	servingTaskID1 := types.NewUUID()
+	servingTaskID2 := types.NewUUID()
+	servingTaskID3 := types.NewUUID()
+
+	workspaceIDs := []types.UUID{workspaceID1, workspaceID2, workspaceID3}
+
+	workspaceMap := map[types.UUID]*entity.WorkspaceJobsEntity{
+		workspaceID1: {
+			WorkspaceID:   workspaceID1,
+			ServingTaskID: servingTaskID1,
+			DeployStatus:  int32(types.Init), // INIT状态不能停止
+		},
+		workspaceID2: {
+			WorkspaceID:   workspaceID2,
+			ServingTaskID: servingTaskID2,
+			DeployStatus:  int32(types.Stopped), // STOPPED状态不能停止
+		},
+		workspaceID3: {
+			WorkspaceID:   workspaceID3,
+			ServingTaskID: servingTaskID3,
+			DeployStatus:  int32(types.Failed), // FAILED状态不能停止
+		},
+	}
+
+	// 执行测试
+	result := validateAndCollectServingTasks(ctx, workspaceIDs, workspaceMap)
+
+	// 验证结果
+	assert.NotNil(t, result)
+	assert.Len(t, result.failedIDs, 3, "所有workspace都应该因为状态问题而失败")
+	assert.Empty(t, result.servingTaskIDs, "不应该收集到任何serving-task-id")
+	assert.Empty(t, result.servingTaskToWorkspace, "映射应该为空")
+}
+
+// TestValidateAndCollectServingTasks_MixedScenarios 测试混合场景
+func TestValidateAndCollectServingTasks_MixedScenarios(t *testing.T) {
+	ctx := context.Background()
+
+	// 准备测试数据
+	workspaceID1 := types.NewUUID() // 存在且状态有效
+	workspaceID2 := types.NewUUID() // 不存在
+	workspaceID3 := types.NewUUID() // 存在但状态无效
+	workspaceID4 := types.NewUUID() // 存在且状态有效
+	servingTaskID1 := types.NewUUID()
+	servingTaskID4 := types.NewUUID()
+
+	workspaceIDs := []types.UUID{workspaceID1, workspaceID2, workspaceID3, workspaceID4}
+
+	workspaceMap := map[types.UUID]*entity.WorkspaceJobsEntity{
+		workspaceID1: {
+			WorkspaceID:   workspaceID1,
+			ServingTaskID: servingTaskID1,
+			DeployStatus:  int32(types.Running),
+		},
+		// workspaceID2 不在map中
+		workspaceID3: {
+			WorkspaceID:   workspaceID3,
+			ServingTaskID: types.NewUUID(),
+			DeployStatus:  int32(types.Stopping), // Stopping状态不能停止
+		},
+		workspaceID4: {
+			WorkspaceID:   workspaceID4,
+			ServingTaskID: servingTaskID4,
+			DeployStatus:  int32(types.Pending),
+		},
+	}
+
+	// 执行测试
+	result := validateAndCollectServingTasks(ctx, workspaceIDs, workspaceMap)
+
+	// 验证结果
+	assert.NotNil(t, result)
+	assert.Len(t, result.failedIDs, 1, "应该有1个失败的workspace")
+	assert.Contains(t, result.failedIDs, workspaceID2.String(), "不存在的workspace应该失败")
+	assert.Len(t, result.servingTaskIDs, 3, "应该收集到3个有效的serving-task-id")
+	assert.Len(t, result.servingTaskToWorkspace, 3, "映射应该有3个元素")
+}
+
+// TestHandleBatchStopServingError 测试处理批量停止失败的情况
+func TestHandleBatchStopServingError(t *testing.T) {
+	// 准备测试数据
+	servingTaskID1 := types.NewUUID().String()
+	servingTaskID2 := types.NewUUID().String()
+	servingTaskID3 := types.NewUUID().String()
+	workspaceID1 := types.NewUUID()
+	workspaceID2 := types.NewUUID()
+	workspaceID3 := types.NewUUID()
+
+	servingTaskIDs := []string{servingTaskID1, servingTaskID2, servingTaskID3}
+	servingTaskToWorkspace := map[string]types.UUID{
+		servingTaskID1: workspaceID1,
+		servingTaskID2: workspaceID2,
+		servingTaskID3: workspaceID3,
+	}
+	existingFailedIDs := []string{"already-failed-id"}
+
+	// 执行测试
+	result := handleBatchStopServingError(servingTaskIDs, servingTaskToWorkspace, existingFailedIDs)
+
+	// 验证结果
+	assert.Len(t, result, 4, "应该有4个失败的ID（1个原有 + 3个新增）")
+	assert.Contains(t, result, "already-failed-id")
+	assert.Contains(t, result, workspaceID1.String())
+	assert.Contains(t, result, workspaceID2.String())
+	assert.Contains(t, result, workspaceID3.String())
+}
+
+// TestHandleBatchStopServingError_EmptyServingTasks 测试空的serving task列表
+func TestHandleBatchStopServingError_EmptyServingTasks(t *testing.T) {
+	servingTaskIDs := []string{}
+	servingTaskToWorkspace := map[string]types.UUID{}
+	existingFailedIDs := []string{"already-failed-id"}
+
+	// 执行测试
+	result := handleBatchStopServingError(servingTaskIDs, servingTaskToWorkspace, existingFailedIDs)
+
+	// 验证结果
+	assert.Len(t, result, 1, "应该只有原有的失败ID")
+	assert.Contains(t, result, "already-failed-id")
+}
+
+// TestPrepareWorkspacesForUpdate_AllSuccess 测试所有serving task都成功停止
+func TestPrepareWorkspacesForUpdate_AllSuccess(t *testing.T) {
+	// 准备测试数据
+	servingTaskID1 := types.NewUUID().String()
+	servingTaskID2 := types.NewUUID().String()
+	workspaceID1 := types.NewUUID()
+	workspaceID2 := types.NewUUID()
+
+	batchStopResp := &pbcommon.BatchResponse{
+		SucceededIds: []string{servingTaskID1, servingTaskID2},
+	}
+
+	servingTaskToWorkspace := map[string]types.UUID{
+		servingTaskID1: workspaceID1,
+		servingTaskID2: workspaceID2,
+	}
+
+	workspaceMap := map[types.UUID]*entity.WorkspaceJobsEntity{
+		workspaceID1: {
+			WorkspaceID:   workspaceID1,
+			ServingTaskID: types.MustParseUUID(servingTaskID1),
+			DeployStatus:  int32(types.Running),
+			Status:        int32(types.Available),
+		},
+		workspaceID2: {
+			WorkspaceID:   workspaceID2,
+			ServingTaskID: types.MustParseUUID(servingTaskID2),
+			DeployStatus:  int32(types.Running),
+			Status:        int32(types.Available),
+		},
+	}
+
+	// 执行测试
+	workspacesToUpdate, newFailedIDs := prepareWorkspacesForUpdate(
+		batchStopResp, servingTaskToWorkspace, workspaceMap)
+
+	// 验证结果
+	assert.Len(t, workspacesToUpdate, 2, "应该有2个workspace需要更新")
+	assert.Empty(t, newFailedIDs, "不应该有新的失败ID")
+
+	// 验证状态已更新
+	for _, ws := range workspacesToUpdate {
+		assert.Equal(t, int32(types.Stopping), ws.DeployStatus, "DeployStatus应该为Stopping")
+		assert.Equal(t, int32(types.Unavailable), ws.Status, "Status应该为Unavailable")
+	}
+}
+
+// TestPrepareWorkspacesForUpdate_PartialSuccess 测试部分serving task成功停止
+func TestPrepareWorkspacesForUpdate_PartialSuccess(t *testing.T) {
+	// 准备测试数据
+	servingTaskID1 := types.NewUUID().String()
+	servingTaskID2 := types.NewUUID().String()
+	servingTaskID3 := types.NewUUID().String()
+	workspaceID1 := types.NewUUID()
+	workspaceID2 := types.NewUUID()
+	workspaceID3 := types.NewUUID()
+
+	batchStopResp := &pbcommon.BatchResponse{
+		SucceededIds: []string{servingTaskID1}, // 只有第一个成功
+	}
+
+	servingTaskToWorkspace := map[string]types.UUID{
+		servingTaskID1: workspaceID1,
+		servingTaskID2: workspaceID2,
+		servingTaskID3: workspaceID3,
+	}
+
+	workspaceMap := map[types.UUID]*entity.WorkspaceJobsEntity{
+		workspaceID1: {
+			WorkspaceID:   workspaceID1,
+			ServingTaskID: types.MustParseUUID(servingTaskID1),
+			DeployStatus:  int32(types.Running),
+		},
+		workspaceID2: {
+			WorkspaceID:   workspaceID2,
+			ServingTaskID: types.MustParseUUID(servingTaskID2),
+			DeployStatus:  int32(types.Running),
+		},
+		workspaceID3: {
+			WorkspaceID:   workspaceID3,
+			ServingTaskID: types.MustParseUUID(servingTaskID3),
+			DeployStatus:  int32(types.Running),
+		},
+	}
+
+	// 执行测试
+	workspacesToUpdate, newFailedIDs := prepareWorkspacesForUpdate(
+		batchStopResp, servingTaskToWorkspace, workspaceMap)
+
+	// 验证结果
+	assert.Len(t, workspacesToUpdate, 1, "应该只有1个workspace需要更新")
+	assert.Len(t, newFailedIDs, 2, "应该有2个新的失败ID")
+	assert.Contains(t, newFailedIDs, workspaceID2.String())
+	assert.Contains(t, newFailedIDs, workspaceID3.String())
+
+	// 验证成功的workspace状态已更新
+	if len(workspacesToUpdate) > 0 {
+		ws := workspacesToUpdate[0]
+		assert.Equal(t, workspaceID1, ws.WorkspaceID)
+		assert.Equal(t, int32(types.Stopping), ws.DeployStatus)
+		assert.Equal(t, int32(types.Unavailable), ws.Status)
+	}
+}
+
+// TestPrepareWorkspacesForUpdate_AllFailed 测试所有serving task都失败
+func TestPrepareWorkspacesForUpdate_AllFailed(t *testing.T) {
+	// 准备测试数据
+	servingTaskID1 := types.NewUUID().String()
+	servingTaskID2 := types.NewUUID().String()
+	workspaceID1 := types.NewUUID()
+	workspaceID2 := types.NewUUID()
+
+	batchStopResp := &pbcommon.BatchResponse{
+		SucceededIds: []string{}, // 全部失败
+	}
+
+	servingTaskToWorkspace := map[string]types.UUID{
+		servingTaskID1: workspaceID1,
+		servingTaskID2: workspaceID2,
+	}
+
+	workspaceMap := map[types.UUID]*entity.WorkspaceJobsEntity{
+		workspaceID1: {
+			WorkspaceID:   workspaceID1,
+			ServingTaskID: types.MustParseUUID(servingTaskID1),
+			DeployStatus:  int32(types.Running),
+		},
+		workspaceID2: {
+			WorkspaceID:   workspaceID2,
+			ServingTaskID: types.MustParseUUID(servingTaskID2),
+			DeployStatus:  int32(types.Running),
+		},
+	}
+
+	// 执行测试
+	workspacesToUpdate, newFailedIDs := prepareWorkspacesForUpdate(
+		batchStopResp, servingTaskToWorkspace, workspaceMap)
+
+	// 验证结果
+	assert.Empty(t, workspacesToUpdate, "不应该有workspace需要更新")
+	assert.Len(t, newFailedIDs, 2, "应该有2个新的失败ID")
+	assert.Contains(t, newFailedIDs, workspaceID1.String())
+	assert.Contains(t, newFailedIDs, workspaceID2.String())
+}
+
+// TestPrepareWorkspacesForUpdate_WorkspaceNotInMap 测试workspace不在map中的情况
+func TestPrepareWorkspacesForUpdate_WorkspaceNotInMap(t *testing.T) {
+	// 准备测试数据
+	servingTaskID1 := types.NewUUID().String()
+	workspaceID1 := types.NewUUID()
+	workspaceID2 := types.NewUUID() // 这个不在workspaceMap中
+
+	batchStopResp := &pbcommon.BatchResponse{
+		SucceededIds: []string{servingTaskID1},
+	}
+
+	servingTaskToWorkspace := map[string]types.UUID{
+		servingTaskID1: workspaceID2, // 指向一个不在workspaceMap中的workspace
+	}
+
+	workspaceMap := map[types.UUID]*entity.WorkspaceJobsEntity{
+		workspaceID1: {
+			WorkspaceID:   workspaceID1,
+			ServingTaskID: types.MustParseUUID(servingTaskID1),
+			DeployStatus:  int32(types.Running),
+		},
+		// workspaceID2 不在map中
+	}
+
+	// 执行测试
+	workspacesToUpdate, newFailedIDs := prepareWorkspacesForUpdate(
+		batchStopResp, servingTaskToWorkspace, workspaceMap)
+
+	// 验证结果
+	assert.Empty(t, workspacesToUpdate, "workspace不在map中，不应该被更新")
+	assert.Empty(t, newFailedIDs, "不应该有新的失败ID")
 }

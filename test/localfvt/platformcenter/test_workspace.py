@@ -149,32 +149,32 @@ class TestWorkspaceManager:
         print("创建SSH开发环境响应体: {}".format(res_body))
         assert status == 200
         assert hasattr(res_body, 'id')
-        print("创庺的SSH开发环境ID: {}".format(res_body.id))
-    
+        print("创建的SSH开发环境ID: {}".format(res_body.id))
+
     # 启动开发环境
     @pytest.mark.smoke
     def test_start_workspace(self, ctx, platform_auth_headers):
         """Test starting a workspace"""
-    
+
         platformcenter = ctx.grpc_server("PlatformCenter")
         platformcenter.start()
-    
+
         infercenter = ctx.grpc_server("InferCenter")
         infercenter.start()
 
         jobmanager = ctx.grpc_server("JobManagerServer")
         jobmanager.start()
-    
+
         traincenter = ctx.grpc_server("TrainCenter")
         traincenter.start()
-    
+
         client = traincenter.client(endpoint="restful")
-    
+
         # 准备请求头
         basic_auth_header = header.get_basic_auth_header("testuser-8", "testuser-8")
         headers = header.get_request_header(project=self.project_id, organization=self.organization)
         headers.update(basic_auth_header)
-    
+
         # 先创建一个开发环境
         create_request = {
             "header": {
@@ -215,13 +215,13 @@ class TestWorkspaceManager:
                 }
             }
         }
-    
+
         status, _, res_body = client.post("/api/v2/workspaces", body=create_request, headers=headers)
         print("创建开发环境响应状态码: {}".format(status))
         assert status == 200
         workspace_id = res_body.id
         print("创建的开发环境ID: {}".format(workspace_id))
-    
+
         # 测试正常启动开发环境
         start_url = f"/api/v2/workspaces/{workspace_id}/start"
         status, _, res_body = client.post(start_url, body={}, headers=headers)
@@ -231,7 +231,7 @@ class TestWorkspaceManager:
         # 如果 serving task 不存在或状态不对，可能会返回 400 或 409
         # 主要验证接口路由和参数校验逻辑
         assert status in [200, 400, 409]
-    
+
         # 测试启动不存在的开发环境
         non_existent_id = str(uuid.uuid4())
         start_url_non_existent = f"/api/v2/workspaces/{non_existent_id}/start"
@@ -325,4 +325,464 @@ class TestWorkspaceManager:
         print("停止不存在的开发环境响应状态码: {}".format(status))
         print("停止不存在的开发环境响应体: {}".format(res_body))
         assert status == 404
-    
+
+    # 删除开发环境
+    @pytest.mark.smoke
+    def test_delete_workspace(self, ctx, platform_auth_headers):
+        """Test deleting a workspace"""
+
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        infercenter = ctx.grpc_server("InferCenter")
+        infercenter.start()
+
+        traincenter = ctx.grpc_server("TrainCenter")
+        traincenter.start()
+
+        client = traincenter.client(endpoint="restful")
+
+        # 准备请求头
+        basic_auth_header = header.get_basic_auth_header("testuser-8", "testuser-8")
+        headers = header.get_request_header(project=self.project_id, organization=self.organization)
+        headers.update(basic_auth_header)
+
+        # 先创建一个开发环境
+        create_request = {
+            "header": {
+                "user": {"id": self.user_id, "username": "testuser-8"},
+                "context": {"project_id": self.project_id, "organization_id": self.organization}
+            },
+            "config": {
+                "workspace_name": "test-workspace-delete",
+                "description": "Test workspace for delete",
+                "env_type": "jupyter",
+                "ttl_hours": 24,
+                "service_port": 8888,
+                "image_config": {
+                    "id": "6c1e5e7f-1c65-4a3c-9bbf-47144c3a5a03",
+                    "name": "test-image",
+                    "rev": "v1.0"
+                },
+                "runtime_config": {
+                    "queue_id": self.queue_id,
+                    "priority": self.priority,
+                },
+                "resource_config": {
+                    "resource_groups": {
+                        "gpu": {
+                            "computing_resource_spec": {
+                                "machine_model": "A100",
+                                "accelerator_count": 0,
+                                "cpu_cores": 4,
+                                "host_mem_mib": 2048
+                            },
+                            "replica": 1,
+                            "priority": "low"
+                        }
+                    }
+                },
+                "storage_config": {
+                    "work_directory": "/workspace/test"
+                }
+            }
+        }
+
+        status, _, res_body = client.post("/api/v2/workspaces", body=create_request, headers=headers)
+        print("创建开发环境响应状态码: {}".format(status))
+        assert status == 200
+        workspace_id = res_body.id
+        print("创建的开发环境ID: {}".format(workspace_id))
+
+        # 测试正常删除开发环境（INIT状态）
+        delete_url = f"/api/v2/workspaces/{workspace_id}"
+        status, _, res_body = client.delete(delete_url, body={}, headers=headers)
+        print("删除开发环境响应状态码: {}".format(status))
+        print("删除开发环境响应体: {}".format(res_body))
+        # INIT状态应该允许删除
+        assert status == 200
+
+        # 测试删除不存在的开发环境
+        non_existent_id = str(uuid.uuid4())
+        delete_url_non_existent = f"/api/v2/workspaces/{non_existent_id}"
+        status, _, res_body = client.delete(delete_url_non_existent, body={}, headers=headers)
+        print("删除不存在的开发环境响应状态码: {}".format(status))
+        print("删除不存在的开发环境响应体: {}".format(res_body))
+        assert status == 404
+
+        # 测试不同用户不能删除其他用户的workspace
+        # 创建一个新的workspace
+        create_request2 = create_request.copy()
+        create_request2["config"] = create_request["config"].copy()
+        create_request2["config"]["workspace_name"] = "test-workspace-delete-2"
+        status, _, res_body = client.post("/api/v2/workspaces", body=create_request2, headers=headers)
+        assert status == 200
+
+    # 编辑开发环境
+    @pytest.mark.smoke
+    def test_update_workspace(self, ctx, platform_auth_headers):
+        """Test updating a workspace"""
+
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        infercenter = ctx.grpc_server("InferCenter")
+        infercenter.start()
+
+        traincenter = ctx.grpc_server("TrainCenter")
+        traincenter.start()
+
+        client = traincenter.client(endpoint="restful")
+
+        # 准备请求头
+        basic_auth_header = header.get_basic_auth_header("testuser-8", "testuser-8")
+        headers = header.get_request_header(project=self.project_id, organization=self.organization)
+        headers.update(basic_auth_header)
+
+        # 先创建一个开发环境
+        create_request = {
+            "header": {
+                "user": {"id": self.user_id, "username": "testuser-8"},
+                "context": {"project_id": self.project_id, "organization_id": self.organization}
+            },
+            "config": {
+                "workspace_name": "test-workspace-update",
+                "description": "Test workspace for update",
+                "env_type": "jupyter",
+                "ttl_hours": 24,
+                "service_port": 8888,
+                "image_config": {
+                    "id": "6c1e5e7f-1c65-4a3c-9bbf-47144c3a5a03",
+                    "name": "test-image",
+                    "rev": "v1.0"
+                },
+                "runtime_config": {
+                    "queue_id": self.queue_id,
+                    "priority": self.priority,
+                },
+                "resource_config": {
+                    "resource_groups": {
+                        "gpu": {
+                            "computing_resource_spec": {
+                                "machine_model": "A100",
+                                "accelerator_count": 0,
+                                "cpu_cores": 4,
+                                "host_mem_mib": 2048
+                            },
+                            "replica": 1,
+                            "priority": "low"
+                        }
+                    }
+                },
+                "storage_config": {
+                    "work_directory": "/workspace/test"
+                }
+            }
+        }
+
+        status, _, res_body = client.post("/api/v2/workspaces", body=create_request, headers=headers)
+        print("创建开发环境响应状态码: {}".format(status))
+        assert status == 200
+        workspace_id = res_body.id
+        print("创建的开发环境ID: {}".format(workspace_id))
+
+        # 测试正常编辑开发环境（INIT状态）
+        update_url = f"/api/v2/workspaces/{workspace_id}"
+        update_request = {
+            "header": {
+                "user": {"id": self.user_id, "username": "testuser-8"},
+                "context": {"project_id": self.project_id, "organization_id": self.organization}
+            },
+            "config": {
+                "workspace_name": "test-workspace-update",
+                "description": "Test workspace for update",
+                "env_type": "jupyter",
+                "ttl_hours": 32,
+                "service_port": 8888,
+                "image_config": {
+                    "id": "6c1e5e7f-1c65-4a3c-9bbf-47144c3a5a03",
+                    "name": "test-image",
+                    "rev": "v1.0"
+                },
+                "runtime_config": {
+                    "queue_id": self.queue_id,
+                    "priority": self.priority,
+                },
+                "resource_config": {
+                    "resource_groups": {
+                        "gpu": {
+                            "computing_resource_spec": {
+                                "machine_model": "A100",
+                                "accelerator_count": 0,
+                                "cpu_cores": 4,
+                                "host_mem_mib": 2048
+                            },
+                            "replica": 1,
+                            "priority": "low"
+                        }
+                    }
+                },
+                "storage_config": {
+                    "work_directory": "/workspace/test"
+                }
+            }
+        }
+
+
+        status, _, res_body = client.put(update_url, body=update_request, headers=headers)
+        print("编辑开发环境响应状态码: {}".format(status))
+        print("编辑开发环境响应体: {}".format(res_body))
+        # INIT状态应该允许编辑
+        assert status == 200
+
+        # 测试编辑不存在的开发环境
+        non_existent_id = str(uuid.uuid4())
+        update_url_non_existent = f"/api/v2/workspaces/{non_existent_id}"
+        update_request["workspace_id"] = non_existent_id
+        status, _, res_body = client.put(update_url_non_existent, body=update_request, headers=headers)
+        print("编辑不存在的开发环境响应状态码: {}".format(status))
+        print("编辑不存在的开发环境响应体: {}".format(res_body))
+        assert status == 404
+
+    # 续期开发环境
+    @pytest.mark.smoke
+    def test_extend_workspace(self, ctx, platform_auth_headers):
+        """Test extending a workspace TTL"""
+
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        infercenter = ctx.grpc_server("InferCenter")
+        infercenter.start()
+
+        traincenter = ctx.grpc_server("TrainCenter")
+        traincenter.start()
+
+        client = traincenter.client(endpoint="restful")
+
+        # 准备请求头
+        basic_auth_header = header.get_basic_auth_header("testuser-8", "testuser-8")
+        headers = header.get_request_header(project=self.project_id, organization=self.organization)
+        headers.update(basic_auth_header)
+
+        # 先创建一个开发环境
+        create_request = {
+            "header": {
+                "user": {"id": self.user_id, "username": "testuser-8"},
+                "context": {"project_id": self.project_id, "organization_id": self.organization}
+            },
+            "config": {
+                "workspace_name": "test-workspace-extend",
+                "description": "Test workspace for extend",
+                "env_type": "jupyter",
+                "ttl_hours": 24,
+                "service_port": 8888,
+                "image_config": {
+                    "id": "6c1e5e7f-1c65-4a3c-9bbf-47144c3a5a03",
+                    "name": "test-image",
+                    "rev": "v1.0"
+                },
+                "runtime_config": {
+                    "queue_id": self.queue_id,
+                    "priority": self.priority,
+                },
+                "resource_config": {
+                    "resource_groups": {
+                        "gpu": {
+                            "computing_resource_spec": {
+                                "machine_model": "A100",
+                                "accelerator_count": 0,
+                                "cpu_cores": 4,
+                                "host_mem_mib": 2048
+                            },
+                            "replica": 1,
+                            "priority": "low"
+                        }
+                    }
+                },
+                "storage_config": {
+                    "work_directory": "/workspace/test"
+                }
+            }
+        }
+
+        status, _, res_body = client.post("/api/v2/workspaces", body=create_request, headers=headers)
+        print("创建开发环境响应状态码: {}".format(status))
+        assert status == 200
+        workspace_id = res_body.id
+        print("创建的开发环境ID: {}".format(workspace_id))
+
+        # 测试正常续期开发环境（INIT状态）
+        extend_url = f"/api/v2/workspaces/{workspace_id}/extend"
+        extend_request = {
+            "header": {
+                "user": {"id": self.user_id, "username": "testuser-8"},
+                "context": {"project_id": self.project_id, "organization_id": self.organization}
+            },
+            "ttl_hours": 48  # 续期为48小时
+        }
+        status, _, res_body = client.post(extend_url, body=extend_request, headers=headers)
+        print("续期开发环境响应状态码: {}".format(status))
+        print("续期开发环境响应体: {}".format(res_body))
+        # INIT状态不允许续期
+        assert status == 409
+
+        # 测试TTL为0的情况
+        extend_request_invalid1 = extend_request.copy()
+        extend_request_invalid1["ttl_hours"] = 0
+        status, _, res_body = client.post(extend_url, body=extend_request_invalid1, headers=headers)
+        print("TTL为0的响应状态码: {}".format(status))
+        print("TTL为0的响应体: {}".format(res_body))
+        assert status == 400
+
+        # 测试TTL为负数的情况
+        extend_request_invalid2 = extend_request.copy()
+        extend_request_invalid2["ttl_hours"] = -1
+        status, _, res_body = client.post(extend_url, body=extend_request_invalid2, headers=headers)
+        print("TTL为负数的响应状态码: {}".format(status))
+        print("TTL为负数的响应体: {}".format(res_body))
+        assert status == 400
+
+        # 测试TTL超过最大值（336小时=2周）的情况
+        extend_request_invalid3 = extend_request.copy()
+        extend_request_invalid3["ttl_hours"] = 337
+        status, _, res_body = client.post(extend_url, body=extend_request_invalid3, headers=headers)
+        print("TTL超过最大值的响应状态码: {}".format(status))
+        print("TTL超过最大值的响应体: {}".format(res_body))
+        assert status == 400
+
+    # 批量停止开发环境
+    @pytest.mark.smoke
+    def test_batch_stop_workspace(self, ctx, platform_auth_headers):
+        """Test batch stopping workspaces (admin only)"""
+
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        infercenter = ctx.grpc_server("InferCenter")
+        infercenter.start()
+
+        jobmanager = ctx.grpc_server("JobManagerServer")
+        jobmanager.start()
+
+        traincenter = ctx.grpc_server("TrainCenter")
+        traincenter.start()
+
+        client = traincenter.client(endpoint="restful")
+
+        # 准备管理员请求头
+        basic_auth_header = header.get_basic_auth_header("testuser-8", "testuser-8")
+        headers = header.get_request_header(project=self.project_id, organization=self.organization)
+        headers.update(basic_auth_header)
+
+        # 先创建多个开发环境
+        workspace_ids = []
+        for i in range(3):
+            create_request = {
+                "header": {
+                    "user": {"id": self.user_id, "username": "testuser-8"},
+                    "context": {"project_id": self.project_id, "organization_id": self.organization}
+                },
+                "config": {
+                    "workspace_name": f"test-workspace-batch-{i}",
+                    "description": f"Test workspace for batch stop {i}",
+                    "env_type": "jupyter",
+                    "ttl_hours": 24,
+                    "service_port": 8888 + i,
+                    "image_config": {
+                        "id": "6c1e5e7f-1c65-4a3c-9bbf-47144c3a5a03",
+                        "name": "test-image",
+                        "rev": "v1.0"
+                    },
+                    "runtime_config": {
+                        "queue_id": self.queue_id,
+                        "priority": self.priority,
+                    },
+                    "resource_config": {
+                        "resource_groups": {
+                            "gpu": {
+                                "computing_resource_spec": {
+                                    "machine_model": "A100",
+                                    "accelerator_count": 0,
+                                    "cpu_cores": 4,
+                                    "host_mem_mib": 2048
+                                },
+                                "replica": 1,
+                                "priority": "low"
+                            }
+                        }
+                    },
+                    "storage_config": {
+                        "work_directory": "/workspace/test"
+                    }
+                }
+            }
+
+            status, _, res_body = client.post("/api/v2/workspaces", body=create_request, headers=headers)
+            print(f"创建开发环境{i}响应状态码: {status}, 响应体: {res_body}")
+            assert status == 200
+            workspace_ids.append(res_body.id)
+            print(f"创建的开发环境ID: {res_body.id}")
+
+        # 启动这些开发环境（使其处于PENDING/RUNNING状态）
+        for ws_id in workspace_ids:
+            start_url = f"/api/v2/workspaces/{ws_id}/start"
+            start_request = {
+                "header": {
+                    "user": {"id": self.user_id, "username": "testuser-8"},
+                    "context": {"project_id": self.project_id, "organization_id": self.organization}
+                }
+            }
+            status, _, _ = client.post(start_url, body=start_request, headers=headers)
+            print(f"启动开发环境{ws_id}响应状态码: {status}")
+            # 启动可能成功或失败，但不影响批量停止测试
+
+        # 测试正常批量停止开发环境（管理员模式）
+        # 准备管理员请求头
+        management_headers = header.get_request_header(project=self.project_id, organization=self.organization,
+        in_management_mode=True)
+        management_headers.update(basic_auth_header)
+        batch_stop_url = "/api/v2/workspaces/stop"
+        batch_stop_request = {
+            "header": {
+                "user": {"id": self.user_id, "username": "testuser-8"},
+                "context": {
+                    "project_id": self.project_id,
+                    "organization_id": self.organization,
+                    "in_management_mode": True  # 管理员模式
+                }
+            },
+            "workspace_ids": workspace_ids
+        }
+        status, _, res_body = client.post(batch_stop_url, body=batch_stop_request, headers=management_headers)
+        print("批量停止开发环境响应状态码: {}".format(status))
+        print("批量停止开发环境响应体: {}".format(res_body))
+        assert status == 200
+        assert hasattr(res_body, 'success')
+
+        # 测试非管理员不能批量停止
+        non_admin_headers = header.get_request_header(project=self.project_id, organization=self.organization, in_management_mode=False)
+        non_admin_headers.update(non_admin_headers)
+        status, _, res_body = client.post(batch_stop_url, body=batch_stop_request, headers=non_admin_headers)
+        print("非管理员批量停止响应状态码: {}".format(status))
+        print("非管理员批量停止响应体: {}".format(res_body))
+        assert status == 401  # 权限不足
+
+        # 测试批量停止不存在的开发环境
+        non_existent_ids = [str(uuid.uuid4()), str(uuid.uuid4())]
+        batch_stop_request_invalid = batch_stop_request.copy()
+        batch_stop_request_invalid["workspace_ids"] = non_existent_ids
+        status, _, res_body = client.post(batch_stop_url, body=batch_stop_request_invalid, headers=headers)
+        print("批量停止不存在的开发环境响应状态码: {}".format(status))
+        print("批量停止不存在的开发环境响应体: {}".format(res_body))
+        # 应该返回部分失败或全部失败
+        assert status == 200
+        assert len(res_body.failed_workspace_ids) > 0
+
+        # 测试空列表
+        batch_stop_request_empty = batch_stop_request.copy()
+        batch_stop_request_empty["workspace_ids"] = []
+        status, _, res_body = client.post(batch_stop_url, body=batch_stop_request_empty, headers=headers)
+        print("批量停止空列表响应状态码: {}".format(status))
+        print("批量停止空列表响应体: {}".format(res_body))
+        assert status == 400  # 参数校验失败

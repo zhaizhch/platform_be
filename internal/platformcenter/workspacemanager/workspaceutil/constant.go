@@ -30,8 +30,11 @@ const (
 	DefaultDesiredReplicas = 1 // 开发环境默认为单副本
 
 	// OperationStartWorkspace 工作空间操作名称常量
-	OperationStartWorkspace = "StartWorkspace" // 启动工作空间
-	OperationStopWorkspace  = "StopWorkspace"  // 停止工作空间
+	OperationStartWorkspace  = "StartWorkspace"       // 启动工作空间
+	OperationStopWorkspace   = "StopWorkspace"        // 停止工作空间
+	OperationDeleteWorkspace = "DeleteWorkspace"      // 删除工作空间
+	OperationUpdateWorkspace = "UpdateWorkspace"      // 更新工作空间
+	OperationExtendWorkspace = "ExtendWorkspaceLease" // 续期工作空间
 
 	// ExtraConfigJobID ExtraConfig key 常量
 	ExtraConfigJobID = "job_id" // job_id 在 ExtraConfig 中的 key

@@ -32,10 +32,10 @@ func (r *WorkspaceServiceRepo) Delete(ctx context.Context, tx *gorm.DB, workspac
 	// 使用软删除方式删除记录，更新 deleted_at 字段
 	result := tx.WithContext(ctx).Model(&entity.WorkspaceJobsEntity{}).
 		Where("workspace_id = ?", workspace.WorkspaceID).
-		Where("version = ?", workspace.Version-1).
+		Where("version = ?", workspace.Version).
 		Updates(map[string]interface{}{
 			"deleted_at": gorm.DeletedAt{Time: time.Now(), Valid: true},
-			"version":    workspace.Version,
+			"version":    workspace.Version + 1,
 			"updated_at": workspace.UpdatedAt,
 		})
 
@@ -316,7 +316,8 @@ func (r *WorkspaceServiceRepo) BatchGetLite(
 	if err := tx.WithContext(ctx).Model(&entity.WorkspaceJobsEntity{}).
 		Where("workspace_id IN ?", ids).
 		Where("deleted_at IS NULL").
-		Select("workspace_id, user_id, status, deploy_status, project_id, organization_id, version, env_type").
+		Select("workspace_id, serving_task_id, user_id, status, deploy_status, project_id, organization_id, version, " +
+			"env_type").
 		Find(&workspaces).Error; err != nil {
 		return nil, err
 	}
