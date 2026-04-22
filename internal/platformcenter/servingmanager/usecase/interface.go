@@ -82,9 +82,8 @@ type ServingTaskUsecase interface {
 		servingID types.UUID,
 		healthInfo *api.WorkloadHealthInfo,
 	) error
-	// UpdateHealthByK8sReadiness 根据 JobManager 传来的 K8s Readiness 回调更新健康状态
-	// APP 类型的默认健康源
-	UpdateHealthByK8sReadiness(ctx context.Context, jobID string, readyReplicas int32, desiredReplicas int32) error
+	// UpdateHealthByK8sReadiness 根据 JM 上报的 K8s readyReplicas 更新实例健康态（传已解析的 task，避免仅按 job_id 再查时与 MQ 字符串不一致而静默跳过）
+	UpdateHealthByK8sReadiness(ctx context.Context, task *api.ServingTaskPO, readyReplicas int32) error
 }
 
 // InferServiceUsecase define the interface of Inference Service manager

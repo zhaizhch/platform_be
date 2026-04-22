@@ -1808,7 +1808,7 @@ func (s *servingTaskMgr) CancelScaleServingTask(
 	return nil
 }
 
-// buildSubmitBundleForDeployingTask 在任务行已为 deploying 时构建待提交 JM 的 K8s 对象（与 StartServingTask 4.2 / housekeeping 共用）
+// buildSubmitBundleForDeployingTask 在任务行已为 deploying 时构建待提交 JM 的 K8s 对象
 func (s *servingTaskMgr) buildSubmitBundleForDeployingTask(
 	ctx context.Context,
 	task *api.ServingTaskPO,
@@ -1845,7 +1845,8 @@ func (s *servingTaskMgr) buildSubmitBundleForDeployingTask(
 	return header, submitTask, k8sObjects, nil
 }
 
-// submitDeployingSendingJobToJM 任务已为 deploying+sending 时调用 JM；persistTask 用于失败回滚时的 epoch 等（与 submitTask 在镜像克隆时不为同一指针）
+// submitDeployingSendingJobToJM 任务已为 deploying+sending 时调用 JM；
+// - persistTask 用于失败回滚时的 epoch 等（与 submitTask 在镜像克隆时不为同一指针）
 func (s *servingTaskMgr) submitDeployingSendingJobToJM(
 	ctx context.Context,
 	header *commonpb.Header,
@@ -2156,8 +2157,6 @@ func (s *servingTaskMgr) updateTaskStateToDeploying(
 			return api.NewErrInternal(err)
 		}
 
-		// 已在 deploying 且已有 job_id：视为本任务已在部署流水线上（含 sending；亦含 MQ 已把 ongoing 推进为 pending/in_progress 的竞态）
-		// not_deployed 但 job_id 非空（脏数据）不得短路，须走下方重新分配 job 并提交
 		if !existingTask.JobID.IsEmpty() &&
 			existingTask.State == int32(api.ServingTaskStateDeploying) {
 			logger.Infow("task already deploying with jobID, idempotent return",
@@ -2309,8 +2308,9 @@ func (s *servingTaskMgr) UpdateTaskStateToScaling(
 	})
 }
 
-// updateTaskStateInTx 在事务中更新状态并写一条状态迁移动账事件；当前**唯一**调用方是 submitDeployingSendingJobToJM 在 JM 失败时的回滚。
-// keepJobID：true=保留库中当前 job_id 不变；false=将 job_id 设为 task.JobID（回滚会先把 persistTask.JobID 置空以清空）。勿把 false 理解成“生成新 job_id”。
+// updateTaskStateInTx 在事务中更新状态并写一条状态迁移动账事件
+// keepJobID：true=保留库中当前 job_id 不变；
+// false=将 job_id 设为 task.JobID（回滚会先把 persistTask.JobID 置空以清空）。勿把 false 理解成“生成新 job_id”。
 func (s *servingTaskMgr) updateTaskStateInTx(
 	ctx context.Context,
 	tx *gorm.DB,
@@ -3297,6 +3297,23 @@ func (s *servingTaskMgr) HandleJobReplicasChanged(ctx context.Context, event *co
 	servingID := types.MustParseUUID(event.WorkloadId)
 	// 获取ready replicas数量
 	readyReplicas := event.GetReadyReplicas()
+
+	// MQ 若对同一 workload 不保证严格顺序，或出现重复消费，**后处理到的旧消息**可能把 actual_replicas/健康态回滚
+	// （例如已收到 ready=4 后又处理 ready=2）。
+	// 长期修复：按 event.published_at 单调接受或做分区/单消费者顺序；缩容时 ready 会合法下降，此时不宜仅靠数值判断，故仅打日志提示排查。
+	if prev, err := s.instanceRepo.GetByServingID(ctx, s.db, servingID); err == nil && prev != nil {
+		if readyReplicas < prev.ActualReplicas {
+			logger.Warnw("replica event ready count decreased vs DB (possible out-of-order MQ, or scale-in)",
+				"servingId", servingID,
+				"incomingReady", readyReplicas,
+				"storedActualReplicas", prev.ActualReplicas,
+				"publishedAt", event.GetPublishedAt(),
+			)
+		}
+	} else if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		logger.Debugw("skip replica vs DB compare: no instance row or query error", "servingId", servingID, "err", err)
+	}
+
 	// 更新instance的actual_replicas
 	updates := map[string]interface{}{
 		"actual_replicas": readyReplicas,
@@ -3321,8 +3338,8 @@ func (s *servingTaskMgr) HandleJobReplicasChanged(ctx context.Context, event *co
 	}
 
 	if task != nil && api.ServingTaskType(task.TaskType).IsApp() {
-		// 调用新方法更新健康状态
-		err = s.UpdateHealthByK8sReadiness(ctx, event.JobId, readyReplicas, task.DesiredReplicas)
+		// 使用本函数已按 workload 查出的 task 更新
+		err = s.UpdateHealthByK8sReadiness(ctx, task, readyReplicas)
 		if err != nil {
 			logger.Warnw("Failed to UpdateHealthByK8sReadiness",
 				"servingId", servingID, "jobId", event.JobId, "error", err)
@@ -3415,6 +3432,15 @@ func (s *servingTaskMgr) ClearJobForTasks(ctx context.Context, tasks map[string]
 	})
 }
 
+// appCustomBackendExposeMetrics 是否与 builder 中 shouldExposeMetrics 一致地开启 /metrics 抓取
+func appCustomBackendExposeMetrics(task *api.ServingTaskPO) bool {
+	if task == nil || task.ServingConfig == nil || task.ServingConfig.CustomBackend == nil {
+		return false
+	}
+	em := task.ServingConfig.CustomBackend.ExposeMetrics
+	return em != nil && *em
+}
+
 // UpdateInstanceHealthStatus 更新推理任务实例的健康状态
 // 根据健康和不健康实例的数量，以及期望副本数，计算并更新整体健康状态
 func (s *servingTaskMgr) UpdateInstanceHealthStatus(
@@ -3439,6 +3465,15 @@ func (s *servingTaskMgr) UpdateInstanceHealthStatus(
 			"servingID", servingID,
 			"taskJobID", task.JobID,
 			"healthJobID", healthInfo.JobID,
+		)
+		return nil
+	}
+
+	// APP 默认不暴露 /metrics 时，健康以 JM/K8s 就绪副本（UpdateHealthByK8sReadiness、状态机）为准。
+	// HealthPoller 的 up 按时间序列聚合并与 desired_replicas（Pod 数）比较，多容器或 scrape 不全时易长期为「降级」。
+	if api.ServingTaskType(task.TaskType).IsApp() && !appCustomBackendExposeMetrics(task) {
+		logger.Debugw("APP without expose_metrics: skip Prometheus-based health",
+			"servingID", servingID,
 		)
 		return nil
 	}
@@ -3583,46 +3618,27 @@ func servingHealthStatusFromReplicaCounts(readyReplicas, desiredReplicas int32) 
 	return int32(api.ServingHealthStatusHealthy)
 }
 
-// UpdateHealthByK8sReadiness 根据 JobManager 传来的 K8s Readiness 回调更新健康状态
+// UpdateHealthByK8sReadiness 根据JM上报的 K8s readyReplicas 写实例健康态（与 servingHealthStatusFromReplicaCounts 规则一致）
+// 须传入已按 serving id 解析的 task：若改用 job_id 字符串再查，可能与 MQ/DB 中 job_id 格式不一致导致查不到行并静默不更新。
 func (s *servingTaskMgr) UpdateHealthByK8sReadiness(
 	ctx context.Context,
-	jobID string,
+	task *api.ServingTaskPO,
 	readyReplicas int32,
-	desiredReplicas int32,
 ) error {
 	logger := trace.GetLogger(ctx)
-
-	// 1. 根据 jobID 找到对应的 Task
-	// 先根据 jobID 查询 Task
-	task, err := s.taskRepo.GetByJobID(ctx, s.db, jobID)
-	if err != nil {
-		logger.Errorw("Failed to get serving task by job_id",
-			"jobID", jobID,
-			"error", err,
-		)
-		return fmt.Errorf("failed to get serving task by job_id: %w", err)
-	}
-
 	if task == nil {
-		logger.Warnw("Serving task not found for job_id", "jobID", jobID)
 		return nil
 	}
 
-	// 2. 检查 TaskType 是否是 APP，目前只给 APP 启用这个回调
-	taskType := api.ServingTaskType(task.TaskType)
-	if !taskType.IsApp() {
+	if !api.ServingTaskType(task.TaskType).IsApp() {
 		logger.Debugw("Task is not an APP type, ignore k8s readiness callback",
 			"servingID", task.ID,
-			"jobID", jobID,
 			"taskType", task.TaskType,
 		)
 		return nil
 	}
 
-	// 3. 计算健康状态（与状态机后置处理中 APP 部署路径共用规则）
-	healthStatus := servingHealthStatusFromReplicaCounts(readyReplicas, desiredReplicas)
-
-	// 4. 更新数据库
+	healthStatus := servingHealthStatusFromReplicaCounts(readyReplicas, task.DesiredReplicas)
 	updates := map[string]interface{}{
 		"health_status":     healthStatus,
 		"last_health_check": time.Now(),
@@ -3633,21 +3649,20 @@ func (s *servingTaskMgr) UpdateHealthByK8sReadiness(
 			"servingID", task.ID,
 			"healthStatus", healthStatus,
 			"readyReplicas", readyReplicas,
-			"desiredReplicas", desiredReplicas,
-			"jobID", jobID,
+			"desiredReplicas", task.DesiredReplicas,
+			"jobID", task.JobID,
 			"error", err,
 		)
 		return fmt.Errorf("failed to update instance health status: %w", err)
 	}
 
-	logger.Debugw("Updated instance health status by K8s Readiness",
+	logger.Infow("APP health status from JM readyReplicas (K8s)",
 		"servingID", task.ID,
-		"healthStatus", healthStatus,
+		"jobID", task.JobID,
 		"readyReplicas", readyReplicas,
-		"desiredReplicas", desiredReplicas,
-		"jobID", jobID,
+		"desiredReplicas", task.DesiredReplicas,
+		"healthStatus", healthStatus,
 	)
-
 	return nil
 }
 
