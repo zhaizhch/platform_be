@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"strings"
 	"sync"
 
 	"gitlab.bjuci.io/platform-be/internal/common/client"
@@ -18,6 +19,7 @@ import (
 	core "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
 	k8smeta "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/fields"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/selection"
 	"k8s.io/client-go/informers"
@@ -26,6 +28,14 @@ import (
 )
 
 type (
+	// FaultTolerancePod 面向容错流程的轻量 Pod 视图，避免上层直接依赖 core.Pod。
+	FaultTolerancePod struct {
+		Namespace string
+		Name      string
+		Labels    map[string]string
+		Phase     string
+	}
+
 	concreteResourceRepoInterface interface {
 		// List 列出与job相关的所有本类型资源
 		List(jobID types.UUID) (resources []k8smeta.Object, err error)
@@ -75,6 +85,14 @@ type (
 		//   - types.GPUUnavailableLabel   GPU 部分故障（仅屏蔽 GPU 类 Pod 调度）
 		//   - types.NodeUnavailableLabel  整机故障（屏蔽全部 Pod 调度）
 		LabelFaultNode(ctx context.Context, nodeName, labelKey, labelValue string) error
+		// MatchNodeLabel 查询节点 label 是否命中条件：
+		//   - labelValue 非空：要求 labels[labelKey] 与 labelValue 完全一致；
+		//   - labelValue 为空：仅判断 labelKey 是否存在（任意 value）。
+		// 节点不存在时视同 "无标签" 返回 (false, nil)。
+		MatchNodeLabel(ctx context.Context, nodeName, labelKey, labelValue string) (bool, error)
+		// ListFaultTolerancePods 列出节点上带平台 JobID 且启用自动容错的 Pod。
+		// onlyGPU=true 时仅返回申请了加速器资源的 Pod。
+		ListFaultTolerancePods(ctx context.Context, nodeName string, onlyGPU bool) ([]FaultTolerancePod, error)
 		// ForceDeletePod 强制删除指定 Pod。
 		ForceDeletePod(ctx context.Context, namespace, podName string, gracePeriodSeconds int64) error
 	}
@@ -160,6 +178,130 @@ func (r *repo) LabelFaultNode(ctx context.Context, nodeName, labelKey, labelValu
 		return fmt.Errorf("label node %s failed: %w", nodeName, err)
 	}
 	return nil
+}
+
+// MatchNodeLabel implements RepoInterface.
+func (r *repo) MatchNodeLabel(ctx context.Context, nodeName, labelKey, labelValue string) (bool, error) {
+	if labelKey == "" {
+		return false, fmt.Errorf("MatchNodeLabel: label key must not be empty")
+	}
+	if nodeName == "" {
+		return false, fmt.Errorf("MatchNodeLabel: node name must not be empty")
+	}
+	var req *labels.Requirement
+	var err error
+	if labelValue == "" {
+		req, err = labels.NewRequirement(labelKey, selection.Exists, nil)
+	} else {
+		req, err = labels.NewRequirement(labelKey, selection.Equals, []string{labelValue})
+	}
+	if err != nil {
+		return false, fmt.Errorf("MatchNodeLabel: build label selector: %w", err)
+	}
+	sel := labels.NewSelector().Add(*req)
+	fieldSel := fields.OneTermEqualSelector(k8smeta.ObjectNameField, nodeName).String()
+	list, err := r.resourceClients.GetKubeClient().CoreV1().Nodes().List(ctx, k8smeta.ListOptions{
+		FieldSelector: fieldSel,
+		LabelSelector: sel.String(),
+		Limit:         1,
+	})
+	if err != nil {
+		return false, fmt.Errorf("MatchNodeLabel: list nodes: %w", err)
+	}
+	return len(list.Items) > 0, nil
+}
+
+// ListFaultTolerancePods implements RepoInterface.
+func (r *repo) ListFaultTolerancePods(
+	ctx context.Context,
+	nodeName string,
+	onlyGPU bool,
+) ([]FaultTolerancePod, error) {
+	if nodeName == "" {
+		return nil, fmt.Errorf("ListFaultTolerancePods: nodeName must not be empty")
+	}
+
+	jobIDExists, err := labels.NewRequirement(types.JobIDLabel, selection.Exists, nil)
+	if err != nil {
+		return nil, fmt.Errorf("build label requirement failed: %w", err)
+	}
+	ftEnabled, err := labels.NewRequirement(types.EnableAutoFaultToleranceLabel, selection.Equals, []string{"true"})
+	if err != nil {
+		return nil, fmt.Errorf("build label requirement failed: %w", err)
+	}
+	selector := labels.NewSelector().Add(*jobIDExists, *ftEnabled)
+
+	listOpts := k8smeta.ListOptions{
+		FieldSelector: "spec.nodeName=" + nodeName,
+		LabelSelector: selector.String(),
+	}
+
+	podList, err := r.resourceClients.GetKubeClient().CoreV1().Pods(core.NamespaceAll).List(ctx, listOpts)
+	if err != nil {
+		return nil, fmt.Errorf("list pods on node %s failed: %w", nodeName, err)
+	}
+
+	out := make([]FaultTolerancePod, 0, len(podList.Items))
+	for i := range podList.Items {
+		pod := &podList.Items[i]
+		if onlyGPU && !podRequestsAccelerator(pod) {
+			zap.S().Debugf("ListFaultTolerancePods: skip non-GPU pod %s/%s on node=%s",
+				pod.Namespace, pod.Name, nodeName)
+			continue
+		}
+		out = append(out, FaultTolerancePod{
+			Namespace: pod.Namespace,
+			Name:      pod.Name,
+			Labels:    pod.Labels,
+			Phase:     string(pod.Status.Phase),
+		})
+	}
+
+	return out, nil
+}
+
+func podRequestsAccelerator(pod *core.Pod) bool {
+	check := func(c *core.Container) bool {
+		if c == nil {
+			return false
+		}
+		for name := range c.Resources.Requests {
+			if isAcceleratorResourceName(string(name)) {
+				return true
+			}
+		}
+		for name := range c.Resources.Limits {
+			if isAcceleratorResourceName(string(name)) {
+				return true
+			}
+		}
+		return false
+	}
+	for i := range pod.Spec.InitContainers {
+		if check(&pod.Spec.InitContainers[i]) {
+			return true
+		}
+	}
+	for i := range pod.Spec.Containers {
+		if check(&pod.Spec.Containers[i]) {
+			return true
+		}
+	}
+	return false
+}
+
+func isAcceleratorResourceName(name string) bool {
+	if name == types.AccelResourceNameNvidia ||
+		name == types.AccelResourceNameIluvatarVCore ||
+		name == types.AccelResourceNameIluvatarVMem {
+		return true
+	}
+	for _, prefix := range types.AcceleratorResourcePrefixes {
+		if strings.HasPrefix(name, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 // ForceDeletePod implements RepoInterface.

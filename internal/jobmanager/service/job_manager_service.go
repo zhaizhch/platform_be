@@ -214,6 +214,30 @@ func (j *JobManagerService) LabelNodeUnavailable(
 	return &emptypb.Empty{}, nil
 }
 
+// CheckNodeLabel implements jobmanager.JobManagerServiceServer.
+func (j *JobManagerService) CheckNodeLabel(
+	ctx context.Context,
+	req *internalpb.CheckNodeLabelRequest,
+) (*internalpb.CheckNodeLabelResponse, error) {
+	if req.NodeName == "" || req.LabelKey == "" {
+		return nil, errors.NewRPCErrorf(
+			codes.InvalidArguments,
+			"CheckNodeLabel invalid args: node_name/label_key required",
+		)
+	}
+	has, err := resource.Repo.MatchNodeLabel(ctx, req.NodeName, req.LabelKey, req.LabelValue)
+	if err != nil {
+		zap.S().Errorf("CheckNodeLabel node=%s label=%s value=%q failed: %v",
+			req.NodeName, req.LabelKey, req.LabelValue, err)
+		return nil, errors.NewRPCErrorf(
+			codes.CheckNodeLabelFailed,
+			"CheckNodeLabel node=%s label=%s value=%q failed: %v",
+			req.NodeName, req.LabelKey, req.LabelValue, err,
+		)
+	}
+	return &internalpb.CheckNodeLabelResponse{HasLabel: has}, nil
+}
+
 // ForceDeletePod implements jobmanager.JobManagerServiceServer.
 func (j *JobManagerService) ForceDeletePod(
 	ctx context.Context,
@@ -237,6 +261,42 @@ func (j *JobManagerService) ForceDeletePod(
 	}
 	zap.S().Infof("ForceDeletePod %s/%s", req.Namespace, req.PodName)
 	return &emptypb.Empty{}, nil
+}
+
+// ListFaultTolerancePodsOnNode implements jobmanager.JobManagerServiceServer.
+func (j *JobManagerService) ListFaultTolerancePodsOnNode(
+	ctx context.Context,
+	req *internalpb.ListFaultTolerancePodsOnNodeRequest,
+) (*internalpb.ListFaultTolerancePodsOnNodeResponse, error) {
+	if req.NodeName == "" {
+		return nil, errors.NewRPCErrorf(
+			codes.InvalidArguments,
+			"ListFaultTolerancePodsOnNode invalid args: node_name required",
+		)
+	}
+	pods, err := resource.Repo.ListFaultTolerancePods(ctx, req.NodeName, req.OnlyGpu)
+	if err != nil {
+		zap.S().Errorf("ListFaultTolerancePodsOnNode node=%s failed: %v", req.NodeName, err)
+		return nil, errors.NewRPCErrorf(
+			codes.ListFaultTolerancePodsFailed,
+			"ListFaultTolerancePodsOnNode node=%s failed: %v", req.NodeName, err,
+		)
+	}
+
+	resp := &internalpb.ListFaultTolerancePodsOnNodeResponse{
+		Pods: make([]*internalpb.FaultTolerancePod, 0, len(pods)),
+	}
+	for i := range pods {
+		resp.Pods = append(resp.Pods, &internalpb.FaultTolerancePod{
+			Namespace: pods[i].Namespace,
+			Name:      pods[i].Name,
+			Labels:    pods[i].Labels,
+			Phase:     pods[i].Phase,
+		})
+	}
+	zap.S().Infof("ListFaultTolerancePodsOnNode node=%s onlyGPU=%v matched=%d",
+		req.NodeName, req.OnlyGpu, len(resp.Pods))
+	return resp, nil
 }
 
 var _ internalpb.JobManagerServiceServer = new(JobManagerService)
