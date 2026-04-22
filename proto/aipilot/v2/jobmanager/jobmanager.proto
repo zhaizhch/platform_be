@@ -28,9 +28,14 @@ service JobManagerService {
 
   // LabelNodeUnavailable 给故障节点打不可用标签
   rpc LabelNodeUnavailable(LabelNodeUnavailableRequest) returns (google.protobuf.Empty);
+  // CheckNodeLabel 查询节点上是否命中指定的节点 label 条件。
+  //   - label_value 非空：要求 labels[label_key] 与 label_value 完全一致；
+  //   - label_value 为空：仅判断 label_key 是否存在（任意 value）。
+  rpc CheckNodeLabel(CheckNodeLabelRequest) returns (CheckNodeLabelResponse);
   // ForceDeletePod 强制删除 Pod（供容错流程使用）
   rpc ForceDeletePod(ForceDeletePodRequest) returns (google.protobuf.Empty);
-
+  // ListFaultTolerancePodsOnNode 列出节点上启用自动容错的平台 AI Pod，供容错恢复流程检索待驱逐清单。
+  rpc ListFaultTolerancePodsOnNode(ListFaultTolerancePodsOnNodeRequest) returns (ListFaultTolerancePodsOnNodeResponse);
 }
 
 // StopsJobRequest 停止任务请求
@@ -58,10 +63,43 @@ message LabelNodeUnavailableRequest {
   string label_value = 13;
 }
 
+// CheckNodeLabelRequest 节点 label 查询请求
+message CheckNodeLabelRequest {
+  aipilot.v2.common.Header header = 1;
+  string node_name = 11 [(validate.rules).string.min_len = 1];
+  string label_key = 12 [(validate.rules).string.min_len = 1];
+  string label_value = 13 [(validate.rules).string = {ignore_empty: true, max_len: 256}];
+}
+
+// CheckNodeLabelResponse 节点 label 查询响应
+message CheckNodeLabelResponse {
+  bool has_label = 1;
+}
+
 // ForceDeletePodRequest 强制删除 Pod 请求
 message ForceDeletePodRequest {
   aipilot.v2.common.Header header = 1;
   string namespace = 11 [(validate.rules).string.min_len = 1];
   string pod_name = 12 [(validate.rules).string.min_len = 1];
   int64 grace_period_seconds = 13 [(validate.rules).int64.gte = 0];
+}
+
+// FaultTolerancePod 容错流程关心的轻量 Pod 视图。
+message FaultTolerancePod {
+  string namespace = 1;
+  string name = 2;
+  map<string, string> labels = 3;
+  string phase = 4;
+}
+
+// ListFaultTolerancePodsOnNodeRequest 列举节点上容错相关 Pod
+message ListFaultTolerancePodsOnNodeRequest {
+  aipilot.v2.common.Header header = 1;
+  string node_name = 11 [(validate.rules).string.min_len = 1];
+  bool only_gpu = 12;
+}
+
+// ListFaultTolerancePodsOnNodeResponse 节点容错 Pod 列表
+message ListFaultTolerancePodsOnNodeResponse {
+  repeated FaultTolerancePod pods = 1;
 }

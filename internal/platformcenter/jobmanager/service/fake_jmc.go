@@ -77,6 +77,15 @@ func (f *fakeJMCService) LabelNodeUnavailable(
 	return &emptypb.Empty{}, nil
 }
 
+// CheckNodeLabel implements jobmanager.JobManagerServiceClient.
+func (f *fakeJMCService) CheckNodeLabel(
+	_ context.Context,
+	_ *internalpb.CheckNodeLabelRequest,
+	_ ...grpc.CallOption,
+) (*internalpb.CheckNodeLabelResponse, error) {
+	return &internalpb.CheckNodeLabelResponse{HasLabel: false}, nil
+}
+
 // ForceDeletePod implements jobmanager.JobManagerServiceClient.
 func (f *fakeJMCService) ForceDeletePod(
 	_ context.Context,
@@ -84,6 +93,15 @@ func (f *fakeJMCService) ForceDeletePod(
 	_ ...grpc.CallOption,
 ) (*emptypb.Empty, error) {
 	return &emptypb.Empty{}, nil
+}
+
+// ListFaultTolerancePodsOnNode implements jobmanager.JobManagerServiceClient.
+func (f *fakeJMCService) ListFaultTolerancePodsOnNode(
+	_ context.Context,
+	_ *internalpb.ListFaultTolerancePodsOnNodeRequest,
+	_ ...grpc.CallOption,
+) (*internalpb.ListFaultTolerancePodsOnNodeResponse, error) {
+	return &internalpb.ListFaultTolerancePodsOnNodeResponse{}, nil
 }
 
 var _ internalpb.JobManagerServiceClient = new(fakeJMCService)

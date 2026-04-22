@@ -46,3 +46,13 @@ const (
 	// AccelResourceNameIluvatarVMem iluvatar.ai/vmem
 	AccelResourceNameIluvatarVMem = "iluvatar.ai/vmem"
 )
+
+// AcceleratorResourcePrefixes is the prefixes of the accelerator resource.
+var AcceleratorResourcePrefixes = []string{
+	"nvidia.com/",
+	"huawei.com/",
+	"cambricon.com/",
+	"iluvatar.ai/",
+	"hygon.com/",
+	"amd.com/",
+}

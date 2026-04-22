@@ -40,6 +40,9 @@ const (
 	JobPriorityLabel = JobHeadLabel + "priority"
 	// JobQueueIDLabel is job queue ID label
 	JobQueueIDLabel = JobHeadLabel + "queue-id"
+	// EnableAutoFaultToleranceLabel marks whether job enables automated fault tolerance.
+	// When set to "true" on Pod templates, the fault-tolerance engine may execute active intervention.
+	EnableAutoFaultToleranceLabel = JobHeadLabel + "enable-auto-fault-tolerance"
 
 	nodeLabel = "machine" + BJUCILabelPostfix
 	// MachineModelLabel is machine model label

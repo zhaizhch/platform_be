@@ -113,4 +113,18 @@ var (
 		codes.Internal,
 		http.StatusInternalServerError,
 	)
+	// CheckNodeLabelFailed means CheckNodeLabel failed
+	CheckNodeLabelFailed = Factory.RegisterCode(
+		"060124",
+		"CheckNodeLabelFailed",
+		codes.Internal,
+		http.StatusInternalServerError,
+	)
+	// ListFaultTolerancePodsFailed means ListFaultTolerancePodsOnNode failed
+	ListFaultTolerancePodsFailed = Factory.RegisterCode(
+		"060125",
+		"ListFaultTolerancePodsFailed",
+		codes.Internal,
+		http.StatusInternalServerError,
+	)
 )
