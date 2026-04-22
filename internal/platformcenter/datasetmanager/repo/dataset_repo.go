@@ -465,6 +465,11 @@ func (r *DatasetRepository) applyAdditionalFilters(query *gorm.DB, params *api.D
 		query = query.Where("format IN ?", params.Format)
 	}
 
+	// Apply purpose filter if provided
+	if len(params.Purpose) > 0 {
+		query = query.Where("purpose IN ?", params.Purpose)
+	}
+
 	// Apply availability filter if provided
 	if params.Available != nil {
 		if *params.Available {

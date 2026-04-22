@@ -763,6 +763,110 @@ class TestDatasetManager:
         assert get_res_body_7.dataset_item.name == "TestDatasetByUser9"
         print(f"testuser-7在管理员模式查看testuser-9的数据集成功: {get_res_body_7}")
 
+
+        #创建一个purpose为RAW的数据集
+        create_dataset_request = {
+            "dataset": {
+                "name": "TestRawDataset1",
+                "source_name": "test_source",
+                "description": "This is a test dataset",
+                "category": "SFT",
+                "format": "ALPACA_FT",
+                "purpose": "RAW",
+                "supports_fine_tuning": True,
+                "tags": {"environment": "test", "project": "dataset_test"},
+            },
+            "version": {
+                "name": "v1.0",
+                "description": "Initial version",
+                "import_method": "UPLOAD",
+                "size": 1024,
+            },
+        }
+        status, _, res_body = client.post(
+            "/api/v2/datasets", body=create_dataset_request, headers=headers
+        )
+
+        # 验证创建成功
+        assert status == 200
+
+
+        #创建一个purpose为RAW的数据集
+        create_dataset_request = {
+            "dataset": {
+                "name": "TestRawDataset2",
+                "source_name": "test_source",
+                "description": "This is a test dataset",
+                "category": "SFT",
+                "format": "SHAREGPT_FT",
+                "purpose": "RAW",
+                "supports_fine_tuning": True,
+                "tags": {"environment": "test", "project": "dataset_test"},
+            },
+            "version": {
+                "name": "v1.0",
+                "description": "Initial version",
+                "import_method": "UPLOAD",
+                "size": 1024,
+            },
+        }
+        status, _, res_body = client.post(
+            "/api/v2/datasets", body=create_dataset_request, headers=headers
+        )
+
+
+        #筛选数据集purpose为RAW的数据集
+        status, _, res_body = client.get(
+            f"/api/v2/datasets?list_type=2&tab_type=2&purpose=RAW", headers=headers
+        )
+        assert status == 200
+        print(f"筛选数据集purpose为RAW的数据集成功: {res_body}")
+        assert len(res_body.dataset_items) == 2
+
+        #筛选数据集purpose为RAW且format为SHAREGPT_FT的数据集
+        status, _, res_body = client.get(
+            f"/api/v2/datasets?list_type=2&tab_type=2&purpose=RAW&format=SHAREGPT_FT", headers=headers
+        )
+        assert status == 200
+        print(f"筛选数据集purpose为RAW且format为SHAREGPT_FT的数据集成功: {res_body}")
+        assert len(res_body.dataset_items) == 1
+
+
+        
+        #创建一个purpose为CLEANED的数据集
+        create_dataset_request = {
+            "dataset": {
+                "name": "TestCLEANEDDataset1",
+                "source_name": "test_source",
+                "description": "This is a test dataset",
+                "category": "SFT",
+                "format": "ALPACA_FT",
+                "purpose": "CLEANED",
+                "supports_fine_tuning": True,
+                "tags": {"environment": "test", "project": "dataset_test"},
+            },
+            "version": {
+                "name": "v1.0",
+                "description": "Initial version",
+                "import_method": "UPLOAD",
+                "size": 1024,
+            },
+        }
+        status, _, res_body = client.post(
+            "/api/v2/datasets", body=create_dataset_request, headers=headers
+        )
+
+        # 验证创建成功
+        assert status == 200
+
+        # 获取数据集purpose为CLEANED的数据集
+        status, _, res_body = client.get(
+            f"/api/v2/datasets?list_type=2&tab_type=2&purpose=CLEANED", headers=headers
+        )
+        assert status == 200
+        print(f"筛选数据集purpose为CLEANED的数据集成功: {res_body}")
+        assert len(res_body.dataset_items) == 1
+
     @pytest.mark.smoke
     def test_update_delete_add_dataset(self, ctx, platform_auth_headers):
         """测试更新、删除、添加数据集功能"""
