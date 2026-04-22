@@ -826,6 +826,56 @@ class TestServingInternalManager:
             assert "RPCException" in str(type(e).__name__) or "InvalidArguments" in str(e), f"Expected RPCException with InvalidArguments, but got: {type(e).__name__}: {e}"
             print(f"负向测试通过，正确捕获到异常: {type(e).__name__}: {e}")
 
+    @pytest.mark.smoke
+    def test_label_studio_200_uses_builtin_labelstudio_runtime_definition(
+        self, ctx, platform_auth_headers, precreated_orgs_and_projects, app_test_task_template
+    ):
+        """ task_type=200(Label Studio) 使用 init/rtm.sql 已预置的 app-rt26.1-labelstudio-amd64；
+        镜像从 DB definition 来故可不传 runtime_image；definition 中 launcher 为空，仍须保留 user_command。"""
+
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        jobmanager = ctx.grpc_server("JobManagerServer")
+        jobmanager.start()
+
+        quotamanager = ctx.grpc_server("QuotaManagerServer")
+        quotamanager.start()
+
+        infercenter = ctx.grpc_server("InferCenter")
+        infercenter.start()
+
+        # deploy/platform/init/rtm.sql 已插入
+        rt_name = "app-rt26.1-labelstudio-amd64"
+
+        client = infercenter.client(endpoint="restful")
+        organization, project, queue_id = get_queue_info("queue112", precreated_orgs_and_projects)
+        headers = get_request_header(project=project, organization=organization)
+        headers.update(platform_auth_headers["testuser-4"])
+
+        task_body = app_test_task_template("labelstudio_own_rtm", queue_id=queue_id)
+        task_body["task_type"] = 200
+        task_body["serving_config"]["runtime_name"] = rt_name
+        cb = task_body["serving_config"]["custom_backend"]
+        cb.pop("runtime_image", None)
+        cb.pop("config_file_content", None)
+        cb.pop("config_mount_path", None)
+
+        status, _, res_body = client.post("/api/v2/apps", headers=headers, body=task_body)
+        assert status == 200, f"创建 200(Label Studio)+预置 {rt_name} 失败, 状态={status}, 响应: {res_body}"
+        app_id = res_body.id
+
+        status, _, detail = client.get(f"/api/v2/apps/{app_id}", headers=headers)
+        assert status == 200, f"查询 Label Studio 任务失败, 响应: {detail}"
+        assert detail.task.task_type == 200, f"应 task_type=200, 实际: {detail.task.task_type}"
+        assert detail.serving_config.runtime_name == rt_name, (
+            f"应回显预置 runtime 名称 {rt_name}，实际: {detail.serving_config.runtime_name}"
+        )
+        out_img = ""
+        if hasattr(detail.serving_config, "custom_backend") and detail.serving_config.custom_backend is not None:
+            out_img = getattr(detail.serving_config.custom_backend, "runtime_image", None) or ""
+        assert not out_img, f"本 case 不填平台镜像，回读应无 runtime_image，实际: {out_img!r}"
+
 # 不添加装饰器: 本函数不作为单独用例执行，仅用于其他case调用
 def _help_creating_pd_task_with_instance(ctx, client, headers, queue_id, serving_test_task_template):
     # 1. 创建一个在线推理任务

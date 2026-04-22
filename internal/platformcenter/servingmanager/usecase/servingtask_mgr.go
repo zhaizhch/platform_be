@@ -101,7 +101,12 @@ func (s *servingTaskMgr) InitResourceMap(ctx context.Context) error {
 	return nil
 }
 
-// validateAndComplete 新建或更新在线推理任务时，检查和完善配置
+// validateAndComplete 新建或更新在线推理任务时，检查和完善配置。
+//
+// 两条主链共享子步骤（均可能涉及 custom_backend）：
+//   - INFERENCE：preCheckModel → preCheckRuntime（资源/配额 → serving_config 参数 → validateCustomBackend → 选 runtime → validateRuntimeAndPlatformImageRef）→ 配置文件挂载校验
+//   - APP：App 专用补全/扩展校验 → 资源 → 配额预检（与 INFERENCE 同）→ validateRuntimeAndPlatformImageRef
+//     其中 validateServingConfigParams、validateCustomBackend 在双方与 INFERENCE 对齐，避免 APP 漏检 runtime_params/vllm_params 互斥等。
 func (s *servingTaskMgr) validateAndComplete(ctx context.Context, task *api.ServingTaskPO) error {
 	taskType := api.ServingTaskType(task.TaskType)
 
@@ -144,11 +149,17 @@ func (s *servingTaskMgr) validateAndCompleteApp(ctx context.Context, task *api.S
 	if servingConfig.RuntimeName == "" {
 		servingConfig.RuntimeName = defaultAppRuntimeName(tt)
 	}
-	if servingConfig.CustomBackend == nil || servingConfig.CustomBackend.RuntimeImage == "" {
+	if servingConfig.CustomBackend == nil {
 		return api.NewErrValidation(
 			"serving_config.custom_backend",
-			"custom_backend with runtime_image is required for APP task type",
+			"custom_backend is required for APP task type",
 		)
+	}
+	if err := validateServingConfigParams(servingConfig); err != nil {
+		return err
+	}
+	if err := s.validateCustomBackend(servingConfig, task.DeployMode, task.TaskType); err != nil {
+		return err
 	}
 
 	if err := s.resolveAppModelInfoForValidate(ctx, tt, task); err != nil {
@@ -180,11 +191,15 @@ func (s *servingTaskMgr) validateAndCompleteApp(ctx context.Context, task *api.S
 		return err
 	}
 
+	// 与 preCheckRuntime 一致：先 header 与配额预检，再 DB Runtime + 平台镜像 UUID
 	header, err := s.mustHeaderFromContext(ctx)
 	if err != nil {
 		return err
 	}
-	return s.validateCustomBackendImageUUID(ctx, header, servingConfig)
+	if err := s.preCheckQuota(ctx, header, task); err != nil {
+		return err
+	}
+	return s.validateRuntimeAndPlatformImageRef(ctx, header, tt, servingConfig)
 }
 
 func appServedNameSuffixFromTaskID(task *api.ServingTaskPO) string {
@@ -476,12 +491,62 @@ func (s *servingTaskMgr) validateRuntime(
 		)
 	}
 
-	// 组合校验：根据 runtime_name 决定从哪里获取 image 和 launcher
-	if err := s.validateRuntimeImageAndLauncher(config, runtime); err != nil {
-		return nil, err
+	// 组合校验：根据 runtime_name 与任务大类决定如何校验 image / launcher
+	if taskType.IsApp() {
+		if err := s.validateAppRuntimeImageAndLauncher(config, runtime); err != nil {
+			return nil, err
+		}
+	} else {
+		if err := s.validateRuntimeImageAndLauncher(config, runtime); err != nil {
+			return nil, err
+		}
 	}
 
 	return runtime, nil
+}
+
+// validateAppRuntimeImageAndLauncher 在已加载的 RuntimeDefinition 上联合校验（APP 大类）。
+// 非 custom：custom_backend.runtime_image 与 runtime 定义中 image 至少一方非空；启动方式同理（custom 命令/entrypoint 与 runtime.launcher 至少一方）。
+// runtime_name 为 custom 时仍只认 custom_backend 中显式镜像与命令（与推理侧 custom 行为一致）。
+func (s *servingTaskMgr) validateAppRuntimeImageAndLauncher(
+	config *api.ServingConfig,
+	runtime *runtimemanager.RuntimeDefinition,
+) error {
+	if config == nil {
+		return api.NewErrValidation("serving_config", "serving config is required for APP")
+	}
+	if config.RuntimeName == api.RuntimeNameCustom {
+		return s.validateCustomRuntimeConfig(config)
+	}
+	if config.CustomBackend == nil {
+		return api.NewErrValidation(
+			"serving_config.custom_backend",
+			"custom_backend is required for APP task type",
+		)
+	}
+	def := runtime.GetDefinition()
+	if def == nil {
+		return api.NewErrValidation(
+			"runtime",
+			fmt.Sprintf("runtime %s has no definition in database", config.RuntimeName),
+		)
+	}
+	cb := config.CustomBackend
+	hasImage := strings.TrimSpace(cb.RuntimeImage) != "" || strings.TrimSpace(def.GetImage()) != ""
+	if !hasImage {
+		return api.NewErrValidation(
+			"serving_config",
+			"either custom_backend.runtime_image or image in the runtime definition is required for APP (unless runtime_name is 'custom' with an explicit custom_backend image)",
+		)
+	}
+	hasStart := cb.HasCommand() || strings.TrimSpace(def.GetLauncher()) != ""
+	if !hasStart {
+		return api.NewErrValidation(
+			"serving_config",
+			"either custom backend user_command/entrypoint or launcher in the runtime definition is required for APP",
+		)
+	}
+	return nil
 }
 
 // validateRuntimeImageAndLauncher 校验镜像和启动命令配置
@@ -526,6 +591,23 @@ func (s *servingTaskMgr) validatePredefinedRuntimeConfig(
 	return nil
 }
 
+// validateRuntimeAndPlatformImageRef 在 DB 中解析 runtime 定义并校验 image/launcher，再校验 custom_backend.runtime_image 若为平台 UUID 是否可用。
+// 与 INFERENCE 路径的 preCheckRuntime 末段、APP 路径的 create/update 前校验对齐；无 runtime_name 时跳过（由 autoSelect 等先行填写）。
+func (s *servingTaskMgr) validateRuntimeAndPlatformImageRef(
+	ctx context.Context,
+	header *commonpb.Header,
+	taskType api.ServingTaskType,
+	servingConfig *api.ServingConfig,
+) error {
+	if servingConfig == nil || servingConfig.RuntimeName == "" {
+		return nil
+	}
+	if _, err := s.validateRuntime(ctx, taskType, servingConfig); err != nil {
+		return err
+	}
+	return s.validateCustomBackendImageUUID(ctx, header, servingConfig)
+}
+
 // preCheckRuntime 校验运行时定义和资源配置的匹配性
 func (s *servingTaskMgr) preCheckRuntime(ctx context.Context, task *api.ServingTaskPO) error {
 	if task == nil {
@@ -560,14 +642,8 @@ func (s *servingTaskMgr) preCheckRuntime(ctx context.Context, task *api.ServingT
 		return err
 	}
 
-	// 如果使用预定义运行时，校验运行时定义
-	if err := s.validateRuntimeIfNeeded(ctx, api.ServingTaskType(task.TaskType), servingConfig); err != nil {
-		return err
-	}
-
-	// 如果 custom_backend.runtime_image 是平台镜像 UUID，则在 Create/Update 时完成存在性/可见性/Active 校验。
-	// 注意：这里只校验，不把 UUID 改写为 FQIN（持久化仍保留 UUID 原值）。
-	return s.validateCustomBackendImageUUID(ctx, header, servingConfig)
+	// 校验 runtime 定义 + 平台镜像 UUID（与 validateAndCompleteApp 末段相同）
+	return s.validateRuntimeAndPlatformImageRef(ctx, header, api.ServingTaskType(task.TaskType), servingConfig)
 }
 
 func (s *servingTaskMgr) preCheckDeployModeAndResources(task *api.ServingTaskPO) error {
@@ -917,18 +993,6 @@ func (s *servingTaskMgr) autoSelectRuntimeIfNeeded(
 	return nil
 }
 
-func (s *servingTaskMgr) validateRuntimeIfNeeded(
-	ctx context.Context,
-	taskType api.ServingTaskType,
-	config *api.ServingConfig,
-) error {
-	if config == nil || config.RuntimeName == "" {
-		return nil
-	}
-	_, err := s.validateRuntime(ctx, taskType, config)
-	return err
-}
-
 func (s *servingTaskMgr) validateCustomBackendImageUUID(
 	ctx context.Context,
 	header *commonpb.Header,
@@ -950,23 +1014,24 @@ func (s *servingTaskMgr) validateCustomBackendImageUUID(
 	return err
 }
 
-// validateCustomBackend 验证自定义后端配置
-// 当 runtime_name = "custom" 时，认为是自定义后端
-// 只有非分布式模式（deploy_mode=1 CPU单节点 或 deploy_mode=2 GPU单节点）才允许使用自定义后端
-// 注：runtime_image 和 custom_backend.command 的必填校验在 validateRuntime 中完成
+// validateCustomBackend 在「自定义后端 / 预置名对应扩展配置」上校验与部署形态、协议相关的约束。
+// 当 runtime_name 为 custom 时，单节点等限制与 validateRuntime/validateAppRuntimeImageAndLauncher 中镜像命令校验一起生效。
+// 注：单节点仅对 runtime_name=custom 强制（与 IsCustomBackend 中其它预置名区分）。
 func (s *servingTaskMgr) validateCustomBackend(config *api.ServingConfig, deployMode int32, taskType int32) error {
 	if !config.IsCustomBackend() {
 		return nil
 	}
 
-	// 自定义后端只支持非分布式模式（CPU单节点或GPU单节点）
-	isSingleNode := deployMode == int32(api.ServingDeployModeSingleCPU) ||
-		deployMode == int32(api.ServingDeployModeSingle)
-	if !isSingleNode {
-		return api.NewErrValidation(
-			"serving_config",
-			"custom backend is only supported for non-distributed deploy mode (deploy_mode=1 or 2)",
-		)
+	// 仅显式选「custom」运行时时要求非分布式；app-default 等预置名允许多副本等形态
+	if config.RuntimeName == api.RuntimeNameCustom {
+		isSingleNode := deployMode == int32(api.ServingDeployModeSingleCPU) ||
+			deployMode == int32(api.ServingDeployModeSingle)
+		if !isSingleNode {
+			return api.NewErrValidation(
+				"serving_config",
+				"custom backend (runtime_name=custom) is only supported for non-distributed deploy mode (deploy_mode=1 or 2)",
+			)
+		}
 	}
 
 	// 如果协议类型是 custom，必须提供 infer_path

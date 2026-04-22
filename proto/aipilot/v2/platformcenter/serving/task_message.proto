@@ -201,10 +201,12 @@ message ServingConfig {
 message CustomBackendConfig {
     // === 镜像配置 ===
 
-    // 容器镜像（必填）
+    // 容器镜像（可选）
     // 支持 UUID（平台内镜像）或完整镜像地址（外部镜像）
+    // 不填时使用 RuntimeDefinition 中的 image（如内部 Label Studio 等预置运行时）
+    // runtime_name 为 custom 时业务层要求必须显式提供镜像
     // 例如: "my-registry.com/my-image:v1.0" 或平台镜像的 UUID
-    string runtime_image = 11 [(validate.rules).string = {min_len: 1, max_len: 512}];
+    string runtime_image = 11 [(validate.rules).string = {max_len: 512, ignore_empty: true}];
     // === 启动配置（二选一）===
     oneof command_mode {
         // Launcher 模式: 用户命令字符串，通过 DL_USER_CMD 环境变量传递给内置 launcher
