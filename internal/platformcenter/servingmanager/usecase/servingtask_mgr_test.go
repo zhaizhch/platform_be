@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/config"
@@ -13,6 +14,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/servingmanager/infra/client"
 	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	pbrt "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/runtimemanager"
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/stretchr/testify/assert"
@@ -251,6 +253,77 @@ func setupMockDB(t *testing.T) (*gorm.DB, sqlmock.Sqlmock) {
 	return gormDB, mock
 }
 
+// newTestGormForAppRuntimeName stubs GetRuntimeByName 的一次查询（postgres + sqlmock），行内 definition 与 validateApp 联合校验一致。
+func newTestGormForAppRuntimeName(t *testing.T, name string) *gorm.DB {
+	t.Helper()
+	gormDB, mock := setupMockDB(t)
+	def := `{"image":"registry.example/label:1","launcher":"/app/launcher.sh"}`
+	if name == api.RuntimeNameCustom {
+		def = `{}`
+	}
+	now := time.Now()
+	id := "12345678-1234-1234-1234-123456789abc"
+	// 列序与 rtm.sql / GORM select * 一致
+	rows := sqlmock.NewRows([]string{
+		"id", "created_at", "updated_at", "deleted_at",
+		"name", "display_name", "description", "runtime_type", "author", "builtin", "deprecated", "project_id", "tags", "definition",
+	}).AddRow(id, now, now, nil, name, name, "test", "application", "test", false, false, "", nil, def)
+
+	// 与 gorm 对 runtime_definitions 的 First 查询一致
+	mock.ExpectQuery(
+		`SELECT \* FROM "runtime_definitions" WHERE name = \$1 AND "runtime_definitions"\."deleted_at" IS NULL ORDER BY "runtime_definitions"\."id" LIMIT \$2`,
+	).WithArgs(name, 1).WillReturnRows(rows)
+	return gormDB
+}
+
+func Test_servingTaskMgr_validateAppRuntimeImageAndLauncher(t *testing.T) {
+	mgr := &servingTaskMgr{}
+	runtimeWith := func(image, launcher string) *pbrt.RuntimeDefinition {
+		return &pbrt.RuntimeDefinition{
+			Definition: &pbrt.RuntimeSpec{Image: image, Launcher: launcher},
+		}
+	}
+
+	t.Run("non-custom: empty cb image, runtime has image+launcher", func(t *testing.T) {
+		sc := &api.ServingConfig{
+			RuntimeName:   api.RuntimeNameAppInternalDataLabel,
+			CustomBackend: &api.CustomBackendConfig{UserCommand: "x"},
+		}
+		err := mgr.validateAppRuntimeImageAndLauncher(sc, runtimeWith("img:1", "/a.sh"))
+		require.NoError(t, err)
+	})
+
+	t.Run("non-custom: both image sources empty", func(t *testing.T) {
+		sc := &api.ServingConfig{
+			RuntimeName:   api.RuntimeNameAppInternalDataLabel,
+			CustomBackend: &api.CustomBackendConfig{UserCommand: "x"},
+		}
+		err := mgr.validateAppRuntimeImageAndLauncher(sc, runtimeWith("", ""))
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "runtime definition is required")
+	})
+
+	t.Run("non-custom: no command and no runtime launcher", func(t *testing.T) {
+		sc := &api.ServingConfig{
+			RuntimeName:   api.RuntimeNameAppInternalDataLabel,
+			CustomBackend: &api.CustomBackendConfig{RuntimeImage: "img:1"},
+		}
+		err := mgr.validateAppRuntimeImageAndLauncher(sc, runtimeWith("img:1", ""))
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "launcher")
+	})
+
+	t.Run("custom: requires cb image and command (ignores def)", func(t *testing.T) {
+		sc := &api.ServingConfig{
+			RuntimeName:   api.RuntimeNameCustom,
+			CustomBackend: &api.CustomBackendConfig{UserCommand: "x"},
+		}
+		err := mgr.validateAppRuntimeImageAndLauncher(sc, runtimeWith("img:1", "l"))
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "runtime_image")
+	})
+}
+
 // Test helper function to create a mock manager
 func createMockServingTaskMgr(mockRepo *MockServingTaskRepo) *servingTaskMgr {
 	return &servingTaskMgr{
@@ -380,6 +453,7 @@ func TestServingTaskMgr_ValidateAndCompleteApp_AppHostnameConflict(t *testing.T)
 	).Return(otherID, nil)
 
 	mgr := &servingTaskMgr{
+		db:       newTestGormForAppRuntimeName(t, api.RuntimeNameAppDefault),
 		taskRepo: mockRepo,
 		client:   client.NewFakeExternalClient(),
 		cfg: &config.Configuration{
@@ -437,6 +511,7 @@ func TestServingTaskMgr_ValidateAndCompleteApp_AppHostnameConflict(t *testing.T)
 
 func TestServingTaskMgr_ValidateAndCompleteApp_DefaultRuntimeName(t *testing.T) {
 	mgr := &servingTaskMgr{
+		db:     newTestGormForAppRuntimeName(t, api.RuntimeNameAppDefault),
 		client: client.NewFakeExternalClient(),
 	}
 	task := &api.ServingTaskPO{
@@ -485,7 +560,6 @@ func TestServingTaskMgr_ValidateAndCompleteApp_DefaultRuntimeName(t *testing.T) 
 }
 
 func TestServingTaskMgr_ValidateAndCompleteApp_InternalRuntimeNames(t *testing.T) {
-	mgr := &servingTaskMgr{client: client.NewFakeExternalClient()}
 	ctx := types.WithHeader(context.Background(), &commonpb.Header{
 		User: &commonpb.User{Id: 1, Username: "tester"},
 		Context: &commonpb.Context{
@@ -528,15 +602,100 @@ func TestServingTaskMgr_ValidateAndCompleteApp_InternalRuntimeNames(t *testing.T
 	}
 
 	t.Run("200 data label", func(t *testing.T) {
+		mgr := &servingTaskMgr{
+			db:     newTestGormForAppRuntimeName(t, api.RuntimeNameAppInternalDataLabel),
+			client: client.NewFakeExternalClient(),
+		}
 		task := newTask(int32(api.ServingTaskTypeAppInternalDataLabel))
 		require.NoError(t, mgr.validateAndCompleteApp(ctx, task))
 		assert.Equal(t, api.RuntimeNameAppInternalDataLabel, task.ServingConfig.RuntimeName)
 	})
 
 	t.Run("210 jupyter", func(t *testing.T) {
+		mgr := &servingTaskMgr{
+			db:     newTestGormForAppRuntimeName(t, api.RuntimeNameAppInternalJupyter),
+			client: client.NewFakeExternalClient(),
+		}
 		task := newTask(int32(api.ServingTaskTypeAppInternalJupyter))
 		require.NoError(t, mgr.validateAndCompleteApp(ctx, task))
 		assert.Equal(t, api.RuntimeNameAppInternalJupyter, task.ServingConfig.RuntimeName)
+	})
+}
+
+// Label Studio 等内部 APP 可不填 custom_backend.runtime_image，由 DB 中 RuntimeDefinition 的 image 与请求侧组合校验。
+func TestServingTaskMgr_ValidateAndCompleteApp_EmptyRuntimeImageUnlessRuntimeNameCustom(t *testing.T) {
+	ctx := types.WithHeader(context.Background(), &commonpb.Header{
+		User: &commonpb.User{Id: 1, Username: "tester"},
+		Context: &commonpb.Context{
+			OrganizationId: types.NewUUID().String(),
+			ProjectId:      types.NewUUID().String(),
+		},
+	})
+
+	appWithEmptyImage := func(taskType int32) *api.ServingTaskPO {
+		return &api.ServingTaskPO{
+			ServingTaskInfo: api.ServingTaskInfo{
+				BaseModel:       types.BaseModel{ID: types.NewUUID()},
+				TaskType:        taskType,
+				DesiredReplicas: 1,
+				DeployMode:      int32(api.ServingDeployModeSingleCPU),
+			},
+			ServingConfig: &api.ServingConfig{
+				CustomBackend: &api.CustomBackendConfig{
+					RuntimeImage: "",
+					UserCommand:  "python /app/main.py",
+					Protocol:     api.ProtocolCustom,
+					InferPath:    "/api/v1/predict",
+					ServicePort:  8080,
+				},
+			},
+			Resources: &api.ServingResourceDemand{
+				QueueID:  types.NewUUID(),
+				Priority: "medium",
+				Resource: &api.InstanceResourceDemand{
+					Nodes: 1,
+					ResourcePerNode: &commonapi.ComputingResourceSpec{
+						MachineModel:     "CPU-1",
+						CpuCores:         2,
+						HostMemMiB:       1024,
+						AcceleratorCount: 0,
+					},
+				},
+			},
+		}
+	}
+
+	t.Run("200 data label empty image ok", func(t *testing.T) {
+		mgr := &servingTaskMgr{
+			db:     newTestGormForAppRuntimeName(t, api.RuntimeNameAppInternalDataLabel),
+			client: client.NewFakeExternalClient(),
+		}
+		task := appWithEmptyImage(int32(api.ServingTaskTypeAppInternalDataLabel))
+		require.NoError(t, mgr.validateAndCompleteApp(ctx, task))
+		assert.Equal(t, api.RuntimeNameAppInternalDataLabel, task.ServingConfig.RuntimeName)
+		assert.Equal(t, "", task.ServingConfig.CustomBackend.RuntimeImage)
+	})
+
+	t.Run("app-default empty image ok", func(t *testing.T) {
+		mgr := &servingTaskMgr{
+			db:     newTestGormForAppRuntimeName(t, api.RuntimeNameAppDefault),
+			client: client.NewFakeExternalClient(),
+		}
+		task := appWithEmptyImage(int32(api.ServingTaskTypeAppGeneral))
+		require.NoError(t, mgr.validateAndCompleteApp(ctx, task))
+		assert.Equal(t, api.RuntimeNameAppDefault, task.ServingConfig.RuntimeName)
+	})
+
+	t.Run("custom requires runtime_image", func(t *testing.T) {
+		mgr := &servingTaskMgr{
+			db:     newTestGormForAppRuntimeName(t, api.RuntimeNameCustom),
+			client: client.NewFakeExternalClient(),
+		}
+		task := appWithEmptyImage(int32(api.ServingTaskTypeAppGeneral))
+		task.ServingConfig.RuntimeName = api.RuntimeNameCustom
+		err := mgr.validateAndCompleteApp(ctx, task)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "runtime_image")
 	})
 }
 

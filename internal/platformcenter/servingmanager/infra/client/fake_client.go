@@ -218,12 +218,13 @@ type ListJobsCall struct {
 func NewFakeExternalClient() *FakeExternalClient {
 	return &FakeExternalClient{
 		// 初始化默认的成功值
-		CheckAuthResult: true,
-		UserTreeOrgs:    make(map[types.UUID]string),
-		UserTreeProjs:   make(map[types.UUID]string),
-		MgmtTreeOrgs:    make(map[types.UUID]string),
-		MgmtTreeProjs:   make(map[types.UUID]string),
-		SubmitJobResult: &types.UUID{},
+		CheckAuthResult:     true,
+		PreCheckQuotaResult: true, // 与 preCheckRuntime / validateAndCompleteApp 中配额预检通过一致
+		UserTreeOrgs:        make(map[types.UUID]string),
+		UserTreeProjs:       make(map[types.UUID]string),
+		MgmtTreeOrgs:        make(map[types.UUID]string),
+		MgmtTreeProjs:       make(map[types.UUID]string),
+		SubmitJobResult:     &types.UUID{},
 		ModelInfo: &api.ModelInfo{
 			ID:       types.NewUUID(),
 			Revision: types.NewUUID(),
