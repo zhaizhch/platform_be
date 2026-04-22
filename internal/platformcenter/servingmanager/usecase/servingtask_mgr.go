@@ -2156,11 +2156,14 @@ func (s *servingTaskMgr) updateTaskStateToDeploying(
 			return api.NewErrInternal(err)
 		}
 
-		// 检查是否已经有 jobID
-		if !existingTask.JobID.IsEmpty() {
-			logger.Infow("task already deployed with jobID by other operation, returning existing task",
+		// 已在 deploying 且已有 job_id：视为本任务已在部署流水线上（含 sending；亦含 MQ 已把 ongoing 推进为 pending/in_progress 的竞态）
+		// not_deployed 但 job_id 非空（脏数据）不得短路，须走下方重新分配 job 并提交
+		if !existingTask.JobID.IsEmpty() &&
+			existingTask.State == int32(api.ServingTaskStateDeploying) {
+			logger.Infow("task already deploying with jobID, idempotent return",
 				"task_id", task.ID,
-				"current_state", existingTask.State,
+				"state", existingTask.State,
+				"ongoing_status", existingTask.OngoingStatus,
 				"existing_job_id", existingTask.JobID)
 			updatedTask = existingTask
 			return nil
@@ -2306,7 +2309,8 @@ func (s *servingTaskMgr) UpdateTaskStateToScaling(
 	})
 }
 
-// updateTaskStateInTx 在事务中更新任务状态
+// updateTaskStateInTx 在事务中更新状态并写一条状态迁移动账事件；当前**唯一**调用方是 submitDeployingSendingJobToJM 在 JM 失败时的回滚。
+// keepJobID：true=保留库中当前 job_id 不变；false=将 job_id 设为 task.JobID（回滚会先把 persistTask.JobID 置空以清空）。勿把 false 理解成“生成新 job_id”。
 func (s *servingTaskMgr) updateTaskStateInTx(
 	ctx context.Context,
 	tx *gorm.DB,
@@ -2338,12 +2342,13 @@ func (s *servingTaskMgr) updateTaskStateInTx(
 	prevOg := existingTask.OngoingStatus
 	prevJobID := existingTask.JobID
 
-	// 更新任务状态和jobId
+	// 更新任务状态和 job_id
 	existingTask.DesiredReplicas = task.DesiredReplicas
 	existingTask.LastReplicas = task.LastReplicas
 	existingTask.State = int32(state)
+	// keepJobID=true 保留库中 job_id；false 时写入 task.JobID（回滚时为空）。错误实现曾在此生成新 UUID，造成 not_deployed 仍带 job_id，后续 Start 跳过 SubmitJob 却 200。
 	if !keepJobID {
-		existingTask.JobID = types.NewUUID()
+		existingTask.JobID = task.JobID
 	}
 	existingTask.OngoingStatus = int32(ongoingStatus)
 	existingTask.Epoch++
