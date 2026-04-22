@@ -1,7 +1,10 @@
-// Package faulttolerance.v1 定义了自动容错模块与监控告警系统之间的 webhook 通信协议。
-// 监控告警系统在捕获到节点级硬件故障后，通过此协议将故障事件实时推送至 Platform-BE，
-// 触发后端的自动故障恢复逻辑。
-
+// Package aipilot.v2.platformcenter.faulttolerance 定义自动容错模块对外的 gRPC 协议。
+//
+// 监控告警系统（AlertManager / Node Agent）在捕获节点级硬件故障后，
+// 通过 ReportNodeFault 将故障事件实时推送到 Platform-BE 的 FaultToleranceService，
+// 触发后端的异步故障恢复流水线；
+// 运维平台通过 MarkFaultRecordCompleted / ListNodeFaultRecords
+// 对故障记录进行归档和查询。所有对外接口统一由 grpc-gateway 暴露 RESTful。
 syntax = "proto3";
 
 option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/faulttolerance";
@@ -11,44 +14,73 @@ import "google/api/annotations.proto";
 import "validate/validate.proto";
 
 import "aipilot/v2/common/header.proto";
+import "aipilot/v2/common/paging.proto";
 
 // ==============================
 // 服务定义
 // ==============================
 
-// FaultToleranceService 自动容错 webhook 服务
-// 对外暴露给监控告警系统，接收节点硬件熔断事件
+// FaultToleranceService 自动容错服务
+//
+// 对外职责：
+//   1. 接收监控告警系统推送的节点级别故障事件（内部 webhook）。
+//   2. 暴露故障记录查询接口供运维平台审计。
+//   3. 暴露故障记录归档接口供运维在完成节点修复后显式 "结单"。
 service FaultToleranceService {
     // ReportNodeFault 接收监控系统推送的节点级别故障事件。
-    // 服务端在完成防抖校验与持久化后立即返回，容错恢复逻辑在后台异步执行。
+    //
+    // 防抖（拒绝）规则：
+    //   a. 同 (node_name, fault_type) 最新一条记录状态不为 COMPLETED → 拒绝；
+    //   b. 最新记录已是 COMPLETED，但节点上仍存在与 fault_type 一致的
+    //      machine.bjuci.io/unavailable=<gpu|node>（key+value 精确匹配） → 拒绝。
+    // 否则（无记录 / 终态 + 标签已摘）正常落库，异步容错流水线随后接管。
     rpc ReportNodeFault(NodeFaultRequest) returns (NodeFaultResponse) {
         option (google.api.http) = {
             post: "/api/v2/faulttolerance/report_node_fault"
             body: "*"
         };
     }
+
+    // MarkFaultRecordCompleted 运维平台调用：将指定故障记录显式归档为 COMPLETED。
+    //
+    // 前置条件：
+    //   - 节点 node_name 上该 fault_type 对应的 machine.bjuci.io/unavailable=<gpu|node>
+    //     必须已不存在（key+value 精确匹配），否则返回 FAILED_PRECONDITION；
+    //   - 记录必须存在，状态允许从任意非 COMPLETED 迁移到 COMPLETED，幂等重放也视为成功。
+    rpc MarkFaultRecordCompleted(MarkFaultRecordCompletedRequest) returns (MarkFaultRecordCompletedResponse) {
+        option (google.api.http) = {
+            post: "/api/v2/faulttolerance/records/{record_id}/complete"
+            body: "*"
+        };
+    }
+
+    // ListNodeFaultRecords 按筛选条件 + 分页查询节点故障记录，供运维大盘/审计使用。
+    rpc ListNodeFaultRecords(ListNodeFaultRecordsRequest) returns (ListNodeFaultRecordsResponse) {
+        option (google.api.http) = {
+            get: "/api/v2/faulttolerance/records"
+        };
+    }
 }
 
-
 // ==============================
-// 枚举类型定义
+// 枚举类型
 // ==============================
 
 // FaultLevel 故障严重等级
-// 用于区分告警级别，决定是否触发主动干预
 enum FaultLevel {
-    // 未指定（零值，保留）
     FAULT_LEVEL_UNSPECIFIED = 0;
-    // WARNING: 告警级别，暂不需要剔除替换节点，仅记录审计日志
+    // 告警级别，暂不需要剔除替换节点，仅记录审计日志
     FAULT_LEVEL_WARNING = 1;
-    // FATAL: 致命阻塞级别，必须立即干预作业，执行 Pod Force Delete
+    // 致命阻塞级别，必须立即干预作业，执行 Pod Force Delete
     FAULT_LEVEL_FATAL = 2;
 }
 
 // FaultType 故障种类
-// 描述触发本次容错处理的底层硬件或网络故障类型
+//
+// GPU 类故障 (GPU_XID_ERROR / GPU_ECC_ERROR) 只驱逐 GPU 任务 Pod，
+// 节点其它 CPU 类工作负载保留；
+// 整机类故障 (NODE_DOWN) 驱逐节点上所有启用容错的 AI Pod。
 enum FaultType {
-    // 未指定（零值，保留）
     FAULT_TYPE_UNSPECIFIED = 0;
     // GPU XID/XIL 隔离保护错误，通常表示 GPU 核心异常
     GPU_XID_ERROR = 1;
@@ -58,20 +90,29 @@ enum FaultType {
     NODE_DOWN = 3;
 }
 
+// FaultRecordStatus 与后端 model.FaultRecordStatus 一一对应。
+// 注：DB 以 VARCHAR 存储，此枚举仅作 proto 层传输，服务端会做字符串互转。
+enum FaultRecordStatus {
+    FAULT_RECORD_STATUS_UNSPECIFIED = 0;
+    FAULT_RECORD_STATUS_PENDING = 1;    // 异步恢复流水线尚未结束（等待流水线推进）
+    FAULT_RECORD_STATUS_SUCCESS = 2;    // 流水线执行成功（冷却期，等待运维归档或 sweeper 自动归档）
+    FAULT_RECORD_STATUS_FAILED = 3;     // 流水线失败（等待重试机制驱动）
+    FAULT_RECORD_STATUS_COMPLETED = 4;  // 节点已修复 / SUCCESS 冷却完成后由 sweeper 自动归档
+}
+
 // ==============================
-// 消息体定义
+// 消息体
 // ==============================
 
 // NodeFaultRequest 节点异常通报请求
-// 监控告警系统（AlertManager/Node Agent）通过此消息将节点故障事件推送至 Platform-BE
 message NodeFaultRequest {
     aipilot.v2.common.Header header = 1;
     // node_name: K8s 集群中该 Node 的对象名称（即 metadata.name），为必填字段
     string node_name = 11 [(validate.rules).string.min_len = 1];
     // fault_type: 本次故障的类型，对应 FaultType 枚举
-    FaultType fault_type = 12[(validate.rules).enum = {defined_only: true}];
+    FaultType fault_type = 12 [(validate.rules).enum = {defined_only: true}];
     // fault_level: 本次故障的严重等级，对应 FaultLevel 枚举
-    FaultLevel fault_level = 13[(validate.rules).enum = {defined_only: true}];
+    FaultLevel fault_level = 13 [(validate.rules).enum = {defined_only: true}];
     // timestamp: 纳秒级故障发生时间戳（由监控侧填入，用于幂等校验）
     int64 timestamp = 14 [(validate.rules).int64.gt = 0];
     // detail_message: 原始告警日志片段或错误堆栈，便于后续审计排查
@@ -81,11 +122,65 @@ message NodeFaultRequest {
 }
 
 // NodeFaultResponse 节点异常处理结果回复
-// Platform-BE 接收并持久化告警后立即返回，不等待异步恢复完成，以确保监控侧快速流转
+//
+// 服务端在完成防抖校验 + 入库后立即返回，不等待异步恢复完成。
 message NodeFaultResponse {
     // success: 是否成功接收并持久化该告警事件
     bool success = 1;
-    // message: 当 success=false 时，携带拒绝原因（如防抖命中）
+    // message: 当 success=false 时携带拒绝原因（如参数非法、防抖命中等）
     string message = 2;
+    // record_id: 成功落库时返回新记录的 UUID，防抖拒绝时为空
+    string record_id = 3;
 }
 
+// MarkFaultRecordCompletedRequest 运维归档故障记录请求
+message MarkFaultRecordCompletedRequest {
+    aipilot.v2.common.Header header = 1;
+    // record_id: 故障记录主键 UUID
+    string record_id = 11 [(validate.rules).string.uuid = true];
+    // comment: 归档备注（可选）
+    string comment = 12 [(validate.rules).string = {ignore_empty: true, max_len: 500}];
+}
+
+// MarkFaultRecordCompletedResponse 归档结果回复
+message MarkFaultRecordCompletedResponse {
+    // success: 是否成功归档
+    bool success = 1;
+    // already_completed: 若记录之前已处于 COMPLETED，返回 true（幂等语义）
+    bool already_completed = 2;
+}
+
+// NodeFaultRecordItem 故障记录在列表接口中的投影。
+message NodeFaultRecordItem {
+    string id = 1;
+    string node_name = 2;
+    FaultType fault_type = 3;
+    FaultLevel fault_level = 4;
+    int64 alert_timestamp = 5;
+    string detail_message = 6;
+    FaultRecordStatus status = 7;
+    string error_msg = 8;
+    string created_at = 9;    // RFC3339 字符串
+    string updated_at = 10;   // RFC3339 字符串
+}
+
+// ListNodeFaultRecordsRequest 查询故障记录请求
+message ListNodeFaultRecordsRequest {
+    aipilot.v2.common.Header header = 1;
+    aipilot.v2.common.PagingRequest paging = 2;
+
+    // 所有过滤条件均可选，留空表示不参与筛选。
+    string node_name = 11;
+    FaultType fault_type = 12 [(validate.rules).enum = {defined_only: true}];
+    FaultLevel fault_level = 13 [(validate.rules).enum = {defined_only: true}];
+    repeated FaultRecordStatus status = 14;
+    // created_at 过滤区间（RFC3339 / YYYY-MM-DDTHH:MM:SSZ），为空表示不限。
+    string created_at_start = 15;
+    string created_at_end = 16;
+}
+
+// ListNodeFaultRecordsResponse 查询故障记录回复
+message ListNodeFaultRecordsResponse {
+    aipilot.v2.common.PagingInfo paging = 1;
+    repeated NodeFaultRecordItem records = 2;
+}
