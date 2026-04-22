@@ -125,6 +125,12 @@ const (
 	WorkloadTypeDsPreprocess WorkloadType = "DS_PREPROCESS"
 	WorkloadTypeBatchInfer   WorkloadType = "BATCH_INFER"
 	WorkloadTypeTrainingFT   WorkloadType = "TRAINING_FT"
+	// WorkloadTypeAppGeneral 通用 APP 服务（Serving 3xx）
+	WorkloadTypeAppGeneral WorkloadType = "APP_GENERAL"
+	// WorkloadTypeAppWorkspace 工作区 / 开发环境类 APP（Serving 210）
+	WorkloadTypeAppWorkspace WorkloadType = "APP_WORKSPACE" // #nosec G101 -- workload type enum string, not a credential
+	// WorkloadTypeAppLabelStudio 标注工坊类 APP（Serving 200）
+	WorkloadTypeAppLabelStudio WorkloadType = "APP_LABELSTUDIO"
 )
 
 // Columns 定义db中任务各属性对应的列名
@@ -142,6 +148,9 @@ const (
 // ScalableWorkloadTypes 可扩缩容的负载类型
 var ScalableWorkloadTypes = []WorkloadType{
 	WorkloadTypeInfer,
+	WorkloadTypeAppGeneral,
+	WorkloadTypeAppWorkspace,
+	WorkloadTypeAppLabelStudio,
 }
 
 // JobState 集合

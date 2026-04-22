@@ -548,7 +548,12 @@ func (s *JobManagerService) CountActiveJobs(
 	}
 	userID, organizationID, projectID, _ := types.GetHeaderInfo(req.Header)
 
-	jobCounts, err := repo.JobRepo.CountActiveJobs(ctx, s.db, userID, organizationID, projectID)
+	excludeWT := make([]string, 0, len(req.ExcludeWorkloadTypes))
+	for _, wt := range req.GetExcludeWorkloadTypes() {
+		excludeWT = append(excludeWT, wt.String())
+	}
+
+	jobCounts, err := repo.JobRepo.CountActiveJobs(ctx, s.db, userID, organizationID, projectID, excludeWT)
 	if err != nil {
 		zap.S().Errorf("CountActiveJobs failed: %v", err)
 		return nil, errors.NewRPCErrorf(codes.CountActiveJobsFailed, "CountActiveJobs failed: %v", err)

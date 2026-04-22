@@ -19,6 +19,12 @@ enum WorkloadType {
   BATCH_INFER = 5;
   // 模型微调
   TRAINING_FT = 6;
+  // 通用 APP 服务（Serving task_type 3xx：自定义应用 / Agent / MCP 等）
+  APP_GENERAL = 7;
+  // 工作区 / 开发环境类 APP（Serving task_type 210：Jupyter 等）
+  APP_WORKSPACE = 8;
+  // 标注工坊（Serving task_type 200：Label Studio 等）
+  APP_LABELSTUDIO = 9;
 }
 
 

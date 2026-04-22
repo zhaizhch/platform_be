@@ -137,6 +137,12 @@ const (
 	WorkloadTypeTrainingFT WorkloadType = "TRAINING_FT"
 	// WorkloadTypeWorkspace 工作空间
 	WorkloadTypeWorkspace WorkloadType = "WORKSPACE"
+	// WorkloadTypeAppGeneral 通用 APP 服务（与 common.WorkloadType.APP_GENERAL 一致）
+	WorkloadTypeAppGeneral WorkloadType = "APP_GENERAL"
+	// WorkloadTypeAppWorkspace 工作区 / 开发环境类 APP
+	WorkloadTypeAppWorkspace WorkloadType = "APP_WORKSPACE" // #nosec G101 -- workload type enum string, not a credential
+	// WorkloadTypeAppLabelStudio 标注工坊类 APP
+	WorkloadTypeAppLabelStudio WorkloadType = "APP_LABELSTUDIO"
 )
 
 // State is job state
