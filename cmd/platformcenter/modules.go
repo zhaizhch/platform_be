@@ -8,6 +8,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager"
 	cloudssvc "gitlab.bjuci.io/platform-be/internal/platformcenter/cloudstoragemanager/service"
 	datasvc "gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/service"
+	ftsvc "gitlab.bjuci.io/platform-be/internal/platformcenter/faulttolerance/service"
 	imgsvc "gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/service"
 	jmsvc "gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/service"
 	labelsvc "gitlab.bjuci.io/platform-be/internal/platformcenter/labelmanager/service"
@@ -113,6 +114,21 @@ func BuildServices(platformServer server.PlatformServer, args *config.Arguments)
 		return nil, errors.NewRPCError(codes.CreateServiceError, "failed to create label manager service")
 	}
 
+	// 容错模块（zzc/fault-rest-scaffold 分支脚手架）：暴露 /api/v2/faulttolerance/* RESTful 路由。
+	// labelChecker 传 nil 走 permissive 默认实现（脚手架/本地冒烟）；
+	// 生产接入 jobmanager gRPC 的 NewGRPCNodeLabelChecker 由后续 PR 补齐。
+	// TODO(zzc): 后续 PR 把基于 jobmanager gRPC 的 NodeLabelChecker + 真实 repo 接上来。
+	faultToleranceService, err := ftsvc.NewFaultToleranceService(
+		platformServer.GetComponents().GetDB(),
+		0, // default sweeper interval (1m)
+	)
+	if err != nil {
+		zap.S().Errorf("failed to create fault tolerance service: %v", err)
+		return nil, errors.NewRPCError(codes.CreateServiceError, "failed to create fault tolerance service")
+	}
+	// sweeper 作为后台 Runner 挂到 platformServer 生命周期下，随进程一起优雅退出。
+	platformServer.AddRunner(faultToleranceService.SweeperRunner())
+
 	services := []server.PlatformService{
 		quotaManagerService,
 		jobManagerService,
@@ -125,6 +141,7 @@ func BuildServices(platformServer server.PlatformServer, args *config.Arguments)
 		datasetManagerService,
 		cloudStorageManagerService,
 		labelManagerService,
+		faultToleranceService,
 		&reportservice.ReportService{},
 	}
 	return services, nil
