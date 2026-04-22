@@ -13,6 +13,7 @@ type DatasetFilter struct {
 	Name       *string           `json:"name"`
 	Category   []string          `json:"category"`
 	Format     []string          `json:"format"`
+	Purpose    []string          `json:"purpose"`
 	Available  *bool             `json:"available"`
 	Ownerships []types.OwnerType `json:"ownerships"`
 

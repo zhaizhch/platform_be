@@ -199,7 +199,7 @@ func (s *DatasetManagerService) applyScopeAndTypeFilters(
 	return nil
 }
 
-// applyBasicFilters applies name, category, and format filters
+// applyBasicFilters applies name, category, format and purpose filters
 func (s *DatasetManagerService) applyBasicFilters(
 	filter *datasetapi.DatasetFilter,
 	request *pb.ListDatasetsRequest,
@@ -225,6 +225,15 @@ func (s *DatasetManagerService) applyBasicFilters(
 			formats[i] = string(convertDatasetFormat(format))
 		}
 		filter.Format = formats
+	}
+
+	// Convert purpose enums to strings
+	if len(request.Purpose) > 0 {
+		purposes := make([]string, len(request.Purpose))
+		for i, purpose := range request.Purpose {
+			purposes[i] = string(convertPurposeFromPB(purpose))
+		}
+		filter.Purpose = purposes
 	}
 }
 

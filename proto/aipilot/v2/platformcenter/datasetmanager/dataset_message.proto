@@ -108,6 +108,7 @@ message ListDatasetsRequest {
 
   optional ListTypeFilter list_type = 17 [(validate.rules).enum = {defined_only: true, not_in: [0]}]; // 列表类型，工作台还是资产中心，管理员模式不需要
   optional TabTypeFilter tab_type = 18 [(validate.rules).enum = {defined_only: true, not_in: [0]}]; // 用户查看的tab类型，共享还是个人tab页，管理员模式不需要
+  repeated DatasetPurpose purpose = 19; // 数据集用途
 }
 
 // 列出数据集响应
