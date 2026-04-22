@@ -14,6 +14,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/workspacemanager/api/entity"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/workspacemanager/manager"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/workspacemanager/workspaceutil"
+	project "gitlab.bjuci.io/platform-be/internal/projectcommon/internalapi"
 	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbauth "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/authmanager"
 	pbstorage "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/cloudstoragemanager"
@@ -518,6 +519,175 @@ func (h *WorkspaceHandler) BatchStopWorkspace(
 	)
 
 	return response, nil
+}
+
+// ListWorkspaces 获取开发环境列表
+func (h *WorkspaceHandler) ListWorkspaces(
+	ctx context.Context,
+	req *pb.ListWorkspacesRequest,
+) (*pb.ListWorkspacesResponse, error) {
+	// 1. 校验并解析请求对象，同时进行权限验证
+	checkResult, err := checkHeaderAndListPermissions(
+		ctx,
+		h.db,
+		req.Header,
+	)
+	if err != nil {
+		return &pb.ListWorkspacesResponse{
+			Paging: &commonpb.PagingInfo{
+				Page:     req.Paging.GetPage(),
+				PageSize: req.Paging.GetPageSize(),
+				Total:    0,
+			},
+			List: nil,
+		}, nil
+	}
+	ctx = checkResult.Context
+	logger := checkResult.Logger
+	projectIDList := checkResult.ProjectIDList
+	logger.Infof(
+		"[workspace-service] %d begin to ListWorkspaces : %s ",
+		req.GetHeader().GetUser().GetId(),
+		req.Header.GetTrace().Id,
+	)
+
+	// 2. 构建查询参数
+	params := BuildListWorkspacesParams(req, checkResult.UserID, projectIDList)
+	logger.Debugf("[workspace-service] list workspaces query params: %v", params)
+
+	// 3. 查询开发环境列表
+	workspaces, total, err := h.workspaceMgr.ListWorkspaces(ctx, &params)
+	if err != nil {
+		workspaces = []*entity.WorkspaceJobsEntity{}
+		total = 0
+	}
+	logger.Debugf("[workspace-service] list workspaces origin data: %v", workspaces)
+	// 如果没有数据，直接返回
+	if len(workspaces) == 0 {
+		logger.Infof("list workspaces return empty: %s", req.Header.GetTrace().Id)
+		return &pb.ListWorkspacesResponse{
+			Paging: &commonpb.PagingInfo{
+				Page:     req.Paging.GetPage(),
+				PageSize: req.Paging.GetPageSize(),
+				Total:    0,
+			},
+			List: []*pb.WorkspaceListItem{},
+		}, nil
+	}
+
+	// 4. 转换为PB格式
+	list := make([]*pb.WorkspaceListItem, 0, len(workspaces))
+	orgUnitList := make([]*project.OrgUnit, 0)
+	userIDList := make([]int64, 0)
+	for _, workspace := range workspaces {
+		listEach, userID, orgUnits := ConvertToPBWorkspaceList(workspace)
+		if listEach == nil {
+			continue
+		}
+		list = append(list, listEach)
+		orgUnitList = append(orgUnitList, orgUnits...)
+		userIDList = append(userIDList, userID)
+	}
+
+	// 5. 获取各种name 填充list
+	list, err = FillAllNames(ctx, h.db, list, userIDList, orgUnitList)
+	if err != nil {
+		return nil, err
+	}
+
+	logger.Infof("list workspaces success: %s", req.Header.GetTrace().Id)
+	return &pb.ListWorkspacesResponse{
+		Paging: &commonpb.PagingInfo{
+			Page:     req.Paging.GetPage(),
+			PageSize: req.Paging.GetPageSize(),
+			Total:    total,
+		},
+		List: list,
+	}, nil
+}
+
+// GetWorkspace 获取开发环境详情
+/*
+ 1. 校验并解析请求对象，同时进行权限验证（管理员可以操作）
+ 2. 获取workspace详细信息
+ 3. 进行鉴权检查
+ 4. 转换为PB格式并填充名称字段
+ 5. 返回详情响应
+*/
+func (h *WorkspaceHandler) GetWorkspace(
+	ctx context.Context,
+	req *pb.QueryWorkspaceRequest,
+) (*pb.GetWorkspaceDetailResponse, error) {
+	// 1. 校验并解析请求对象，同时进行权限验证
+	checkResult, err := checkHeaderAndManagementPermissions(ctx, h.db, req.Header)
+	if err != nil {
+		return nil, err
+	}
+	ctx = checkResult.Context
+	logger := checkResult.Logger
+	logger.Infof(
+		"[workspace-service] user: %d begin to GetWorkspace: %s",
+		req.GetHeader().GetUser().GetId(),
+		req.GetHeader().GetTrace().GetId(),
+	)
+
+	// 2. 解析workspace ID
+	workspaceID := types.MustParseUUID(req.WorkspaceId)
+
+	// 3. 获取workspace详细信息
+	workspaceEntity, err := h.workspaceMgr.GetWorkspaceDetail(ctx, workspaceID)
+	if err != nil {
+		logger.Errorf("[workspace-service] get workspace detail failed: %v", err)
+		return nil, h.dealManagerError(err)
+	}
+
+	// 4. 进行鉴权检查
+	checkAuthParams := &api.CheckAuthParams{
+		UserID:    workspaceEntity.UserID,
+		ProjectID: workspaceEntity.ProjectID,
+		Header:    req.Header,
+	}
+	if !traininternalapi.CheckAllowOperate(checkAuthParams) {
+		logger.Errorf("[workspace-service] params %+v is not allowed to get workspace detail", checkAuthParams)
+		return nil, errors.NewRPCError(codes.PermissionDenied, "permission denied")
+	}
+
+	// 5. 转换为PB格式并填充名称字段
+	workspaceDetail, userID, orgUnits := ConvertToPBWorkspaceDetail(workspaceEntity)
+	if workspaceDetail == nil {
+		logger.Errorf("[workspace-service] convert workspace to PB failed")
+		return nil, errors.NewRPCError(codes.WorkspaceDBInternalError, "convert workspace detail failed")
+	}
+
+	// 6. 填充用户名、项目名、组织名等
+	userIDList := []int64{userID}
+	list := []*pb.WorkspaceListItem{{}} // 临时构造用于FillAllNames
+	if userID > 0 {
+		list[0].UserId = userID
+	}
+	if workspaceEntity.ProjectID.String() != "" {
+		list[0].ProjectId = workspaceEntity.ProjectID.String()
+	}
+	if workspaceEntity.OrganizationID.String() != "" {
+		list[0].OrganizationId = workspaceEntity.OrganizationID.String()
+	}
+
+	filledList, err := FillAllNames(ctx, h.db, list, userIDList, orgUnits)
+	if err != nil {
+		logger.Warnf("[workspace-service] fill names failed: %v", err)
+		// 填充名称失败不影响主流程，继续返回
+	} else if len(filledList) > 0 {
+		workspaceDetail.UserName = filledList[0].UserName
+		workspaceDetail.ProjectName = filledList[0].ProjectName
+		workspaceDetail.OrganizationName = filledList[0].OrganizationName
+	}
+
+	logger.Infof("[workspace-service] get workspace detail success: %s", workspaceID.String())
+	return &pb.GetWorkspaceDetailResponse{
+		WorkspaceId:     workspaceID.String(),
+		WorkspaceDetail: workspaceDetail,
+		ServingTaskId:   workspaceEntity.ServingTaskID.String(),
+	}, nil
 }
 
 // dealManagerError 处理manager返回的错误

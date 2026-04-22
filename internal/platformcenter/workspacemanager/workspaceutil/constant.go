@@ -38,6 +38,15 @@ const (
 
 	// ExtraConfigJobID ExtraConfig key 常量
 	ExtraConfigJobID = "job_id" // job_id 在 ExtraConfig 中的 key
+
+	// EnvTypeJupyter EnvType 开发环境类型常量
+	EnvTypeJupyter = "jupyter" // Jupyter Notebook/Lab 环境
+	EnvTypeSSH     = "ssh"     // SSH 远程开发环境
+	EnvTypeVSCode  = "vscode"  // VSCode Web 开发环境
+
+	// ResourceType 资源类型常量
+	ResourceTypeCPU = "cpu" // CPU 资源
+	ResourceTypeGPU = "gpu" // GPU 资源
 )
 
 // Entrypoint 容器入口点配置变量（因为slice不能作为const）

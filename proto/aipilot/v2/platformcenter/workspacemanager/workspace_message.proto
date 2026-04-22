@@ -78,7 +78,7 @@ message UpdateWorkspaceRequest {
 // WorkspaceResourceConfig 资源配置
 message WorkspaceResourceConfig {
   // 使用map存储不同类型的资源节点
-  map<string, aipilot.v2.common.ComputingQuotaItem> resource_groups = 5;
+  aipilot.v2.common.ComputingQuotaItem resource_groups = 1;
 }
 
 // WorkspaceRuntimeConfig 运行时配置
@@ -260,8 +260,8 @@ message WorkspaceDetail {
   // 开发环境状态
   string status = 25;
 
-  // 部署状态
-  string deploy_status = 26;
+  // 端口号
+  string service_port = 26;
 
   // 运行结果
   google.protobuf.Struct run_result = 27;
@@ -271,9 +271,6 @@ message WorkspaceDetail {
 
   // 版本号
   int32 version = 29;
-
-  // servicePort 端口
-  int32 service_port = 30;
 }
 
 // ListWorkspacesRequest 获取开发环境列表请求
@@ -287,26 +284,28 @@ message ListWorkspacesRequest {
   // 开发环境名称（模糊搜索）
   string name = 12 [(validate.rules).string = {max_len: 255, ignore_empty: true}];
 
-  // 开发环境类型
-  repeated string env_type = 13 [(validate.rules).repeated = {
-    ignore_empty: true,
-    max_items: 10,
-    items: {string: {min_len: 1, max_len: 64}}
+  // 开发环境类型（非必填，默认为jupyter）
+  string env_type = 13 [(validate.rules).string = {
+    in: ["jupyter", "ssh", "vscode"],
+    ignore_empty: true
   }];
 
   // 开发环境状态
   repeated string status = 14;
 
-  // 部署状态
-  repeated string deploy_status = 15;
-
   // 队列ID
-  string queue_id = 16 [(validate.rules).string = {uuid: true, ignore_empty: true}];
+  string queue_id = 15 [(validate.rules).string = {uuid: true, ignore_empty: true}];
 
   // 任务优先级
-  repeated string priority = 17 [(validate.rules).repeated = {
+  repeated string priority = 16 [(validate.rules).repeated = {
     items: {string: {in: ["high", "medium", "low"]}},
     ignore_empty: true
+  }];
+
+  // 资源类型（多选：cpu, gpu）
+  repeated string resource_type = 17 [(validate.rules).repeated = {
+    ignore_empty: true,
+    max_items: 10
   }];
 }
 
@@ -330,8 +329,8 @@ message WorkspaceListItem {
   // 启动时间
   string start_time = 3;
 
-  // 结束时间
-  string end_time = 4;
+  // 镜像名称
+  string image_name = 4;
 
   // 用户ID
   int64 user_id = 5;
@@ -363,8 +362,8 @@ message WorkspaceListItem {
   // 开发环境状态
   string status = 14;
 
-  // 部署状态
-  string deploy_status = 15;
+  // 镜像id
+  string image_id = 15;
 
   // 访问URL
   string access_url = 16;
@@ -383,4 +382,13 @@ message WorkspaceListItem {
 
   // 状态消息
   string msg = 21;
+
+  // 资源类型
+  string resource_type = 22;
+
+  // serving task id
+  string serving_task_id = 23;
+
+  // job id
+  string job_id = 24;
 }

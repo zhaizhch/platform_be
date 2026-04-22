@@ -65,16 +65,14 @@ class TestWorkspaceManager:
                 },
                 "resource_config": {
                     "resource_groups": {
-                        "gpu": {
-                            "computing_resource_spec": {
-                                "machine_model": "A100",
-                                "accelerator_count": 0,
-                                "cpu_cores": 4,
-                                "host_mem_mib": 2048
-                            },
-                            "replica": 1,
-                            "priority": "low"
-                        }
+                        "computing_resource_spec": {
+                            "machine_model": "A100",
+                            "accelerator_count": 0,
+                            "cpu_cores": 4,
+                            "host_mem_mib": 2048
+                        },
+                        "replica": 1,
+                        "priority": "low"
                     }
                 },
                 "storage_config": {
@@ -174,7 +172,7 @@ class TestWorkspaceManager:
         basic_auth_header = header.get_basic_auth_header("testuser-8", "testuser-8")
         headers = header.get_request_header(project=self.project_id, organization=self.organization)
         headers.update(basic_auth_header)
-
+    
         # 先创建一个开发环境
         create_request = {
             "header": {
@@ -198,16 +196,14 @@ class TestWorkspaceManager:
                 },
                 "resource_config": {
                     "resource_groups": {
-                        "gpu": {
-                            "computing_resource_spec": {
-                                "machine_model": "A100",
-                                "accelerator_count": 0,
-                                "cpu_cores": 4,
-                                "host_mem_mib": 2048
-                            },
-                            "replica": 1,
-                            "priority": "low"
-                        }
+                        "computing_resource_spec": {
+                            "machine_model": "A100",
+                            "accelerator_count": 0,
+                            "cpu_cores": 4,
+                            "host_mem_mib": 2048
+                        },
+                        "replica": 1,
+                        "priority": "low"
                     }
                 },
                 "storage_config": {
@@ -215,13 +211,13 @@ class TestWorkspaceManager:
                 }
             }
         }
-
+    
         status, _, res_body = client.post("/api/v2/workspaces", body=create_request, headers=headers)
         print("创建开发环境响应状态码: {}".format(status))
         assert status == 200
         workspace_id = res_body.id
         print("创建的开发环境ID: {}".format(workspace_id))
-
+    
         # 测试正常启动开发环境
         start_url = f"/api/v2/workspaces/{workspace_id}/start"
         status, _, res_body = client.post(start_url, body={}, headers=headers)
@@ -231,7 +227,7 @@ class TestWorkspaceManager:
         # 如果 serving task 不存在或状态不对，可能会返回 400 或 409
         # 主要验证接口路由和参数校验逻辑
         assert status in [200, 400, 409]
-
+    
         # 测试启动不存在的开发环境
         non_existent_id = str(uuid.uuid4())
         start_url_non_existent = f"/api/v2/workspaces/{non_existent_id}/start"
@@ -284,16 +280,14 @@ class TestWorkspaceManager:
                 },
                 "resource_config": {
                     "resource_groups": {
-                        "gpu": {
-                            "computing_resource_spec": {
-                                "machine_model": "A100",
-                                "accelerator_count": 0,
-                                "cpu_cores": 4,
-                                "host_mem_mib": 2048
-                            },
-                            "replica": 1,
-                            "priority": "low"
-                        }
+                        "computing_resource_spec": {
+                            "machine_model": "A100",
+                            "accelerator_count": 0,
+                            "cpu_cores": 4,
+                            "host_mem_mib": 2048
+                        },
+                        "replica": 1,
+                        "priority": "low"
                     }
                 },
                 "storage_config": {
@@ -370,16 +364,14 @@ class TestWorkspaceManager:
                 },
                 "resource_config": {
                     "resource_groups": {
-                        "gpu": {
-                            "computing_resource_spec": {
-                                "machine_model": "A100",
-                                "accelerator_count": 0,
-                                "cpu_cores": 4,
-                                "host_mem_mib": 2048
-                            },
-                            "replica": 1,
-                            "priority": "low"
-                        }
+                        "computing_resource_spec": {
+                            "machine_model": "A100",
+                            "accelerator_count": 0,
+                            "cpu_cores": 4,
+                            "host_mem_mib": 2048
+                        },
+                        "replica": 1,
+                        "priority": "low"
                     }
                 },
                 "storage_config": {
@@ -462,16 +454,14 @@ class TestWorkspaceManager:
                 },
                 "resource_config": {
                     "resource_groups": {
-                        "gpu": {
-                            "computing_resource_spec": {
-                                "machine_model": "A100",
-                                "accelerator_count": 0,
-                                "cpu_cores": 4,
-                                "host_mem_mib": 2048
-                            },
-                            "replica": 1,
-                            "priority": "low"
-                        }
+                        "computing_resource_spec": {
+                            "machine_model": "A100",
+                            "accelerator_count": 0,
+                            "cpu_cores": 4,
+                            "host_mem_mib": 2048
+                        },
+                        "replica": 1,
+                        "priority": "low"
                     }
                 },
                 "storage_config": {
@@ -510,16 +500,14 @@ class TestWorkspaceManager:
                 },
                 "resource_config": {
                     "resource_groups": {
-                        "gpu": {
-                            "computing_resource_spec": {
-                                "machine_model": "A100",
-                                "accelerator_count": 0,
-                                "cpu_cores": 4,
-                                "host_mem_mib": 2048
-                            },
-                            "replica": 1,
-                            "priority": "low"
-                        }
+                        "computing_resource_spec": {
+                            "machine_model": "A100",
+                            "accelerator_count": 0,
+                            "cpu_cores": 4,
+                            "host_mem_mib": 2048
+                        },
+                        "replica": 1,
+                        "priority": "low"
                     }
                 },
                 "storage_config": {
@@ -588,16 +576,14 @@ class TestWorkspaceManager:
                 },
                 "resource_config": {
                     "resource_groups": {
-                        "gpu": {
-                            "computing_resource_spec": {
-                                "machine_model": "A100",
-                                "accelerator_count": 0,
-                                "cpu_cores": 4,
-                                "host_mem_mib": 2048
-                            },
-                            "replica": 1,
-                            "priority": "low"
-                        }
+                        "computing_resource_spec": {
+                            "machine_model": "A100",
+                            "accelerator_count": 0,
+                            "cpu_cores": 4,
+                            "host_mem_mib": 2048
+                        },
+                        "replica": 1,
+                        "priority": "low"
                     }
                 },
                 "storage_config": {
@@ -700,16 +686,14 @@ class TestWorkspaceManager:
                     },
                     "resource_config": {
                         "resource_groups": {
-                            "gpu": {
-                                "computing_resource_spec": {
-                                    "machine_model": "A100",
-                                    "accelerator_count": 0,
-                                    "cpu_cores": 4,
-                                    "host_mem_mib": 2048
-                                },
-                                "replica": 1,
-                                "priority": "low"
-                            }
+                            "computing_resource_spec": {
+                                "machine_model": "A100",
+                                "accelerator_count": 0,
+                                "cpu_cores": 4,
+                                "host_mem_mib": 2048
+                            },
+                            "replica": 1,
+                            "priority": "low"
                         }
                     },
                     "storage_config": {
@@ -786,3 +770,307 @@ class TestWorkspaceManager:
         print("批量停止空列表响应状态码: {}".format(status))
         print("批量停止空列表响应体: {}".format(res_body))
         assert status == 400  # 参数校验失败
+
+    # 获取开发环境列表
+    @pytest.mark.smoke
+    def test_list_workspaces(self, ctx, platform_auth_headers):
+        """Test listing workspaces"""
+
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        infercenter = ctx.grpc_server("InferCenter")
+        infercenter.start()
+
+        traincenter = ctx.grpc_server("TrainCenter")
+        traincenter.start()
+
+        client = traincenter.client(endpoint="restful")
+
+        # 准备请求头
+        basic_auth_header = header.get_basic_auth_header("testuser-8", "testuser-8")
+        headers = header.get_request_header(project=self.project_id, organization=self.organization)
+        headers.update(basic_auth_header)
+
+        # 先创建几个开发环境用于测试列表查询
+        workspace_ids = []
+        for i in range(3):
+            create_request = {
+                "header": {
+                    "user": {"id": self.user_id, "username": "testuser-8"},
+                    "context": {"project_id": self.project_id, "organization_id": self.organization}
+                },
+                "config": {
+                    "workspace_name": f"test-workspace-list-{i}",
+                    "description": f"Test workspace for list {i}",
+                    "env_type": "jupyter",
+                    "ttl_hours": 24,
+                    "service_port": 8888 + i,
+                    "image_config": {
+                        "id": "6c1e5e7f-1c65-4a3c-9bbf-47144c3a5a03",
+                        "name": "test-image",
+                        "rev": "v1.0"
+                    },
+                    "runtime_config": {
+                        "queue_id": self.queue_id,
+                        "priority": self.priority,
+                    },
+                    "resource_config": {
+                        "resource_groups": {
+                            "computing_resource_spec": {
+                                "machine_model": "A100",
+                                "accelerator_count": 0,
+                                "cpu_cores": 4,
+                                "host_mem_mib": 2048
+                            },
+                            "replica": 1,
+                            "priority": "low"
+                        }
+                    },
+                    "storage_config": {
+                        "work_directory": "/workspace/test"
+                    }
+                }
+            }
+
+            status, _, res_body = client.post("/api/v2/workspaces", body=create_request, headers=headers)
+            print(f"创建开发环境{i}响应状态码: {status}")
+            assert status == 200
+            workspace_ids.append(res_body.id)
+            print(f"创建的开发环境ID: {res_body.id}")
+
+        # 测试1: 正常获取列表（默认分页）
+        status, _, res_body = client.get("/api/v2/workspaces?paging.page=1&paging.page_size=10",
+                                         headers=headers)
+        print("获取开发环境列表响应状态码: {}".format(status))
+        print("获取开发环境列表响应体: {}".format(res_body))
+        assert status == 200
+        assert hasattr(res_body, 'paging')
+        assert hasattr(res_body, 'list')
+        assert res_body.paging.total == '3'  # 至少包含刚创建的3个
+        assert len(res_body.list) == 3
+        print("列表总数: {}, 当前页数量: {}".format(res_body.paging.total, len(res_body.list)))
+
+        # 验证列表项字段
+        first_item = res_body.list[0]
+        assert hasattr(first_item, 'id')
+        assert hasattr(first_item, 'workspace_id')
+        assert hasattr(first_item, 'name')
+        assert hasattr(first_item, 'env_type')
+        assert hasattr(first_item, 'status')
+        assert hasattr(first_item, 'user_id')
+        assert hasattr(first_item, 'user_name')
+        assert hasattr(first_item, 'project_id')
+        assert hasattr(first_item, 'project_name')
+        assert hasattr(first_item, 'organization_id')
+        assert hasattr(first_item, 'organization_name')
+        print("第一个开发环境名称: {}, 类型: {}".format(first_item.name, first_item.env_type))
+
+        # 测试2: 按env_type过滤
+        status, _, res_body = client.get("/api/v2/workspaces?paging.page=1&paging.page_size=10&env_type=jupyter",
+                                         headers=headers)
+        print("按env_type=jupyter过滤响应状态码: {}".format(status))
+        assert status == 200
+        print("jupyter类型数量: {}".format(len(res_body.list)))
+        for item in res_body.list:
+            assert item.env_type == "jupyter"
+
+        # 测试3: 按name模糊搜索
+        status, _, res_body = client.get("/api/v2/workspaces?paging.page=1&paging.page_size=10&name=list-0",
+                                         headers=headers)
+        print("按name模糊搜索响应状态码: {}".format(status))
+        assert status == 200
+        print("搜索结果数量: {}".format(len(res_body.list)))
+        assert len(res_body.list) == 1
+        for item in res_body.list:
+            assert "list-0" in item.name
+
+        # 测试4: 管理员模式查看所有
+        management_headers = header.get_request_header(
+            project=self.project_id,
+            organization=self.organization,
+            in_management_mode=True
+        )
+        management_headers.update(basic_auth_header)
+        status, _, res_body = client.get("/api/v2/workspaces?paging.page=1&paging.page_size=10",
+                                         headers=management_headers)
+        print("管理员模式获取列表响应状态码: {}".format(status))
+        assert status == 200
+        print("管理员模式列表总数: {}".format(res_body.paging.total))
+
+        # 测试5: 分页测试
+        status, _, res_body = client.get("/api/v2/workspaces?paging.page=1&paging.page_size=1",
+                                         headers=headers)
+        print("分页测试响应状态码: {}".format(status))
+        assert status == 200
+        assert len(res_body.list) == 1
+        print("第一页数量: {}".format(len(res_body.list)))
+
+        # 测试6: 按队列ID过滤
+        status, _, res_body = client.get("/api/v2/workspaces?paging.page=1&paging.page_size=10&queue_id={}".format(self.queue_id),
+                                         headers=headers)
+        print("按队列ID过滤响应状态码: {}".format(status))
+        assert status == 200
+        print("队列过滤后数量: {}".format(len(res_body.list)))
+
+        # 测试7: 按优先级过滤
+        status, _, res_body = client.get("/api/v2/workspaces?paging.page=1&paging.page_size=10&priority={}".format(self.priority),
+                                         headers=headers)
+        print("按优先级过滤响应状态码: {}".format(status))
+        assert status == 200
+        print("优先级过滤后数量: {}".format(len(res_body.list)))
+
+        # 测试8: 按资源类型过滤
+        status, _, res_body = client.get("/api/v2/workspaces?paging.page=1&paging.page_size=10&resource_type=A100",
+                                         headers=headers)
+        print("按资源类型过滤响应状态码: {}".format(status))
+        assert status == 200
+        print("资源类型过滤后数量: {}".format(len(res_body.list)))
+        assert len(res_body.list) == 3
+
+        # 测试9: 默认排序
+        status, _, res_body = client.get("/api/v2/workspaces?paging.page=1&paging.page_size=10&paging.sort=created_at&paging.order=ASC",
+                                         headers=headers)
+        print("排序测试响应状态码: {}".format(status))
+        print("排序测试数量: {}".format(res_body))
+        assert status == 200
+        if len(res_body.list) >= 2:
+            # 验证升序排列
+            assert res_body.list[0].created_at <= res_body.list[-1].created_at
+            print("排序验证通过")
+
+    # 获取开发环境详情
+    @pytest.mark.smoke
+    def test_get_workspace(self, ctx, platform_auth_headers):
+        """Test getting workspace detail"""
+
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        infercenter = ctx.grpc_server("InferCenter")
+        infercenter.start()
+
+        jobmanager = ctx.grpc_server("JobManagerServer")
+        jobmanager.start()
+
+        traincenter = ctx.grpc_server("TrainCenter")
+        traincenter.start()
+
+        client = traincenter.client(endpoint="restful")
+
+        # 准备请求头
+        basic_auth_header = header.get_basic_auth_header("testuser-8", "testuser-8")
+        headers = header.get_request_header(project=self.project_id, organization=self.organization)
+        headers.update(basic_auth_header)
+
+        # 先创建一个开发环境
+        create_request = {
+            "header": {
+                "user": {"id": self.user_id, "username": "testuser-8"},
+                "context": {"project_id": self.project_id, "organization_id": self.organization}
+            },
+            "config": {
+                "workspace_name": "test-workspace-detail",
+                "description": "Test workspace for get detail",
+                "env_type": "jupyter",
+                "ttl_hours": 48,
+                "service_port": 8888,
+                "image_config": {
+                    "id": "6c1e5e7f-1c65-4a3c-9bbf-47144c3a5a03",
+                    "name": "test-image",
+                    "rev": "v1.0"
+                },
+                "runtime_config": {
+                    "queue_id": self.queue_id,
+                    "priority": self.priority,
+                    "envs": {
+                        "ENV1": "value1",
+                        "ENV2": "value2"
+                    },
+                    "post_commands": "echo hello",
+                    "save_output": True
+                },
+                "resource_config": {
+                    "resource_groups": {
+                        "computing_resource_spec": {
+                            "machine_model": "A100",
+                            "accelerator_count": 0,
+                            "cpu_cores": 4,
+                            "host_mem_mib": 2048
+                        },
+                        "replica": 1,
+                        "priority": "low"
+                    }
+                },
+                "storage_config": {
+                    "work_directory": "/workspace/test"
+                }
+            }
+        }
+
+        status, _, res_body = client.post("/api/v2/workspaces", body=create_request, headers=headers)
+        print("创建开发环境响应状态码: {}".format(status))
+        assert status == 200
+        workspace_id = res_body.id
+        print("创建的开发环境ID: {}".format(workspace_id))
+
+        # 调用start接口，填充extra配置
+        start_url = f"/api/v2/workspaces/{workspace_id}/start"
+        status, _, res_body = client.post(start_url, headers=headers)
+        print("启动开发环境响应状态码: {}".format(status))
+        print("启动开发环境响应体: {}".format(res_body))
+        assert status == 200
+
+        # 测试正常获取开发环境详情
+        get_url = f"/api/v2/workspaces/{workspace_id}"
+        status, _, res_body = client.get(get_url, headers=headers)
+        print("获取开发环境详情响应状态码: {}".format(status))
+        print("获取开发环境详情响应体: {}".format(res_body))
+        assert status == 200
+
+        # 验证返回的字段
+        assert hasattr(res_body, 'workspace_id')
+        assert res_body.workspace_id == workspace_id
+        assert hasattr(res_body, 'workspace_detail')
+
+        detail = res_body.workspace_detail
+        assert detail.workspace_id == workspace_id
+        assert detail.name == "test-workspace-detail"
+        assert detail.description == "Test workspace for get detail"
+        assert detail.env_type == "jupyter"
+        assert detail.ttl_hours == 48
+        assert detail.project_id == self.project_id
+        assert detail.organization_id == self.organization
+
+        # 验证配置字段
+        assert detail.runtime_config is not None
+        assert detail.runtime_config.queue_id == self.queue_id
+        assert detail.runtime_config.priority == self.priority
+        assert detail.storage_config is not None
+        assert detail.storage_config.work_directory == "/workspace/test"
+
+        # 验证镜像配置
+        assert detail.image_config is not None
+        assert detail.image_config.id == "6c1e5e7f-1c65-4a3c-9bbf-47144c3a5a03"
+
+        # 验证 serving_task_id 存在
+        assert hasattr(res_body, 'serving_task_id')
+        assert res_body.serving_task_id != ""
+
+        # 测试获取不存在的开发环境详情
+        non_existent_id = str(uuid.uuid4())
+        get_url_non_existent = f"/api/v2/workspaces/{non_existent_id}"
+        status, _, res_body = client.get(get_url_non_existent, headers=headers)
+        print("获取不存在的开发环境详情响应状态码: {}".format(status))
+        print("获取不存在的开发环境详情响应体: {}".format(res_body))
+        assert status == 404
+
+        # 测试非管理员用户不可以获取非本人创建的workspace详情
+        admin_basic_auth_header = header.get_basic_auth_header("testuser-7", "testuser-7")
+        admin_headers = header.get_request_header(project=self.project_id, organization=self.organization)
+        admin_headers.update(admin_basic_auth_header)
+
+        status, _, res_body = client.get(get_url, headers=admin_headers)
+        print("获取开发环境详情响应状态码: {}".format(status))
+        print("获取开发环境详情响应体: {}".format(res_body))
+        assert status == 403
