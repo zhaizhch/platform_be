@@ -632,3 +632,53 @@ func TestCountJobs(t *testing.T) {
 	assert.Nil(t, err)
 	assert.Equal(t, 1, len(resp.JobCounts))
 }
+
+func TestCountActiveJobsExcludeWorkloadTypes(t *testing.T) {
+	setupDB(t)
+
+	jobInfer := createOneJob(t)
+	updateJobFunc(t, jobInfer.ID, func(job *domain.Job) {
+		job.Status.State = domain.JobStateRunning
+	})
+
+	metaWS := basicJobMetaAPI()
+	metaWS.WorkloadType = commonpb.WorkloadType_APP_WORKSPACE
+	metaWS.Id = types.NewUUID().String()
+	metaWS.WorkloadId = types.NewUUID().String()
+	metaWS.OrganizationId = jobInfer.Metadata.Ownership.OrganizationID.String()
+	metaWS.ProjectId = jobInfer.Metadata.Ownership.ProjectID.String()
+	metaWS.ClusterId = jobInfer.Metadata.Ownership.ClusterID.String()
+	respWS, err := svc.CreateJob(ctx, &pb.CreateJobRequest{
+		Metadata: metaWS,
+		Spec:     basicJobSpecAPI(metaWS),
+	})
+	assert.Nil(t, err)
+	jobWS, err := repo.JobRepo.GetJob(ctx, repo.DB(), types.MustParseUUID(respWS.Id))
+	assert.Nil(t, err)
+	updateJobFunc(t, jobWS.ID, func(job *domain.Job) {
+		job.Status.State = domain.JobStateRunning
+	})
+
+	hdr := &commonpb.Header{
+		User: &commonpb.User{Id: 1001},
+		Context: &commonpb.Context{
+			OrganizationId: jobInfer.Metadata.Ownership.OrganizationID.String(),
+			ProjectId:      jobInfer.Metadata.Ownership.ProjectID.String(),
+		},
+	}
+
+	allResp, err := svc.CountActiveJobs(ctx, &pb.CountActiveJobsRequest{Header: hdr})
+	assert.Nil(t, err)
+	assert.Len(t, allResp.JobCounts, 2)
+
+	exResp, err := svc.CountActiveJobs(ctx, &pb.CountActiveJobsRequest{
+		Header: hdr,
+		ExcludeWorkloadTypes: []commonpb.WorkloadType{
+			commonpb.WorkloadType_APP_WORKSPACE,
+		},
+	})
+	assert.Nil(t, err)
+	assert.Len(t, exResp.JobCounts, 1)
+	assert.Equal(t, commonpb.WorkloadType_INFER.String(), exResp.JobCounts[0].JobType)
+	assert.Equal(t, int32(1), exResp.JobCounts[0].Count)
+}

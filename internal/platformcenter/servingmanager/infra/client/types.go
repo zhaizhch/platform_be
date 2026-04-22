@@ -33,7 +33,7 @@ func buildJobMeta(jobReq *SubmitJobRequest) *pb.JobMeta {
 
 	task := jobReq.Task
 	meta := &pb.JobMeta{
-		WorkloadType:   commonpb.WorkloadType_INFER, // 推理服务使用INFER类型
+		WorkloadType:   workloadTypeForServingTask(task),
 		WorkloadId:     task.ID.String(),
 		Id:             task.JobID.String(),
 		Priority:       task.Resources.Priority,
@@ -68,6 +68,25 @@ func buildJobMeta(jobReq *SubmitJobRequest) *pb.JobMeta {
 	meta.ResourceRefs = resourceRefs
 
 	return meta
+}
+
+// workloadTypeForServingTask 将 Serving task_type 映射为 JM 负载类型（推理沿用 INFER，APP 细分为三类）
+func workloadTypeForServingTask(task *api.ServingTaskPO) commonpb.WorkloadType {
+	if task == nil {
+		return commonpb.WorkloadType_INFER
+	}
+	tt := api.ServingTaskType(task.TaskType)
+	switch tt {
+	case api.ServingTaskTypeAppInternalDataLabel:
+		return commonpb.WorkloadType_APP_LABELSTUDIO
+	case api.ServingTaskTypeAppInternalJupyter:
+		return commonpb.WorkloadType_APP_WORKSPACE
+	default:
+		if tt.IsGeneralApp() {
+			return commonpb.WorkloadType_APP_GENERAL
+		}
+		return commonpb.WorkloadType_INFER
+	}
 }
 
 // buildJobQuotaRequest 构建JobQuotaRequest

@@ -29,8 +29,14 @@ type (
 		DeleteJobs(ctx context.Context, tx *gorm.DB, jobs []*domain.Job) error
 		// ListHotModels 获取热门模型列表
 		ListHotModels(ctx context.Context, tx *gorm.DB, req *pb.ListHotModelsRequest) ([]ModelCount, error)
-		// 统计运行中的任务
-		CountActiveJobs(ctx context.Context, tx *gorm.DB, userID int64, orgID, projectID types.UUID) ([]JobCount, error)
+		// 统计运行中的任务（excludeWorkloadTypes 为 workload_type 字符串，如 APP_WORKSPACE）
+		CountActiveJobs(
+			ctx context.Context,
+			tx *gorm.DB,
+			userID int64,
+			orgID, projectID types.UUID,
+			excludeWorkloadTypes []string,
+		) ([]JobCount, error)
 	}
 
 	// ModelCount 模型ID以及其被引用的次数
@@ -92,7 +98,13 @@ func (j *jobRepo) filterJobs(tx *gorm.DB, filters *pb.JobFilters) *gorm.DB {
 	if filters.NonTerminatedOnly {
 		tx = tx.Where("state In (?)", domain.NonTerminatedJobStates)
 	}
-	if filters.WorkloadType != nil {
+	if len(filters.WorkloadTypes) > 0 {
+		strTypes := make([]string, 0, len(filters.WorkloadTypes))
+		for _, wt := range filters.WorkloadTypes {
+			strTypes = append(strTypes, wt.String())
+		}
+		tx = tx.Where("workload_type IN ?", strTypes)
+	} else if filters.WorkloadType != nil {
 		tx = tx.Where("workload_type = ?", filters.WorkloadType.String())
 	}
 	if len(filters.WorkloadIds) > 0 {
@@ -297,11 +309,15 @@ func (j *jobRepo) CountActiveJobs(
 	tx *gorm.DB,
 	userID int64,
 	orgID, projectID types.UUID,
+	excludeWorkloadTypes []string,
 ) ([]JobCount, error) {
 	var jobCounts []JobCount
 	tx = tx.WithContext(ctx).Table("jobs").Select("workload_type AS job_type, count(*) AS count")
 	tx = tx.Where("state IN (?)", domain.ActiveJobStates)
 	tx = tx.Where("owner_id = ?", userID)
+	if len(excludeWorkloadTypes) > 0 {
+		tx = tx.Where("workload_type NOT IN ?", excludeWorkloadTypes)
+	}
 	if !orgID.IsEmpty() {
 		tx = tx.Where("organization_id = ?", orgID)
 	}

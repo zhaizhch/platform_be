@@ -401,14 +401,19 @@ func (c *realExternalClient) ListJobs(
 			Page:     currentPage,
 		},
 		Filters: &pb.JobFilters{
-			// 只查询推理类型的任务
-			WorkloadType: func() *common.WorkloadType { t := common.WorkloadType_INFER; return &t }(),
+			// 在线服务：推理 + APP（通用 / 开发环境 / 标注工坊）
+			WorkloadTypes: []common.WorkloadType{
+				common.WorkloadType_INFER,
+				common.WorkloadType_APP_GENERAL,
+				common.WorkloadType_APP_WORKSPACE,
+				common.WorkloadType_APP_LABELSTUDIO,
+			},
 		},
 		ReturnTotal: currentPage <= 1, // 第一次查询时返回总数
 	}
 
 	logger := trace.GetLogger(ctx)
-	logger.Debugw("[JobManager] fetching inference jobs",
+	logger.Debugw("[JobManager] fetching serving jobs (infer + app workload types)",
 		"pageSize", pageSize,
 		"currentPage", currentPage,
 		"requestedPage", page,
@@ -427,7 +432,7 @@ func (c *realExternalClient) ListJobs(
 		total = resp.PagingInfo.Total
 	}
 
-	logger.Debugw("[JobManager] fetched inference jobs successfully",
+	logger.Debugw("[JobManager] fetched serving jobs successfully",
 		"jobCount", len(resp.Jobs),
 		"currentPage", currentPage,
 		"total", total,

@@ -40,7 +40,10 @@ func sendJobEvent(mqClient mq.PlatformMQ, event *commonpb.JobEvent) error {
 
 	routingKey := ""
 	switch event.WorkloadType {
-	case commonpb.WorkloadType_INFER:
+	case commonpb.WorkloadType_INFER,
+		commonpb.WorkloadType_APP_GENERAL,
+		commonpb.WorkloadType_APP_WORKSPACE,
+		commonpb.WorkloadType_APP_LABELSTUDIO:
 		routingKey = mq.RoutingKeyJobManagerInfer
 	case commonpb.WorkloadType_TRAINING:
 		routingKey = mq.RoutingKeyJobManagerTraining

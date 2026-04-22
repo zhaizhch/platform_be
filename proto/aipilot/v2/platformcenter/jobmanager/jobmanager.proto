@@ -187,6 +187,8 @@ message JobFilters {
   optional string cluster_id = 16 [(validate.rules).string = {uuid : true}];
   // 是否仅返回未终止任务（任务状态为：Pending/Scheduled/Starting/Running/Stopping）任务
   bool non_terminated_only = 17;
+  // 负载类型列表（可选）。非空时按 workload_type IN (...) 过滤，且优先于单独的 workload_type。
+  repeated aipilot.v2.common.WorkloadType workload_types = 18 [(validate.rules).repeated.items.enum = { defined_only: true, not_in: [0] }];
 }
 
 // ListJobsResponse 查询任务响应
@@ -293,6 +295,8 @@ message UpdateJobForTestRequest {
 // CountActiveJobsRequest 统计运行中任务请求
 message CountActiveJobsRequest {
   aipilot.v2.common.Header header = 1;
+  // 统计时排除的负载类型（可选）。例如排除 APP_WORKSPACE 则不计入 Jupyter 等工作区类在线任务。
+  repeated aipilot.v2.common.WorkloadType exclude_workload_types = 2 [(validate.rules).repeated.items.enum = { defined_only: true, not_in: [0] }];
 }
 
 // CountActiveJobsResponse 统计运行中任务响应
