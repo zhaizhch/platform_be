@@ -939,8 +939,11 @@ func validateOneShareDevMount(
 
 func normalizeShareDevSubPath(s string) (string, error) {
 	s = strings.TrimSpace(s)
-	if s == "" || s == "/" {
+	if s == "" {
 		return "", nil
+	}
+	if s == "/" {
+		return "", errors.New("sub_path must be empty to mount the full scope root, not a lone \"/\"")
 	}
 	s = strings.Trim(s, "/")
 	for _, part := range strings.Split(s, "/") {

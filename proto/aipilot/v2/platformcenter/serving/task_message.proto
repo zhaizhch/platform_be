@@ -352,7 +352,12 @@ message DatasetVersionRef {
 // ShareDevMount 共享开发目录挂载：scope + 可选 sub_path + 容器 mount_path
 message ShareDevMount {
     string scope = 1 [(validate.rules).string = {in: ["user", "project", "org"]}];
-    string sub_path = 2 [(validate.rules).string = {max_len: 512, ignore_empty: true}];
+
+    // 相对当前 scope 逻辑根下的子路径（不含前导 /）。
+    // 空表示挂载该 scope 的整根目录；非空时表示挂载其下子目录（如 experiments/fvt）。不得为仅一个 '/'
+    // 与容器 mount_path 的绝对路径相区分；子路径请用相对段、勿以 / 开头。
+    string sub_path = 2 [(validate.rules).string = {max_len: 512, ignore_empty: true, pattern: "^[^/].*$"}];
+
     string mount_path = 3 [(validate.rules).string = {min_len: 1, max_len: 255, pattern: "^/.*$"}];
 }
 

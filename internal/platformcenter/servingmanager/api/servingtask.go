@@ -451,7 +451,7 @@ const (
 // ShareDevMount 共享开发存储挂载；读写由平台根据 scope 决定，用户不可配置 read_only。
 type ShareDevMount struct {
 	Scope     string `json:"scope"`                // user | project | org
-	SubPath   string `json:"sub_path,omitempty"`   // 相对该 scope 根；空或 "/" 表示整根
+	SubPath   string `json:"sub_path,omitempty"`   // 相对该 scope 根；空表示整根（勿使用单独的 "/"）
 	MountPath string `json:"mount_path,omitempty"` // 容器内绝对路径
 }
 
