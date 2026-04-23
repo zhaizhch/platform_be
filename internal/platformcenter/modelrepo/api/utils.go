@@ -8,6 +8,80 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 )
 
+func inferCategoryFromType(modelType types.ModelType) types.ModelCategory {
+	switch modelType {
+	case types.ModelTypeLLM, types.ModelTypeEmbedding, types.ModelTypeRerank, types.ModelTypeNLPOther:
+		return types.ModelCategoryNLP
+	case types.ModelTypeMLLM, types.ModelTypeMultimodalOther:
+		return types.ModelCategoryMultimodal
+	case types.ModelTypeImageGeneration,
+		types.ModelTypeImageDetection,
+		types.ModelTypeImageClassification,
+		types.ModelTypeVideoGeneration,
+		types.ModelTypeVideoDetection,
+		types.ModelTypeVideoClassification,
+		types.ModelTypeCVOther:
+		return types.ModelCategoryCV
+	case types.ModelTypeTTS,
+		types.ModelTypeTextToAudio,
+		types.ModelTypeASR,
+		types.ModelTypeAudioToAudio,
+		types.ModelTypeAudioClassification,
+		types.ModelTypeVAD,
+		types.ModelTypeAudioOther:
+		return types.ModelCategoryAudio
+	default:
+		return ""
+	}
+}
+
+// UsageStringPtr converts API Usage to protobuf optional string semantics.
+// Returns nil when usage is unspecified/empty.
+func UsageStringPtr(u *Usage) *string {
+	if u == nil || *u == "" || *u == types.UsageUnspecified {
+		return nil
+	}
+	s := string(*u)
+	return &s
+}
+
+var supportedUsages = map[types.Usage]struct{}{
+	types.UsageTextGeneration:             {},
+	types.UsageFeatureExtraction:          {},
+	types.UsageTextRanking:                {},
+	types.UsageImageTextToText:            {},
+	types.UsageTextToImage:                {},
+	types.UsageImageToImage:               {},
+	types.UsageObjectDetection:            {},
+	types.UsageImageClassification:        {},
+	types.UsageTextToVideo:                {},
+	types.UsageImageToVideo:               {},
+	types.UsageVideoClassification:        {},
+	types.UsageTextClassification:         {},
+	types.UsageTokenClassification:        {},
+	types.UsageTranslation:                {},
+	types.UsageSummarization:              {},
+	types.UsageQuestionAnswering:          {},
+	types.UsageTableQuestionAnswering:     {},
+	types.UsageZeroShotClassification:     {},
+	types.UsageFillMask:                   {},
+	types.UsageSentenceSimilarity:         {},
+	types.UsageTextToSpeech:               {},
+	types.UsageTextToAudio:                {},
+	types.UsageAutomaticSpeechRecognition: {},
+	types.UsageAudioToAudio:               {},
+	types.UsageAudioClassification:        {},
+	types.UsageVoiceActivityDetection:     {},
+}
+
+// IsSupportedUsage checks whether usage is in canonical taxonomy values.
+//
+// Deprecated: prefer `taxonomy.Validate` for category/type/usage consistency.
+func IsSupportedUsage(usage types.Usage) bool {
+	_, ok := supportedUsages[usage]
+	return ok
+}
+
 // ValidateModelInfo 验证模型信息
 // 根据模型类型和导入方式验证模型信息的完整性
 func ValidateModelInfo(modelInfo *ModelInfo, revisionInfo *RevisionInfo) error {
@@ -15,33 +89,22 @@ func ValidateModelInfo(modelInfo *ModelInfo, revisionInfo *RevisionInfo) error {
 		return fmt.Errorf("model info is required")
 	}
 
-	// 验证usage字段的枚举值
-	if modelInfo.Usage == "" {
-		return fmt.Errorf("usage is required")
+	// taxonomy 校验（usage 可选）
+	// CreateModel 入库时要求客户端同时提供 category + type，服务端验证一致性后持久化。
+	var usage *types.Usage
+	if modelInfo.Usage != nil {
+		u := *modelInfo.Usage
+		usage = &u
 	}
-
-	// 验证usage是否为有效的枚举值
-	validUsages := []types.Usage{
-		types.UsageTextGeneration,
-		types.UsageCodeGeneration,
-		types.UsageChat,
-		types.UsageEmbedding,
-		types.UsageRerank,
+	inferredCategory := inferCategoryFromType(modelInfo.Type)
+	if modelInfo.Category == "" {
+		return fmt.Errorf("category is required")
 	}
-
-	isValidUsage := false
-	for _, validUsage := range validUsages {
-		if modelInfo.Usage == validUsage {
-			isValidUsage = true
-			break
-		}
+	if modelInfo.Category != inferredCategory {
+		return fmt.Errorf("category does not match type: category=%s type=%s", modelInfo.Category, modelInfo.Type)
 	}
-
-	if !isValidUsage {
-		return fmt.Errorf(
-			"invalid usage: %s, must be one of: TEXT_GENERATION, CODE_GENERATION, CHAT, EMBEDDING, RERANK",
-			modelInfo.Usage,
-		)
+	if err := types.ValidateModelTaxonomy(modelInfo.Category, modelInfo.Type, usage); err != nil {
+		return fmt.Errorf("invalid taxonomy: %w", err)
 	}
 
 	// 验证sourceWebsite和sourceModelId在download时的必填性
@@ -69,42 +132,46 @@ func ValidateModelInfo(modelInfo *ModelInfo, revisionInfo *RevisionInfo) error {
 func ValidateModelSpecs(specs *ModelSpecs, modelType ModelType) error {
 	switch modelType {
 	case types.ModelTypeLLM:
-		// LLM模型必须提供specs字段
+		// LLM：弱校验
+		// - specs 必须存在（因为 model_family 在 specs 内）
+		// - model_family 必填
+		// - max_context_length 可选；如提供则必须为正数（0 视为未提供）
+		// - 不允许携带 embedding 字段
 		if specs == nil {
 			return fmt.Errorf("specs is required for LLM models")
-		}
-		// LLM模型必须包含LLM相关字段，不能有Embedding相关字段
-		if specs.MaxContextLength <= 0 {
-			return fmt.Errorf("max_context_length is required for LLM models and must be positive")
 		}
 		if specs.ModelFamily == "" {
 			return fmt.Errorf("model_family is required for LLM models")
 		}
+		if specs.MaxContextLength < 0 {
+			return fmt.Errorf("max_context_length must be positive when provided")
+		}
 		if specs.EmbeddingDimensions > 0 || specs.EmbeddingTokens > 0 {
 			return fmt.Errorf("embedding fields are not allowed for LLM models")
 		}
-		// SupportThinking字段是bool类型，不需要"必填"验证
-		// 原因：bool类型的零值是false，表示"不支持思维链推理"，这是有效的业务值
-		// 如果用户明确设置为true，表示支持思维链推理；如果未设置或为false，表示不支持
+		// SupportThinking：bool 零值即有效业务值，无法区分“未传”与“显式 false”，不做必填校验
 
 	case types.ModelTypeEmbedding:
-		// Embedding模型必须提供specs字段
+		// Embedding：弱校验
+		// - specs 可为空
+		// - embedding_dimensions / embedding_tokens 可选；如提供则必须为正数（0 视为未提供）
+		// - 不允许携带 LLM 字段
 		if specs == nil {
-			return fmt.Errorf("specs is required for EMBEDDING models")
+			return nil
 		}
-		// Embedding模型必须包含Embedding相关字段，不能有LLM相关字段
-		if specs.EmbeddingDimensions <= 0 {
-			return fmt.Errorf("embedding_dimensions is required for EMBEDDING models and must be positive")
+		if specs.EmbeddingDimensions < 0 {
+			return fmt.Errorf("embedding_dimensions must be positive when provided")
 		}
-		if specs.EmbeddingTokens <= 0 {
-			return fmt.Errorf("embedding_tokens is required for EMBEDDING models and must be positive")
+		if specs.EmbeddingTokens < 0 {
+			return fmt.Errorf("embedding_tokens must be positive when provided")
 		}
-		if specs.MaxContextLength > 0 || specs.ModelFamily != "" || specs.SupportThinking {
+		if specs.MaxContextLength != 0 || specs.ModelFamily != "" || specs.SupportThinking {
 			return fmt.Errorf("llm fields are not allowed for EMBEDDING models")
 		}
 
 	case types.ModelTypeRerank:
-		// RERANK模型必须提供specs字段
+		// RERANK：弱校验
+		// - specs 可为空；如提供则不允许携带 LLM/Embedding 字段
 		if specs == nil {
 			return nil
 		}
@@ -116,23 +183,19 @@ func ValidateModelSpecs(specs *ModelSpecs, modelType ModelType) error {
 		}
 
 	case types.ModelTypeMLLM:
-		// MLLM模型必须提供specs字段
+		// MLLM：弱校验（与 LLM 一致）
 		if specs == nil {
 			return fmt.Errorf("specs is required for MLLM models")
-		}
-		// MLLM类型使用与LLM相同的验证逻辑
-		if specs.MaxContextLength <= 0 {
-			return fmt.Errorf("max_context_length is required for MLLM models and must be positive")
 		}
 		if specs.ModelFamily == "" {
 			return fmt.Errorf("model_family is required for MLLM models and cannot be empty")
 		}
+		if specs.MaxContextLength < 0 {
+			return fmt.Errorf("max_context_length must be positive when provided")
+		}
 		if specs.EmbeddingDimensions > 0 || specs.EmbeddingTokens > 0 {
 			return fmt.Errorf("embedding fields are not allowed for MLLM models")
 		}
-		// SupportThinking字段是bool类型，不需要"必填"验证
-		// 原因：bool类型的零值是false，表示"不支持思维链推理"，这是有效的业务值
-		// 如果用户明确设置为true，表示支持思维链推理；如果未设置或为false，表示不支持
 	}
 
 	return nil
