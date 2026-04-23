@@ -12,6 +12,7 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/mq"
+	commonrabbitmq "gitlab.bjuci.io/platform-be/internal/common/mq/rabbitmq"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/imageworker/internalservice"
@@ -55,6 +56,12 @@ type queuedOperation struct {
 	source   string
 }
 
+type serviceClients struct {
+	saveEventMQClient mq.PlatformMQ
+	quotaClient       clients.QuotaClient
+	jmClient          clients.JobManagerClient
+}
+
 // Service 是 ImageWorkerService 的 gRPC 处理器。
 type Service struct {
 	server.PlatformServiceBase
@@ -65,6 +72,9 @@ type Service struct {
 
 	// 消息队列客户端
 	mqClient mq.PlatformMQ
+
+	// saveEventMQClient 专用于消费 JobManager IMAGE_SAVE 事件，避免与普通 operation consumer 共享同一 MQ client。
+	saveEventMQClient mq.PlatformMQ
 
 	// 任务管理客户端
 	jmClient clients.JobManagerClient
@@ -102,6 +112,18 @@ var (
 		op repositories.OperationRepository,
 	) workerInternalService {
 		return internalservice.NewInternalService(jm, quota, image, op)
+	}
+	secondaryMQClientFactory = func(primary mq.PlatformMQ, cfg *config.Configuration) (mq.PlatformMQ, error) {
+		if primary == nil {
+			return nil, errors.New("mq client is nil")
+		}
+		if cfg == nil {
+			return nil, errors.New("config is nil")
+		}
+		if _, ok := primary.(*commonrabbitmq.RabbitMQ); !ok {
+			return primary, nil
+		}
+		return commonrabbitmq.InitRabbitMQ(&cfg.RabbitMQ)
 	}
 	mqRetryBackoff     = 5 * time.Second
 	errServiceStopping = errors.New("image worker service stopping")
@@ -145,27 +167,9 @@ func NewService(
 		return nil
 	}
 
-	endpoint, err := resolveQuotaEndpoint(cfg, quotaManagerEndpoint)
+	serviceClients, err := initServiceClients(mqClient, cfg, quotaManagerEndpoint, centerEndpoint)
 	if err != nil {
 		zap.S().Error(err.Error())
-		return nil
-	}
-
-	quotaClient, err := quotaClientFactory(endpoint)
-	if err != nil {
-		zap.S().Errorf("failed to create quota manager client: %v", err)
-		return nil
-	}
-
-	jmEndpoint, err := resolvePlatformCenterEndpoint(cfg, centerEndpoint)
-	if err != nil {
-		zap.S().Error(err.Error())
-		return nil
-	}
-
-	jmClient, err := jmClientFactory(jmEndpoint)
-	if err != nil {
-		zap.S().Errorf("failed to create job manager client: %v", err)
 		return nil
 	}
 
@@ -181,22 +185,24 @@ func NewService(
 
 	if err := ensureRegistrySecret(); err != nil {
 		zap.S().Errorf("failed to ensure image worker registry secret: %v", err)
-		if quotaClient != nil {
-			_ = quotaClient.Close()
+		if serviceClients.quotaClient != nil {
+			_ = serviceClients.quotaClient.Close()
 		}
-		if jmClient != nil {
-			_ = jmClient.Close()
+		if serviceClients.jmClient != nil {
+			_ = serviceClients.jmClient.Close()
 		}
+		closeSecondaryMQClient(serviceClients.saveEventMQClient, mqClient)
 		return nil
 	}
 
-	internalSvc := internalServiceFactory(jmClient, quotaClient, imageRepo, opRepo)
+	internalSvc := internalServiceFactory(serviceClients.jmClient, serviceClients.quotaClient, imageRepo, opRepo)
 
 	s := &Service{
 		internalService:          internalSvc,
-		jmClient:                 jmClient,
+		jmClient:                 serviceClients.jmClient,
 		mqClient:                 mqClient,
-		quotaClient:              quotaClient,
+		saveEventMQClient:        serviceClients.saveEventMQClient,
+		quotaClient:              serviceClients.quotaClient,
 		stopCh:                   make(chan struct{}),
 		failoverInterval:         failoverInterval,
 		pendingAutoStartInterval: pendingAutoStartInterval,
@@ -218,6 +224,65 @@ func NewService(
 	s.startDaemons()
 
 	return s
+}
+
+func initServiceClients(
+	primaryMQClient mq.PlatformMQ,
+	cfg *config.Configuration,
+	quotaManagerEndpoint string,
+	centerEndpoint string,
+) (serviceClients, error) {
+	clients := serviceClients{}
+	cleanup := func() {
+		if clients.quotaClient != nil {
+			_ = clients.quotaClient.Close()
+		}
+		if clients.jmClient != nil {
+			_ = clients.jmClient.Close()
+		}
+		closeSecondaryMQClient(clients.saveEventMQClient, primaryMQClient)
+	}
+
+	var err error
+	clients.saveEventMQClient, err = secondaryMQClientFactory(primaryMQClient, cfg)
+	if err != nil {
+		return serviceClients{}, fmt.Errorf("failed to create save event mq client: %w", err)
+	}
+
+	quotaEndpoint, err := resolveQuotaEndpoint(cfg, quotaManagerEndpoint)
+	if err != nil {
+		cleanup()
+		return serviceClients{}, err
+	}
+
+	clients.quotaClient, err = quotaClientFactory(quotaEndpoint)
+	if err != nil {
+		cleanup()
+		return serviceClients{}, fmt.Errorf("failed to create quota manager client: %w", err)
+	}
+
+	platformCenterEndpoint, err := resolvePlatformCenterEndpoint(cfg, centerEndpoint)
+	if err != nil {
+		cleanup()
+		return serviceClients{}, err
+	}
+
+	clients.jmClient, err = jmClientFactory(platformCenterEndpoint)
+	if err != nil {
+		cleanup()
+		return serviceClients{}, fmt.Errorf("failed to create job manager client: %w", err)
+	}
+
+	return clients, nil
+}
+
+func closeSecondaryMQClient(secondary mq.PlatformMQ, primary mq.PlatformMQ) {
+	if secondary == nil || secondary == primary {
+		return
+	}
+	if err := secondary.Close(); err != nil {
+		zap.S().Warnf("failed to close secondary message queue client: %v", err)
+	}
 }
 
 // validateNewServiceInputs 校验创建 Service 所需的核心依赖是否可用。
@@ -890,7 +955,7 @@ func (s *Service) startSaveJobEventDaemon() {
 		default:
 		}
 
-		if err := s.mqClient.ConsumeTopic(
+		if err := s.saveEventMQClient.ConsumeTopic(
 			saveJobEventQueueName,
 			mq.RoutingKeyJobManagerImageSave,
 			handler,
@@ -1198,6 +1263,9 @@ func (s *Service) Close() error {
 	s.wg.Wait()
 	zap.S().Info("Service goroutines stopped")
 
+	primaryMQClient := s.mqClient
+	saveEventMQClient := s.saveEventMQClient
+
 	if s.quotaClient != nil {
 		if err := s.quotaClient.Close(); err != nil {
 			zap.S().Warnf("failed to close quota client: %v", err)
@@ -1205,12 +1273,20 @@ func (s *Service) Close() error {
 		s.quotaClient = nil
 	}
 
-	if s.mqClient != nil {
-		if err := s.mqClient.Close(); err != nil {
+	if saveEventMQClient != nil && saveEventMQClient != primaryMQClient {
+		if err := saveEventMQClient.Close(); err != nil {
+			zap.S().Warnf("failed to close save event message queue client: %v", err)
+		}
+	}
+
+	if primaryMQClient != nil {
+		if err := primaryMQClient.Close(); err != nil {
 			zap.S().Warnf("failed to close message queue client: %v", err)
 		}
-		s.mqClient = nil
 	}
+
+	s.mqClient = nil
+	s.saveEventMQClient = nil
 	return nil
 }
 

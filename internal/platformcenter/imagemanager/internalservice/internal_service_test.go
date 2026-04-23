@@ -3,6 +3,7 @@ package internalservice
 import (
 	"database/sql"
 	"database/sql/driver"
+	"encoding/json"
 	"errors"
 	"regexp"
 	"testing"
@@ -421,6 +422,34 @@ func TestCreateImage(t *testing.T) {
 		}
 	})
 
+	t.Run("save source uses saving status", func(t *testing.T) {
+		gdb, mock, sqlDB := newSQLMockDB(t)
+		defer sqlDB.Close()
+		imgRepo := &stubImageRepo{beginFn: func() *gorm.DB { return gdb.Begin() }}
+		svc := mustNewService(t, imgRepo, &stubOperationRepo{})
+		req := buildCreateRequest()
+		req.SourceType = models.Save
+
+		mock.ExpectBegin()
+		mock.ExpectQuery(regexp.QuoteMeta(`INSERT INTO "images"`)).WillReturnRows(timestampRows())
+		mock.ExpectQuery(regexp.QuoteMeta(`INSERT INTO "image_labels"`)).WillReturnRows(labelRows(1))
+		mock.ExpectQuery(regexp.QuoteMeta(`INSERT INTO "image_labels"`)).WillReturnRows(labelRows(2))
+		withAnyExecArgs(mock.ExpectExec(regexp.QuoteMeta(`INSERT INTO "image_operations"`))).
+			WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectCommit()
+
+		img, _, err := svc.CreateImage(req)
+		if err != nil {
+			t.Fatalf("CreateImage failed: %v", err)
+		}
+		if img == nil || img.Status != models.Saving {
+			t.Fatalf("expected saving image status, got %+v", img)
+		}
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Fatalf("unmet expectations: %v", err)
+		}
+	})
+
 	t.Run("image insert error", func(t *testing.T) {
 		gdb, mock, sqlDB := newSQLMockDB(t)
 		defer sqlDB.Close()
@@ -507,6 +536,54 @@ func TestCreateImage(t *testing.T) {
 		}
 		if err := mock.ExpectationsWereMet(); err != nil {
 			t.Fatalf("unmet expectations: %v", err)
+		}
+	})
+}
+
+func TestOperationTypeForSourceType(t *testing.T) {
+	tests := []struct {
+		name       string
+		sourceType models.SourceType
+		want       models.OperationType
+	}{
+		{name: "import defaults to import op", sourceType: models.Import, want: models.ImportOp},
+		{name: "save maps to save op", sourceType: models.Save, want: models.SaveOp},
+		{name: "copy maps to copy op", sourceType: models.Copy, want: models.CopyOp},
+		{name: "build maps to build op", sourceType: models.Build, want: models.BuildOp},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := operationTypeForSourceType(tt.sourceType); got != tt.want {
+				t.Fatalf("operationTypeForSourceType(%v) = %v, want %v", tt.sourceType, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestOperationMessageForSourceType(t *testing.T) {
+	t.Run("save stores exclude paths", func(t *testing.T) {
+		message, err := operationMessageForSourceType(models.Save, []string{"/data", "/workspace"})
+		if err != nil {
+			t.Fatalf("operationMessageForSourceType failed: %v", err)
+		}
+
+		var metadata saveOperationMetadata
+		if err := json.Unmarshal([]byte(message), &metadata); err != nil {
+			t.Fatalf("failed to decode save operation metadata: %v", err)
+		}
+		if len(metadata.ExcludePaths) != 2 || metadata.ExcludePaths[0] != "/data" {
+			t.Fatalf("unexpected save metadata: %+v", metadata)
+		}
+	})
+
+	t.Run("non save leaves message empty", func(t *testing.T) {
+		message, err := operationMessageForSourceType(models.Import, []string{"/data"})
+		if err != nil {
+			t.Fatalf("operationMessageForSourceType failed: %v", err)
+		}
+		if message != "" {
+			t.Fatalf("expected empty message, got %q", message)
 		}
 	})
 }

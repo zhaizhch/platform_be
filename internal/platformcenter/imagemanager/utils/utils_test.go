@@ -52,6 +52,23 @@ func TestToProtoImage_Nil(t *testing.T) {
 	}
 }
 
+func TestUUIDToString(t *testing.T) {
+	if UUIDToString(nil) != "" {
+		t.Fatalf("expected empty string for nil UUID")
+	}
+
+	var empty types.UUID
+	if UUIDToString(&empty) != "" {
+		t.Fatalf("expected empty string for zero UUID")
+	}
+
+	id := types.NewUUID()
+	idCopy := id
+	if UUIDToString(&idCopy) != id.String() {
+		t.Fatalf("expected %s, got %s", id.String(), UUIDToString(&idCopy))
+	}
+}
+
 func TestToProtoImage_FieldMappings_StatusAndType(t *testing.T) {
 	id := types.MustParseUUID("00000000-0000-0000-0000-000000000101")
 	now := time.Now().UTC()

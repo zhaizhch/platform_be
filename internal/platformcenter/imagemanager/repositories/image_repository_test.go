@@ -398,6 +398,7 @@ func TestImageRepository_List(t *testing.T) {
 
 	filter := &ImageFilter{
 		Name:           "image",
+		From:           "origin-image-id",
 		UsedFor:        models.Bit16(1),
 		OwnerType:      types.OwnerTypeUser,
 		OwnerID:        "owner-1",

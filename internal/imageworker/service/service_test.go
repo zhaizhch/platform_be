@@ -670,6 +670,27 @@ func TestNewServiceFailures(t *testing.T) {
 		)
 	})
 
+	t.Run("secondary mq client error", func(t *testing.T) {
+		originalFactory := secondaryMQClientFactory
+		secondaryMQClientFactory = func(mq.PlatformMQ, *config.Configuration) (mq.PlatformMQ, error) {
+			return nil, errors.New("secondary mq")
+		}
+		defer func() { secondaryMQClientFactory = originalFactory }()
+
+		withServiceFactories(
+			t,
+			func(*gorm.DB) (repositories.ImageRepository, error) { return &noopImageRepo{}, nil },
+			func(*gorm.DB) (repositories.OperationRepository, error) { return &noopOpRepo{}, nil },
+			func(string) (clients.QuotaClient, error) { return &stubQuotaClient{}, nil },
+			func() error { return nil },
+			nil,
+			func() {
+				svc := NewService(&gorm.DB{}, &stubMQ{}, "endpoint", "")
+				require.Nil(t, svc)
+			},
+		)
+	})
+
 	t.Run("ensure registry secret error", func(t *testing.T) {
 		withServiceFactories(
 			t,
@@ -1248,27 +1269,51 @@ func TestParseOperationEnvelope(t *testing.T) {
 
 // TestClose 用于执行相关操作
 func TestClose(t *testing.T) {
-	quota := &stubQuotaClient{closeErr: errors.New("quota")}
-	mq := &stubMQ{closeFn: func() error { return errors.New("mq") }}
-	svc := &Service{
-		quotaClient: quota,
-		mqClient:    mq,
-		stopCh:      make(chan struct{}),
-	}
-	svc.wg.Add(1)
-	go func() {
-		defer svc.wg.Done()
-		<-svc.stopCh
-	}()
+	t.Run("distinct mq clients", func(t *testing.T) {
+		quota := &stubQuotaClient{closeErr: errors.New("quota")}
+		mq := &stubMQ{closeFn: func() error { return errors.New("mq") }}
+		saveMQ := &stubMQ{closeFn: func() error { return errors.New("save-mq") }}
+		svc := &Service{
+			quotaClient:       quota,
+			mqClient:          mq,
+			saveEventMQClient: saveMQ,
+			stopCh:            make(chan struct{}),
+		}
+		svc.wg.Add(1)
+		go func() {
+			defer svc.wg.Done()
+			<-svc.stopCh
+		}()
 
-	require.NoError(t, svc.Close())
-	select {
-	case <-svc.stopCh:
-	default:
-		t.Fatalf("stop channel not closed")
-	}
-	require.Equal(t, int32(1), atomic.LoadInt32(&quota.closed))
-	require.Equal(t, int32(1), atomic.LoadInt32(&mq.closeCalls))
+		require.NoError(t, svc.Close())
+		select {
+		case <-svc.stopCh:
+		default:
+			t.Fatalf("stop channel not closed")
+		}
+		require.Equal(t, int32(1), atomic.LoadInt32(&quota.closed))
+		require.Equal(t, int32(1), atomic.LoadInt32(&mq.closeCalls))
+		require.Equal(t, int32(1), atomic.LoadInt32(&saveMQ.closeCalls))
+	})
+
+	t.Run("shared mq client closed once", func(t *testing.T) {
+		quota := &stubQuotaClient{}
+		mq := &stubMQ{}
+		svc := &Service{
+			quotaClient:       quota,
+			mqClient:          mq,
+			saveEventMQClient: mq,
+			stopCh:            make(chan struct{}),
+		}
+		svc.wg.Add(1)
+		go func() {
+			defer svc.wg.Done()
+			<-svc.stopCh
+		}()
+
+		require.NoError(t, svc.Close())
+		require.Equal(t, int32(1), atomic.LoadInt32(&mq.closeCalls))
+	})
 }
 
 // TestAttachCollectName 用于执行相关操作
