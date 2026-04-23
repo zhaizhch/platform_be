@@ -1,3 +1,5 @@
+//go:build test
+
 package business
 
 import (
@@ -744,8 +746,9 @@ func TestModelBusiness_ListModels_IncludeRevisions(t *testing.T) {
 	model1 := &domain.ModelEntity{
 		BaseModel: types.NewBaseModel(modelID1),
 		Name:      "model1",
+		Category:  string(types.ModelCategoryNLP),
 		Type:      string(types.ModelTypeLLM),
-		Usage:     string(types.UsageChat),
+		Usage:     util.StringPtr(string(types.UsageTextGeneration)),
 		Language:  string(types.LanguageEN),
 		CreatorID: userID,
 		OwnerID:   &userID,
@@ -756,8 +759,9 @@ func TestModelBusiness_ListModels_IncludeRevisions(t *testing.T) {
 	model2 := &domain.ModelEntity{
 		BaseModel: types.NewBaseModel(modelID2),
 		Name:      "model2",
+		Category:  string(types.ModelCategoryNLP),
 		Type:      string(types.ModelTypeLLM),
-		Usage:     string(types.UsageChat),
+		Usage:     util.StringPtr(string(types.UsageTextGeneration)),
 		Language:  string(types.LanguageEN),
 		CreatorID: userID,
 		OwnerID:   &userID,
@@ -768,8 +772,9 @@ func TestModelBusiness_ListModels_IncludeRevisions(t *testing.T) {
 	model3 := &domain.ModelEntity{
 		BaseModel: types.NewBaseModel(modelID3),
 		Name:      "model3",
+		Category:  string(types.ModelCategoryNLP),
 		Type:      string(types.ModelTypeLLM),
-		Usage:     string(types.UsageChat),
+		Usage:     util.StringPtr(string(types.UsageTextGeneration)),
 		Language:  string(types.LanguageEN),
 		CreatorID: userID,
 		OwnerID:   &userID,
@@ -1192,8 +1197,9 @@ func TestModelBusiness_CheckModelAccessPermission(t *testing.T) {
 		return &domain.ModelEntity{
 			BaseModel: types.NewBaseModel(id),
 			Name:      "test-model",
+			Category:  string(types.ModelCategoryNLP),
 			Type:      string(types.ModelTypeLLM),
-			Usage:     string(types.UsageChat),
+			Usage:     util.StringPtr(string(types.UsageTextGeneration)),
 			Language:  string(types.LanguageEN),
 			CreatorID: userID,
 			OwnerID:   ownerID,

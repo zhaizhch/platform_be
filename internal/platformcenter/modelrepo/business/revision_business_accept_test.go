@@ -8,6 +8,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	commonerrors "gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/infra/clients"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/mapper"
@@ -18,6 +19,10 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 )
+
+func modelUsagePtr(u types.Usage) *string {
+	return util.StringPtr(string(u))
+}
 
 // mockQuotaManagerClient 用于测试的 mock quota client
 type mockQuotaManagerClient struct {
@@ -136,8 +141,9 @@ func createValidModelEntity(
 	return &domain.ModelEntity{
 		BaseModel:      types.NewBaseModel(id),
 		Name:           "test-model",
+		Category:       string(types.ModelCategoryNLP),
 		Type:           string(types.ModelTypeLLM),
-		Usage:          string(types.UsageChat),
+		Usage:          modelUsagePtr(types.UsageTextGeneration),
 		Language:       string(types.LanguageEN),
 		CreatorID:      1,
 		OwnerType:      int32(ownerType),

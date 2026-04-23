@@ -211,29 +211,11 @@ func (b *modelBusiness) validateUpdateModelRequest(
 	}
 
 	// 验证Usage字段（如果提供）
-	if req.ModelInfo.Usage != "" {
-		validUsages := []types.Usage{
-			types.UsageTextGeneration,
-			types.UsageCodeGeneration,
-			types.UsageChat,
-			types.UsageEmbedding,
-			types.UsageRerank,
-		}
-
-		isValidUsage := false
-		for _, validUsage := range validUsages {
-			if req.ModelInfo.Usage == validUsage {
-				isValidUsage = true
-				break
-			}
-		}
-
-		if !isValidUsage {
-			return commonerrors.NewRPCErrorf(
-				codes.InvalidArguments,
-				"invalid usage: %s, must be one of: TEXT_GENERATION, CODE_GENERATION, CHAT, EMBEDDING, RERANK",
-				req.ModelInfo.Usage,
-			)
+	if req.ModelInfo.Usage != nil {
+		u := *req.ModelInfo.Usage
+		category := types.ModelCategory(existingEntity.Category)
+		if err := types.ValidateModelTaxonomy(category, types.ModelType(existingEntity.Type), &u); err != nil {
+			return commonerrors.NewRPCErrorf(codes.InvalidArguments, "invalid taxonomy: %v", err)
 		}
 	}
 

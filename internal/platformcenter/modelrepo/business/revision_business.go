@@ -38,6 +38,8 @@ type modelRevisionBusiness struct {
 	jobClient      clients.JobClient           // Job客户端，用于检查版本是否正在被任务使用
 }
 
+// conf 的读取与写入应由 model worker 在导入链路中完成，platform-be 侧不应感知文件系统细节。
+
 // NewModelRevisionBusiness 创建模型版本业务逻辑实例
 // 参数:
 //   - revisionRepo: 模型版本数据访问层接口
@@ -1844,6 +1846,7 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 	// 创建新模型信息，默认从源模型复制所有字段
 	newModelInfo := &api.ModelInfo{
 		Name:          sourceModelAPI.Name,
+		Category:      sourceModelAPI.Category,
 		Type:          sourceModelAPI.Type,
 		Usage:         sourceModelAPI.Usage,
 		Language:      sourceModelAPI.Language,
@@ -1900,6 +1903,7 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 
 	newModel := &api.Model{
 		Name:        newModelInfo.Name,
+		Category:    newModelInfo.Category,
 		Type:        newModelInfo.Type,
 		Usage:       newModelInfo.Usage,
 		Language:    newModelInfo.Language,

@@ -1,3 +1,5 @@
+//go:build test
+
 package internalapi
 
 import (
@@ -6,6 +8,7 @@ import (
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
 
@@ -15,6 +18,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"gorm.io/gorm"
 )
+
+func strPtr(s string) *string { return util.StringPtr(s) }
+
+func apiUsagePtr(u api.Usage) *api.Usage { return util.Ptr(u) }
 
 // TestListModels_Success 测试成功批量查询模型
 func TestListModels_Success(t *testing.T) {
@@ -45,8 +52,9 @@ func TestListModels_Success(t *testing.T) {
 				UpdatedAt: time.Now(),
 			},
 			Name:           "model-1",
+			Category:       string(types.ModelCategoryNLP),
 			Type:           string(types.ModelTypeLLM),
-			Usage:          "GENERAL",
+			Usage:          strPtr(string(types.UsageTextGeneration)),
 			Language:       string(types.LanguageEN),
 			CreatorID:      userID1,
 			OwnerID:        &userID1,
@@ -63,8 +71,9 @@ func TestListModels_Success(t *testing.T) {
 				UpdatedAt: time.Now(),
 			},
 			Name:           "model-2",
+			Category:       string(types.ModelCategoryNLP),
 			Type:           string(types.ModelTypeEmbedding),
-			Usage:          "TEXT_EMBEDDING",
+			Usage:          strPtr(string(types.UsageFeatureExtraction)),
 			Language:       string(types.LanguageCN),
 			CreatorID:      userID1,
 			OwnerID:        &userID1,
@@ -81,8 +90,9 @@ func TestListModels_Success(t *testing.T) {
 				UpdatedAt: time.Now(),
 			},
 			Name:           "model-3",
+			Category:       string(types.ModelCategoryNLP),
 			Type:           string(types.ModelTypeLLM),
-			Usage:          "GENERAL",
+			Usage:          strPtr(string(types.UsageTextGeneration)),
 			Language:       string(types.LanguageEN),
 			CreatorID:      userID1,
 			OwnerID:        &userID1,
@@ -195,8 +205,9 @@ func TestListModels_FilterSoftDeleted(t *testing.T) {
 			UpdatedAt: time.Now(),
 		},
 		Name:           "model-1",
+		Category:       string(types.ModelCategoryNLP),
 		Type:           string(types.ModelTypeLLM),
-		Usage:          "GENERAL",
+		Usage:          strPtr(string(types.UsageTextGeneration)),
 		Language:       string(types.LanguageEN),
 		CreatorID:      userID1,
 		OwnerID:        &userID1,
@@ -220,8 +231,9 @@ func TestListModels_FilterSoftDeleted(t *testing.T) {
 			},
 		},
 		Name:           "model-2",
+		Category:       string(types.ModelCategoryNLP),
 		Type:           string(types.ModelTypeLLM),
-		Usage:          "GENERAL",
+		Usage:          strPtr(string(types.UsageTextGeneration)),
 		Language:       string(types.LanguageEN),
 		CreatorID:      userID1,
 		OwnerID:        &userID1,
@@ -281,8 +293,9 @@ func TestListModels_PartialMatch(t *testing.T) {
 				UpdatedAt: time.Now(),
 			},
 			Name:           "model-1",
+			Category:       string(types.ModelCategoryNLP),
 			Type:           string(types.ModelTypeLLM),
-			Usage:          "GENERAL",
+			Usage:          strPtr(string(types.UsageTextGeneration)),
 			Language:       string(types.LanguageEN),
 			CreatorID:      userID1,
 			OwnerID:        &userID1,
@@ -299,8 +312,9 @@ func TestListModels_PartialMatch(t *testing.T) {
 				UpdatedAt: time.Now(),
 			},
 			Name:           "model-2",
+			Category:       string(types.ModelCategoryNLP),
 			Type:           string(types.ModelTypeEmbedding),
-			Usage:          "TEXT_EMBEDDING",
+			Usage:          strPtr(string(types.UsageFeatureExtraction)),
 			Language:       string(types.LanguageCN),
 			CreatorID:      userID1,
 			OwnerID:        &userID1,
@@ -352,7 +366,7 @@ func TestListModelsResponse_Structure(t *testing.T) {
 			UpdatedAt: time.Now(),
 			Name:      "test-model-1",
 			Type:      types.ModelTypeLLM,
-			Usage:     "GENERAL",
+			Usage:     apiUsagePtr(types.UsageTextGeneration),
 			Language:  types.LanguageEN,
 			State:     types.ModelStateAvailable,
 			Readme:    "Test model 1",
@@ -363,7 +377,7 @@ func TestListModelsResponse_Structure(t *testing.T) {
 			UpdatedAt: time.Now(),
 			Name:      "test-model-2",
 			Type:      types.ModelTypeEmbedding,
-			Usage:     "TEXT_EMBEDDING",
+			Usage:     apiUsagePtr(types.UsageFeatureExtraction),
 			Language:  types.LanguageCN,
 			State:     types.ModelStateAvailable,
 			Readme:    "Test model 2",
@@ -409,8 +423,9 @@ func TestListModels_SingleModel(t *testing.T) {
 			UpdatedAt: time.Now(),
 		},
 		Name:           "single-model",
+		Category:       string(types.ModelCategoryNLP),
 		Type:           string(types.ModelTypeLLM),
-		Usage:          "GENERAL",
+		Usage:          strPtr(string(types.UsageTextGeneration)),
 		Language:       string(types.LanguageEN),
 		CreatorID:      userID1,
 		OwnerID:        &userID1,
