@@ -443,7 +443,7 @@ func (s *ServingInstancePO) ToDTO() *pb.ServingInstanceInfo {
 			"health_check": s.InternalEndpoints.HealthCheck,
 			"metrics":      s.InternalEndpoints.Metrics,
 			"management":   s.InternalEndpoints.Management,
-			"debug":        s.InternalEndpoints.Debug,
+			"service":      s.InternalEndpoints.Service,
 		}); err == nil {
 			info.InternalEndpoints = endpointsStruct
 		}

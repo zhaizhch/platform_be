@@ -140,7 +140,8 @@ type InternalEndpoints struct {
 	HealthCheck string `json:"health_check,omitempty"` // 健康检查端点
 	Metrics     string `json:"metrics,omitempty"`      // 监控指标端点
 	Management  string `json:"management,omitempty"`   // 管理端点
-	Debug       string `json:"debug,omitempty"`        // 调试端点
+	// Service K8s 集群内访问地址，格式 servicename.namespace:port
+	Service string `json:"service,omitempty"`
 }
 
 // ServingTaskInfo 推理服务任务的基本对象（用于列表查询）
@@ -845,7 +846,7 @@ func (i *InternalEndpoints) Scan(src any) error {
 
 // Value 实现 driver.Valuer 接口, 转换 Go 结构体到数据库 JSON
 func (i InternalEndpoints) Value() (driver.Value, error) {
-	if i.HealthCheck == "" && i.Metrics == "" && i.Management == "" && i.Debug == "" {
+	if i.HealthCheck == "" && i.Metrics == "" && i.Management == "" && i.Service == "" {
 		// 对于零值，返回JSON null以避免nilnil lint警告
 		return []byte(JSONNull), nil
 	}

@@ -892,6 +892,39 @@ func customBackendGatewayServiceName(task *api.ServingTaskPO) string {
 	return servedModelName(task)
 }
 
+// K8sWorkloadServiceName returns Service.metadata.name for the workload ClusterIP Service,
+// matching SingleNodeBuilder.appendServiceAndRoute (BuildCustomService vs BuildService).
+func K8sWorkloadServiceName(task *api.ServingTaskPO) string {
+	if task == nil {
+		return ""
+	}
+	if task.ServingConfig != nil && task.ServingConfig.IsCustomBackend() {
+		return customBackendGatewayServiceName(task)
+	}
+	return servedModelName(task)
+}
+
+// K8sWorkloadServiceServePort returns the primary Service port for in-cluster traffic
+// (custom backend business port, or DefaultServicePort for default vLLM Service).
+func K8sWorkloadServiceServePort(task *api.ServingTaskPO) int32 {
+	if task != nil && task.ServingConfig != nil && task.ServingConfig.IsCustomBackend() {
+		servicePort, _, _ := resolveCustomBackendPorts(&ServingContext{Task: task})
+		return servicePort
+	}
+	return DefaultServicePort
+}
+
+// K8sClusterServiceHostPort returns servicename.namespace:port for short in-cluster DNS.
+// Empty namespace or empty service name yields "".
+func K8sClusterServiceHostPort(task *api.ServingTaskPO, namespace string) string {
+	name := K8sWorkloadServiceName(task)
+	if name == "" || namespace == "" {
+		return ""
+	}
+	port := K8sWorkloadServiceServePort(task)
+	return fmt.Sprintf("%s.%s:%d", name, namespace, port)
+}
+
 // ReplaceGatewayPathPlaceholder 将路径中的 model/app 标识占位符替换为实际值
 func ReplaceGatewayPathPlaceholder(path, identifier string) string {
 	if path == "" {
