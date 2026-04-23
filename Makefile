@@ -241,6 +241,7 @@ pre-pr: ut lint localfvt-all ## Run required checks before submitting pull reque
 ## make docker-build arch=amd64         # Build for amd64
 ## make docker-build arch=arm64         # Build for arm64
 
+
 docker-build: ## Build docker image for specified architecture (use arch=amd64/arm64 to specify, defaults to current platform).
 	@echo -e "${INFO}running docker-build for $(REL_OSARCH)...${EINFO}"
 	docker buildx build --platform $(REL_OSARCH) --rm -t ${IMG} -f build/Dockerfile . \

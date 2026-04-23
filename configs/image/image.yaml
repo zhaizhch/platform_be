@@ -1,5 +1,6 @@
 image:
   common:
+    utils_image_name: "aipilot-image-utils"
     registry:
       proxy: ""
       address: "hub.bjuci.io"
@@ -9,6 +10,8 @@ image:
       password: "password"
     quota:
       quota_manager_endpoint: "localhost:31111"
+    center:
+      center_endpoint: "localhost:21111"
   api_server:
     port: 8080
   worker:

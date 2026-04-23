@@ -12,7 +12,7 @@ import (
 	"go.uber.org/zap/zapcore"
 )
 
-func parseOptions() (options server.Options, quotaManagerEndpoint string) {
+func parseOptions() (options server.Options, quotaManagerEndpoint string, centerEndpoint string) {
 	var logLevel int
 	var fakeRegistry bool
 
@@ -26,6 +26,7 @@ func parseOptions() (options server.Options, quotaManagerEndpoint string) {
 	flag.StringVar(&options.ConfigPath, "config-path", "", "Path to configuration file.")
 	flag.IntVar(&logLevel, "log-level", int(zapcore.InfoLevel), "level of this server instance's log.")
 	flag.StringVar(&quotaManagerEndpoint, "quota-manager-endpoint", "", "Override quota manager endpoint.")
+	flag.StringVar(&centerEndpoint, "center-endpoint", "", "Override platform center endpoint.")
 	flag.BoolVar(
 		&fakeRegistry,
 		"fake-registry",
@@ -40,11 +41,11 @@ func parseOptions() (options server.Options, quotaManagerEndpoint string) {
 		os.Setenv("FAKE_REGISTRY", "true") //nolint:errcheck // Ignore unlikely error
 	}
 
-	return options, quotaManagerEndpoint
+	return options, quotaManagerEndpoint, centerEndpoint
 }
 
 func main() {
-	options, quotaManagerEndpoint := parseOptions()
+	options, quotaManagerEndpoint, centerEndpoint := parseOptions()
 
 	options.EnableComponentDB = true
 	options.EnableComponentRedis = false
@@ -69,7 +70,7 @@ func main() {
 		zap.S().Panic("failed to get mq component")
 	}
 
-	srv.RegisterService(service.NewService(db, mq, quotaManagerEndpoint))
+	srv.RegisterService(service.NewService(db, mq, quotaManagerEndpoint, centerEndpoint))
 
 	srv.Serve()
 }

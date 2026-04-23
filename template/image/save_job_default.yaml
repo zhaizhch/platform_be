@@ -1,0 +1,55 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: "{{ .JobName }}"
+  namespace: "{{ .Namespace }}"
+spec:
+  template:
+    spec:
+      restartPolicy: Never
+      affinity:
+        podAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+          - labelSelector:
+              matchLabels:
+                "{{ .JobIDLabel }}": "{{ .SourceID }}"
+            topologyKey: kubernetes.io/hostname
+      containers:
+      - name: saver
+        image: "{{ .UtilsImage }}"
+        imagePullPolicy: Always
+        args:
+        - "{{ .SourceID }}"
+        - "{{ .TargetImage }}"
+        {{- if .ExcludePathsArg }}
+        - "{{ .ExcludePathsArg }}"
+        {{- end }}
+        env:
+        - name: CONTAINERD_NAMESPACE
+          value: "{{ .ContainerdNamespace }}"
+        securityContext:
+          privileged: true
+        volumeMounts:
+        - name: containerd-sock
+          mountPath: /run/containerd/containerd.sock
+        - name: host-data
+          mountPath: /data
+        - name: host-var-lib
+          mountPath: /var/lib
+        - name: registry-secret
+          mountPath: /etc/registry-secret
+          readOnly: true
+      volumes:
+      - name: registry-secret
+        secret:
+          secretName: "{{ .SecretName }}"
+      - name: host-data
+        hostPath:
+          path: /data
+      - name: host-var-lib
+        hostPath:
+          path: /var/lib
+      - name: containerd-sock
+        hostPath:
+          path: "{{ .ContainerdSockPath }}"
+          type: Socket
