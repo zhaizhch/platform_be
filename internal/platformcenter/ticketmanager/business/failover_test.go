@@ -9,6 +9,7 @@ import (
 
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/repo"
@@ -125,8 +126,9 @@ func TestProcessModelFailover(t *testing.T) {
 			UpdatedAt: time.Now(),
 		},
 		Name:        "Test Model",
+		Category:    string(types.ModelCategoryNLP),
 		Type:        "LLM",
-		Usage:       "CHAT",
+		Usage:       util.StringPtr(string(types.UsageTextGeneration)),
 		Language:    "EN",
 		CreatorID:   1,
 		OwnerType:   int32(types.OwnerTypeUser),
@@ -216,8 +218,9 @@ func TestProcessModelFailover_Imported(t *testing.T) {
 			UpdatedAt: time.Now(),
 		},
 		Name:        "Test Model",
+		Category:    string(types.ModelCategoryNLP),
 		Type:        "LLM",
-		Usage:       "CHAT",
+		Usage:       util.StringPtr(string(types.UsageTextGeneration)),
 		Language:    "EN",
 		CreatorID:   1,
 		OwnerType:   int32(types.OwnerTypeUser),

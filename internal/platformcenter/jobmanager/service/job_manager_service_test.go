@@ -16,6 +16,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/retryhandler"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/cache"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/service"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/convert"
@@ -134,8 +135,9 @@ func createModel(t *testing.T) *modeldomain.ModelEntity {
 			CreatedAt: time.Now(),
 		},
 		Name:      "model1",
+		Category:  string(types.ModelCategoryNLP),
 		Type:      "LLM",
-		Usage:     "GENERAL",
+		Usage:     util.StringPtr(string(types.UsageTextGeneration)),
 		Language:  "EN",
 		CreatorID: 1,
 		OwnerID:   nil,
