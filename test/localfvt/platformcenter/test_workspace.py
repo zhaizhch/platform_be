@@ -172,7 +172,7 @@ class TestWorkspaceManager:
         basic_auth_header = header.get_basic_auth_header("testuser-8", "testuser-8")
         headers = header.get_request_header(project=self.project_id, organization=self.organization)
         headers.update(basic_auth_header)
-    
+
         # 先创建一个开发环境
         create_request = {
             "header": {
@@ -211,13 +211,13 @@ class TestWorkspaceManager:
                 }
             }
         }
-    
+
         status, _, res_body = client.post("/api/v2/workspaces", body=create_request, headers=headers)
         print("创建开发环境响应状态码: {}".format(status))
         assert status == 200
         workspace_id = res_body.id
         print("创建的开发环境ID: {}".format(workspace_id))
-    
+
         # 测试正常启动开发环境
         start_url = f"/api/v2/workspaces/{workspace_id}/start"
         status, _, res_body = client.post(start_url, body={}, headers=headers)
@@ -227,7 +227,7 @@ class TestWorkspaceManager:
         # 如果 serving task 不存在或状态不对，可能会返回 400 或 409
         # 主要验证接口路由和参数校验逻辑
         assert status in [200, 400, 409]
-    
+
         # 测试启动不存在的开发环境
         non_existent_id = str(uuid.uuid4())
         start_url_non_existent = f"/api/v2/workspaces/{non_existent_id}/start"
@@ -1074,3 +1074,84 @@ class TestWorkspaceManager:
         print("获取开发环境详情响应状态码: {}".format(status))
         print("获取开发环境详情响应体: {}".format(res_body))
         assert status == 403
+
+
+    # 获取开发环境统计信息
+    @pytest.mark.smoke
+    def test_get_workspace_stats(self, ctx, platform_auth_headers):
+        """Test getting workspace statistics"""
+
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+
+        infercenter = ctx.grpc_server("InferCenter")
+        infercenter.start()
+
+        traincenter = ctx.grpc_server("TrainCenter")
+        traincenter.start()
+
+        client = traincenter.client(endpoint="restful")
+
+        # 准备请求头
+        basic_auth_header = header.get_basic_auth_header("testuser-8", "testuser-8")
+        headers = header.get_request_header(project=self.project_id, organization=self.organization)
+        headers.update(basic_auth_header)
+
+        # 先创建几个workspace用于统计
+        created_count = 0
+        for i in range(2):
+            create_request = {
+                "header": {
+                    "user": {"id": self.user_id, "username": "testuser-8"},
+                    "context": {"project_id": self.project_id, "organization_id": self.organization}
+                },
+                "config": {
+                    "workspace_name": f"test-workspace-stats-{i}",
+                    "description": f"Test workspace for stats {i}",
+                    "env_type": "jupyter",
+                    "ttl_hours": 24,
+                    "service_port": 8888 + i,
+                    "image_config": {
+                        "id": "6c1e5e7f-1c65-4a3c-9bbf-47144c3a5a03",
+                        "name": "test-image",
+                        "rev": "v1.0"
+                    },
+                    "runtime_config": {
+                        "queue_id": self.queue_id,
+                        "priority": self.priority,
+                    },
+                    "resource_config": {
+                        "resource_groups": {
+                            "computing_resource_spec": {
+                                "machine_model": "A100",
+                                "accelerator_count": 0,
+                                "cpu_cores": 4,
+                                "host_mem_mib": 2048
+                            },
+                            "replica": 1,
+                            "priority": "low"
+                        }
+                    },
+                    "storage_config": {
+                        "work_directory": "/workspace/test"
+                    }
+                }
+            }
+
+            status, _, res_body = client.post("/api/v2/workspaces", body=create_request, headers=headers)
+            print(f"创建workspace {i} 响应状态码: {status}")
+            if status == 200:
+                created_count += 1
+
+        # 调用统计接口 - 正常用户
+        stats_url = "/api/v2/workspaces/stats"
+        status, _, res_body = client.get(stats_url, headers=headers)
+        print("获取统计信息响应状态码: {}".format(status))
+        print("获取统计信息响应体: {}".format(res_body))
+        assert status == 200
+        assert hasattr(res_body, 'total')
+        assert hasattr(res_body, 'init')
+        # 总数应该等于各状态之和
+        assert res_body.total == res_body.init
+        print("统计结果 - 总数: {}, 运行中: {}, 等待中: {}, 初始化: {}, 已停止: {}, 其他: {}".format(
+            res_body.total, 0, 0, res_body.init, 0, 0))

@@ -83,4 +83,7 @@ type WorkspaceServiceRepoInterface interface {
 
 	// BatchDelete 批量删除批量任务 (软删除)
 	BatchDelete(ctx context.Context, tx *gorm.DB, workspaceIDs []types.UUID) ([]types.UUID, error)
+
+	// GetStats 统计开发环境任务数量，按运行状态分类
+	GetStats(ctx context.Context, tx *gorm.DB, param *api.WorkspaceServiceQueryParams) (*api.WorkspaceStats, error)
 }

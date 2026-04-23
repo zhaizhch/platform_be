@@ -44,4 +44,7 @@ type WorkspaceManagerInterface interface {
 	// BatchUpdateWorkspaces 批量更新开发环境任务
 	BatchUpdateWorkspaces(ctx context.Context, workspaces []*entity.WorkspaceJobsEntity,
 		status int32) ([]string, error)
+
+	// GetStats 统计开发环境任务数量，按运行状态分类
+	GetStats(ctx context.Context, param *api.WorkspaceServiceQueryParams) (*api.WorkspaceStats, error)
 }

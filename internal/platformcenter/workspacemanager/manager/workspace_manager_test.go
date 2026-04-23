@@ -117,6 +117,18 @@ func (m *MockWorkspaceServiceRepo) BatchDelete(
 	return args.Get(0).([]types.UUID), args.Error(1)
 }
 
+func (m *MockWorkspaceServiceRepo) GetStats(
+	ctx context.Context,
+	tx *gorm.DB,
+	param *api.WorkspaceServiceQueryParams,
+) (*api.WorkspaceStats, error) {
+	args := m.Called(ctx, tx, param)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).(*api.WorkspaceStats), args.Error(1)
+}
+
 func TestWorkspaceJobsManager_GetWorkspaceDetail(t *testing.T) {
 	mockWorkspaceRepo := new(MockWorkspaceServiceRepo)
 
@@ -489,6 +501,52 @@ func TestWorkspaceJobsManager_BatchUpdateWorkspaces(t *testing.T) {
 	failedIDs, err = manager.BatchUpdateWorkspaces(context.Background(), []*entity.WorkspaceJobsEntity{}, 1)
 	assert.NoError(t, err)
 	assert.Nil(t, failedIDs)
+
+	mockWorkspaceRepo.AssertExpectations(t)
+}
+
+func TestWorkspaceJobsManager_GetStats(t *testing.T) {
+	mockWorkspaceRepo := new(MockWorkspaceServiceRepo)
+
+	manager := &WorkspaceManager{
+		workspaceRepo: mockWorkspaceRepo,
+		db:            nil,
+	}
+
+	params := &api.WorkspaceServiceQueryParams{}
+
+	expectedStats := &api.WorkspaceStats{
+		Total:   10,
+		Running: 4,
+		Pending: 2,
+		Init:    1,
+		Stopped: 2,
+		Other:   1,
+	}
+
+	// 成功获取统计数据
+	mockWorkspaceRepo.On("GetStats", mock.Anything, mock.Anything, params).Return(expectedStats, nil).Once()
+
+	stats, err := manager.GetStats(context.Background(), params)
+	assert.NoError(t, err)
+	assert.Equal(t, expectedStats, stats)
+	assert.Equal(t, int64(10), stats.Total)
+	assert.Equal(t, int64(4), stats.Running)
+	assert.Equal(t, int64(2), stats.Pending)
+	assert.Equal(t, int64(1), stats.Init)
+	assert.Equal(t, int64(2), stats.Stopped)
+	assert.Equal(t, int64(1), stats.Other)
+	// 验证总数等于各状态之和
+	assert.Equal(t, stats.Total, stats.Running+stats.Pending+stats.Init+stats.Stopped+stats.Other)
+
+	// 获取失败的情况
+	mockWorkspaceRepo.On("GetStats", mock.Anything, mock.Anything, params).
+		Return((*api.WorkspaceStats)(nil), errors.New("get stats failed")).Once()
+
+	stats, err = manager.GetStats(context.Background(), params)
+	assert.Error(t, err)
+	assert.True(t, errors.Is(err, api.ErrInternal))
+	assert.Nil(t, stats)
 
 	mockWorkspaceRepo.AssertExpectations(t)
 }

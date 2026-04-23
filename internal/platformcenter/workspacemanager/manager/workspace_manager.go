@@ -217,3 +217,17 @@ func (m *WorkspaceManager) BatchUpdateWorkspaces(
 
 	return failedWorkspaceIDs, nil
 }
+
+// GetStats 统计开发环境任务数量，按运行状态分类
+func (m *WorkspaceManager) GetStats(
+	ctx context.Context,
+	param *api.WorkspaceServiceQueryParams,
+) (*api.WorkspaceStats, error) {
+	stats, err := m.workspaceRepo.GetStats(ctx, m.db, param)
+	if err != nil {
+		zap.S().Errorf("failed to get workspace stats: %v", err)
+		return nil, api.ErrInternal
+	}
+
+	return stats, nil
+}
