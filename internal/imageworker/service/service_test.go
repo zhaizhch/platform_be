@@ -19,23 +19,28 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/clients"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/models"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/repositories"
+	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	jmpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
 	qmpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
+	"google.golang.org/protobuf/proto"
 	"gorm.io/gorm"
 )
 
 //go:linkname configInstance gitlab.bjuci.io/platform-be/internal/common/config.configInstance
 var configInstance config.Config
 
+// TestMain 用于执行相关操作
 func TestMain(m *testing.M) {
 	zap.ReplaceGlobals(zap.NewNop())
 	initTestConfig()
 	os.Exit(m.Run())
 }
 
+// initTestConfig 用于执行相关操作
 func initTestConfig() {
 	cfg := config.GetConfig()
 	*cfg = config.Configuration{}
@@ -44,6 +49,7 @@ func initTestConfig() {
 	cfg.Image.Worker.PendingOperationAutoStartAfter = 75 * time.Millisecond
 }
 
+// withTemporaryConfigPointer 用于执行相关操作
 func withTemporaryConfigPointer(t testing.TB, cfg *config.Configuration, fn func()) {
 	t.Helper()
 	restore := swapConfigPointer(cfg)
@@ -51,6 +57,7 @@ func withTemporaryConfigPointer(t testing.TB, cfg *config.Configuration, fn func
 	fn()
 }
 
+// swapConfigPointer 用于执行相关操作
 func swapConfigPointer(cfg *config.Configuration) func() {
 	configInstance.Lock()
 	field := reflect.ValueOf(&configInstance).Elem().FieldByName("configuration")
@@ -77,18 +84,21 @@ func swapConfigPointer(cfg *config.Configuration) func() {
 	}
 }
 
+// withServiceFactories 用于执行相关操作
 func withServiceFactories(
 	t testing.TB,
 	img func(*gorm.DB) (repositories.ImageRepository, error),
 	op func(*gorm.DB) (repositories.OperationRepository, error),
 	quota func(string) (clients.QuotaClient, error),
-	internal func(clients.QuotaClient, repositories.ImageRepository, repositories.OperationRepository) workerInternalService,
+	ensureSecret func() error,
+	internal func(clients.JobManagerClient, clients.QuotaClient, repositories.ImageRepository, repositories.OperationRepository) workerInternalService,
 	fn func(),
 ) {
 	t.Helper()
 	originalImg := imageRepoFactory
 	originalOp := operationRepoFactory
 	originalQuota := quotaClientFactory
+	originalEnsureSecret := ensureRegistrySecret
 	originalInternal := internalServiceFactory
 	if img != nil {
 		imageRepoFactory = img
@@ -99,6 +109,9 @@ func withServiceFactories(
 	if quota != nil {
 		quotaClientFactory = quota
 	}
+	if ensureSecret != nil {
+		ensureRegistrySecret = ensureSecret
+	}
 	if internal != nil {
 		internalServiceFactory = internal
 	}
@@ -106,11 +119,13 @@ func withServiceFactories(
 		imageRepoFactory = originalImg
 		operationRepoFactory = originalOp
 		quotaClientFactory = originalQuota
+		ensureRegistrySecret = originalEnsureSecret
 		internalServiceFactory = originalInternal
 	}()
 	fn()
 }
 
+// initServiceQueue 用于执行相关操作
 func initServiceQueue(svc *Service, limit int) {
 	if limit <= 0 {
 		limit = 1
@@ -126,6 +141,7 @@ func initServiceQueue(svc *Service, limit int) {
 	svc.waiters = make(map[string][]chan error)
 }
 
+// startSchedulerForTest 用于执行相关操作
 func startSchedulerForTest(t testing.TB, svc *Service) func() {
 	t.Helper()
 	done := make(chan struct{})
@@ -155,7 +171,9 @@ type stubInternalService struct {
 	pendingCalls   int32
 	runningCalls   int32
 	handleCount    int32
+	handleSaveCnt  int32
 	handleErr      error
+	handleSaveErr  error
 	pendingErr     error
 	runningErr     error
 	panicOnHandle  bool
@@ -169,7 +187,11 @@ type stubInternalService struct {
 	lastOpType  internalservice.OperationType
 }
 
-func (s *stubInternalService) RecoverPendingOperations(_ time.Duration, handler internalservice.OperationHandler) error {
+// RecoverPendingOperations 用于执行相关操作
+func (s *stubInternalService) RecoverPendingOperations(
+	_ time.Duration,
+	handler internalservice.OperationHandler,
+) error {
 	atomic.AddInt32(&s.pendingCalls, 1)
 	if s.panicOnPending {
 		panic("pending panic")
@@ -186,6 +208,19 @@ func (s *stubInternalService) RecoverPendingOperations(_ time.Duration, handler 
 	return nil
 }
 
+// HandleSaveJobEvent 用于执行相关操作
+func (s *stubInternalService) HandleSaveJobEvent(_ context.Context, payload []byte) error {
+	atomic.AddInt32(&s.handleSaveCnt, 1)
+	s.mu.Lock()
+	s.lastPayload = append([]byte(nil), payload...)
+	s.mu.Unlock()
+	if s.handleSaveErr != nil {
+		return s.handleSaveErr
+	}
+	return nil
+}
+
+// RecoverRunningOperations 用于执行相关操作
 func (s *stubInternalService) RecoverRunningOperations(internalservice.OperationHandler) error {
 	atomic.AddInt32(&s.runningCalls, 1)
 	if s.panicOnRunning {
@@ -197,7 +232,12 @@ func (s *stubInternalService) RecoverRunningOperations(internalservice.Operation
 	return nil
 }
 
-func (s *stubInternalService) HandleOperation(_ context.Context, opType internalservice.OperationType, payload []byte) error {
+// HandleOperation 用于执行相关操作
+func (s *stubInternalService) HandleOperation(
+	_ context.Context,
+	opType internalservice.OperationType,
+	payload []byte,
+) error {
 	if s.panicOnHandle {
 		panic("handle panic")
 	}
@@ -224,6 +264,7 @@ type stubMQ struct {
 	closeCalls     int32
 }
 
+// Publish 用于执行相关操作
 func (s *stubMQ) Publish(exchange, routingKey string, message []byte, headers map[string]interface{}) error {
 	if s.publishFn != nil {
 		return s.publishFn(exchange, routingKey, message, headers)
@@ -231,10 +272,12 @@ func (s *stubMQ) Publish(exchange, routingKey string, message []byte, headers ma
 	return nil
 }
 
+// PublishConfirmed 用于执行相关操作
 func (s *stubMQ) PublishConfirmed(exchange, routingKey string, message []byte, headers map[string]interface{}) error {
 	return s.Publish(exchange, routingKey, message, headers)
 }
 
+// Consume 用于执行相关操作
 func (s *stubMQ) Consume(queueName string, handler mq.MessageHandler, options ...*mq.ConsumptionOptions) error {
 	if s.consumeFn != nil {
 		return s.consumeFn(queueName, handler, options...)
@@ -242,13 +285,19 @@ func (s *stubMQ) Consume(queueName string, handler mq.MessageHandler, options ..
 	return nil
 }
 
-func (s *stubMQ) ConsumeTopic(queueName, routingKey string, handler mq.MessageHandler, options ...*mq.ConsumptionOptions) error {
+// ConsumeTopic 用于执行相关操作
+func (s *stubMQ) ConsumeTopic(
+	queueName, routingKey string,
+	handler mq.MessageHandler,
+	options ...*mq.ConsumptionOptions,
+) error {
 	if s.consumeTopicFn != nil {
 		return s.consumeTopicFn(queueName, routingKey, handler, options...)
 	}
 	return nil
 }
 
+// Close 用于执行相关操作
 func (s *stubMQ) Close() error {
 	atomic.AddInt32(&s.closeCalls, 1)
 	if s.closeFn != nil {
@@ -257,6 +306,7 @@ func (s *stubMQ) Close() error {
 	return nil
 }
 
+// Reconnect 用于执行相关操作
 func (s *stubMQ) Reconnect() error {
 	if s.reconnectFn != nil {
 		return s.reconnectFn()
@@ -264,6 +314,7 @@ func (s *stubMQ) Reconnect() error {
 	return nil
 }
 
+// IsClosed 用于执行相关操作
 func (s *stubMQ) IsClosed() bool {
 	if s.isClosedFn != nil {
 		return s.isClosedFn()
@@ -271,6 +322,7 @@ func (s *stubMQ) IsClosed() bool {
 	return false
 }
 
+// Cancel 用于执行相关操作
 func (s *stubMQ) Cancel(consumerTag string) error {
 	if s.cancelFn != nil {
 		return s.cancelFn(consumerTag)
@@ -278,6 +330,7 @@ func (s *stubMQ) Cancel(consumerTag string) error {
 	return nil
 }
 
+// BindQueue 用于执行相关操作
 func (s *stubMQ) BindQueue(queueName, routingKey string) error {
 	if s.bindFn != nil {
 		return s.bindFn(queueName, routingKey)
@@ -292,6 +345,7 @@ type stubQuotaClient struct {
 	closed   int32
 }
 
+// PutStorageQuotaUsage 用于执行相关操作
 func (s *stubQuotaClient) PutStorageQuotaUsage(
 	context.Context,
 	*qmpb.StorageQuotaUsageRequest,
@@ -300,41 +354,112 @@ func (s *stubQuotaClient) PutStorageQuotaUsage(
 	return &qmpb.StorageQuotaResponse{}, nil
 }
 
+// Close 用于执行相关操作
 func (s *stubQuotaClient) Close() error {
+	atomic.AddInt32(&s.closed, 1)
+	return s.closeErr
+}
+
+type stubJobManagerClient struct {
+	closeErr error
+	closed   int32
+}
+
+// GetJob 用于执行相关操作
+func (s *stubJobManagerClient) GetJob(
+	_ context.Context,
+	_ *jmpb.GetJobRequest,
+	_ ...grpc.CallOption,
+) (*jmpb.GetJobResponse, error) {
+	return &jmpb.GetJobResponse{}, nil
+}
+
+// ListPods 用于执行相关操作
+func (s *stubJobManagerClient) ListPods(
+	_ context.Context,
+	_ *jmpb.ListPodsRequest,
+	_ ...grpc.CallOption,
+) (*jmpb.ListPodsResponse, error) {
+	return &jmpb.ListPodsResponse{}, nil
+}
+
+// CreateJob 用于执行相关操作
+func (s *stubJobManagerClient) CreateJob(
+	_ context.Context,
+	_ *jmpb.CreateJobRequest,
+	_ ...grpc.CallOption,
+) (*jmpb.CreateJobResponse, error) {
+	return &jmpb.CreateJobResponse{}, nil
+}
+
+// Close 用于执行相关操作
+func (s *stubJobManagerClient) Close() error {
 	atomic.AddInt32(&s.closed, 1)
 	return s.closeErr
 }
 
 type noopImageRepo struct{}
 
-func (noopImageRepo) Begin() *gorm.DB                           { return nil }
-func (noopImageRepo) Create(*models.Image) error                { return nil }
-func (noopImageRepo) Update(*models.Image) error                { return nil }
-func (noopImageRepo) SoftDelete(types.UUID) error               { return nil }
+// Begin 用于执行相关操作
+func (noopImageRepo) Begin() *gorm.DB { return nil }
+
+// Create 用于执行相关操作
+func (noopImageRepo) Create(*models.Image) error { return nil }
+
+// Update 用于执行相关操作
+func (noopImageRepo) Update(*models.Image) error { return nil }
+
+// SoftDelete 用于执行相关操作
+func (noopImageRepo) SoftDelete(types.UUID) error { return nil }
+
+// GetByID 用于执行相关操作
 func (noopImageRepo) GetByID(types.UUID) (*models.Image, error) { return nil, nil }
+
+// List 用于执行相关操作
 func (noopImageRepo) List(*repositories.ImageFilter, int, int) ([]*models.Image, int, error) {
 	return nil, 0, nil
 }
 
+// AggregateStatistics 用于执行相关操作
 func (noopImageRepo) AggregateStatistics(*repositories.ImageFilter) (*repositories.ImageStatistics, error) {
 	return &repositories.ImageStatistics{}, nil
 }
-func (noopImageRepo) ExistsByFQIN(string) (bool, error)                           { return false, nil }
-func (noopImageRepo) SetStatus(types.UUID, models.Status) error                   { return nil }
+
+// ExistsByFQIN 用于执行相关操作
+func (noopImageRepo) ExistsByFQIN(string) (bool, error) { return false, nil }
+
+// SetStatus 用于执行相关操作
+func (noopImageRepo) SetStatus(types.UUID, models.Status) error { return nil }
+
+// UpsertLabelsForImage 用于执行相关操作
 func (noopImageRepo) UpsertLabelsForImage(types.UUID, []*models.ImageLabel) error { return nil }
-func (noopImageRepo) GetLabelsForImage(types.UUID) ([]*models.ImageLabel, error)  { return nil, nil }
-func (noopImageRepo) DeleteLabelsForImage(types.UUID) error                       { return nil }
+
+// GetLabelsForImage 用于执行相关操作
+func (noopImageRepo) GetLabelsForImage(types.UUID) ([]*models.ImageLabel, error) { return nil, nil }
+
+// DeleteLabelsForImage 用于执行相关操作
+func (noopImageRepo) DeleteLabelsForImage(types.UUID) error { return nil }
 
 type noopOpRepo struct{}
 
-func (noopOpRepo) Create(*models.ImageOperation) error            { return nil }
-func (noopOpRepo) Update(*models.ImageOperation) error            { return nil }
+// Create 用于执行相关操作
+func (noopOpRepo) Create(*models.ImageOperation) error { return nil }
+
+// Update 用于执行相关操作
+func (noopOpRepo) Update(*models.ImageOperation) error { return nil }
+
+// GetByID 用于执行相关操作
 func (noopOpRepo) GetByID(string) (*models.ImageOperation, error) { return nil, nil }
-func (noopOpRepo) SetStatus(string, models.OpStatus) error        { return nil }
+
+// SetStatus 用于执行相关操作
+func (noopOpRepo) SetStatus(string, models.OpStatus) error { return nil }
+
+// ListByStatusBefore 用于执行相关操作
 func (noopOpRepo) ListByStatusBefore(models.OpStatus, time.Time) ([]*models.ImageOperation, error) {
 	return nil, nil
 }
 
+// TestValidateNewServiceInputs 用于执行相关操作
 func TestValidateNewServiceInputs(t *testing.T) {
 	t.Run("nil db", func(t *testing.T) {
 		require.False(t, validateNewServiceInputs(nil, &stubMQ{}))
@@ -349,6 +474,7 @@ func TestValidateNewServiceInputs(t *testing.T) {
 	})
 }
 
+// TestLoadImageWorkerConfig 用于执行相关操作
 func TestLoadImageWorkerConfig(t *testing.T) {
 	cfg := config.GetConfig()
 	require.NotNil(t, cfg)
@@ -360,6 +486,7 @@ func TestLoadImageWorkerConfig(t *testing.T) {
 	})
 }
 
+// TestResolveQuotaEndpoint 用于执行相关操作
 func TestResolveQuotaEndpoint(t *testing.T) {
 	cfg := &config.Configuration{}
 	cfg.Image.Common.Quota.QuotaManagerEndpoint = "default-endpoint"
@@ -377,6 +504,29 @@ func TestResolveQuotaEndpoint(t *testing.T) {
 	require.Error(t, err)
 }
 
+// TestResolvePlatformCenterEndpoint 用于执行相关操作
+func TestResolvePlatformCenterEndpoint(t *testing.T) {
+	cfg := &config.Configuration{}
+
+	_, err := resolvePlatformCenterEndpoint(cfg, "")
+	require.Error(t, err)
+	require.Equal(t, "job manager(platform center) endpoint is not configured", err.Error())
+
+	cfg.Image.Common.Center.CenterEndpoint = "config-endpoint"
+	endpoint, err := resolvePlatformCenterEndpoint(cfg, "")
+	require.NoError(t, err)
+	require.Equal(t, "config-endpoint", endpoint)
+
+	endpoint, err = resolvePlatformCenterEndpoint(cfg, "override-endpoint")
+	require.NoError(t, err)
+	require.Equal(t, "override-endpoint", endpoint)
+
+	endpoint, err = resolvePlatformCenterEndpoint(cfg, "   override-with-space   ")
+	require.NoError(t, err)
+	require.Equal(t, "override-with-space", endpoint)
+}
+
+// TestResolveWorkerIntervals 用于执行相关操作
 func TestResolveWorkerIntervals(t *testing.T) {
 	cfg := &config.Configuration{}
 
@@ -394,11 +544,13 @@ func TestResolveWorkerIntervals(t *testing.T) {
 	require.Equal(t, 20, taskLimit)
 }
 
+// TestNewWorkerRepositories 用于执行相关操作
 func TestNewWorkerRepositories(t *testing.T) {
 	withServiceFactories(
 		t,
 		func(*gorm.DB) (repositories.ImageRepository, error) { return &noopImageRepo{}, nil },
 		func(*gorm.DB) (repositories.OperationRepository, error) { return &noopOpRepo{}, nil },
+		nil,
 		nil,
 		nil,
 		func() {
@@ -415,6 +567,7 @@ func TestNewWorkerRepositories(t *testing.T) {
 		nil,
 		nil,
 		nil,
+		nil,
 		func() {
 			_, _, err := newWorkerRepositories(&gorm.DB{})
 			require.Error(t, err)
@@ -427,6 +580,7 @@ func TestNewWorkerRepositories(t *testing.T) {
 		func(*gorm.DB) (repositories.OperationRepository, error) { return nil, errors.New("op") },
 		nil,
 		nil,
+		nil,
 		func() {
 			_, _, err := newWorkerRepositories(&gorm.DB{})
 			require.Error(t, err)
@@ -434,27 +588,29 @@ func TestNewWorkerRepositories(t *testing.T) {
 	)
 }
 
+// TestInternalServiceFactoryDefault 用于执行相关操作
 func TestInternalServiceFactoryDefault(t *testing.T) {
-	svc := internalServiceFactory(&stubQuotaClient{}, &noopImageRepo{}, &noopOpRepo{})
+	svc := internalServiceFactory(&stubJobManagerClient{}, &stubQuotaClient{}, &noopImageRepo{}, &noopOpRepo{})
 	require.NotNil(t, svc)
 }
 
+// TestNewServiceFailures 用于执行相关操作
 func TestNewServiceFailures(t *testing.T) {
 	initTestConfig()
 
 	t.Run("nil db", func(t *testing.T) {
-		svc := NewService(nil, &stubMQ{}, "endpoint")
+		svc := NewService(nil, &stubMQ{}, "endpoint", "")
 		require.Nil(t, svc)
 	})
 
 	t.Run("nil mq", func(t *testing.T) {
-		svc := NewService(&gorm.DB{}, nil, "endpoint")
+		svc := NewService(&gorm.DB{}, nil, "endpoint", "")
 		require.Nil(t, svc)
 	})
 
 	t.Run("config missing", func(t *testing.T) {
 		withTemporaryConfigPointer(t, nil, func() {
-			svc := NewService(&gorm.DB{}, &stubMQ{}, "endpoint")
+			svc := NewService(&gorm.DB{}, &stubMQ{}, "endpoint", "")
 			require.Nil(t, svc)
 		})
 	})
@@ -465,7 +621,7 @@ func TestNewServiceFailures(t *testing.T) {
 		cfg.Image.Common.Quota.QuotaManagerEndpoint = ""
 		defer func() { cfg.Image.Common.Quota.QuotaManagerEndpoint = saved }()
 
-		svc := NewService(&gorm.DB{}, &stubMQ{}, "")
+		svc := NewService(&gorm.DB{}, &stubMQ{}, "", "")
 		require.Nil(t, svc)
 	})
 
@@ -476,8 +632,9 @@ func TestNewServiceFailures(t *testing.T) {
 			nil,
 			nil,
 			nil,
+			nil,
 			func() {
-				svc := NewService(&gorm.DB{}, &stubMQ{}, "endpoint")
+				svc := NewService(&gorm.DB{}, &stubMQ{}, "endpoint", "")
 				require.Nil(t, svc)
 			},
 		)
@@ -490,8 +647,9 @@ func TestNewServiceFailures(t *testing.T) {
 			func(*gorm.DB) (repositories.OperationRepository, error) { return nil, errors.New("op") },
 			nil,
 			nil,
+			nil,
 			func() {
-				svc := NewService(&gorm.DB{}, &stubMQ{}, "endpoint")
+				svc := NewService(&gorm.DB{}, &stubMQ{}, "endpoint", "")
 				require.Nil(t, svc)
 			},
 		)
@@ -504,14 +662,31 @@ func TestNewServiceFailures(t *testing.T) {
 			func(*gorm.DB) (repositories.OperationRepository, error) { return &noopOpRepo{}, nil },
 			func(string) (clients.QuotaClient, error) { return nil, errors.New("quota") },
 			nil,
+			nil,
 			func() {
-				svc := NewService(&gorm.DB{}, &stubMQ{}, "endpoint")
+				svc := NewService(&gorm.DB{}, &stubMQ{}, "endpoint", "")
+				require.Nil(t, svc)
+			},
+		)
+	})
+
+	t.Run("ensure registry secret error", func(t *testing.T) {
+		withServiceFactories(
+			t,
+			func(*gorm.DB) (repositories.ImageRepository, error) { return &noopImageRepo{}, nil },
+			func(*gorm.DB) (repositories.OperationRepository, error) { return &noopOpRepo{}, nil },
+			func(string) (clients.QuotaClient, error) { return &stubQuotaClient{}, nil },
+			func() error { return errors.New("secret") },
+			nil,
+			func() {
+				svc := NewService(&gorm.DB{}, &stubMQ{}, "endpoint", "")
 				require.Nil(t, svc)
 			},
 		)
 	})
 }
 
+// TestNewServiceSuccess 用于执行相关操作
 func TestNewServiceSuccess(t *testing.T) {
 	initTestConfig()
 	cfg := config.GetConfig()
@@ -531,6 +706,14 @@ func TestNewServiceSuccess(t *testing.T) {
 	var factoryCalls int32
 	var receivedEndpoint string
 
+	originalJmFactory := jmClientFactory
+	jmClientFactory = func(_ string) (clients.JobManagerClient, error) {
+		return nil, nil // Or a stub JobManagerClient if needed, nil might be ok if not used.
+	}
+	defer func() {
+		jmClientFactory = originalJmFactory
+	}()
+
 	withServiceFactories(
 		t,
 		func(*gorm.DB) (repositories.ImageRepository, error) { return &noopImageRepo{}, nil },
@@ -539,14 +722,20 @@ func TestNewServiceSuccess(t *testing.T) {
 			receivedEndpoint = endpoint
 			return quota, nil
 		},
-		func(clients.QuotaClient, repositories.ImageRepository, repositories.OperationRepository) workerInternalService {
+		func() error { return nil },
+		func(clients.JobManagerClient, clients.QuotaClient, repositories.ImageRepository, repositories.OperationRepository) workerInternalService {
 			atomic.AddInt32(&factoryCalls, 1)
 			return internal
 		},
 		func() {
-			svc := NewService(&gorm.DB{}, mq, "override-endpoint")
+			svc := NewService(&gorm.DB{}, mq, "override-endpoint", "override-center")
 			require.NotNil(t, svc)
-			require.Eventually(t, func() bool { return atomic.LoadInt32(&consumeCalls) > 0 }, time.Second, 10*time.Millisecond)
+			require.Eventually(
+				t,
+				func() bool { return atomic.LoadInt32(&consumeCalls) > 0 },
+				time.Second,
+				10*time.Millisecond,
+			)
 			require.Equal(t, "override-endpoint", receivedEndpoint)
 			require.NoError(t, svc.Close())
 		},
@@ -558,6 +747,7 @@ func TestNewServiceSuccess(t *testing.T) {
 	require.Equal(t, int32(1), atomic.LoadInt32(&internal.runningCalls))
 }
 
+// TestStartMessageQueueDaemon 用于执行相关操作
 func TestStartMessageQueueDaemon(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		internal := &stubInternalService{}
@@ -569,7 +759,12 @@ func TestStartMessageQueueDaemon(t *testing.T) {
 				require.Equal(t, 2, opts[0].Concurrency)
 				require.GreaterOrEqual(t, opts[0].PrefetchCount, 2)
 				atomic.AddInt32(&consumeCalls, 1)
-				return handler([]byte(`{"operation_type":"import","operation_id":"`+types.NewUUID().String()+`","trace_id":"trace"}`), nil)
+				return handler(
+					[]byte(
+						`{"operation_type":"import","operation_id":"`+types.NewUUID().String()+`","trace_id":"trace"}`,
+					),
+					nil,
+				)
 			},
 		}
 		svc := &Service{
@@ -585,8 +780,18 @@ func TestStartMessageQueueDaemon(t *testing.T) {
 			close(done)
 		}()
 
-		require.Eventually(t, func() bool { return atomic.LoadInt32(&consumeCalls) > 0 }, time.Second, 10*time.Millisecond)
-		require.Eventually(t, func() bool { return atomic.LoadInt32(&internal.handleCount) > 0 }, time.Second, 10*time.Millisecond)
+		require.Eventually(
+			t,
+			func() bool { return atomic.LoadInt32(&consumeCalls) > 0 },
+			time.Second,
+			10*time.Millisecond,
+		)
+		require.Eventually(
+			t,
+			func() bool { return atomic.LoadInt32(&internal.handleCount) > 0 },
+			time.Second,
+			10*time.Millisecond,
+		)
 
 		cleanup()
 		require.Eventually(t, func() bool {
@@ -661,7 +866,12 @@ func TestStartMessageQueueDaemon(t *testing.T) {
 				require.Len(t, opts, 1)
 				require.Equal(t, mq.ParallelMode, opts[0].Mode)
 				require.Equal(t, 1, opts[0].Concurrency)
-				return handler([]byte(`{"operation_type":"import","operation_id":"`+types.NewUUID().String()+`","trace_id":"trace"}`), nil)
+				return handler(
+					[]byte(
+						`{"operation_type":"import","operation_id":"`+types.NewUUID().String()+`","trace_id":"trace"}`,
+					),
+					nil,
+				)
 			},
 		}
 		svc := &Service{
@@ -706,6 +916,7 @@ func TestStartMessageQueueDaemon(t *testing.T) {
 	})
 }
 
+// TestBuildMQConsumptionOptions 用于执行相关操作
 func TestBuildMQConsumptionOptions(t *testing.T) {
 	svc := &Service{}
 	options := svc.buildMQConsumptionOptions()
@@ -719,6 +930,7 @@ func TestBuildMQConsumptionOptions(t *testing.T) {
 	require.GreaterOrEqual(t, options.PrefetchCount, 5)
 }
 
+// TestStartFailoverDaemon 用于执行相关操作
 func TestStartFailoverDaemon(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		internal := &stubInternalService{}
@@ -734,7 +946,12 @@ func TestStartFailoverDaemon(t *testing.T) {
 			close(done)
 		}()
 
-		require.Eventually(t, func() bool { return atomic.LoadInt32(&internal.pendingCalls) >= 2 }, time.Second, 10*time.Millisecond)
+		require.Eventually(
+			t,
+			func() bool { return atomic.LoadInt32(&internal.pendingCalls) >= 2 },
+			time.Second,
+			10*time.Millisecond,
+		)
 		close(svc.stopCh)
 		require.Eventually(t, func() bool {
 			select {
@@ -807,7 +1024,12 @@ func TestStartFailoverDaemon(t *testing.T) {
 			close(done)
 		}()
 
-		require.Eventually(t, func() bool { return atomic.LoadInt32(&internal.pendingCalls) >= 2 }, time.Second, 10*time.Millisecond)
+		require.Eventually(
+			t,
+			func() bool { return atomic.LoadInt32(&internal.pendingCalls) >= 2 },
+			time.Second,
+			10*time.Millisecond,
+		)
 		close(svc.stopCh)
 		require.Eventually(t, func() bool {
 			select {
@@ -820,11 +1042,18 @@ func TestStartFailoverDaemon(t *testing.T) {
 	})
 }
 
+// TestRecoverPendingOperations 用于执行相关操作
 func TestRecoverPendingOperations(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		internal := &stubInternalService{
 			pendingHandler: func(handler internalservice.OperationHandler) error {
-				return handler([]byte(`{"operation_type":"share","operation_id":"` + types.NewUUID().String() + `","trace_id":"trace"}`))
+				return handler(
+					[]byte(
+						`{"operation_type":"share","operation_id":"` + types.NewUUID().
+							String() +
+							`","trace_id":"trace"}`,
+					),
+				)
 			},
 		}
 		svc := &Service{
@@ -835,7 +1064,12 @@ func TestRecoverPendingOperations(t *testing.T) {
 		cleanup := startSchedulerForTest(t, svc)
 
 		require.NoError(t, svc.recoverPendingOperations())
-		require.Eventually(t, func() bool { return atomic.LoadInt32(&internal.handleCount) == 1 }, time.Second, 10*time.Millisecond)
+		require.Eventually(
+			t,
+			func() bool { return atomic.LoadInt32(&internal.handleCount) == 1 },
+			time.Second,
+			10*time.Millisecond,
+		)
 
 		cleanup()
 	})
@@ -847,6 +1081,7 @@ func TestRecoverPendingOperations(t *testing.T) {
 	})
 }
 
+// TestRunStartupFailover 用于执行相关操作
 func TestRunStartupFailover(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		internal := &stubInternalService{}
@@ -868,6 +1103,7 @@ func TestRunStartupFailover(t *testing.T) {
 	})
 }
 
+// TestProcessMessage 用于执行相关操作
 func TestProcessMessage(t *testing.T) {
 	t.Run("invalid json", func(t *testing.T) {
 		svc := &Service{internalService: &stubInternalService{}}
@@ -948,6 +1184,46 @@ func TestProcessMessage(t *testing.T) {
 	})
 }
 
+// TestProcessSaveJobEvent 用于执行相关操作
+func TestProcessSaveJobEvent(t *testing.T) {
+	t.Run("image save event", func(t *testing.T) {
+		internal := &stubInternalService{}
+		svc := &Service{internalService: internal}
+		state := pbcommon.JobState_SUCCEEDED
+		event := &pbcommon.JobEvent{
+			Type:         pbcommon.JobEventType_STATE,
+			JobId:        types.NewUUID().String(),
+			WorkloadId:   types.NewUUID().String(),
+			WorkloadType: pbcommon.WorkloadType_IMAGE_SAVE,
+			JobState:     &state,
+		}
+		raw, err := proto.Marshal(event)
+		require.NoError(t, err)
+
+		require.NoError(t, svc.processSaveJobEvent(raw))
+		require.Equal(t, int32(1), atomic.LoadInt32(&internal.handleSaveCnt))
+	})
+
+	t.Run("non image save event", func(t *testing.T) {
+		internal := &stubInternalService{}
+		svc := &Service{internalService: internal}
+		state := pbcommon.JobState_SUCCEEDED
+		event := &pbcommon.JobEvent{
+			Type:         pbcommon.JobEventType_STATE,
+			JobId:        types.NewUUID().String(),
+			WorkloadId:   types.NewUUID().String(),
+			WorkloadType: pbcommon.WorkloadType_INFER,
+			JobState:     &state,
+		}
+		raw, err := proto.Marshal(event)
+		require.NoError(t, err)
+
+		require.NoError(t, svc.processSaveJobEvent(raw))
+		require.Equal(t, int32(0), atomic.LoadInt32(&internal.handleSaveCnt))
+	})
+}
+
+// TestParseOperationEnvelope 用于执行相关操作
 func TestParseOperationEnvelope(t *testing.T) {
 	t.Run("valid payload", func(t *testing.T) {
 		id := types.NewUUID().String()
@@ -970,6 +1246,7 @@ func TestParseOperationEnvelope(t *testing.T) {
 	})
 }
 
+// TestClose 用于执行相关操作
 func TestClose(t *testing.T) {
 	quota := &stubQuotaClient{closeErr: errors.New("quota")}
 	mq := &stubMQ{closeFn: func() error { return errors.New("mq") }}
@@ -994,6 +1271,7 @@ func TestClose(t *testing.T) {
 	require.Equal(t, int32(1), atomic.LoadInt32(&mq.closeCalls))
 }
 
+// TestAttachCollectName 用于执行相关操作
 func TestAttachCollectName(t *testing.T) {
 	svc := &Service{}
 	srv := grpc.NewServer()
@@ -1002,6 +1280,7 @@ func TestAttachCollectName(t *testing.T) {
 	require.Equal(t, "ImageWorkerService", svc.ServiceName())
 }
 
+// TestSpawn 用于执行相关操作
 func TestSpawn(t *testing.T) {
 	svc := &Service{}
 	var called int32
