@@ -25,6 +25,8 @@ enum WorkloadType {
   APP_WORKSPACE = 8;
   // 标注工坊（Serving task_type 200：Label Studio 等）
   APP_LABELSTUDIO = 9;
+  // 镜像保存
+  IMAGE_SAVE = 10;
 }
 
 
