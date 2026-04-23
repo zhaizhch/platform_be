@@ -304,6 +304,59 @@ func TestBuildCustomService(t *testing.T) {
 	}
 }
 
+func TestK8sClusterServiceHostPort(t *testing.T) {
+	taskID := types.NewUUID()
+	tid := taskID.String()
+	suffix := tid[len(tid)-8:]
+
+	t.Run("default vLLM service", func(t *testing.T) {
+		task := &api.ServingTaskPO{
+			ServingTaskInfo: api.ServingTaskInfo{
+				ModelInfo: &api.ModelInfo{ServedName: "llm-served"},
+			},
+		}
+		assert.Equal(t, "llm-served.dp-ns:8000", K8sClusterServiceHostPort(task, "dp-ns"))
+	})
+
+	t.Run("empty namespace", func(t *testing.T) {
+		task := &api.ServingTaskPO{
+			ServingTaskInfo: api.ServingTaskInfo{
+				ModelInfo: &api.ModelInfo{ServedName: "x"},
+			},
+		}
+		assert.Equal(t, "", K8sClusterServiceHostPort(task, ""))
+	})
+
+	t.Run("custom backend port", func(t *testing.T) {
+		task := &api.ServingTaskPO{
+			ServingTaskInfo: api.ServingTaskInfo{
+				ModelInfo: &api.ModelInfo{ServedName: "my-model"},
+			},
+			ServingConfig: &api.ServingConfig{
+				RuntimeName: api.RuntimeNameCustom,
+				CustomBackend: &api.CustomBackendConfig{
+					ServicePort: 9000,
+				},
+			},
+		}
+		assert.Equal(t, "my-model.ns:9000", K8sClusterServiceHostPort(task, "ns"))
+	})
+
+	t.Run("general app workload name", func(t *testing.T) {
+		task := &api.ServingTaskPO{
+			ServingTaskInfo: api.ServingTaskInfo{
+				BaseModel: types.BaseModel{ID: taskID},
+				TaskType:  int32(api.ServingTaskTypeAppGeneral),
+			},
+			ServingConfig: &api.ServingConfig{
+				RuntimeName:   api.RuntimeNameCustom,
+				CustomBackend: &api.CustomBackendConfig{},
+			},
+		}
+		assert.Equal(t, fmt.Sprintf("app-%s.ns:8000", suffix), K8sClusterServiceHostPort(task, "ns"))
+	})
+}
+
 // TestBuildCommonParams 测试 buildCommonParams 函数
 func TestBuildCommonParams(t *testing.T) {
 	taskID := types.NewUUID()

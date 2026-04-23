@@ -762,4 +762,16 @@ func TestInternalEndpoints_Value(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "/health", result.HealthCheck)
 	})
+
+	t.Run("with Service only", func(t *testing.T) {
+		i := InternalEndpoints{Service: "svc.prod-ns:8000"}
+		value, err := i.Value()
+		require.NoError(t, err)
+		jsonBytes, ok := value.([]byte)
+		assert.True(t, ok)
+		var result InternalEndpoints
+		err = json.Unmarshal(jsonBytes, &result)
+		require.NoError(t, err)
+		assert.Equal(t, "svc.prod-ns:8000", result.Service)
+	})
 }

@@ -3003,6 +3003,19 @@ func (s *servingTaskMgr) getTaskProtocol(task *api.ServingTaskPO) string {
 	return "openai" // 默认协议
 }
 
+// buildInstanceInternalEndpoints 写入 internal_endpoints.service（servicename.namespace:port，集群内访问）
+func (s *servingTaskMgr) buildInstanceInternalEndpoints(taskPO *api.ServingTaskPO) *api.InternalEndpoints {
+	if s.cfg == nil {
+		return nil
+	}
+	ns := s.cfg.Common.Dataplane.Namespace
+	addr := adapter.K8sClusterServiceHostPort(taskPO, ns)
+	if addr == "" {
+		return nil
+	}
+	return &api.InternalEndpoints{Service: addr}
+}
+
 // createInstanceFromTask 从taskPO创建instance，包含从taskPO获取的额外信息
 func (s *servingTaskMgr) createInstanceFromTask(
 	ctx context.Context,
@@ -3021,6 +3034,7 @@ func (s *servingTaskMgr) createInstanceFromTask(
 
 	// 从taskPO的ServingConfig和ResourceDemand获取RuntimeInfo，并设置默认值
 	instance.RuntimeInfo = s.buildRuntimeInfoFromTask(taskPO)
+	instance.InternalEndpoints = s.buildInstanceInternalEndpoints(taskPO)
 
 	// 如果有JobStatus，填充相关字段
 	if jobStatus != nil {
