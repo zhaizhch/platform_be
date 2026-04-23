@@ -38,7 +38,7 @@ func NewRevisionMapper() *RevisionMapper {
 //   - *domain.ModelRevisionEntity: converted Domain layer ModelRevisionEntity object
 //   - error: errors during conversion, mainly UUID parsing and JSON serialization errors
 //
-//nolint:gocyclo // 函数包含复杂的API到Domain实体转换逻辑，包括多个字段的映射和验证，复杂度较高但逻辑清晰
+//nolint:gocyclo,funlen // 函数包含复杂的API到Domain实体转换逻辑，包括多个字段的映射和验证，复杂度较高但逻辑清晰
 func (m *RevisionMapper) ToEntity(apiRevision *api.ModelRevision) (*domain.ModelRevisionEntity, error) {
 	if apiRevision == nil {
 		return nil, nil
@@ -133,6 +133,16 @@ func (m *RevisionMapper) ToEntity(apiRevision *api.ModelRevision) (*domain.Model
 	} else {
 		// 设置默认空对象，避免验证失败
 		entity.ExtraInfo = []byte("{}")
+	}
+
+	if apiRevision.Conf != nil {
+		confBytes, err := json.Marshal(apiRevision.Conf)
+		if err != nil {
+			return nil, err
+		}
+		entity.Conf = confBytes
+	} else {
+		entity.Conf = []byte("{}")
 	}
 
 	// Convert TotalSize field
@@ -333,6 +343,15 @@ func (m *RevisionMapper) ToAPI(ctx context.Context, entity *domain.ModelRevision
 	// Convert ExtraInfo JSON using helper method
 	if err := m.convertExtraInfoJSON(ctx, entity, apiRevision); err != nil {
 		return nil, err
+	}
+
+	// Convert Conf JSON (optional)
+	conf, err := m.jsonUtils.ConvertJSONToMap(ctx, entity.Conf, entity.ID.String(), "conf", "conf_")
+	if err != nil {
+		return nil, err
+	}
+	if conf != nil {
+		apiRevision.Conf = conf
 	}
 
 	logger.Infof("RevisionMapper.ToAPI: Successfully completed conversion for revision ID=%s, Name=%s, ModelID=%s",

@@ -12,4 +12,7 @@ type ModelSpecs struct {
 	// Embedding相关字段
 	EmbeddingDimensions int32 `json:"embedding_dimensions,omitempty" gorm:"column:embedding_dimensions"` // 嵌入向量维度
 	EmbeddingTokens     int32 `json:"embedding_tokens,omitempty"     gorm:"column:embedding_tokens"`     // 支持的最大token数量
+
+	// CV/Audio specs schema version（CV 默认 1.0）
+	SchemaVersion string `json:"schema_version,omitempty" gorm:"column:schema_version"`
 }

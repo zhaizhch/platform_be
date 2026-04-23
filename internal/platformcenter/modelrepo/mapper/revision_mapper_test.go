@@ -34,7 +34,7 @@ func TestRevisionMapper_ToEntity(t *testing.T) {
 				ID:          "550e8400-e29b-41d4-a716-446655440000",
 				ModelID:     "550e8400-e29b-41d4-a716-446655440001",
 				Name:        "v1.0.0",
-				Description: util.StringPtr("Test revision"),
+				Description: util.Ptr("Test revision"),
 				State:       types.RevisionStateAvailable,
 				SourceID:    "550e8400-e29b-41d4-a716-446655440002",
 				CreatedAt:   time.Now(),
@@ -137,7 +137,7 @@ func TestRevisionMapper_ToAPI(t *testing.T) {
 		},
 		ModelID:     uuid2,
 		Name:        "v1.0.0",
-		Description: util.StringPtr("Test revision"),
+		Description: util.Ptr("Test revision"),
 		State:       string(types.RevisionStateAvailable),
 		SourceID:    &uuid3,
 	}
@@ -174,9 +174,9 @@ func TestRevisionMapper_CreateRequestToEntity(t *testing.T) {
 			req: &api.CreateModelRevisionRequest{
 				Revision: &api.RevisionInfo{
 					Name:              "v1.0.0",
-					Description:       util.StringPtr("Test revision"),
+					Description:       util.Ptr("Test revision"),
 					ImportMethod:      types.ImportMethodDownload,
-					Readme:            util.StringPtr("Test readme"), // 现在是可选字段
+					Readme:            util.Ptr("Test readme"), // 现在是可选字段
 					SaveAsStoragePath: "hostpath://" + types.GetSharefsRoot() + "/" + types.PlatformDevelopmentDir + "/existing-model",
 					// FileMountPath 字段已删除，由服务端自动生成
 					// SourceID 字段在 RevisionInfo 中不存在
@@ -189,7 +189,7 @@ func TestRevisionMapper_CreateRequestToEntity(t *testing.T) {
 			name: "missing revision name",
 			req: &api.CreateModelRevisionRequest{
 				Revision: &api.RevisionInfo{
-					Description: util.StringPtr("Test revision"),
+					Description: util.Ptr("Test revision"),
 				},
 			},
 			modelID: modelID,
@@ -214,10 +214,10 @@ func TestRevisionMapper_CreateRequestToEntity(t *testing.T) {
 				Revision: &api.RevisionInfo{
 					Name:                "v1.0.0",
 					ImportMethod:        types.ImportMethodManualUpload,
-					Readme:              util.StringPtr("Test readme"),
+					Readme:              util.Ptr("Test readme"),
 					SaveAsStoragePath:   "hostpath://" + types.GetSharefsRoot() + "/" + types.PlatformDevelopmentDir + "/existing-model",
-					UploadEstimatedSize: util.Int64Ptr(1000000),
-					UploadModelID:       util.StringPtr("test/test-model"),
+					UploadEstimatedSize: util.Ptr(int64(1000000)),
+					UploadModelID:       util.Ptr("test/test-model"),
 					// FileMountPath 字段已删除，即使提供也应该被忽略
 				},
 			},

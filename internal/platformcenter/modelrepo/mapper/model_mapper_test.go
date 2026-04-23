@@ -18,6 +18,39 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func usagePtr(u api.Usage) *api.Usage {
+	return &u
+}
+
+func TestModelMapper_ToEntity_CVSchemaVersionDefault(t *testing.T) {
+	ctx := context.Background()
+	mapper := NewModelMapper()
+
+	apiModel := &api.Model{
+		ID:       "550e8400-e29b-41d4-a716-446655440000",
+		Name:     "cv-model",
+		Type:     types.ModelTypeImageClassification,
+		Language: types.LanguageEN,
+		Specs:    &api.ModelSpecs{
+			// SchemaVersion 留空，期望 CV 默认补齐为 1.0
+		},
+	}
+
+	entity, err := mapper.ToEntity(apiModel)
+	require.NoError(t, err)
+	require.NotNil(t, entity)
+
+	// 通过 JSONB 结构读取 schema_version
+	require.Equal(t, types.DefaultSchemaVersionForCVSpecs(), entity.Specs.SchemaVersion)
+
+	// 再走一次 ToAPI，确保读出一致
+	apiOut, err := mapper.ToAPI(ctx, entity)
+	require.NoError(t, err)
+	require.NotNil(t, apiOut)
+	require.NotNil(t, apiOut.Specs)
+	require.Equal(t, types.DefaultSchemaVersionForCVSpecs(), apiOut.Specs.SchemaVersion)
+}
+
 // TestModelMapper_ToEntity tests the conversion from API Model to Domain ModelEntity
 // Validates UUID parsing, field mapping, and error handling for invalid inputs
 func TestModelMapper_ToEntity(t *testing.T) {
@@ -33,11 +66,11 @@ func TestModelMapper_ToEntity(t *testing.T) {
 				ID:             "550e8400-e29b-41d4-a716-446655440000",
 				Name:           "test-model",
 				Type:           types.ModelTypeLLM,
-				Usage:          types.UsageTextGeneration,
+				Usage:          usagePtr(types.UsageTextGeneration),
 				Language:       types.LanguageEN,
-				ClusterID:      util.StringPtr("550e8400-e29b-41d4-a716-446655440001"),
-				OrganizationID: util.StringPtr("550e8400-e29b-41d4-a716-446655440002"),
-				ProjectID:      util.StringPtr("550e8400-e29b-41d4-a716-446655440003"),
+				ClusterID:      util.Ptr("550e8400-e29b-41d4-a716-446655440001"),
+				OrganizationID: util.Ptr("550e8400-e29b-41d4-a716-446655440002"),
+				ProjectID:      util.Ptr("550e8400-e29b-41d4-a716-446655440003"),
 				CreatedAt:      time.Now(),
 				UpdatedAt:      time.Now(),
 			},
@@ -57,7 +90,7 @@ func TestModelMapper_ToEntity(t *testing.T) {
 			apiModel: &api.Model{
 				ID:        "550e8400-e29b-41d4-a716-446655440000",
 				Name:      "test-model",
-				ClusterID: util.StringPtr("invalid-uuid"),
+				ClusterID: util.Ptr("invalid-uuid"),
 			},
 			wantErr: true,
 			errMsg:  "invalid cluster ID format",
@@ -67,7 +100,7 @@ func TestModelMapper_ToEntity(t *testing.T) {
 			apiModel: &api.Model{
 				ID:             "550e8400-e29b-41d4-a716-446655440000",
 				Name:           "test-model",
-				OrganizationID: util.StringPtr("invalid-uuid"),
+				OrganizationID: util.Ptr("invalid-uuid"),
 			},
 			wantErr: true,
 			errMsg:  "invalid organization ID format",
@@ -78,17 +111,17 @@ func TestModelMapper_ToEntity(t *testing.T) {
 				ID:               "550e8400-e29b-41d4-a716-446655440000",
 				Name:             "test-model",
 				Type:             types.ModelTypeLLM,
-				Usage:            types.UsageTextGeneration,
+				Usage:            usagePtr(types.UsageTextGeneration),
 				Language:         types.LanguageEN,
 				CreatorID:        12345,
 				CreatorName:      "Test Creator",
-				ClusterID:        util.StringPtr("550e8400-e29b-41d4-a716-446655440001"),
+				ClusterID:        util.Ptr("550e8400-e29b-41d4-a716-446655440001"),
 				ClusterName:      "Test Cluster",
-				OrganizationID:   util.StringPtr("550e8400-e29b-41d4-a716-446655440002"),
+				OrganizationID:   util.Ptr("550e8400-e29b-41d4-a716-446655440002"),
 				OrganizationName: "Test Organization",
-				ProjectID:        util.StringPtr("550e8400-e29b-41d4-a716-446655440003"),
+				ProjectID:        util.Ptr("550e8400-e29b-41d4-a716-446655440003"),
 				ProjectName:      "Test Project",
-				OwnerID:          util.Int64Ptr(67890),
+				OwnerID:          util.Ptr(int64(67890)),
 				OwnerName:        "Test Owner",
 				OwnerType:        types.OwnerTypeUser,
 				CreatedAt:        time.Now(),
@@ -117,7 +150,8 @@ func TestModelMapper_ToEntity(t *testing.T) {
 				// Verify field mapping correctness
 				assert.Equal(t, tt.apiModel.Name, entity.Name)
 				assert.Equal(t, string(tt.apiModel.Type), entity.Type)
-				assert.Equal(t, string(tt.apiModel.Usage), entity.Usage)
+				require.NotNil(t, entity.Usage)
+				assert.Equal(t, string(*tt.apiModel.Usage), *entity.Usage)
 				assert.Equal(t, string(tt.apiModel.Language), entity.Language)
 
 				// Verify basic field mapping (name fields are handled at API layer, not domain layer)
@@ -143,7 +177,7 @@ func TestModelMapper_ToAPI(t *testing.T) {
 		},
 		Name:           "test-model",
 		Type:           string(types.ModelTypeLLM),
-		Usage:          string(types.UsageTextGeneration),
+		Usage:          util.Ptr(string(types.UsageTextGeneration)),
 		Language:       string(types.LanguageEN),
 		ClusterID:      &uuid2,
 		OrganizationID: &uuid3,
@@ -158,7 +192,8 @@ func TestModelMapper_ToAPI(t *testing.T) {
 	assert.Equal(t, entity.ID.String(), apiModel.ID) // UUID to string conversion
 	assert.Equal(t, entity.Name, apiModel.Name)
 	assert.Equal(t, types.ModelType(entity.Type), apiModel.Type) // String to enum conversion
-	assert.Equal(t, types.Usage(entity.Usage), apiModel.Usage)
+	require.NotNil(t, apiModel.Usage)
+	assert.Equal(t, types.Usage(*entity.Usage), *apiModel.Usage)
 	assert.Equal(t, types.Language(entity.Language), apiModel.Language)       // String to enum conversion
 	assert.Equal(t, entity.ClusterID.String(), *apiModel.ClusterID)           // UUID to string conversion
 	assert.Equal(t, entity.OrganizationID.String(), *apiModel.OrganizationID) // Optional UUID field
@@ -179,10 +214,10 @@ func TestModelMapper_CreateRequestToEntity(t *testing.T) {
 				ModelInfo: &api.ModelInfo{
 					Name:       "test-model",
 					Type:       types.ModelTypeLLM,
-					Usage:      types.UsageTextGeneration,
+					Usage:      usagePtr(types.UsageTextGeneration),
 					Language:   types.LanguageEN,
 					Frameworks: []string{"pytorch", "tensorflow"},
-					Readme:     util.StringPtr("Test model readme"), // 现在是可选字段
+					Readme:     util.Ptr("Test model readme"), // 现在是可选字段
 				},
 			},
 			wantErr: false,
@@ -242,7 +277,7 @@ func TestModelMapper_CreateRequestToEntity(t *testing.T) {
 func TestModelMapper_UpdateRequestToEntity(t *testing.T) {
 	existingEntity := &domain.ModelEntity{
 		Name:        "old-name",
-		Usage:       "old-usage",
+		Usage:       util.Ptr("old-usage"),
 		Builtin:     false,
 		Recommended: false,
 	}
@@ -250,9 +285,9 @@ func TestModelMapper_UpdateRequestToEntity(t *testing.T) {
 	updateReq := &api.UpdateModelRequest{
 		ModelInfo: &api.UpdateModelInfo{
 			Name:  "new-name",
-			Usage: "new-usage",
+			Usage: usagePtr("new-usage"),
 			// Builtin, Recommended 字段在 UpdateModelInfo 中不存在
-			Description: util.StringPtr("new description"),
+			Description: util.Ptr("new description"),
 		},
 	}
 
@@ -263,7 +298,8 @@ func TestModelMapper_UpdateRequestToEntity(t *testing.T) {
 	require.NoError(t, err)
 	// Check that provided fields were updated
 	assert.Equal(t, "new-name", existingEntity.Name)
-	assert.Equal(t, "new-usage", existingEntity.Usage)
+	require.NotNil(t, existingEntity.Usage)
+	assert.Equal(t, "new-usage", *existingEntity.Usage)
 	assert.Equal(t, "new description", *existingEntity.Description)
 	// Verify that fields not in update request remain unchanged
 	assert.Equal(t, false, existingEntity.Builtin)
