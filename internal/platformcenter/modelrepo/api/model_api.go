@@ -278,10 +278,11 @@ type ShareModelInfo struct {
 // - ManualUpload: 手动复制本地文件，FileMountPath由服务端自动生成
 // - SaveAs: 基于现有版本另存，使用SaveAsStoragePath指定源路径
 type RevisionInfo struct {
-	Name         string       `json:"name"                  validate:"required,min=1,max=32"` // 版本名称，必填，1-32字符
-	Description  *string      `json:"description"           validate:"omitempty,max=1000"`    // 版本描述，可选，最大1000字符
-	ImportMethod ImportMethod `json:"import_method"         validate:"required"`              // 导入方式，必填
-	Readme       *string      `json:"readme"                validate:"omitempty,min=1"`       // 版本说明文档，可选
+	Name         string                 `json:"name"                  validate:"required,min=1,max=32"` // 版本名称，必填，1-32字符
+	Description  *string                `json:"description"           validate:"omitempty,max=1000"`    // 版本描述，可选，最大1000字符
+	ImportMethod ImportMethod           `json:"import_method"         validate:"required"`              // 导入方式，必填
+	Readme       *string                `json:"readme"                validate:"omitempty,min=1"`       // 版本说明文档，可选
+	Conf         map[string]interface{} `json:"conf,omitempty"`                                         // 原生配置（可选，分享/复制场景可直接从DB继承）
 	// Files字段由服务端管理，不接受客户端输入
 	// TotalSize字段由服务端计算，不接受客户端输入
 	// FileMountPath字段由服务端自动生成，不接受客户端输入

@@ -464,6 +464,18 @@ func (m *RevisionMapper) CreateRequestToEntity(
 		entity.ExtraInfo = []byte("{}")
 	}
 
+	// Convert Conf（可选）
+	if revisionInfo.Conf != nil {
+		confBytes, err := json.Marshal(revisionInfo.Conf)
+		if err != nil {
+			return nil, err
+		}
+		entity.Conf = confBytes
+	} else {
+		// 默认空对象，避免后续读 conf 时出现 NULL 语义差异
+		entity.Conf = []byte("{}")
+	}
+
 	return entity, nil
 }
 

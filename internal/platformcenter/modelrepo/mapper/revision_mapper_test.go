@@ -5,6 +5,7 @@ package mapper
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -431,6 +432,42 @@ func TestRevisionMapper_ExtraInfoSerialization(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, 0.95, metrics["accuracy"])
 	assert.Equal(t, 0.92, metrics["f1_score"])
+}
+
+func TestRevisionMapper_CreateRequestToEntity_ConfSerialization(t *testing.T) {
+	setupTestConfig(t)
+
+	modelID := types.MustParseUUID("550e8400-e29b-41d4-a716-446655440000")
+	req := &api.CreateModelRevisionRequest{
+		Revision: &api.RevisionInfo{
+			Name:         "v1.0.0",
+			ImportMethod: types.ImportMethodShare,
+			Conf: map[string]interface{}{
+				"format": "hf",
+				"nested": map[string]interface{}{
+					"a": float64(1),
+					"b": "x",
+				},
+				"arr": []interface{}{"x", float64(2)},
+			},
+		},
+	}
+
+	mapper := &RevisionMapper{}
+	entity, err := mapper.CreateRequestToEntity(req, modelID)
+	require.NoError(t, err)
+	require.NotNil(t, entity)
+
+	// entity.Conf should be a JSON object and include our fields.
+	require.NotEmpty(t, entity.Conf)
+	var got map[string]interface{}
+	require.NoError(t, json.Unmarshal(entity.Conf, &got))
+	assert.Equal(t, "hf", got["format"])
+	require.NotNil(t, got["nested"])
+	nested, ok := got["nested"].(map[string]interface{})
+	require.True(t, ok)
+	assert.Equal(t, float64(1), nested["a"])
+	assert.Equal(t, "x", nested["b"])
 }
 
 // TestRevisionMapper_EdgeCases tests various edge cases and boundary conditions

@@ -2052,11 +2052,23 @@ func (b *modelRevisionBusiness) ShareModelRevision(
 		)
 	}
 
+	// Share：conf 应从源 revision 的 DB 字段直接继承（不依赖文件系统/worker 再生成）
+	var conf map[string]interface{}
+	if len(sourceRevision.Conf) > 0 {
+		if err := json.Unmarshal(sourceRevision.Conf, &conf); err != nil {
+			trace.GetLogger(ctx).Warnf("Failed to unmarshal source revision Conf, using empty map: %v", err)
+			conf = map[string]interface{}{}
+		}
+	} else {
+		conf = map[string]interface{}{}
+	}
+
 	revisionInfo := &api.RevisionInfo{
 		Name:         revisionName,
 		Description:  revisionDescription,
 		ImportMethod: types.ImportMethodShare, // 使用 SHARE import method
 		Readme:       &sourceRevision.Readme,
+		Conf:         conf,
 		ExtraInfo:    extraInfo,
 		// TotalSize 会在 CreateModelRevision 中从源版本获取（SHARE 模式特殊处理）
 	}
