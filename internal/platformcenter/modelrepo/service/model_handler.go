@@ -104,6 +104,8 @@ func (s *ModelRepoService) ListModels(ctx context.Context, req *pb.ListModelsReq
 		Languages:      convertPBLanguagesToAPI(req.Languages),
 		Usages:         convertPBUsagesToAPI(req.Usages),
 		Tags:           req.Tags,
+		Categories:     convertPBCategoriesToAPI(req.Categories),
+		SystemTags:     req.SystemTags,
 
 		// 用户信息和权限相关字段
 		UserInfo:         map[string]string{"id": fmt.Sprintf("%d", userID)},
@@ -192,6 +194,8 @@ func (s *ModelRepoService) ListAvailableModels(
 		Languages:      convertPBLanguagesToAPI(req.Languages),
 		Usages:         convertPBUsagesToAPI(req.Usages),
 		Tags:           req.Tags,
+		Categories:     convertPBCategoriesToAPI(req.Categories),
+		SystemTags:     req.SystemTags,
 
 		UserInfo:         map[string]string{"id": fmt.Sprintf("%d", userID)},
 		CurrentOrgID:     orgID,
@@ -303,8 +307,15 @@ func (s *ModelRepoService) CreateModel(
 	apiReq := &api.CreateModelRequest{
 		ModelInfo: &api.ModelInfo{
 			Name:     req.ModelInfo.Name,
+			Category: convertPBCategoryToAPI(req.ModelInfo.Category),
 			Type:     convertPBModelTypeToAPI(req.ModelInfo.Type),
-			Usage:    convertPBUsageToAPI(req.ModelInfo.Usage),
+			Usage: func() *api.Usage {
+				if req.ModelInfo.Usage == nil {
+					return nil
+				}
+				usage := convertPBUsageToAPI(*req.ModelInfo.Usage)
+				return &usage
+			}(),
 			Language: convertPBLanguageToAPI(req.ModelInfo.Language),
 			// ClusterID、OrganizationID、ProjectID由服务端从context中获取
 			Frameworks:    req.ModelInfo.Frameworks,
@@ -561,9 +572,10 @@ func (s *ModelRepoService) UpdateModel(
 		// 如果客户端没有传递tags字段，tags保持为nil，表示不更新该字段
 
 		// 处理Usage字段：如果客户端传递了usage字段，则转换；否则不更新
-		var usage api.Usage
+		var usage *api.Usage
 		if req.ModelInfo.Usage != nil {
-			usage = convertPBUsageToAPI(*req.ModelInfo.Usage)
+			parsedUsage := convertPBUsageToAPI(*req.ModelInfo.Usage)
+			usage = &parsedUsage
 		}
 
 		// 处理Language字段：如果客户端传递了language字段，则转换；否则不更新
@@ -785,6 +797,8 @@ func (s *ModelRepoService) ListModelsInStatistics(
 		Languages:      convertPBLanguagesToAPI(req.Languages),
 		Usages:         convertPBUsagesToAPI(req.Usages),
 		Tags:           req.Tags,
+		Categories:     convertPBCategoriesToAPI(req.Categories),
+		SystemTags:     req.SystemTags,
 
 		// 用户信息和权限相关字段
 		UserInfo:         map[string]string{"id": fmt.Sprintf("%d", userID)},
