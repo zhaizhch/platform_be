@@ -35,7 +35,7 @@ commands:
       gateway-port: ${meta.ports.restful}
       monitor-port: ${meta.ports.metrics}
       config-path: configs/**/[^.]*.yaml
-      template-path: template
+      template-dir: template
       center-endpoint: ${PlatformCenter:exposes.grpc}
       qm-endpoint: ${QuotaManagerServer:exposes.grpc}
       infer-endpoint: ${InferCenter:exposes.grpc}

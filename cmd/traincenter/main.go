@@ -65,7 +65,7 @@ func parseArguments() (args arguments) {
 	flag.IntVar(&args.GatewayPort, "gateway-port", 23113, "The server's gateway serving port.")
 
 	flag.IntVar(&args.LogLevel, "log-level", 0, "level of this server instance's log.")
-	flag.StringVar(&args.TemplatePath, "template-path", "template", "Path to template directory.")
+	flag.StringVar(&args.TemplatePath, "template-dir", "template", "Path to template directory.")
 
 	flag.StringVar(&args.CenterEndpoint, "center-endpoint", "localhost:21111", "endpoint of center service")
 	flag.StringVar(&args.QMEndpoint, "qm-endpoint", "localhost:31111", "endpoint of quota manager service")
