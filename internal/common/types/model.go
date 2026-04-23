@@ -6,14 +6,64 @@ type ModelType string
 const (
 	// ModelTypeUnspecified 表示未指定的模型类型
 	ModelTypeUnspecified ModelType = "MODEL_TYPE_UNSPECIFIED"
-	// ModelTypeLLM 大语言模型类型
+
+	// ModelTypeLLM 大语言模型
 	ModelTypeLLM ModelType = "LLM"
-	// ModelTypeEmbedding 嵌入模型类型
+	// ModelTypeEmbedding 向量/嵌入模型
 	ModelTypeEmbedding ModelType = "EMBEDDING"
-	// ModelTypeRerank 重排序模型类型
+	// ModelTypeRerank 重排模型
 	ModelTypeRerank ModelType = "RERANK"
-	// ModelTypeMLLM 多模态大语言模型类型
+	// ModelTypeNLPOther NLP 其他类型模型
+	ModelTypeNLPOther ModelType = "NLP_OTHER"
+
+	// ModelTypeMLLM 多模态大模型
 	ModelTypeMLLM ModelType = "MLLM"
+	// ModelTypeMultimodalOther 多模态其他类型模型
+	ModelTypeMultimodalOther ModelType = "MULTIMODAL_OTHER"
+
+	// ModelTypeImageGeneration 图像生成模型
+	ModelTypeImageGeneration ModelType = "IMAGE_GENERATION"
+	// ModelTypeImageDetection 图像检测模型
+	ModelTypeImageDetection ModelType = "IMAGE_DETECTION"
+	// ModelTypeImageClassification 图像分类模型
+	ModelTypeImageClassification ModelType = "IMAGE_CLASSIFICATION"
+	// ModelTypeVideoGeneration 视频生成模型
+	ModelTypeVideoGeneration ModelType = "VIDEO_GENERATION"
+	// ModelTypeVideoDetection 视频检测模型
+	ModelTypeVideoDetection ModelType = "VIDEO_DETECTION"
+	// ModelTypeVideoClassification 视频分类模型
+	ModelTypeVideoClassification ModelType = "VIDEO_CLASSIFICATION"
+	// ModelTypeCVOther 视觉其他类型模型
+	ModelTypeCVOther ModelType = "CV_OTHER"
+
+	// ModelTypeTTS 文本转语音模型
+	ModelTypeTTS ModelType = "TTS"
+	// ModelTypeTextToAudio 文本转音频模型
+	ModelTypeTextToAudio ModelType = "TEXT_TO_AUDIO"
+	// ModelTypeASR 自动语音识别模型
+	ModelTypeASR ModelType = "ASR"
+	// ModelTypeAudioToAudio 音频转音频模型
+	ModelTypeAudioToAudio ModelType = "AUDIO_TO_AUDIO"
+	// ModelTypeAudioClassification 音频分类模型
+	ModelTypeAudioClassification ModelType = "AUDIO_CLASSIFICATION"
+	// ModelTypeVAD 语音活动检测模型
+	ModelTypeVAD ModelType = "VAD"
+	// ModelTypeAudioOther 音频其他类型模型
+	ModelTypeAudioOther ModelType = "AUDIO_OTHER"
+)
+
+// ModelCategory 模型分类枚举
+type ModelCategory string
+
+const (
+	// ModelCategoryNLP NLP 分类
+	ModelCategoryNLP ModelCategory = "NLP"
+	// ModelCategoryMultimodal 多模态分类
+	ModelCategoryMultimodal ModelCategory = "MULTIMODAL"
+	// ModelCategoryCV 视觉分类
+	ModelCategoryCV ModelCategory = "CV"
+	// ModelCategoryAudio 音频分类
+	ModelCategoryAudio ModelCategory = "AUDIO"
 )
 
 // Language 语言枚举
@@ -38,16 +88,58 @@ type Usage string
 const (
 	// UsageUnspecified 表示未指定的模型用途
 	UsageUnspecified Usage = "USAGE_UNSPECIFIED"
-	// UsageTextGeneration 文本生成用途
-	UsageTextGeneration Usage = "TEXT_GENERATION"
-	// UsageCodeGeneration 代码生成用途
-	UsageCodeGeneration Usage = "CODE_GENERATION"
-	// UsageChat 聊天对话用途
-	UsageChat Usage = "CHAT"
-	// UsageEmbedding 嵌入向量用途
-	UsageEmbedding Usage = "EMBEDDING"
-	// UsageRerank 重排序用途
-	UsageRerank Usage = "RERANK"
+	// UsageTextGeneration 文本生成
+	UsageTextGeneration Usage = "text-generation"
+	// UsageFeatureExtraction 特征抽取
+	UsageFeatureExtraction Usage = "feature-extraction"
+	// UsageTextRanking 文本排序
+	UsageTextRanking Usage = "text-ranking"
+	// UsageImageTextToText 图文到文本
+	UsageImageTextToText Usage = "image-text-to-text"
+	// UsageTextToImage 文本生成图片
+	UsageTextToImage Usage = "text-to-image"
+	// UsageImageToImage 图片生成图片
+	UsageImageToImage Usage = "image-to-image"
+	// UsageObjectDetection 目标检测
+	UsageObjectDetection Usage = "object-detection"
+	// UsageImageClassification 图片分类
+	UsageImageClassification Usage = "image-classification"
+	// UsageTextToVideo 文本生成视频
+	UsageTextToVideo Usage = "text-to-video"
+	// UsageImageToVideo 图片生成视频
+	UsageImageToVideo Usage = "image-to-video"
+	// UsageVideoClassification 视频分类
+	UsageVideoClassification Usage = "video-classification"
+	// UsageTextClassification 文本分类
+	UsageTextClassification Usage = "text-classification"
+	// UsageTokenClassification 词元分类
+	UsageTokenClassification Usage = "token-classification"
+	// UsageTranslation 翻译
+	UsageTranslation Usage = "translation"
+	// UsageSummarization 摘要
+	UsageSummarization Usage = "summarization"
+	// UsageQuestionAnswering 问答
+	UsageQuestionAnswering Usage = "question-answering"
+	// UsageTableQuestionAnswering 表格问答
+	UsageTableQuestionAnswering Usage = "table-question-answering"
+	// UsageZeroShotClassification 零样本分类
+	UsageZeroShotClassification Usage = "zero-shot-classification"
+	// UsageFillMask 填空
+	UsageFillMask Usage = "fill-mask"
+	// UsageSentenceSimilarity 句子相似度
+	UsageSentenceSimilarity Usage = "sentence-similarity"
+	// UsageTextToSpeech 文本转语音
+	UsageTextToSpeech Usage = "text-to-speech"
+	// UsageTextToAudio 文本转音频
+	UsageTextToAudio Usage = "text-to-audio"
+	// UsageAutomaticSpeechRecognition 自动语音识别
+	UsageAutomaticSpeechRecognition Usage = "automatic-speech-recognition"
+	// UsageAudioToAudio 音频转音频
+	UsageAudioToAudio Usage = "audio-to-audio"
+	// UsageAudioClassification 音频分类
+	UsageAudioClassification Usage = "audio-classification"
+	// UsageVoiceActivityDetection 语音活动检测
+	UsageVoiceActivityDetection Usage = "voice-activity-detection"
 )
 
 // ModelState 模型状态枚举
