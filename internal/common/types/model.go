@@ -50,6 +50,11 @@ const (
 	ModelTypeVAD ModelType = "VAD"
 	// ModelTypeAudioOther 音频其他类型模型
 	ModelTypeAudioOther ModelType = "AUDIO_OTHER"
+
+	// ModelTypeMachineLearning 传统机器学习模型（非 LLM/Embedding/Rerank 等范式）
+	ModelTypeMachineLearning ModelType = "MACHINE_LEARNING"
+	// ModelTypeOtherOther 其他分类下的兜底类型（仅在 category=OTHER 下合法）
+	ModelTypeOtherOther ModelType = "OTHER_OTHER"
 )
 
 // ModelCategory 模型分类枚举
@@ -64,6 +69,8 @@ const (
 	ModelCategoryCV ModelCategory = "CV"
 	// ModelCategoryAudio 音频分类
 	ModelCategoryAudio ModelCategory = "AUDIO"
+	// ModelCategoryOther 其他分类（用于承载不属于 NLP/MULTIMODAL/CV/AUDIO 的模型）
+	ModelCategoryOther ModelCategory = "OTHER"
 )
 
 // Language 语言枚举
@@ -140,6 +147,15 @@ const (
 	UsageAudioClassification Usage = "audio-classification"
 	// UsageVoiceActivityDetection 语音活动检测
 	UsageVoiceActivityDetection Usage = "voice-activity-detection"
+
+	// UsageTraditionalClassification 传统分类
+	UsageTraditionalClassification Usage = "traditional-classification"
+	// UsageTraditionalClustering 传统聚类
+	UsageTraditionalClustering Usage = "traditional-clustering"
+	// UsageTraditionalRegression 传统回归
+	UsageTraditionalRegression Usage = "traditional-regression"
+	// UsageOther 其他用途
+	UsageOther Usage = "other"
 )
 
 // ModelState 模型状态枚举

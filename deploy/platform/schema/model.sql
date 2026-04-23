@@ -6,8 +6,8 @@
 CREATE TABLE IF NOT EXISTS models (
     id UUID PRIMARY KEY, -- Unique identifier for the model, primary key
     name VARCHAR(255) NOT NULL, -- Model name, user-visible model identifier
-    category VARCHAR(50) NOT NULL CHECK (category IN ('NLP', 'MULTIMODAL', 'CV', 'AUDIO')), -- Model category: NLP, MULTIMODAL, CV, AUDIO
-    type VARCHAR(50) NOT NULL CHECK (type IN ('LLM', 'EMBEDDING', 'RERANK', 'MLLM', 'NLP_OTHER', 'MULTIMODAL_OTHER', 'CV_OTHER', 'AUDIO_OTHER', 'IMAGE_GENERATION', 'IMAGE_DETECTION', 'IMAGE_CLASSIFICATION', 'VIDEO_GENERATION', 'VIDEO_DETECTION', 'VIDEO_CLASSIFICATION', 'TTS', 'TEXT_TO_AUDIO', 'ASR', 'AUDIO_TO_AUDIO', 'AUDIO_CLASSIFICATION', 'VAD')), -- Model type across all categories
+    category VARCHAR(50) NOT NULL CHECK (category IN ('NLP', 'MULTIMODAL', 'CV', 'AUDIO', 'OTHER')), -- Model category: NLP, MULTIMODAL, CV, AUDIO, OTHER
+    type VARCHAR(50) NOT NULL CHECK (type IN ('LLM', 'EMBEDDING', 'RERANK', 'MLLM', 'NLP_OTHER', 'MULTIMODAL_OTHER', 'CV_OTHER', 'AUDIO_OTHER', 'IMAGE_GENERATION', 'IMAGE_DETECTION', 'IMAGE_CLASSIFICATION', 'VIDEO_GENERATION', 'VIDEO_DETECTION', 'VIDEO_CLASSIFICATION', 'TTS', 'TEXT_TO_AUDIO', 'ASR', 'AUDIO_TO_AUDIO', 'AUDIO_CLASSIFICATION', 'VAD', 'MACHINE_LEARNING', 'OTHER_OTHER')), -- Model type across all categories
     usage VARCHAR(50), -- Model usage, optional
     language VARCHAR(50) NOT NULL CHECK (language IN ('EN', 'CN', 'CN_EN', 'OTHERS')), -- Supported languages
     creator_id BIGINT NOT NULL, -- Model creator user ID

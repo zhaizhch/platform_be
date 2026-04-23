@@ -30,6 +30,8 @@ func inferCategoryFromType(modelType types.ModelType) types.ModelCategory {
 		types.ModelTypeVAD,
 		types.ModelTypeAudioOther:
 		return types.ModelCategoryAudio
+	case types.ModelTypeMachineLearning, types.ModelTypeOtherOther:
+		return types.ModelCategoryOther
 	default:
 		return ""
 	}
@@ -45,48 +47,15 @@ func UsageStringPtr(u *Usage) *string {
 	return &s
 }
 
-var supportedUsages = map[types.Usage]struct{}{
-	types.UsageTextGeneration:             {},
-	types.UsageFeatureExtraction:          {},
-	types.UsageTextRanking:                {},
-	types.UsageImageTextToText:            {},
-	types.UsageTextToImage:                {},
-	types.UsageImageToImage:               {},
-	types.UsageObjectDetection:            {},
-	types.UsageImageClassification:        {},
-	types.UsageTextToVideo:                {},
-	types.UsageImageToVideo:               {},
-	types.UsageVideoClassification:        {},
-	types.UsageTextClassification:         {},
-	types.UsageTokenClassification:        {},
-	types.UsageTranslation:                {},
-	types.UsageSummarization:              {},
-	types.UsageQuestionAnswering:          {},
-	types.UsageTableQuestionAnswering:     {},
-	types.UsageZeroShotClassification:     {},
-	types.UsageFillMask:                   {},
-	types.UsageSentenceSimilarity:         {},
-	types.UsageTextToSpeech:               {},
-	types.UsageTextToAudio:                {},
-	types.UsageAutomaticSpeechRecognition: {},
-	types.UsageAudioToAudio:               {},
-	types.UsageAudioClassification:        {},
-	types.UsageVoiceActivityDetection:     {},
-}
-
-// IsSupportedUsage checks whether usage is in canonical taxonomy values.
-//
-// Deprecated: prefer `taxonomy.Validate` for category/type/usage consistency.
-func IsSupportedUsage(usage types.Usage) bool {
-	_, ok := supportedUsages[usage]
-	return ok
-}
-
 // ValidateModelInfo 验证模型信息
 // 根据模型类型和导入方式验证模型信息的完整性
 func ValidateModelInfo(modelInfo *ModelInfo, revisionInfo *RevisionInfo) error {
 	if modelInfo == nil {
 		return fmt.Errorf("model info is required")
+	}
+
+	if err := validateLanguage(modelInfo.Language); err != nil {
+		return err
 	}
 
 	// taxonomy 校验（usage 可选）
@@ -123,6 +92,15 @@ func ValidateModelInfo(modelInfo *ModelInfo, revisionInfo *RevisionInfo) error {
 	}
 
 	return nil
+}
+
+func validateLanguage(lang types.Language) error {
+	switch lang {
+	case types.LanguageEN, types.LanguageCN, types.LanguageCNEN, types.LanguageOthers:
+		return nil
+	default:
+		return fmt.Errorf("invalid language: %s", lang)
+	}
 }
 
 // ValidateModelSpecs 验证模型规格信息

@@ -41,7 +41,7 @@ func (s *ModelRepoService) GetModelTaxonomy(
 				usages = append(usages, string(u))
 			}
 			pbTypes = append(pbTypes, &pb.ModelTaxonomyType{
-				Type:   pb.ModelType(pb.ModelType_value[string(t.Type)]),
+				Type:   convertAPIModelTypeToPB(t.Type),
 				Usages: usages,
 			})
 		}

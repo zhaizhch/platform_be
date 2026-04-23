@@ -39,6 +39,23 @@ func TestValidateModelTaxonomy(t *testing.T) {
 		err := ValidateModelTaxonomy(ModelCategoryNLP, ModelTypeLLM, &usage)
 		require.Error(t, err)
 	})
+
+	t.Run("valid OTHER category with nil usage", func(t *testing.T) {
+		err := ValidateModelTaxonomy(ModelCategoryOther, ModelTypeMachineLearning, nil)
+		require.NoError(t, err)
+	})
+
+	t.Run("OTHER/MACHINE_LEARNING valid with usage", func(t *testing.T) {
+		usage := UsageTraditionalRegression
+		err := ValidateModelTaxonomy(ModelCategoryOther, ModelTypeMachineLearning, &usage)
+		require.NoError(t, err)
+	})
+
+	t.Run("OTHER/OTHER_OTHER valid with usage other", func(t *testing.T) {
+		usage := UsageOther
+		err := ValidateModelTaxonomy(ModelCategoryOther, ModelTypeOtherOther, &usage)
+		require.NoError(t, err)
+	})
 }
 
 func TestDefaultSchemaVersionForCVSpecs(t *testing.T) {

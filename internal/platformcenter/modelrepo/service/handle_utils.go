@@ -42,6 +42,8 @@ var pbModelTypeToAPI = map[pb.ModelType]api.ModelType{
 	pb.ModelType_MULTIMODAL_OTHER:       types.ModelTypeMultimodalOther,
 	pb.ModelType_CV_OTHER:               types.ModelTypeCVOther,
 	pb.ModelType_AUDIO_OTHER:            types.ModelTypeAudioOther,
+	pb.ModelType_MACHINE_LEARNING:       types.ModelTypeMachineLearning,
+	pb.ModelType_OTHER_OTHER:            types.ModelTypeOtherOther,
 	pb.ModelType_MODEL_TYPE_UNSPECIFIED: types.ModelTypeUnspecified,
 }
 
@@ -240,6 +242,11 @@ func convertAPISourceWebsiteToPB(apiSource api.SourceWebsite) pb.SourceWebsite {
 // 将内部 API 模型类型转换为 gRPC protobuf 模型类型
 // 使用 protobuf 枚举值映射进行转换
 func convertAPIModelTypeToPB(apiType api.ModelType) pb.ModelType {
+	// NOTE: Protobuf enum names share one scope across enums.
+	// Model type uses `OTHER_OTHER` while internal/DB uses "OTHER_OTHER".
+	if string(apiType) == string(types.ModelTypeOtherOther) {
+		return pb.ModelType_OTHER_OTHER
+	}
 	return pb.ModelType(pb.ModelType_value[string(apiType)])
 }
 
@@ -290,6 +297,8 @@ func convertPBCategoriesToAPI(pbCategories []pb.ModelCategory) []types.ModelCate
 			out = append(out, types.ModelCategoryCV)
 		case pb.ModelCategory_AUDIO:
 			out = append(out, types.ModelCategoryAudio)
+		case pb.ModelCategory_OTHER:
+			out = append(out, types.ModelCategoryOther)
 		}
 	}
 	return out
@@ -305,6 +314,8 @@ func convertPBCategoryToAPI(pbCategory pb.ModelCategory) types.ModelCategory {
 		return types.ModelCategoryCV
 	case pb.ModelCategory_AUDIO:
 		return types.ModelCategoryAudio
+	case pb.ModelCategory_OTHER:
+		return types.ModelCategoryOther
 	default:
 		return ""
 	}

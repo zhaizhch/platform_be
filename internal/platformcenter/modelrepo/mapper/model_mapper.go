@@ -560,6 +560,8 @@ func inferCategoryFromType(modelType api.ModelType) string {
 		types.ModelTypeVAD,
 		types.ModelTypeAudioOther:
 		return string(types.ModelCategoryAudio)
+	case types.ModelTypeMachineLearning, types.ModelTypeOtherOther:
+		return string(types.ModelCategoryOther)
 	default:
 		return ""
 	}

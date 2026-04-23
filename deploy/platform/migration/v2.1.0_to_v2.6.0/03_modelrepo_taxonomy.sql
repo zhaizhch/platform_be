@@ -19,10 +19,11 @@ ALTER TABLE models
 -- backfill category for existing rows before adding NOT NULL
 UPDATE models
 SET category = CASE
-    WHEN type IN ('LLM', 'EMBEDDING', 'RERANK', 'OTHER', 'NLP_OTHER') THEN 'NLP'
+    WHEN type IN ('LLM', 'EMBEDDING', 'RERANK', 'NLP_OTHER') THEN 'NLP'
     WHEN type IN ('MLLM') THEN 'MULTIMODAL'
     WHEN type IN ('IMAGE_GENERATION', 'IMAGE_DETECTION', 'IMAGE_CLASSIFICATION', 'VIDEO_GENERATION', 'VIDEO_DETECTION', 'VIDEO_CLASSIFICATION') THEN 'CV'
     WHEN type IN ('TTS', 'TEXT_TO_AUDIO', 'ASR', 'AUDIO_TO_AUDIO', 'AUDIO_CLASSIFICATION', 'VAD') THEN 'AUDIO'
+    WHEN type IN ('MACHINE_LEARNING', 'OTHER_OTHER') THEN 'OTHER'
     ELSE 'NLP'
 END
 WHERE category IS NULL OR category = '';
@@ -46,7 +47,12 @@ WHERE usage = 'RERANK';
 -- rename generic OTHER into category-specific type for compatibility
 UPDATE models
 SET type = 'NLP_OTHER'
-WHERE type = 'OTHER';
+WHERE type = 'OTHER' AND category = 'NLP';
+
+-- normalize legacy OTHER under category=OTHER to new OTHER_OTHER
+UPDATE models
+SET type = 'OTHER_OTHER'
+WHERE type = 'OTHER' AND category = 'OTHER';
 
 -- refresh type/category check constraints
 ALTER TABLE models
@@ -56,7 +62,7 @@ ALTER TABLE models
 
 ALTER TABLE models
     ADD CONSTRAINT ck_models_category
-        CHECK (category IN ('NLP', 'MULTIMODAL', 'CV', 'AUDIO'));
+        CHECK (category IN ('NLP', 'MULTIMODAL', 'CV', 'AUDIO', 'OTHER'));
 
 ALTER TABLE models
     ADD CONSTRAINT ck_models_type
@@ -67,7 +73,8 @@ ALTER TABLE models
                 'IMAGE_GENERATION', 'IMAGE_DETECTION', 'IMAGE_CLASSIFICATION',
                 'VIDEO_GENERATION', 'VIDEO_DETECTION', 'VIDEO_CLASSIFICATION',
                 'TTS', 'TEXT_TO_AUDIO', 'ASR', 'AUDIO_TO_AUDIO',
-                'AUDIO_CLASSIFICATION', 'VAD'
+                'AUDIO_CLASSIFICATION', 'VAD',
+                'MACHINE_LEARNING', 'OTHER_OTHER'
             )
         );
 

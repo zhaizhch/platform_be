@@ -87,6 +87,16 @@ var categoryTypeUsage = map[ModelCategory]map[ModelType]map[Usage]struct{}{
 			UsageFeatureExtraction: {},
 		},
 	},
+	ModelCategoryOther: {
+		ModelTypeMachineLearning: {
+			UsageTraditionalClassification: {},
+			UsageTraditionalClustering:     {},
+			UsageTraditionalRegression:     {},
+		},
+		ModelTypeOtherOther: {
+			UsageOther: {},
+		},
+	},
 }
 
 // ValidateModelTaxonomy validates category -> type -> usage taxonomy.

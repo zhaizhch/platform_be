@@ -30,11 +30,11 @@ type ModelEntity struct {
 	types.BaseModel
 
 	// 基本信息字段
-	Name     string  `json:"name"     gorm:"not null;size:255"`                                                                                                                                                                                                                                                                                                                               // 模型名称，必填，最大255字符
-	Category string  `json:"category" gorm:"not null;size:50;check:category IN ('NLP', 'MULTIMODAL', 'CV', 'AUDIO')"`                                                                                                                                                                                                                                                                         // 模型分类，限定枚举值
-	Type     string  `json:"type"     gorm:"not null;size:50;check:type IN ('LLM', 'EMBEDDING', 'RERANK', 'MLLM', 'NLP_OTHER', 'MULTIMODAL_OTHER', 'CV_OTHER', 'AUDIO_OTHER', 'IMAGE_GENERATION', 'IMAGE_DETECTION', 'IMAGE_CLASSIFICATION', 'VIDEO_GENERATION', 'VIDEO_DETECTION', 'VIDEO_CLASSIFICATION', 'TTS', 'TEXT_TO_AUDIO', 'ASR', 'AUDIO_TO_AUDIO', 'AUDIO_CLASSIFICATION', 'VAD')"` // 模型类型，限定枚举值
-	Usage    *string `json:"usage"    gorm:"size:50"`                                                                                                                                                                                                                                                                                                                                         // 模型用途，可选，最大50字符
-	Language string  `json:"language" gorm:"not null;size:50;check:language IN ('EN', 'CN', 'CN_EN', 'OTHERS')"`                                                                                                                                                                                                                                                                              // 支持语言，限定枚举值
+	Name     string  `json:"name"     gorm:"not null;size:255"` // 模型名称，必填，最大255字符
+	Category string  `json:"category" gorm:"not null;size:50"`  // 模型分类（枚举值由业务层 taxonomy 校验保证）
+	Type     string  `json:"type"     gorm:"not null;size:50"`  // 模型类型（枚举值由业务层 taxonomy 校验保证）
+	Usage    *string `json:"usage"    gorm:"size:50"`           // 模型用途，可选，最大50字符
+	Language string  `json:"language" gorm:"not null;size:50"`  // 支持语言（枚举值由业务层校验保证）
 
 	// 用户关联字段
 	CreatorID int64  `json:"creator_id" gorm:"not null"` // 创建者用户ID，必填
