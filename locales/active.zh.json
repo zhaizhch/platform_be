@@ -83,6 +83,10 @@
     "hash": "sha1-fcd791b5099c7b1888bf694da8befd2f32e04b9f",
     "other": "需要提供源镜像的 FQIN"
   },
+  "image.source.id.required.save": {
+    "hash": "sha1-d9d6ddbceb01cd16299ae4cb55b2e884d6320c2b",
+    "other": "保存模式需提供源 ID"
+  },
   "image.status.update.failed": {
     "hash": "sha1-8758d5954900c21babe4213f71364d1cff78f9b7",
     "other": "更新镜像状态失败：{{.err}}"

@@ -20,6 +20,7 @@
   "image.share.same.owner": "cannot share image to the same owner",
   "image.share.unsupported.target": "unsupported target owner type",
   "image.source.fqin.required": "source image FQIN is required",
+  "image.source.id.required.save": "source ID is required for save",
   "image.status.update.failed": "failed to update image status: {{.err}}",
   "image.target_type.required": "target_type is required",
   "image.unsupported.scope.type": "unsupported scope type",

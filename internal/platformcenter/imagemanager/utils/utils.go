@@ -26,6 +26,17 @@ type ImageImportMessage struct {
 	TraceID       string `json:"trace_id"`
 }
 
+// ImageSaveMessage 镜像保存消息结构体
+type ImageSaveMessage struct {
+	ImageID       string   `json:"image_id"`
+	OperationID   string   `json:"operation_id"`
+	SourceID      string   `json:"source_id"`
+	ExcludePaths  []string `json:"exclude_paths"`
+	OperationType string   `json:"operation_type"`
+	TraceID       string   `json:"trace_id"`
+	TargetImage   string   `json:"target_image"`
+}
+
 // ImageShareMessage 定义了镜像分享（share）消息的结构
 // 专用于分享操作的消息载荷，避免与导入消息混用
 type ImageShareMessage struct {
@@ -134,6 +145,20 @@ func ToProtoImage(image *models.Image, labels []*models.ImageLabel) *proto.Image
 	}
 
 	return pbImage
+}
+
+// UUIDToString 安全地将 UUID 指针转换为字符串
+//
+// 参数:
+// - id: 类型包装 UUID 的指针
+//
+// 返回值:
+// - string: 非空且非零值时返回对应字符串，否则返回空串
+func UUIDToString(id *types.UUID) string {
+	if id == nil || id.IsEmpty() {
+		return ""
+	}
+	return id.String()
 }
 
 // ToProtoStatus 将内部镜像状态转换为字符串

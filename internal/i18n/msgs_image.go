@@ -104,6 +104,16 @@ var (
 		Other: "source image FQIN is required",
 	}
 
+	ImageSourceIDRequiredForSave = i18n.Message{
+		ID:    "image.source.id.required.save",
+		Other: "source ID is required for save",
+	}
+
+	ImageSourceImageIDRequiredForSave = i18n.Message{
+		ID:    "image.source.image.id.required.save",
+		Other: "source_image_id is required for save",
+	}
+
 	ImageTargetTypeRequired = i18n.Message{
 		ID:    "image.target_type.required",
 		Other: "target_type is required",

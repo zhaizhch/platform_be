@@ -53,6 +53,8 @@ func sendJobEvent(mqClient mq.PlatformMQ, event *commonpb.JobEvent) error {
 		routingKey = mq.RoutingKeyJobManagerOfflineInfer
 	case commonpb.WorkloadType_DS_PREPROCESS:
 		routingKey = mq.RoutingKeyJobManagerDatasetPreprocess
+	case commonpb.WorkloadType_IMAGE_SAVE:
+		routingKey = mq.RoutingKeyJobManagerImageSave
 	}
 
 	err = mqClient.Publish(

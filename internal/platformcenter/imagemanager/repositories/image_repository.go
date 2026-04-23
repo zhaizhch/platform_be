@@ -44,6 +44,7 @@ type ImageRepository interface {
 // ImageFilter 表示 List 查询时可使用的筛选条件
 type ImageFilter struct {
 	Name             string              // 名称模糊匹配
+	From             string              // 来源镜像标识精确匹配
 	Types            []models.ImageType  // 镜像类型（多选）
 	SourceTypes      []models.SourceType // 来源类型（多选）
 	UsedFor          models.Bit16        // 用途位掩码
@@ -478,6 +479,9 @@ func (r *imageRepository) applyScalarFilters(
 ) *gorm.DB {
 	if filter.Name != "" {
 		db = db.Where("name LIKE ?", "%"+filter.Name+"%")
+	}
+	if filter.From != "" {
+		db = db.Where("source_from = ?", filter.From)
 	}
 	if filter.UsedFor != 0 {
 		mask := int64(filter.UsedFor)
