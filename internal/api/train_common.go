@@ -384,6 +384,16 @@ type WorkspaceServiceQueryParams struct {
 	ResourceType    []string        // 资源类型
 }
 
+// WorkspaceStats 开发环境统计信息
+type WorkspaceStats struct {
+	Total   int64 `json:"total"`   // 总计
+	Running int64 `json:"running"` // 运行中（status == Running）
+	Pending int64 `json:"pending"` // 等待中（status == Pending）
+	Init    int64 `json:"init"`    // 初始化（status == Init）
+	Stopped int64 `json:"stopped"` // 已停止（status == Stopped）
+	Other   int64 `json:"other"`   // 其他状态（除上述4种状态外的所有状态）
+}
+
 // CheckAuthParams 鉴权公共结构
 type CheckAuthParams struct {
 	Header         *commonpb.Header

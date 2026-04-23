@@ -285,6 +285,27 @@ func (s *WorkspaceService) GetWorkspace(
 	return s.workspaceHandler.GetWorkspace(ctx, req)
 }
 
+// GetWorkspaceStats 获取开发环境统计信息
+//
+// @Summary		获取开发环境统计信息
+// @Description	统计当前用户可以查询到的开发环境数量，按运行状态分类（管理员无权限）
+// @Tags		开发环境管理
+// @Accept		json
+// @Produce		proto
+//
+// @Success		200		{object}	pb.GetWorkspaceStatsResponse "成功获取统计信息"
+// @Failure		401		{object} commonpb.ErrorResponse	 "未授权访问"
+// @Failure		403		{object} commonpb.ErrorResponse	 "权限不足（管理员无权限）"
+// @Failure		500		{object} commonpb.ErrorResponse	 "内部服务器错误"
+//
+// @Router			/api/v2/workspaces/stats [get]
+func (s *WorkspaceService) GetWorkspaceStats(
+	ctx context.Context,
+	req *pb.GetWorkspaceStatsRequest,
+) (*pb.GetWorkspaceStatsResponse, error) {
+	return s.workspaceHandler.GetWorkspaceStats(ctx, req)
+}
+
 // AttachToServer binds the WorkspaceService to the given gRPC server.
 func (s *WorkspaceService) AttachToServer(server *grpc.Server) {
 	pb.RegisterWorkspaceServiceServer(server, s)

@@ -599,3 +599,62 @@ func (r *WorkspaceServiceRepo) BatchDelete(
 	// 所有任务都删除成功
 	return nil, nil
 }
+
+// GetStats 统计开发环境任务数量，按运行状态分类
+func (r *WorkspaceServiceRepo) GetStats(
+	ctx context.Context,
+	tx *gorm.DB,
+	param *api.WorkspaceServiceQueryParams,
+) (*api.WorkspaceStats, error) {
+	// 构建基础查询
+	baseQuery := tx.WithContext(ctx).Model(&entity.WorkspaceJobsEntity{})
+
+	// 应用过滤条件（复用applyFilters方法，确保权限和范围过滤一致）
+	baseQuery = r.applyFilters(baseQuery, param)
+
+	// 使用一次查询统计所有状态的数量
+	type StatusCount struct {
+		Status int32
+		Count  int64
+	}
+
+	var statusCounts []StatusCount
+	if err := baseQuery.Session(&gorm.Session{}).
+		Select("status, COUNT(*) as count").
+		Group("status").
+		Scan(&statusCounts).Error; err != nil {
+		zap.S().Errorf("failed to count workspaces by status: %v", err)
+		return nil, err
+	}
+
+	// 初始化各状态计数器
+	var runningCount, pendingCount, initCount, stoppedCount, otherCount int64
+
+	// 遍历查询结果，分类统计
+	for _, sc := range statusCounts {
+		switch types.State(sc.Status) {
+		case types.Running:
+			runningCount = sc.Count
+		case types.Pending:
+			pendingCount = sc.Count
+		case types.Init:
+			initCount = sc.Count
+		case types.Stopped:
+			stoppedCount = sc.Count
+		default:
+			otherCount += sc.Count // 其他所有状态归为other
+		}
+	}
+
+	// 计算总数
+	totalCount := runningCount + pendingCount + initCount + stoppedCount + otherCount
+
+	return &api.WorkspaceStats{
+		Total:   totalCount,
+		Running: runningCount,
+		Pending: pendingCount,
+		Init:    initCount,
+		Stopped: stoppedCount,
+		Other:   otherCount,
+	}, nil
+}

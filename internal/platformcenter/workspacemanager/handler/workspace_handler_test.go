@@ -123,6 +123,17 @@ func (m *MockWorkspaceManager) GetBatchWorkspaces(
 	return args.Get(0).([]*entity.WorkspaceJobsEntity), args.Error(1)
 }
 
+func (m *MockWorkspaceManager) GetStats(
+	ctx context.Context,
+	param *commonApi.WorkspaceServiceQueryParams,
+) (*commonApi.WorkspaceStats, error) {
+	args := m.Called(ctx, param)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).(*commonApi.WorkspaceStats), args.Error(1)
+}
+
 func TestNewWorkspaceHandler(t *testing.T) {
 	mockWorkspaceMgr := new(MockWorkspaceManager)
 

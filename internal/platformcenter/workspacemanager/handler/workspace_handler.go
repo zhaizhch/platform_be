@@ -9,6 +9,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/runtime"
+	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	traininternalapi "gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/workspacemanager/api/entity"
@@ -687,6 +688,72 @@ func (h *WorkspaceHandler) GetWorkspace(
 		WorkspaceId:     workspaceID.String(),
 		WorkspaceDetail: workspaceDetail,
 		ServingTaskId:   workspaceEntity.ServingTaskID.String(),
+	}, nil
+}
+
+// GetWorkspaceStats 获取开发环境统计信息
+/*
+ 1. 校验并解析请求对象，同时进行权限验证
+ 2. 检查是否为管理员，如果是则返回权限错误
+ 3. 构建查询参数
+ 4. 调用manager层获取统计数据
+ 5. 返回统计结果
+*/
+func (h *WorkspaceHandler) GetWorkspaceStats(
+	ctx context.Context,
+	req *pb.GetWorkspaceStatsRequest,
+) (*pb.GetWorkspaceStatsResponse, error) {
+	// 1. 校验请求头部
+	if err := types.ValidateHeader(req.Header, true, true, false, true); err != nil {
+		return nil, errors.NewRPCErrorf(codes.InvalidParams, "invalid header params")
+	}
+
+	userID, _, _, traceID := types.GetHeaderInfo(req.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+	logger.Infof("[workspace-service] user: %d begin to GetWorkspaceStats: %s", userID, traceID)
+
+	// 2. 检查权限：管理员无权限调用此接口
+	if req.Header.GetContext() != nil && req.Header.GetContext().GetInManagementMode() {
+		logger.Warnf("[workspace-service] admin user %d is not allowed to get workspace stats", userID)
+		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "管理员无权限调用此接口，请使用普通用户身份")
+	}
+
+	// 3. 构建查询参数
+	queryParams := &api.WorkspaceServiceQueryParams{
+		BaseQueryParams: api.BaseQueryParams{
+			UserID:         userID,
+			OrganizationID: types.MustParseUUIDContainEmptyStr(req.Header.GetContext().GetOrganizationId()),
+			ProjectList:    []types.UUID{},
+			IsAdmin:        false, // 普通用户
+		},
+	}
+
+	// 如果header中有project_id，添加到project列表中
+	if req.Header.GetContext().GetProjectId() != "" {
+		queryParams.BaseQueryParams.ProjectList = append(queryParams.BaseQueryParams.ProjectList,
+			types.MustParseUUID(req.Header.GetContext().GetProjectId()))
+	}
+
+	// 4. 调用manager层获取统计数据
+	stats, err := h.workspaceMgr.GetStats(ctx, queryParams)
+	if err != nil {
+		logger.Errorf("[workspace-service] get workspace stats failed: %v", err)
+		return nil, h.dealManagerError(err)
+	}
+
+	logger.Infof("[workspace-service] workspace stats retrieved successfully: "+
+		"total=%d, running=%d, pending=%d, init=%d, stopped=%d, other=%d",
+		stats.Total, stats.Running, stats.Pending, stats.Init, stats.Stopped, stats.Other)
+
+	// 5. 返回统计结果
+	return &pb.GetWorkspaceStatsResponse{
+		Total:   stats.Total,
+		Running: stats.Running,
+		Pending: stats.Pending,
+		Init:    stats.Init,
+		Stopped: stats.Stopped,
+		Other:   stats.Other,
 	}, nil
 }
 

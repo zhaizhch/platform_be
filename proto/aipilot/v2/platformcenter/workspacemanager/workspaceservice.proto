@@ -92,4 +92,11 @@ service WorkspaceService {
       body: "*"
     };
   }
+
+  // 获取开发环境统计信息
+  rpc GetWorkspaceStats(GetWorkspaceStatsRequest) returns (GetWorkspaceStatsResponse) {
+    option (google.api.http) = {
+      get: "/api/v2/workspaces/stats"
+    };
+  }
 }
