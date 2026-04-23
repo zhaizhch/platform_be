@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/api"
@@ -13,7 +14,6 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/hierarchy"
 	"gitlab.bjuci.io/platform-be/internal/common/offlinejob"
-	"gitlab.bjuci.io/platform-be/internal/common/offlinejob/crd"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/common/util"
@@ -427,12 +427,20 @@ func buildCustomBackendConfig(
 		ShareDevMounts: []*pbserving.ShareDevMount{
 			{
 				Scope: workspaceutil.ShareDevMountScope,
-				SubPath: filepath.Join(crd.Sep, commonConfig.SharefsRoot, hierarchy.DEVELOPMENT,
+				// SubPath 为相对 scope 逻辑根的路径，不得以前导 / 开头（Serving CreateServingTaskRequest PGV）
+				SubPath: strings.TrimPrefix(filepath.Join(
+					commonConfig.SharefsRoot,
+					hierarchy.DEVELOPMENT,
 					hierarchy.GenerateDirectoryPath(quotaapi.StorageQuotaTypeDevelopment,
 						header.GetContext().GetOrganizationId(),
 						header.GetContext().GetProjectId(),
 						header.User.GetId()),
-					string(types.WorkloadTypeWorkspace), workloadID.String(), hierarchy.JobResultPath),
+					string(
+						types.WorkloadTypeWorkspace,
+					),
+					workloadID.String(),
+					hierarchy.JobResultPath,
+				), string(filepath.Separator)),
 				MountPath: workspaceutil.ShareDevMountPath,
 			},
 		},

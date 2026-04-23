@@ -209,8 +209,8 @@ func (m *MockServingTaskUsecase) UpdateInstanceHealthStatus(
 	return args.Error(0)
 }
 
-func (m *MockServingTaskUsecase) UpdateHealthByK8sReadiness(ctx context.Context, jobID string, readyReplicas int32, desiredReplicas int32) error {
-	args := m.Called(ctx, jobID, readyReplicas, desiredReplicas)
+func (m *MockServingTaskUsecase) UpdateHealthByK8sReadiness(ctx context.Context, task *api.ServingTaskPO, readyReplicas int32) error {
+	args := m.Called(ctx, task, readyReplicas)
 	return args.Error(0)
 }
 

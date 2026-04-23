@@ -160,7 +160,7 @@ type ExtraPort struct {
 
 type ShareDevMount struct {
     Scope     string                        // user（读写）| project | org（后两者只读）
-    SubPath   string                        // 相对该 scope 在 Sharefs 下的根；空或 "/" 表示整根
+    SubPath   string                        // 相对该 scope 在 Sharefs 下的根；空表示整根
     MountPath string                        // 容器内绝对路径；列表内唯一；不得与 dataset 固定路径冲突
 }
 
