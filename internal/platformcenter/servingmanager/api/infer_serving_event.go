@@ -25,6 +25,7 @@ const (
 	InferServingEventTypeScaleRequested = "SCALE_REQUESTED"
 	InferServingEventTypeCancelScale    = "CANCEL_SCALE_REQUESTED"
 	InferServingEventTypePublish        = "PUBLISH_REQUESTED"
+	InferServingEventTypeHealthChanged  = "HEALTH_CHANGED"
 )
 
 // 事件来源（source 列）。
@@ -33,6 +34,12 @@ const (
 	InferServingEventSourceMQHandler    = "mq_handler"
 	InferServingEventSourceRecover      = "recover"
 	InferServingEventSourceHousekeeping = "housekeeping"
+	InferServingEventSourceHealthPoller = "health_poller"
+)
+
+// infer_serving_event.payload JSON 键（HEALTH_CHANGED 等，供 Outbox 序列化 MQ）。
+const (
+	InferServingEventPayloadKeyHealthStatus = "health_status"
 )
 
 // InferServingEventPO 对应表 infer_serving_event。

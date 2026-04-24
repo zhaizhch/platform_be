@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
+	"gorm.io/datatypes"
 )
 
 func TestInferServingNormalizedOutboxBatch(t *testing.T) {
@@ -83,6 +84,10 @@ func TestInferServingOutboxSkipMQIfSendingOngoing(t *testing.T) {
 	assert.False(t, inferServingOutboxSkipMQIfSendingOngoing(&api.InferServingEventPO{}))
 	assert.True(t, inferServingOutboxSkipMQIfSendingOngoing(&api.InferServingEventPO{OngoingStatus: &sending}))
 	assert.False(t, inferServingOutboxSkipMQIfSendingOngoing(&api.InferServingEventPO{OngoingStatus: &pending}))
+	assert.False(t, inferServingOutboxSkipMQIfSendingOngoing(&api.InferServingEventPO{
+		EventType:     api.InferServingEventTypeHealthChanged,
+		OngoingStatus: &sending,
+	}))
 }
 
 func TestInferServingStateEventProto(t *testing.T) {
@@ -123,6 +128,30 @@ func TestInferServingStateEventProto(t *testing.T) {
 func TestInferServingStateEventProtoNilRow(t *testing.T) {
 	_, err := inferServingStateEventProto(nil, 0)
 	require.Error(t, err)
+}
+
+func TestInferServingStateEventProtoHealthPayload(t *testing.T) {
+	taskID := types.NewUUID()
+	ts := time.Date(2026, 4, 1, 12, 0, 0, 0, time.UTC)
+	state := int32(4)
+	ongoing := int32(1)
+	src := api.InferServingEventSourceHealthPoller
+	row := &api.InferServingEventPO{
+		ID:            42,
+		TaskID:        taskID,
+		OccurredAt:    ts,
+		State:         &state,
+		OngoingStatus: &ongoing,
+		EventType:     api.InferServingEventTypeHealthChanged,
+		Source:        &src,
+		Payload:       datatypes.JSON(`{"health_status":3}`),
+	}
+
+	ev, err := inferServingStateEventProto(row, int32(api.ServingTaskTypeAppGeneral))
+	require.NoError(t, err)
+	require.NotNil(t, ev)
+	require.NotNil(t, ev.HealthStatus)
+	assert.Equal(t, int32(3), *ev.HealthStatus)
 }
 
 // TestInferServingStateEvent_FakeMQPublishConsume：先订阅再发布，验证 Outbox 侧会用到的 exchange / routingKey / header 与 payload 在 FakeMQ 里可端到端递送。

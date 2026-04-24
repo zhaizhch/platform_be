@@ -548,6 +548,8 @@ message InferServingStateEvent {
   optional int32 prev_ongoing_status = 9;
   optional int32 task_type = 10;
   string source = 11;
+  // 实例健康快照（HEALTH_CHANGED 等行）；与 infer_serving 主状态列独立
+  optional int32 health_status = 12;
 }
 
 // ScaleOperationEvent 扩缩容操作事件，用于非leader节点通过MQ通知leader节点执行扩缩容

@@ -286,7 +286,7 @@ func Test_servingTaskMgr_validateAppRuntimeImageAndLauncher(t *testing.T) {
 
 	t.Run("non-custom: empty cb image, runtime has image+launcher", func(t *testing.T) {
 		sc := &api.ServingConfig{
-			RuntimeName:   api.RuntimeNameAppInternalDataLabel,
+			RuntimeName:   "app-rt26.1-labelstudio-amd64",
 			CustomBackend: &api.CustomBackendConfig{UserCommand: "x"},
 		}
 		err := mgr.validateAppRuntimeImageAndLauncher(sc, runtimeWith("img:1", "/a.sh"))
@@ -295,7 +295,7 @@ func Test_servingTaskMgr_validateAppRuntimeImageAndLauncher(t *testing.T) {
 
 	t.Run("non-custom: both image sources empty", func(t *testing.T) {
 		sc := &api.ServingConfig{
-			RuntimeName:   api.RuntimeNameAppInternalDataLabel,
+			RuntimeName:   "app-rt26.1-labelstudio-amd64",
 			CustomBackend: &api.CustomBackendConfig{UserCommand: "x"},
 		}
 		err := mgr.validateAppRuntimeImageAndLauncher(sc, runtimeWith("", ""))
@@ -305,7 +305,7 @@ func Test_servingTaskMgr_validateAppRuntimeImageAndLauncher(t *testing.T) {
 
 	t.Run("non-custom: no command and no runtime launcher", func(t *testing.T) {
 		sc := &api.ServingConfig{
-			RuntimeName:   api.RuntimeNameAppInternalDataLabel,
+			RuntimeName:   "app-rt26.1-labelstudio-amd64",
 			CustomBackend: &api.CustomBackendConfig{RuntimeImage: "img:1"},
 		}
 		err := mgr.validateAppRuntimeImageAndLauncher(sc, runtimeWith("img:1", ""))
@@ -602,23 +602,42 @@ func TestServingTaskMgr_ValidateAndCompleteApp_InternalRuntimeNames(t *testing.T
 	}
 
 	t.Run("200 data label", func(t *testing.T) {
+		const rtLabelStudio = "app-rt26.1-labelstudio-amd64"
 		mgr := &servingTaskMgr{
-			db:     newTestGormForAppRuntimeName(t, api.RuntimeNameAppInternalDataLabel),
+			db:     newTestGormForAppRuntimeName(t, rtLabelStudio),
 			client: client.NewFakeExternalClient(),
 		}
 		task := newTask(int32(api.ServingTaskTypeAppInternalDataLabel))
+		task.ServingConfig.RuntimeName = rtLabelStudio
 		require.NoError(t, mgr.validateAndCompleteApp(ctx, task))
-		assert.Equal(t, api.RuntimeNameAppInternalDataLabel, task.ServingConfig.RuntimeName)
+		assert.Equal(t, rtLabelStudio, task.ServingConfig.RuntimeName)
 	})
 
 	t.Run("210 jupyter", func(t *testing.T) {
 		mgr := &servingTaskMgr{
-			db:     newTestGormForAppRuntimeName(t, api.RuntimeNameAppInternalJupyter),
+			db:     newTestGormForAppRuntimeName(t, api.RuntimeNameAppDefault),
 			client: client.NewFakeExternalClient(),
 		}
 		task := newTask(int32(api.ServingTaskTypeAppInternalJupyter))
+		task.ServingConfig.RuntimeName = api.RuntimeNameAppDefault
 		require.NoError(t, mgr.validateAndCompleteApp(ctx, task))
-		assert.Equal(t, api.RuntimeNameAppInternalJupyter, task.ServingConfig.RuntimeName)
+		assert.Equal(t, api.RuntimeNameAppDefault, task.ServingConfig.RuntimeName)
+	})
+
+	t.Run("internal 200/210 require runtime_name", func(t *testing.T) {
+		mgr := &servingTaskMgr{
+			db:     newTestGormForAppRuntimeName(t, api.RuntimeNameAppDefault),
+			client: client.NewFakeExternalClient(),
+		}
+		task := newTask(int32(api.ServingTaskTypeAppInternalDataLabel))
+		err := mgr.validateAndCompleteApp(ctx, task)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "runtime_name")
+
+		task210 := newTask(int32(api.ServingTaskTypeAppInternalJupyter))
+		err = mgr.validateAndCompleteApp(ctx, task210)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "runtime_name")
 	})
 }
 
@@ -666,13 +685,15 @@ func TestServingTaskMgr_ValidateAndCompleteApp_EmptyRuntimeImageUnlessRuntimeNam
 	}
 
 	t.Run("200 data label empty image ok", func(t *testing.T) {
+		const rtLabelStudio = "app-rt26.1-labelstudio-amd64"
 		mgr := &servingTaskMgr{
-			db:     newTestGormForAppRuntimeName(t, api.RuntimeNameAppInternalDataLabel),
+			db:     newTestGormForAppRuntimeName(t, rtLabelStudio),
 			client: client.NewFakeExternalClient(),
 		}
 		task := appWithEmptyImage(int32(api.ServingTaskTypeAppInternalDataLabel))
+		task.ServingConfig.RuntimeName = rtLabelStudio
 		require.NoError(t, mgr.validateAndCompleteApp(ctx, task))
-		assert.Equal(t, api.RuntimeNameAppInternalDataLabel, task.ServingConfig.RuntimeName)
+		assert.Equal(t, rtLabelStudio, task.ServingConfig.RuntimeName)
 		assert.Equal(t, "", task.ServingConfig.CustomBackend.RuntimeImage)
 	})
 

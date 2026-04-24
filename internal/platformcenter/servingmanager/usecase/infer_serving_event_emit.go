@@ -95,6 +95,56 @@ func (s *servingTaskMgr) appendInferStateEvent(
 	return s.eventRepo.Append(ctx, tx, ev)
 }
 
+// appendInferHealthChangeStateEvent 实例 health_status 变化时写入 STATE 行（默认开启，可由 infercenter.servingEvent.outbox.publishHealthStatusChanges 关闭）。
+func (s *servingTaskMgr) appendInferHealthChangeStateEvent(
+	ctx context.Context,
+	tx *gorm.DB,
+	task *api.ServingTaskPO,
+	prevHealth, newHealth int32,
+	source string,
+) error {
+	if s.eventRepo == nil || s.cfg == nil || !s.cfg.InferCenter.PublishHealthStatusChangesEnabled() {
+		return nil
+	}
+	if task == nil || prevHealth == newHealth {
+		return nil
+	}
+	// 健康类 Outbox/MQ 仅在已部署（运行中）态通知，避免部署中/扩缩容等过渡态噪声。
+	if task.State != int32(api.ServingTaskStateDeployed) {
+		return nil
+	}
+	at, aid := inferEventActorFromContext(ctx)
+	payload := map[string]interface{}{
+		api.InferServingEventPayloadKeyHealthStatus: newHealth,
+	}
+	b, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	st := task.State
+	og := task.OngoingStatus
+	ev := &api.InferServingEventPO{
+		TaskID:            task.ID,
+		EventCategory:     api.InferServingEventCategoryState,
+		EventType:         api.InferServingEventTypeHealthChanged,
+		State:             inferInt32Ptr(st),
+		OngoingStatus:     inferInt32Ptr(og),
+		PrevState:         inferInt32Ptr(st),
+		PrevOngoingStatus: inferInt32Ptr(og),
+		Source:            inferStringPtr(source),
+		Payload:           datatypes.JSON(b),
+	}
+	ev.JobID = inferOptionalJobID(task.JobID)
+	if task.Epoch != 0 {
+		ev.Epoch = inferInt32Ptr(task.Epoch)
+	}
+	ev.ActorType = inferStringPtr(at)
+	if aid != 0 {
+		ev.ActorID = &aid
+	}
+	return s.eventRepo.Append(ctx, tx, ev)
+}
+
 // appendInferActionEvent 写入 ACTION 事件（同一业务事务内）。
 func (s *servingTaskMgr) appendInferActionEvent(
 	ctx context.Context,

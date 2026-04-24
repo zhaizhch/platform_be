@@ -223,6 +223,8 @@ type InferCenterConfig struct {
 			// StateMQTaskTypes STATE 投递 MQ 的 task_type 白名单（数值与 ServingTaskType 一致）；仅列表内的任务会 Publish，其余仅 MarkPublished。
 			// 空列表表示一律不向 MQ 投递 STATE（全部跳过发布）。
 			StateMQTaskTypes []int32 `mapstructure:"stateMQTaskTypes"`
+			// PublishHealthStatusChanges 实例 health_status 变化时追加 STATE（HEALTH_CHANGED）并入 Outbox；未配置时默认开启，显式 false 关闭。
+			PublishHealthStatusChanges *bool `mapstructure:"publishHealthStatusChanges"`
 		} `mapstructure:"outbox"`
 		Purge struct {
 			Enabled                   bool          `mapstructure:"enabled"`
@@ -232,6 +234,18 @@ type InferCenterConfig struct {
 			StateUnpublishedGraceDays int           `mapstructure:"stateUnpublishedGraceDays"`
 		} `mapstructure:"purge"`
 	} `mapstructure:"servingEvent"`
+}
+
+// PublishHealthStatusChangesEnabled 健康变化是否写入事件表并可经 Outbox 发 MQ；yaml 未写 publishHealthStatusChanges 时默认为 true。
+func (c *InferCenterConfig) PublishHealthStatusChangesEnabled() bool {
+	if c == nil {
+		return true
+	}
+	p := c.ServingEvent.Outbox.PublishHealthStatusChanges
+	if p == nil {
+		return true
+	}
+	return *p
 }
 
 // MinioConfig minio配置

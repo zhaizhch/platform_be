@@ -685,7 +685,9 @@ class TestAppsManager:
     ):
         """
         infer_serving STATE Outbox：任务状态变化后，InferCenter（leader）应向 RabbitMQ 投递 InferServingStateEvent。
-        task_type=301（Agent）对应 routing key ServingManager.StateEvent.Agent（与 Go 侧 inferServingStateRoutingKeyForTaskType 一致）。
+        使用 task_type=210（内部 Jupyter APP）：与默认 infercenter.servingEvent.outbox.stateMQTaskTypes [200,210] 白名单一致，
+        routing key 为 ServingManager.StateEvent.Workspace（与 Go 侧 inferServingStateRoutingKeyForTaskType 一致）。
+        内部 210 须显式 `runtime_name`；模板已带 `app-default`。Outbox routing 仅由 task_type=210 决定 Workspace key。
         """
         try:
             import aipilot.v2.platformcenter.serving.task_message_pb2 as serving_task_pb2  # type: ignore[import]
@@ -697,7 +699,7 @@ class TestAppsManager:
         except AssertionError:
             pytest.skip("PlatformMQ not available in this test context")
 
-        routing_key = "ServingManager.StateEvent.Agent"
+        routing_key = "ServingManager.StateEvent.Workspace"
 
         with _rabbitmq_ephemeral_bind_platform_topic(mq.connect_info(), routing_key) as (mq_ch, mq_queue):
             platformcenter = ctx.grpc_server("PlatformCenter")
@@ -714,14 +716,14 @@ class TestAppsManager:
             headers = get_request_header(project=project, organization=organization)
             headers.update(platform_auth_headers["testuser-4"])
 
-            task_body = app_test_task_template("app_mq_state_agent", queue_id=queue_id)
-            task_body["task_type"] = 301
+            task_body = app_test_task_template("app_mq_state_internal_jupyter", queue_id=queue_id)
+            task_body["task_type"] = 210
             status, _, res_body = client.post("/api/v2/apps", headers=headers, body=task_body)
-            assert status == 200, f"创建 Agent APP 失败, 响应: {res_body}"
+            assert status == 200, f"创建内部 Jupyter APP 失败, 响应: {res_body}"
             app_id = res_body.id
 
             status, _, res_body = client.post(f"/api/v2/apps/{app_id}/start", headers=headers)
-            assert status == 200, f"启动 Agent APP 失败, 响应: {res_body}"
+            assert status == 200, f"启动 APP 失败, 响应: {res_body}"
 
             import aipilot.v2.common.workload_pb2 as workload_pb2
 
@@ -822,4 +824,4 @@ class TestAppsManager:
                 f"期望 AMQP 头 x-message-type=InferServingStateEvent, 实际 headers={hdrs!r}"
             )
             assert parsed.state == deployed_state, f"期望 state={deployed_state}(Deployed), 实际 {parsed.state}"
-            assert parsed.task_type == 301, f"期望 task_type=301, 实际 {parsed.task_type}"
+            assert parsed.task_type == 210, f"期望 task_type=210, 实际 {parsed.task_type}"

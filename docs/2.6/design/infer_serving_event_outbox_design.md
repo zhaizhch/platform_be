@@ -27,7 +27,7 @@
 |------|------|
 | 对账 | 按单调 `id` 游标拉取事件，补全下游投影。 |
 | 审计 | 记录关键操作动作（创建、编辑、启动/停止请求等），payload 宜摘要化。 |
-| 异步通知（阶段 A） | 仅 **状态变化** 经 Outbox 发 MQ；**操作动作不推 MQ**。 |
+| 异步通知（阶段 A） | **主状态**（`state` / `ongoing_status` / `job_id` 等）变化经 Outbox 发 MQ；可选 **实例健康**（`infer_serving_instances.health_status`）在配置开启且满足条件时同样记 STATE 并发 MQ（见 **§4.3**）。**操作动作不推 MQ**。 |
 
 ---
 
@@ -69,6 +69,7 @@ flowchart TB
 - **含义**：事务提交后，`infer_serving` 的 **权威状态视图**（至少包含 `state`、`ongoing_status`；可与 `job_id` 联动变更合并为一行）。
 - **触发**：凡事务内 **`state` 或 `ongoing_status`** 相对读锁前快照发生变化，或业务规定的 **job_id 与状态联动** 变更。
 - **不单独记 STATE**：仅改 `desired_replicas` / `resources` 等元数据且 **未** 改 `state`/`ongoing_status` 时（扩缩容路径若进入 `Scaling` 则应记 STATE）。
+- **实例健康**：`infer_serving_instances.health_status` 的 Outbox/MQ 语义见 **§4.3**（`HEALTH_CHANGED`），与主表 `state`/`ongoing_status` 迁移条件 **独立**。
 
 **主要写入来源（实现时需代码审计补全）**：
 
@@ -81,6 +82,18 @@ flowchart TB
 - **含义**：用户或系统 **已接受** 的操作事实（如创建、更新配置、发起启动/停止/扩缩容/发布等），用于审计与排障。
 - **payload**：摘要（变更字段名列表、缩略参数等），避免整镜像与敏感数据失控。
 - **MQ**：**不投递**。
+
+### 4.3 STATE：实例健康变化（`HEALTH_CHANGED`，可选）
+
+在 **`infer_serving.state = Deployed`（已部署）** 的前提下，当 **`infer_serving_instances.health_status` 与事务内读到的旧值不同** 时，可追加一行 **STATE**，`event_type = HEALTH_CHANGED`（仍为 `event_category = STATE`，走同一 Outbox）。
+
+- **主表快照**：行的 `state` / `ongoing_status` / `job_id` / `epoch` 与当前 `infer_serving` 一致；`prev_state` / `prev_ongoing_status` 与当前相同（表示主状态未迁移），**语义以健康字段为准**。
+- **payload（JSONB）**：仅存小摘要，如 `health_status`（当前健康枚举），供对账与 Outbox 序列化 MQ；**不在 MQ 中带大 JSON**。上一健康值可通过对账游标上一条记录或下游自行缓存推断，事件内不携带 `prev_health`。
+- **Protobuf**（`InferServingStateEvent`）：可选字段 `health_status`（由 Outbox 从 `payload` 填入）。
+- **写入来源（与实例更新同一事务）**：Prometheus/HealthPoller 路径（`source = health_poller`）、JM `readyReplicas` 回调（`source = mq_handler`）、`PostProcess` 内 APP 副本就绪推导健康（`source = mq_handler`）。
+- **配置**：`infercenter.servingEvent.outbox.publishHealthStatusChanges`（**`*bool`**）：**未配置时默认为开启**；显式 `false` 则不再插入 `HEALTH_CHANGED` 行。
+- **与 `STATE_CHANGED` 共存**：同一事务内可能先记主状态再记健康，或仅健康变；消费者按 `event_id` 幂等即可。
+- **Outbox 特例**：`ongoing_status = Sending` 时普通 `STATE_CHANGED` 可不投 MQ（内部阶段）；**`HEALTH_CHANGED` 不受此限**，仍可按白名单投递（便于联调与运行态感知）。
 
 ---
 
@@ -96,7 +109,7 @@ flowchart TB
 | `task_id` | `UUID`（或与 `infer_serving.id` 一致） | 任务 ID |
 | `occurred_at` | `TIMESTAMPTZ(3)`（或 `TIMESTAMP(3)`，全库统一即可） | 事件发生时间 |
 | `event_category` | `SMALLINT` 或 `CREATE TYPE ... AS ENUM` | **STATE** / **ACTION** |
-| `event_type` | `VARCHAR(64)` 或 `SMALLINT` | 如 `STATE_CHANGED`、`TASK_CREATED`、`START_REQUESTED` 等 |
+| `event_type` | `VARCHAR(64)` 或 `SMALLINT` | 如 `STATE_CHANGED`、`HEALTH_CHANGED`、`TASK_CREATED`、`START_REQUESTED` 等 |
 | `state` | `SMALLINT NULL` | STATE 行：变更后 `state` |
 | `ongoing_status` | `SMALLINT NULL` | STATE 行：变更后 `ongoing_status` |
 | `job_id` | `UUID NULL` | STATE 行：变更后 job_id |
@@ -105,7 +118,7 @@ flowchart TB
 | `actor_type` / `actor_id` | `VARCHAR(32)` / `BIGINT NULL` 等 | user / system / job_event / recover |
 | `source` | `VARCHAR(32)` | api / mq_handler / recover / housekeeping |
 | `correlation_id` | `VARCHAR(64)` | trace / request |
-| `payload` | `JSONB NULL` | ACTION 摘要为主；STATE 可空；可按需 GIN 索引 |
+| `payload` | `JSONB NULL` | ACTION 摘要为主；`HEALTH_CHANGED` 等 STATE 行可存健康小摘要；其余 STATE 可空；可按需 GIN 索引 |
 | `published_at` | `TIMESTAMPTZ(3) NULL` | **仅 STATE**：Outbox 投递成功后写入；**ACTION 恒 NULL** |
 
 **索引建议**：
@@ -125,7 +138,7 @@ flowchart TB
 
 1. DDL 迁移 + Go 枚举常量。
 2. `EventRepo.Append(tx, row)` 统一插入，禁止业务层散落 SQL。
-3. 所有 STATE / ACTION 写入点与业务 **同一事务**。
+3. 所有 STATE / ACTION 写入点与业务 **同一事务**（含 **§4.3** `HEALTH_CHANGED` 与实例健康更新）。
 4. 文档化下游 **按 `id` 游标** 拉取协议（见 **§11.1**）。
 5. **清理任务**（见第 8 节）可与阶段 B 同步上线，避免表失控增长。
 
@@ -144,14 +157,15 @@ flowchart TB
 ### 7.2 与现有 MQ 约定
 
 - **Exchange**：`platform.topic`（`DefaultTopicExchangeName`）。
-- **RoutingKey**：`ServingManager.InferServingState`（常量 `RoutingKeyServingManagerInferServingState`，`internal/common/mq/mq_constant.go`）。
+- **RoutingKey**：按 `infer_serving.task_type` 分支（与实现 `inferServingStateRoutingKeyForTaskType` 一致），例如内部 APP **200** → `ServingManager.StateEvent.Data`，**210** → `ServingManager.StateEvent.Workspace`，**301** → `ServingManager.StateEvent.Agent`；**其余** → `ServingManager.InferServingState`（`RoutingKeyServingManagerInferServingState`，`internal/common/mq/mq_constant.go`）。
+- **投递白名单**：`infercenter.servingEvent.outbox.stateMQTaskTypes`（`ServingTaskType` 数值列表）。**仅**列表内的 `task_type` 会 **Publish**；不在列表内的 STATE 行（含 `HEALTH_CHANGED`）Outbox 会 **MarkPublished 跳过 MQ**（事件表仍可落库供对账）。样例默认可为 **仅 200、210**；环境可按需追加（如 301、300 等）。
 - **不与** `JobManager.Infer` 混用语义。
 
 ### 7.3 消息体（Protobuf）
 
 - 消息类型：`aipilot.v2.platformcenter.serving.InferServingStateEvent`（`task_message.proto`）。
 - Header：`x-message-type` = `InferServingStateEvent`（`MessageTypeInferServingStateEvent`）。
-- 不在 MQ 中携带大 JSON；ACTION 永不发出。字段明细、幂等与运维绑定见 **§11**。
+- 不在 MQ 中携带大 JSON；ACTION 永不发出。`HEALTH_CHANGED` 仅带可选 `health_status`（整型），字段明细、幂等与运维绑定见 **§11**。
 
 ### 7.4 LISTEN / NOTIFY 唤醒（推荐）
 
@@ -221,6 +235,7 @@ flowchart TB
 5. Proto + RoutingKey + Publish 封装。
 6. Outbox 中继 + `published_at` 更新。
 7. 订阅方联调 + 幂等存储 + 监控告警。
+8. （扩展）`HEALTH_CHANGED` 写入与 `InferServingStateEvent` 健康字段；`stateMQTaskTypes` 与 `publishHealthStatusChanges`（见 **§4.3**、**§7.2**）。
 
 ---
 
@@ -245,9 +260,10 @@ LIMIT $page_size;
 ### 11.2 RabbitMQ 出站（阶段 A）
 
 - **Exchange**：`platform.topic`。
-- **RoutingKey**：`ServingManager.InferServingState`（`RoutingKeyServingManagerInferServingState`）。
+- **RoutingKey**：依 `task_type` 选择（见 **§7.2**），常见如 `ServingManager.InferServingState` 或 `ServingManager.StateEvent.*`。
 - **Header**：`x-message-type` = `InferServingStateEvent`（`MessageTypeInferServingStateEvent`）。
 - **Body**：protobuf `InferServingStateEvent`（`task_message.proto`）。
+- **是否 Publish**：仍受 `infercenter.servingEvent.outbox.stateMQTaskTypes` 约束（见 **§7.2**）。
 
 **消息字段说明**
 
@@ -260,7 +276,10 @@ LIMIT $page_size;
 | `job_id` | 可选 |
 | `epoch` | 可选 |
 | `prev_state` / `prev_ongoing_status` | 可选 |
-| `source` | 如 `mq_handler`、`api`、`recover` |
+| `health_status` | 可选；`HEALTH_CHANGED` 等行由表 `payload` 映射 |
+| `source` | 如 `mq_handler`、`api`、`recover`、`health_poller` |
+
+**事件类型提示**：`STATE_CHANGED` 表示主状态快照迁移；`HEALTH_CHANGED` 表示已部署态下实例健康枚举变化，可与主状态字段同帧携带（主状态列与当前库一致）。
 
 **幂等与顺序**
 
@@ -269,7 +288,7 @@ LIMIT $page_size;
 
 ### 11.3 运维绑定
 
-- 需在 RabbitMQ 上将 routing key `ServingManager.InferServingState` 绑定到订阅队列（由部署侧完成）。
+- 需在 RabbitMQ 上将 **所用 RoutingKey**（含 `ServingManager.InferServingState` 及内部 APP 的 `StateEvent.*` 等，见 **§7.2**）绑定到订阅队列（由部署侧完成）。
 
 ---
 
@@ -282,3 +301,4 @@ LIMIT $page_size;
 | 2026-04-09 | 实现：迁移、`InferServingEventRepo`、usecase 挂钩、Outbox/Purge daemon、配置 `infercenter.servingEvent` |
 | 2026-04-09 | Outbox：`pg_notify` 触发器 + leader `LISTEN`；`listenNotify` / `notifyChannel`；轮询与 flush 互斥；仅 leader 投递 |
 | 2026-04-09 | 合并：对账/MQ 消费约定并入本文，删除独立 consumer 文档 |
+| 2026-04-24 | **HEALTH_CHANGED**：`Deployed` 且 `health_status` 实际变化时记 STATE + 可选 MQ；`InferServingStateEvent` 仅可选 `health_status`（无 `prev_health_status`，proto 13 `reserved`）；`publishHealthStatusChanges` 默认开启；`stateMQTaskTypes` 白名单与按 `task_type` 选 RoutingKey；`Sending` 跳过规则不适用于 `HEALTH_CHANGED` |
