@@ -135,6 +135,8 @@ func (s *servingTaskMgr) validateAndCompleteInference(ctx context.Context, task 
 }
 
 // validateAndCompleteApp APP 大类的校验与补全
+//
+//nolint:gocyclo // APP 校验步骤多为顺序预检与补全，拆分会打断与 validateAndCompleteInference 的对照阅读
 func (s *servingTaskMgr) validateAndCompleteApp(ctx context.Context, task *api.ServingTaskPO) error {
 	tt := api.ServingTaskType(task.TaskType)
 	servingConfig := s.ensureServingConfig(task)
@@ -146,8 +148,15 @@ func (s *servingTaskMgr) validateAndCompleteApp(ctx context.Context, task *api.S
 		task.ModelInfo = nil
 	}
 
-	if servingConfig.RuntimeName == "" {
-		servingConfig.RuntimeName = defaultAppRuntimeName(tt)
+	if tt.UsesInternalAppControlPlaneRestrictions() {
+		if strings.TrimSpace(servingConfig.RuntimeName) == "" {
+			return api.NewErrValidation(
+				"serving_config.runtime_name",
+				"runtime_name is required for internal APP task types (200/210)",
+			)
+		}
+	} else if servingConfig.RuntimeName == "" {
+		servingConfig.RuntimeName = api.RuntimeNameAppDefault
 	}
 	if servingConfig.CustomBackend == nil {
 		return api.NewErrValidation(
@@ -226,17 +235,6 @@ func (s *servingTaskMgr) resolveAppModelInfoForValidate(
 	}
 	task.ModelInfo = &api.ModelInfo{ServedName: name}
 	return nil
-}
-
-func defaultAppRuntimeName(taskType api.ServingTaskType) string {
-	switch taskType {
-	case api.ServingTaskTypeAppInternalDataLabel:
-		return api.RuntimeNameAppInternalDataLabel
-	case api.ServingTaskTypeAppInternalJupyter:
-		return api.RuntimeNameAppInternalJupyter
-	default:
-		return api.RuntimeNameAppDefault
-	}
 }
 
 // normalizeAppBindHostnamePersist APP：未显式设置 bind 时持久化为 false（默认不自动分配子域名）。
@@ -3104,11 +3102,21 @@ func (s *servingTaskMgr) handleInstanceForDeployedOrScalingState(
 		"state_reason":    params.JobStatus.StateMessage,
 		"updated_at":      time.Now(),
 	}
-	if api.ServingTaskType(taskPO.TaskType).IsApp() {
-		instanceUpdates["health_status"] = servingHealthStatusFromReplicaCounts(
+	var newAppHealth int32
+	var prevAppHealth int32
+	trackAppHealth := api.ServingTaskType(taskPO.TaskType).IsApp()
+	if trackAppHealth {
+		prevAppHealth = int32(api.ServingHealthStatusUnknown)
+		if inst, ierr := s.instanceRepo.GetByServingID(ctx, tx, params.TaskID); ierr == nil {
+			prevAppHealth = inst.HealthStatus
+		} else if !errors.Is(ierr, gorm.ErrRecordNotFound) {
+			return fmt.Errorf("failed to get instance for health: %w", ierr)
+		}
+		newAppHealth = servingHealthStatusFromReplicaCounts(
 			params.JobStatus.ReadyReplicas,
 			taskPO.DesiredReplicas,
 		)
+		instanceUpdates["health_status"] = newAppHealth
 		instanceUpdates["last_health_check"] = time.Now()
 	}
 
@@ -3122,6 +3130,11 @@ func (s *servingTaskMgr) handleInstanceForDeployedOrScalingState(
 	}
 	if result.RowsAffected == 0 {
 		return s.createInstanceFromTask(ctx, tx, taskPO, params.JobStatus)
+	}
+	if trackAppHealth {
+		if err := s.appendInferHealthChangeStateEvent(ctx, tx, taskPO, prevAppHealth, newAppHealth, api.InferServingEventSourceMQHandler); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -3567,13 +3580,37 @@ func (s *servingTaskMgr) updateHealthStatusToDB(
 	healthInfo *api.WorkloadHealthInfo,
 	desiredReplicas int,
 ) error {
-	// 更新数据库
 	updates := map[string]interface{}{
 		"health_status":     healthStatus,
 		"last_health_check": time.Now(),
 	}
 
-	if err := s.instanceRepo.UpdateStatus(ctx, s.db, servingID, updates); err != nil {
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		inst, ierr := s.instanceRepo.GetByServingID(ctx, tx, servingID)
+		if ierr != nil {
+			if errors.Is(ierr, gorm.ErrRecordNotFound) {
+				return s.instanceRepo.UpdateStatus(ctx, tx, servingID, updates)
+			}
+			return ierr
+		}
+		prevHealth := inst.HealthStatus
+		if err := s.instanceRepo.UpdateStatus(ctx, tx, servingID, updates); err != nil {
+			return err
+		}
+		task, err := s.taskRepo.Get(ctx, tx, servingID)
+		if err != nil {
+			return err
+		}
+		return s.appendInferHealthChangeStateEvent(
+			ctx,
+			tx,
+			task,
+			prevHealth,
+			healthStatus,
+			api.InferServingEventSourceHealthPoller,
+		)
+	})
+	if err != nil {
 		logger.Errorw("Failed to update instance health status",
 			"servingID", servingID,
 			"healthStatus", healthStatus,
@@ -3658,7 +3695,32 @@ func (s *servingTaskMgr) UpdateHealthByK8sReadiness(
 		"last_health_check": time.Now(),
 	}
 
-	if err := s.instanceRepo.UpdateStatus(ctx, s.db, task.ID, updates); err != nil {
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		inst, ierr := s.instanceRepo.GetByServingID(ctx, tx, task.ID)
+		if ierr != nil {
+			if errors.Is(ierr, gorm.ErrRecordNotFound) {
+				return s.instanceRepo.UpdateStatus(ctx, tx, task.ID, updates)
+			}
+			return ierr
+		}
+		prevHealth := inst.HealthStatus
+		if err := s.instanceRepo.UpdateStatus(ctx, tx, task.ID, updates); err != nil {
+			return err
+		}
+		taskSnap, err := s.taskRepo.Get(ctx, tx, task.ID)
+		if err != nil {
+			return err
+		}
+		return s.appendInferHealthChangeStateEvent(
+			ctx,
+			tx,
+			taskSnap,
+			prevHealth,
+			healthStatus,
+			api.InferServingEventSourceMQHandler,
+		)
+	})
+	if err != nil {
 		logger.Errorw("Failed to update instance health status by K8s Readiness",
 			"servingID", task.ID,
 			"healthStatus", healthStatus,

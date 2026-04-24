@@ -77,8 +77,8 @@ flowchart TB
 | 0 | INFERENCE | Unspecified | 向后兼容（等同 100） |
 | 100 | INFERENCE | Inference | LLM 模型推理（默认） |
 | 101 | INFERENCE | InferenceFunction | 带模型的函数推理（预留） |
-| 200 | APP（内部） | AppInternalDataLabel | 数据标记类应用；默认 `runtime_name=app-internal-data-label`；控制面默认不返回 `endpoint_url`（见 §4） |
-| 210 | APP（内部） | AppInternalJupyter | Jupyter 开发环境；默认 `runtime_name=app-internal-jupyter`；控制面默认不返回 `endpoint_url` |
+| 200 | APP（内部） | AppInternalDataLabel | 数据标记类（Label Studio）；**`serving_config.runtime_name` 必填**（服务端不自动回填）。平台预置 name 常为 **`app-rt26.1-labelstudio-amd64`** / **`app-rt26.1-labelstudio-arm64`**（见 `deploy/platform/init/rtm.sql`）。（见 §4） |
+| 210 | APP（内部） | AppInternalJupyter | Jupyter 开发环境；**`runtime_name` 必填**（与 200 相同，不自动默认）；须指向 DB 中已存在的 `runtime_definitions.name`（如与通用 APP 共用 `app-default`）。 |
 | 300 | APP | AppGeneral | 通用自定义应用 |
 | 301 | APP | AppAgent | AI Agent |
 | 302 | APP | AppMCPServer | MCP 协议服务器 |
@@ -202,7 +202,8 @@ APP 的 `ModelInfo` 为合成的 placeholder（`app-{task_id后8位}`），仅�
 | 常量 | 值 | 说明 |
 |------|-----|------|
 | `RuntimeNameCustom` | `"custom"` | Inference 自定义后端的 runtime_name |
-| `RuntimeNameAppDefault` | `"app-default"` | APP 类型内置默认运行时定义名称 |
+| `RuntimeNameAppDefault` | `"app-default"` | APP 类型内置默认运行时定义名称（200/210 等无单独预置 runtime 时常用此名） |
+| （平台预置 name，200） | `app-rt26.1-labelstudio-amd64` / `app-rt26.1-labelstudio-arm64` | `runtime_definitions.name`（见 `deploy/platform/init/rtm.sql`）；`ServingConfig.IsCustomBackend()` 对 **`runtime_name` 以 `app-` 为前缀**（及 Inference 的 `custom`）为 true |
 | `RuntimeTypeInfer` | `"dl-inference"` | Inference 运行时类型标签 |
 | `RuntimeTypeApplication` | `"application"` | APP 运行时类型标签 |
 
@@ -212,6 +213,7 @@ APP 的 `ModelInfo` 为合成的 placeholder（`app-{task_id后8位}`），仅�
 
 | 维度 | Inference (1xx) | 通用 APP（3xx） | 内部 APP（200/210） |
 |------|----------------|----------------|---------------------|
+| `runtime_name` | 按推理/选 runtime 流程 | 可省略，默认 **`app-default`** | **必填**，不自动回填 |
 | model_id | 必填 | 禁止 | 可选（走 ModelRepo 预检，与推理相同） |
 | custom_backend | 可选 | 必填（含 runtime_image） | 必填（含 runtime_image） |
 | 模型存储卷 | 挂载 | 不挂载 | 仅当绑定真实 model 时挂载 |

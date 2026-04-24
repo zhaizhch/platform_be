@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -296,6 +297,9 @@ func inferServingOutboxSkipMQIfSendingOngoing(row *api.InferServingEventPO) bool
 	if row == nil || row.OngoingStatus == nil {
 		return false
 	}
+	if row.EventType == api.InferServingEventTypeHealthChanged {
+		return false
+	}
 	return *row.OngoingStatus == int32(api.ServingOngoingStatusSending)
 }
 
@@ -413,6 +417,15 @@ func inferServingStateEventProto(row *api.InferServingEventPO, taskType int32) (
 	if row.PrevOngoingStatus != nil {
 		po := *row.PrevOngoingStatus
 		ev.PrevOngoingStatus = &po
+	}
+	if row.EventType == api.InferServingEventTypeHealthChanged && len(row.Payload) > 0 {
+		var hp struct {
+			HealthStatus int32 `json:"health_status"`
+		}
+		if err := json.Unmarshal(row.Payload, &hp); err == nil {
+			h := hp.HealthStatus
+			ev.HealthStatus = &h
+		}
 	}
 	return ev, nil
 }

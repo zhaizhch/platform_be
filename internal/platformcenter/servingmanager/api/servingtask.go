@@ -5,6 +5,7 @@ import (
 	"database/sql/driver"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
@@ -679,25 +680,16 @@ const RuntimeNameCustom = "custom"
 // RuntimeNameAppDefault 表示 APP 大类使用的内置默认运行时定义名称
 const RuntimeNameAppDefault = "app-default"
 
-// RuntimeNameAppInternalDataLabel 内部数据标记类 APP 使用的 runtime definition 名称（需在配置中定义）
-const RuntimeNameAppInternalDataLabel = "app-internal-data-label"
-
-// RuntimeNameAppInternalJupyter 内部 Jupyter 环境 APP 使用的 runtime definition 名称（需在配置中定义）
-const RuntimeNameAppInternalJupyter = "app-internal-jupyter"
-
 // IsCustomBackend 判断是否使用自定义后端
-// 当 runtime_name 为 custom、app-default 或内部 APP 专用名称时，认为是自定义后端
+// 当 runtime_name 为 custom，或以 app- 为前缀（含 app-default、平台预置 APP runtime 名等）时，认为是自定义后端
 func (s *ServingConfig) IsCustomBackend() bool {
 	if s == nil {
 		return false
 	}
-	switch s.RuntimeName {
-	case RuntimeNameCustom, RuntimeNameAppDefault,
-		RuntimeNameAppInternalDataLabel, RuntimeNameAppInternalJupyter:
+	if s.RuntimeName == RuntimeNameCustom {
 		return true
-	default:
-		return false
 	}
+	return strings.HasPrefix(s.RuntimeName, "app-")
 }
 
 // GetEffectiveProtocol 获取有效的协议类型

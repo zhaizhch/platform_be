@@ -62,8 +62,9 @@ infercenter:
       notifyChannel: ""
       pollInterval: 30s
       batchSize: 200
-      # STATE 异步通知（MQ）白名单：仅列出的 task_type 会 Publish；空列表则一律不投 MQ。示例：200/210 内部 APP，300/301/302 通用 APP
-      stateMQTaskTypes: [200, 210, 301]
+      # STATE 异步通知（MQ）白名单：仅列出的 task_type 会 Publish；空列表则一律不投 MQ。默认仅 200/210 内部 APP
+      stateMQTaskTypes: [200, 210]
+      # 健康变化走 Outbox/MQ：默认开启；需关闭时显式设置 publishHealthStatusChanges: false
     purge:
       enabled: true
       interval: 1h
