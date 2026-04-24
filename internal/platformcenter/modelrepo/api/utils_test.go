@@ -766,3 +766,46 @@ func TestValidateRevisionInfoByImportMethod_SourceVersion(t *testing.T) {
 		})
 	}
 }
+
+func TestNormalizeLegacyCreateModelInfo_categoryAndUsage(t *testing.T) {
+	mi := &ModelInfo{
+		Name:     "legacy-model",
+		Category: "",
+		Type:     types.ModelTypeLLM,
+		Usage:    usagePtr(Usage("USAGE_CHAT")),
+		Language: types.LanguageCNEN,
+		Specs:    &ModelSpecs{MaxContextLength: 4096, ModelFamily: "TestFamily"},
+	}
+	NormalizeLegacyCreateModelInfo(mi)
+	assert.Equal(t, types.ModelCategoryNLP, mi.Category)
+	assert.NotNil(t, mi.Usage)
+	// 仅补全 category，不改写 usage
+	assert.Equal(t, Usage("USAGE_CHAT"), *mi.Usage)
+}
+
+func TestValidateCreateModelRequest_legacyUI(t *testing.T) {
+	err := ValidateCreateModelRequest(&CreateModelRequest{
+		ModelInfo: &ModelInfo{
+			Name:          "legacy-emb",
+			Category:      "",
+			Type:          types.ModelTypeEmbedding,
+			Usage:         usagePtr(Usage("EMBEDDING")),
+			Language:      types.LanguageEN,
+			SourceWebsite: types.SourceWebsiteHuggingface,
+			SourceModelID: "org/name",
+		},
+		RevisionInfo: &RevisionInfo{
+			Name:         "v1",
+			ImportMethod: types.ImportMethodDownload,
+		},
+	})
+	assert.NoError(t, err)
+}
+
+func TestIsLegacyUsageValue(t *testing.T) {
+	assert.True(t, IsLegacyUsageValue(Usage("CHAT")))
+	assert.True(t, IsLegacyUsageValue(Usage("embedding")))
+	assert.True(t, IsLegacyUsageValue(Usage("USAGE_RERANK")))
+	assert.True(t, IsLegacyUsageValue(Usage("文本生成")))
+	assert.False(t, IsLegacyUsageValue(Usage("text-generation")))
+}

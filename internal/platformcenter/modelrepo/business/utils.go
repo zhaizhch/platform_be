@@ -210,12 +210,15 @@ func (b *modelBusiness) validateUpdateModelRequest(
 		return nil // 允许只更新部分字段，ModelInfo为nil时跳过验证
 	}
 
-	// 验证Usage字段（如果提供）
+	// 验证 Usage（如果提供）；临时允许老 usage 取值（仅校验放行，不做映射/改写）
 	if req.ModelInfo.Usage != nil {
-		u := *req.ModelInfo.Usage
 		category := types.ModelCategory(existingEntity.Category)
-		if err := types.ValidateModelTaxonomy(category, types.ModelType(existingEntity.Type), &u); err != nil {
-			return commonerrors.NewRPCErrorf(codes.InvalidArguments, "invalid taxonomy: %v", err)
+		modelType := types.ModelType(existingEntity.Type)
+		u := *req.ModelInfo.Usage
+		if !api.IsLegacyUsageValue(u) {
+			if err := types.ValidateModelTaxonomy(category, modelType, &u); err != nil {
+				return commonerrors.NewRPCErrorf(codes.InvalidArguments, "invalid taxonomy: %v", err)
+			}
 		}
 	}
 

@@ -37,6 +37,41 @@ func inferCategoryFromType(modelType types.ModelType) types.ModelCategory {
 	}
 }
 
+// IsLegacyUsageValue 临时兼容老 usage 取值（不做映射/改写），仅在校验时放行。
+// TODO(compat): 等老 UT/前端升级后，删除该兼容分支，让 taxonomy 校验严格收敛到 canonical usages。
+func IsLegacyUsageValue(u Usage) bool {
+	s := strings.TrimSpace(string(u))
+	if s == "" {
+		return false
+	}
+
+	// 老接口英文枚举/短值：不区分大小写
+	switch strings.ToUpper(s) {
+	case "TEXT_GENERATION", "CODE_GENERATION", "CHAT", "EMBEDDING", "RERANK":
+		return true
+	case "USAGE_TEXT_GENERATION", "USAGE_CODE_GENERATION", "USAGE_CHAT", "USAGE_EMBEDDING", "USAGE_RERANK":
+		return true
+	}
+
+	// 老 UI 中文标签
+	switch s {
+	case "文本生成", "代码生成", "对话", "嵌入", "重排":
+		return true
+	default:
+		return false
+	}
+}
+
+// NormalizeLegacyCreateModelInfo fills missing category for old UI clients.
+func NormalizeLegacyCreateModelInfo(mi *ModelInfo) {
+	if mi == nil {
+		return
+	}
+	if mi.Category == "" {
+		mi.Category = inferCategoryFromType(mi.Type)
+	}
+}
+
 // UsageStringPtr converts API Usage to protobuf optional string semantics.
 // Returns nil when usage is unspecified/empty.
 func UsageStringPtr(u *Usage) *string {
@@ -59,15 +94,17 @@ func ValidateModelInfo(modelInfo *ModelInfo, revisionInfo *RevisionInfo) error {
 	}
 
 	// taxonomy 校验（usage 可选）
-	// CreateModel 入库时要求客户端同时提供 category + type，服务端验证一致性后持久化。
+	// CreateModel：旧 UI 可不传 category；usage 允许临时透传老值（仅校验放行，不做改写）。
 	var usage *types.Usage
 	if modelInfo.Usage != nil {
 		u := *modelInfo.Usage
-		usage = &u
+		if !IsLegacyUsageValue(u) {
+			usage = &u
+		}
 	}
 	inferredCategory := inferCategoryFromType(modelInfo.Type)
 	if modelInfo.Category == "" {
-		return fmt.Errorf("category is required")
+		return fmt.Errorf("category is required: provide category or a supported type for auto-inference")
 	}
 	if modelInfo.Category != inferredCategory {
 		return fmt.Errorf("category does not match type: category=%s type=%s", modelInfo.Category, modelInfo.Type)
@@ -317,6 +354,8 @@ func ValidateCreateModelRequest(req *CreateModelRequest) error {
 	if req.RevisionInfo == nil {
 		return fmt.Errorf("revision info is required")
 	}
+
+	NormalizeLegacyCreateModelInfo(req.ModelInfo)
 
 	// 验证模型信息
 	if err := ValidateModelInfo(req.ModelInfo, req.RevisionInfo); err != nil {

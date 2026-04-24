@@ -237,7 +237,7 @@ type ModelRevisionSource struct {
 // - 记录模型的来源和技术规格信息
 type ModelInfo struct {
 	Name     string        `json:"name"            validate:"required,min=2,max=100"` // 模型名称（必填）
-	Category ModelCategory `json:"category"        validate:"required"`               // 模型分类（必填）
+	Category ModelCategory `json:"category"        validate:"omitempty"`              // 模型分类（旧 UI 可不传；服务端按 type 推断并补全）
 	Type     ModelType     `json:"type"            validate:"required"`               // 模型类型（必填）
 	Usage    *Usage        `json:"usage"`                                             // 模型用途，可选
 	Language Language      `json:"language"        validate:"required"`               // 支持的主要语言，必填

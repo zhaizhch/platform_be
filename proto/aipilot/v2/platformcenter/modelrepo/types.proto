@@ -296,7 +296,8 @@ message ModelInfo {
   string source_model_id = 10 [(validate.rules).string = {max_len: 100, ignore_empty: true, pattern: "^[a-zA-Z0-9_-]+/[a-zA-Z0-9._-]+$"}]; // 外部平台模型ID
   ModelSpecs specs = 11; // 模型规格信息
   google.protobuf.Struct extra_info = 12 [(validate.rules).message = {skip: true}]; // 扩展元数据（可选）
-  ModelCategory category = 13 [(validate.rules).enum = {defined_only: true, not_in: [0]}]; // 模型分类
+  // category 允许不填（MODEL_CATEGORY_UNSPECIFIED），由服务端按 type 推断补全以兼容旧客户端
+  ModelCategory category = 13 [(validate.rules).enum = {defined_only: true}]; // 模型分类
 }
 
 // 分享模型时的简化模型信息
