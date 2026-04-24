@@ -70,6 +70,11 @@ type ImageQuotaConfig struct {
 	QuotaManagerEndpoint string `mapstructure:"quota_manager_endpoint" validate:"required"`
 }
 
+// ImageCenterConfig 平台中心配置
+type ImageCenterConfig struct {
+	CenterEndpoint string `mapstructure:"center_endpoint"`
+}
+
 // ImageAPIServerConfig 镜像API服务配置
 type ImageAPIServerConfig struct {
 	Port int `mapstructure:"port" validate:"required"`
@@ -84,8 +89,10 @@ type ImageWorkerConfig struct {
 
 // ImageCommonConfig 镜像公共配置
 type ImageCommonConfig struct {
-	Registry ImageRegistryConfig `mapstructure:"registry" validate:"required"`
-	Quota    ImageQuotaConfig    `mapstructure:"quota"    validate:"required"`
+	Registry       ImageRegistryConfig `mapstructure:"registry"         validate:"required"`
+	Quota          ImageQuotaConfig    `mapstructure:"quota"            validate:"required"`
+	Center         ImageCenterConfig   `mapstructure:"center"`
+	UtilsImageName string              `mapstructure:"utils_image_name"`
 }
 
 // ImageConfig 镜像服务配置
@@ -278,6 +285,7 @@ type FailoverConfig struct {
 
 // CommonConfig Platform通用配置
 type CommonConfig struct {
+	Version          string             `mapstructure:"version"`
 	SharefsRoot      string             `mapstructure:"sharefs_root"`
 	SharefsMethod    string             `mapstructure:"sharefs_method"`
 	SharefsTotalSize int                `mapstructure:"sharefs_total_size"` // in GB

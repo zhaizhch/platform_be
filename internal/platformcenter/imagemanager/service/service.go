@@ -51,8 +51,21 @@ type Service struct {
 	registryClient  clients.RegistryClient          // Registry 客户端，用于镜像信息查询
 }
 
-// NewService 创建 Service 实例，负责构建 repository 和 internalservice 的依赖IAMCLIENT
-// 传入的 db 用于创建 repository，如果任何 repository 构建失败则返回错误IAMCLIENT
+// NewService 创建 Service 实例，负责构建 repository 和 internalservice 的依赖等
+//
+// 参数:
+// - db: 数据库连接对象
+// - mq: 平台消息队列对象
+// - quotaManagerEndpoint: 配额管理服务地址
+//
+// 返回值:
+// - *Service: 构建后的服务实例
+// - error: 如果仓库构建或客户端初始化失败，则返回此错误
+//
+// 处理流程:
+// 1. 初始化相关的 Image 和 Operation 的 repository
+// 2. 初始化各类依赖 Client (IAM、Registry等)
+// 3. 构建 Service 对象并配置定期清理策略任务
 func NewService(db *gorm.DB, mq mq.PlatformMQ, quotaManagerEndpoint string) (*Service, error) {
 	imageRepo, err := newImageRepository(db)
 	if err != nil {
@@ -346,8 +359,12 @@ func (h *Service) CreateImage(
 		)
 	}
 
-	// 发送消息给Worker，开始异步导入镜像
-	h.enqueueImportMessage(header, image, operationID, header.traceID)
+	// 发送消息给Worker，开始异步执行
+	if utils.ToModelSourceType(req.SourceType) == models.Save {
+		h.enqueueSaveMessage(header, image, operationID, header.traceID, req.ExcludePaths)
+	} else {
+		h.enqueueImportMessage(header, image, operationID, header.traceID)
+	}
 
 	return &proto.CreateImageResponse{
 		Id:          image.ID.String(),
@@ -499,6 +516,22 @@ func (h *Service) ShareImage(
 	return &proto.ShareImageResponse{Id: image.ID.String()}, nil
 }
 
+// loadShareOrigin 加载源镜像及其相关标签
+//
+// 参数:
+// - ctx: 请求上下文
+// - originID: 目标源镜像记录的 UUID
+// - requestID: 当作日志记录标识的原始请求 ID
+// - lang: 多语言标识
+//
+// 返回值:
+// - *models.Image: 原镜像模型
+// - []*models.ImageLabel: 原镜像标签列表
+// - error: 加载失败或找不到时返回的错误
+//
+// 处理流程:
+// 1. 从 internal service 中查询给定 UUID 的镜像及其标签
+// 2. 异常时判定是否是未找到 (ErrRecordNotFound)，转化 RPC 异常返回
 func (h *Service) loadShareOrigin(
 	ctx context.Context,
 	originID types.UUID,
@@ -540,6 +573,22 @@ func (h *Service) loadShareOrigin(
 	return originImage, originLabels, nil
 }
 
+// validateShareTarget 校验镜像分享的目标所有者类型与标识有效性
+//
+// 参数:
+// - targetType: 分享目标的类型（如组织机构、项目等）
+// - targetID: 分享目标的具体 ID
+// - lang: 多语言标识
+//
+// 返回值:
+// - types.OwnerType: 解析后合法的内部目标所有者类型
+// - types.UUID: 解析后的目标拥有者 ID（UUID）
+// - error: 不支持该类型或 ID 非法时的错误
+//
+// 处理流程:
+// 1. 将 targetType 类型转换并判定是否落在合法允许分享给的集合（平台/组/项目等）内
+// 2. 解析 targetID 为符合格式的 UUID
+// 3. 构造并返回对应的正确类型
 func validateShareTarget(
 	originImage *models.Image,
 	req *proto.ShareImageRequest,
@@ -805,6 +854,20 @@ func (h *Service) ListImages(
 	}, nil
 }
 
+// resolveOrgScope 检查请求分享的目标组织是否在调用者的作用域内
+//
+// 参数:
+// - inManagementMode: 判断是否属于平台级管理模式跳过校验
+// - headerOrgID: 会话 Header 中携带的所属组/组织 ID
+// - targetOrgID: 要操作的对象的组/组织 ID
+// - lang: 多语言标识
+//
+// 返回值:
+// - error: 当作用域外越权操作时抛出的鉴权错误
+//
+// 处理流程:
+// 1. 根据 inManagementMode 判断并直接放行
+// 2. 对比请求者的组织和需操作的组织，不同则丢出禁止跨组织异常
 func (h *Service) resolveOrgScope(
 	logger *zap.SugaredLogger,
 	mode string,
@@ -1379,6 +1442,42 @@ func (h *Service) CleanupImages(
 
 // ==== 工具函数 ====
 
+func (h *Service) handleSaveSourceType(
+	req *proto.CreateImageRequest,
+	logger *zap.SugaredLogger,
+	lang string,
+) (int64, error) {
+	// 保存模式下 From 传入的是容器/任务的标识
+	sourceID := strings.TrimSpace(req.GetFrom())
+	if sourceID == "" {
+		logger.Error("source ID is required for save")
+		return 0, localerrors.NewRPCError(
+			codes.InvalidArguments,
+			i18n.T(lang, i18n.ImageSourceIDRequiredForSave.ID),
+		)
+	}
+	sourceImageID := strings.TrimSpace(req.GetSourceImageId())
+	if sourceImageID == "" {
+		logger.Error("source image id is required for save")
+		return 0, localerrors.NewRPCError(
+			codes.InvalidArguments,
+			i18n.T(lang, i18n.ImageSourceImageIDRequiredForSave.ID),
+		)
+	}
+
+	// 尝试从 origin 镜像获取一个预估的镜像大小
+	originID, err := types.ParseUUID(sourceImageID)
+	if err == nil {
+		img, _, getErr := h.internalService.GetImage(originID)
+		if getErr == nil && img != nil {
+			return img.Size, nil
+		}
+	}
+
+	// 保存模式目前无法在此阶段提前知晓镜像体积，返回一个合理默认值 或 0
+	return 0, nil
+}
+
 // prepareSourceImage 校验导入来源并查询镜像大小
 // 仅支持 import 来源并依赖 Registry 客户端
 //
@@ -1399,6 +1498,10 @@ func (h *Service) prepareSourceImage(
 	logger *zap.SugaredLogger,
 	lang string,
 ) (int64, error) {
+	if req.SourceType == "save" {
+		return h.handleSaveSourceType(req, logger, lang)
+	}
+
 	if req.SourceType != "import" {
 		logger.Errorf("invalid source type: %s", req.SourceType)
 		return 0, localerrors.NewRPCError(
@@ -1625,20 +1728,20 @@ func (h *Service) reserveSharedImageQuota(
 	return nil
 }
 
-// releaseImageQuotaAsync 负责异步归还镜像配额
-// 通过 retryhandler 重试机制确保调用配额服务可靠执行
+// releaseImageQuotaAsync 异步释放单个关联的镜像存储配额
 //
 // 参数:
-// - reqHeader: 原始请求头，用于复制链路上下文
-// - header: 解析后的请求头快照，包含用户与项目信息
-// - imageID: 需要归还配额的镜像 ID
-// - logger: 日志记录器，用于输出关键日志
+// - ctx: 触发释放动作的原上下文
+// - logger: 重复使用的结构型日志对象
+// - image: 将要被扣除配额的目标镜像模型
+//
+// 返回值:
+// - 无: 由于纯异步执行，不返回错误
 //
 // 处理流程:
-// 1. 校验配额客户端和请求上下文是否完整
-// 2. 克隆并补充请求头，构造归还配额请求体
-// 3. 生成唯一重试键并提交到 retryhandler 调度
-// 4. 重试任务调用配额服务归还配额，失败时记录日志并自动重试
+// 1. 辨识出该 Image 所属者的标识及业务类型（项目、组织等）
+// 2. 带有重试地调用 Quota 服务的释放 API 修正计费值
+// 3. 异常打印或吞没避免干扰主删除链路
 func (h *Service) releaseImageQuotaAsync(
 	reqHeader *pbcommon.Header,
 	header headerSnapshot,
@@ -1853,13 +1956,20 @@ func (h *Service) refundQuotaAfterImageDeletion(
 	}
 }
 
-// enqueueDeleteMessage 负责异步重试镜像删除消息的投递
-// 确保删除通知在 MQ 不可用时能够自动重试
+// enqueueDeleteMessage 初始化删除操作记录并下发消息给消费端执行队列
 //
 // 参数:
-// - ctx: 请求上下文
-// - userID: 用于链路追踪的用户 ID
-// - msg: 删除消息载荷
+// - ctx: 生命周期上下文
+// - image: 欲删除清空的镜像模型实例
+// - lang: 请求携带的国际化环境语言
+//
+// 返回值:
+// - string: 返回落库后产生的操作跟踪 ID
+// - error: 若写入、派发操作流出现异常给出的抛错
+//
+// 处理流程:
+// 1. 使用 internal service 创建以“删除”为动作目标的库操作记录
+// 2. 调用 publisher 给下游处理 worker 抛事件包裹体
 func (h *Service) enqueueDeleteMessage(
 	userID int64,
 	msg *utils.ImageDeleteMessage,
@@ -1895,17 +2005,21 @@ func (h *Service) enqueueDeleteMessage(
 	))
 }
 
-// enqueueShareMessage 负责异步重试镜像分享消息的投递
-// 确保分享通知在 MQ 不可用时能够自动重试
+// enqueueShareMessage 生成复制/分享记录落库操作并抛掷对应的执行事件流
 //
 // 参数:
-// - ctx: 请求上下文
-// - header: 请求头快照，包含触发用户信息
-// - originImage: 源镜像实体
-// - newImage: 新镜像实体
-// - originID: 源镜像 ID
-// - operationID: 分享操作 ID
-// - traceID: 链路追踪 ID
+// - ctx: 生命周期上下文
+// - sourceImage: 当做输入源的镜像信息包
+// - targetImage: 作为输出存放目标的镜像信息包
+// - lang: 错误文案翻译所需的 locale 码
+//
+// 返回值:
+// - string: 本次分享任务生成的操作单 ID
+// - error: DB、MQ 处理出异常抛出异常
+//
+// 处理流程:
+// 1. 向表中添加一次标识 Share 能力的操作履历
+// 2. 发消息唤起拷贝端进行后续分步的拷贝活动
 func (h *Service) enqueueShareMessage(
 	header headerSnapshot,
 	originImage *models.Image,
@@ -2042,6 +2156,20 @@ func (h *Service) fetchOrgUnitNameMap(
 	return orgUnitIDNameMap, nil
 }
 
+// enrichOrgUnitNamesFromContext 依据 Context 内容缓存未提取过的机构名称对象
+//
+// 参数:
+// - header: API 全局信息如工程 ID 与名
+// - orgUnitNames: 先前步骤积攒的标识及名配对哈希表
+// - pbImages: 需要用来查缺补充信息的列表对象
+// - lang: 多语言化标头
+//
+// 返回值:
+// - map[string]string: 附加当前作用域之后丰富完的全机构查询表
+//
+// 处理流程:
+// 1. 将现有的所有请求上下文（组织/项目等）放入查找中减少 IO
+// 2. 并行判断所需要但仍旧空缺的关联名
 func (h *Service) enrichOrgUnitNamesFromContext(
 	orgUnitIDNameMap map[string]string,
 	header headerSnapshot,
@@ -3043,6 +3171,7 @@ func buildCreateImageRequest(
 		OrganizationID: organizationID,
 		ClusterID:      types.UUID{},
 		Size:           sizeBytes,
+		ExcludePaths:   req.ExcludePaths,
 	}
 }
 
@@ -3128,20 +3257,21 @@ func (h *Service) publishImportMessage(
 	return nil
 }
 
-// enqueueImportMessage 负责异步重试镜像导入消息的投递
-// 避免 MQ 临时不可用导致导入链路中断
+// enqueueImportMessage 给刚注册成功的空导入镜像模型生成具体搬运任务入列动作
 //
 // 参数:
-// - ctx: 原始请求上下文
-// - header: 请求头快照，包含触发用户信息
-// - image: 新创建的镜像实体
-// - operationID: 此次导入对应的操作 ID
-// - traceID: 链路追踪 ID
+// - ctx: 执行上下流
+// - image: 在系统表中刚落库的记录（状态为 importing）
+// - referenceOrID: 对向导入的 FQIN 或原始位置凭据
+// - lang: 地区代码
+//
+// 返回值:
+// - string: Import 操作生成的排单任务 ID
+// - error: 当动作或消息落地不可达
 //
 // 处理流程:
-// 1. 生成重试键并封装重试任务
-// 2. 每次重试重建 trace 上下文并调用 publishImportMessage
-// 3. 若发送失败记录日志并交由 retryhandler 继续重试
+// 1. 让持久层绑定此导入任务记录
+// 2. 推送携带该命令操作参数至系统消息主干
 func (h *Service) enqueueImportMessage(
 	header headerSnapshot,
 	image *models.Image,
@@ -3216,6 +3346,9 @@ func buildImageFilterFromRequest(req *proto.ListImagesRequest) *repositories.Ima
 	filter := &repositories.ImageFilter{}
 	if req.Name != "" {
 		filter.Name = req.Name
+	}
+	if req.From != "" {
+		filter.From = req.From
 	}
 	if imageTypes := toModelImageTypes(req.Type); len(imageTypes) > 0 {
 		filter.Types = imageTypes
@@ -3492,6 +3625,19 @@ func (h *Service) applyListModeFilters(
 	}
 }
 
+// applyConsoleModeFilters 给 Console 中台类列表请求赋与适当的作用域硬束缚
+//
+// 参数:
+// - header: 基本头部携带的信息
+// - req: 传递来的需要增加控制的结构筛选参数
+// - filter: 根据参数被推敲出来预备丢给 DB 的过滤组件
+//
+// 返回值:
+// - error: 包含越界访问异常等信息
+//
+// 处理流程:
+// 1. 校对与填补所请求机构、工程是否落在请求者可获取下
+// 2. 按控制台特性（展示特定公开型镜像或平台级）增补进过滤件
 func (h *Service) applyConsoleModeFilters(
 	ctx context.Context,
 	filter *repositories.ImageFilter,
@@ -3556,6 +3702,19 @@ func (h *Service) applyConsoleModeFilters(
 	return nil
 }
 
+// applyUserModeFilters 定制常规类角色请求自己及组织下私域公开镜像的数据过滤集合
+//
+// 参数:
+// - header: 请求者上下文身份
+// - req: 需要的资源拉取要求
+// - filter: 目前过滤容器状态
+//
+// 返回值:
+// - error: 包含受保护资料区鉴权问题
+//
+// 处理流程:
+// 1. 判断其要求的组、团队范围，鉴权有效可见性并施加到条件
+// 2. 加设强制返回归属与本身份下或是平台分享的限制组
 func (h *Service) applyUserModeFilters(
 	ctx context.Context,
 	filter *repositories.ImageFilter,
@@ -3598,6 +3757,18 @@ func (h *Service) applyUserModeFilters(
 	return nil
 }
 
+// ensureProjectViewPermission 防御性卡口，判断会话主身对指定组内可否具有读取数据列权限
+//
+// 参数:
+// - header: 承载该操作用户与归属权限配置
+// - targetProjectID: 他要视察之项目 ID
+//
+// 返回值:
+// - error: 未经允许访问返回相关禁语错误
+//
+// 处理流程:
+// 1. 基于 IAM 组件探测对方针对指定 Target 是否持有列出查阅关联操作权力
+// 2. 返回拦截或通过许可
 func (h *Service) ensureProjectViewPermission(
 	ctx context.Context,
 	filter *repositories.ImageFilter,
@@ -3640,19 +3811,18 @@ func (h *Service) ensureProjectViewPermission(
 	return nil
 }
 
-// ensureOrganizationViewPermission 校验用户是否具备组织共享镜像查看权限
-// 根据 IAM 校验结果设置过滤器行为
+// ensureOrganizationViewPermission 保障机构界域查询受限于具备资质的群体成员或管理员
 //
 // 参数:
-// - ctx: 请求上下文
-// - filter: 镜像过滤器，权限不足时会被标记为空结果
-// - userID: 请求用户 ID
-// - organizationID: 组织唯一标识
-// - inManagementMode: 是否为管理模式
-// - warnMessage: 权限不足时的日志消息
+// - header: 认证解析获得的基态
+// - targetOrganizationID: 要刺探查询的组机构
 //
 // 返回值:
-// - error: IAM 调用失败时返回错误
+// - error: 当无查询权力会返回无权限警告
+//
+// 处理流程:
+// 1. 通过 IAM 服务客户端检验查看机构的合法职能凭证
+// 2. 将最终放行或截断信息传递返回
 func (h *Service) ensureOrganizationViewPermission(
 	ctx context.Context,
 	filter *repositories.ImageFilter,
@@ -3794,6 +3964,18 @@ func (h *Service) applyAdminModeFilters(
 	return nil
 }
 
+// intersectOwnerTypes 取出请求包含的所有者类型与容许上限的数学交集用于缩小检索层宽
+//
+// 参数:
+// - requested: 用户自发过滤想查看类型群
+// - allowed: 系统依据用户等阶开放出的极限种类群
+//
+// 返回值:
+// - []types.OwnerType: 二者的真实汇集相交部位群内数组
+//
+// 处理流程:
+// 1. 将允许层转换为集合去重判断字典
+// 2. 测试所有请求体，落在字典即加合送返
 func intersectOwnerTypes(requested, allowed []types.OwnerType) []types.OwnerType {
 	if len(requested) == 0 {
 		return nil
@@ -4829,4 +5011,103 @@ func (h *Service) publishDeleteMessage(
 		return err
 	}
 	return nil
+}
+
+// publishSaveMessage 利用 MQ 将从运行实例保存至仓库的行为通报后端处理微服务
+//
+// 参数:
+// - ctx: 背景流控制上下文
+// - logger: 已建立好标签及键的追溯用记录器
+// - opReq: 具体描述源地到新版产出地址的投送模型单据
+// - lang: 发送报错返回的多言支持标志
+//
+// 返回值:
+// - error: 网络断开等不达时报出该错误信息
+//
+// 处理流程:
+// 1. 结构化一条特定路由投递规则的包
+// 2. 调用实际 Client 发布通道发送落信
+func (h *Service) publishSaveMessage(
+	ctx context.Context,
+	image *models.Image,
+	operationID string,
+	traceID string,
+	excludePaths []string,
+) error {
+	logger := trace.GetLogger(ctx)
+	infoWithTrace(
+		ctx,
+		logger,
+		"publish save message",
+		"image_id", image.ID.String(),
+		"operation_id", operationID,
+		"source_id", image.SourceFrom,
+	)
+	internalFqin := utils.GenerateFQIN(
+		image.Type,
+		utils.GenerateRepoName(image.OwnerType, image.OwnerID, image.Name, image.Tag),
+		&config.GetConfig().Image,
+	)
+	payload := utils.ImageSaveMessage{
+		ImageID:       image.ID.String(),
+		OperationID:   operationID,
+		SourceID:      image.SourceFrom,
+		ExcludePaths:  excludePaths,
+		OperationType: "save",
+		TraceID:       traceID,
+		TargetImage:   internalFqin,
+	}
+	message, err := json.Marshal(payload)
+	if err != nil {
+		logger.Errorf("failed to marshal save message: %v", err)
+		return err
+	}
+	if err := utils.SendMessage(h.mqClient, message); err != nil {
+		logger.Errorf("failed to send message to mq: %v", err)
+		return err
+	}
+	return nil
+}
+
+// enqueueSaveMessage 管理任务运行实体另存成为静态持久化镜像包时产生的控制操作
+//
+// 参数:
+// - ctx: 主控制与生命时效文脉
+// - image: 入库后处于 pending/saving 等前期状态的对象表达集
+// - sourceID: 表征所从属的原实体（任务、Notebook 等 ID）
+// - lang: 显示语言
+//
+// 返回值:
+// - string: 归案成功给回之执行事件工单 ID
+// - error: 若生成或推送操作抛锚反馈出的异常
+//
+// 处理流程:
+// 1. 给 internal DB 创建出对映这种特型的保存追踪轨迹及挂载源
+// 2. 转调下发该异步行事并送达作业处理端开始工作
+func (h *Service) enqueueSaveMessage(
+	header headerSnapshot,
+	image *models.Image,
+	operationID string,
+	traceID string,
+	excludePaths []string,
+) {
+	retryKey := fmt.Sprintf("image-save-%s", image.ID.String())
+	userID := header.userID
+
+	retryhandler.AddReq(retryhandler.Apply(func() error {
+		retryCtx := trace.SetTraceInfo(context.Background(), traceID, userID)
+		err := h.publishSaveMessage(retryCtx, image, operationID, traceID, excludePaths)
+		if err != nil {
+			trace.GetLogger(retryCtx).Errorf(
+				"failed to publish save message for image %s: %v",
+				image.ID.String(),
+				err,
+			)
+		}
+		return err
+	},
+		retryhandler.Attempts(0),
+		retryhandler.Type(retryhandler.ImageMQRetryType),
+		retryhandler.Key(retryKey),
+	))
 }

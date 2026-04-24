@@ -3,14 +3,23 @@
 package internalservice
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strconv"
+	"strings"
+	"text/template"
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/api"
+	commonclient "gitlab.bjuci.io/platform-be/internal/common/client"
 	"gitlab.bjuci.io/platform-be/internal/common/config"
+	"gitlab.bjuci.io/platform-be/internal/common/env"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/clients"
@@ -18,9 +27,19 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/repositories"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/utils"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	jmpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
 	qmpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
 	"go.uber.org/zap"
+	grpcCodes "google.golang.org/grpc/codes"
+	grpcStatus "google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
+	batchv1 "k8s.io/api/batch/v1"
+	corev1 "k8s.io/api/core/v1"
+	k8serrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes"
+	"sigs.k8s.io/yaml"
 )
 
 // OperationType 定义操作类型枚举
@@ -37,7 +56,14 @@ const (
 	// OperationCleanup 表示清理镜像操作
 	OperationCleanup OperationType = "cleanup"
 	// OperationShare 表示分享镜像操作
-	OperationShare OperationType = "share"
+	OperationShare            OperationType = "share"
+	saveJobRegistrySecretName string        = "image-worker-registry-secret" // #nosec G101 -- constant resource name, not credentials
+	defaultSaveExcludePath    string        = "/workspace"
+)
+
+var (
+	buildKubeConfig     = commonclient.BuildConfig
+	newKubernetesClient = kubernetes.NewForConfig
 )
 
 // InternalService 内部操作服务结构体
@@ -46,10 +72,12 @@ const (
 // 注意：registry字段已移除以支持配置热更新，每次操作时动态创建
 //
 // 字段说明:
+// - jmClient: JobManager客户端
 // - quotaClient: 配额管理服务客户端，用于配额相关操作
 // - imageRepo: 镜像数据仓库接口，用于镜像CRUD操作
 // - opRepo: 操作记录仓库接口，用于操作记录CRUD操作
 type InternalService struct {
+	jmClient    clients.JobManagerClient
 	quotaClient clients.QuotaClient
 	imageRepo   repositories.ImageRepository
 	opRepo      repositories.OperationRepository
@@ -60,6 +88,7 @@ type InternalService struct {
 // 提供处理镜像异步操作所需的所有仓库与配额管理依赖
 //
 // 参数:
+// - jmClient: JobManager客户端
 // - quotaClient: 配额管理服务客户端实例
 // - imageRepo: 镜像数据仓库实现
 // - opRepo: 操作记录仓库实现
@@ -71,15 +100,110 @@ type InternalService struct {
 // 1. 组装传入依赖到 InternalService 结构体
 // 2. 返回构造完成的实例
 func NewInternalService(
+	jmClient clients.JobManagerClient,
 	quotaClient clients.QuotaClient,
 	imageRepo repositories.ImageRepository,
 	opRepo repositories.OperationRepository,
 ) *InternalService {
 	zap.S().Info("internal service initialized")
 	return &InternalService{
+		jmClient:    jmClient,
 		quotaClient: quotaClient,
 		imageRepo:   imageRepo,
 		opRepo:      opRepo,
+	}
+}
+
+// EnsureSaveJobRegistrySecret 创建或更新 image worker 复用的仓库认证 Secret
+// 启动阶段执行一次，供后续所有 save job 直接挂载使用
+//
+// 参数:
+// - 无
+//
+// 返回值:
+// - error: 构建 K8s 客户端或创建/更新 Secret 失败时返回错误
+//
+// 处理流程:
+// 1. 读取当前镜像仓库配置并构造固定名称的 Secret
+// 2. 建立 Kubernetes 客户端并查询目标命名空间中的同名 Secret
+// 3. 不存在则创建，存在则按最新配置更新
+func EnsureSaveJobRegistrySecret() error {
+	if os.Getenv("KUBERNETES_SERVICE_HOST") == "" {
+		zap.S().Warn("skipping save registry secret initialization outside Kubernetes")
+		return nil
+	}
+
+	configSnapshot := config.GetConfig()
+	if configSnapshot == nil {
+		return fmt.Errorf("configuration not initialized")
+	}
+
+	secret := buildRegistryCredentialSecret(saveJobRegistrySecretName, &configSnapshot.Image.Common.Registry)
+
+	kubeConfig, err := buildKubeConfig(&commonclient.ResourceClientOptions{})
+	if err != nil {
+		return fmt.Errorf("build kube config for save registry secret: %w", err)
+	}
+
+	kubeClient, err := newKubernetesClient(kubeConfig)
+	if err != nil {
+		return fmt.Errorf("create kube client for save registry secret: %w", err)
+	}
+
+	secretClient := kubeClient.CoreV1().Secrets(secret.Namespace)
+	existing, err := secretClient.Get(context.Background(), secret.Name, metav1.GetOptions{})
+	if err != nil {
+		if !k8serrors.IsNotFound(err) {
+			return fmt.Errorf("get save registry secret %s: %w", secret.Name, err)
+		}
+		if _, err := secretClient.Create(context.Background(), secret, metav1.CreateOptions{}); err != nil {
+			return fmt.Errorf("create save registry secret %s: %w", secret.Name, err)
+		}
+		return nil
+	}
+
+	secret.ResourceVersion = existing.ResourceVersion
+	if _, err := secretClient.Update(context.Background(), secret, metav1.UpdateOptions{}); err != nil {
+		return fmt.Errorf("update save registry secret %s: %w", secret.Name, err)
+	}
+
+	return nil
+}
+
+// buildRegistryCredentialSecret 构造供 save job 复用的仓库认证 Secret
+// 使用固定名称输出 config.json 文件，供 job 容器直接挂载读取
+//
+// 参数:
+// - secretName: 需要创建的 Secret 名称
+// - registryCfg: 镜像仓库认证配置
+//
+// 返回值:
+// - *corev1.Secret: 构造完成的 Kubernetes Secret 对象
+// - error: 序列化认证信息失败时返回错误
+//
+// 处理流程:
+// 1. 读取命名空间并拼接 registry 认证串
+// 2. 生成 docker config json 内容
+// 3. 返回带固定 config.json 数据的 Secret 对象
+func buildRegistryCredentialSecret(
+	secretName string,
+	registryCfg *config.ImageRegistryConfig,
+) *corev1.Secret {
+	authStr := base64.StdEncoding.EncodeToString([]byte(registryCfg.Username + ":" + registryCfg.Password))
+	dockerCfg := fmt.Sprintf(`{"auths":{%q:{"auth":%q}}}`, registryCfg.Address, authStr)
+
+	return &corev1.Secret{
+		TypeMeta: metav1.TypeMeta{
+			APIVersion: "v1",
+			Kind:       "Secret",
+		},
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      secretName,
+			Namespace: env.GetNamespace(),
+		},
+		Data: map[string][]byte{
+			"config.json": []byte(dockerCfg),
+		},
 	}
 }
 
@@ -222,7 +346,6 @@ func (s *InternalService) startPendingOperation(
 	op.StartedAt = &now
 	op.UpdatedAt = &now
 	op.CompletedAt = nil
-	op.Message = ""
 	op.Progress = 0
 	if err := s.opRepo.Update(op); err != nil {
 		return fmt.Errorf("failover: failed to mark operation %s running: %w", op.ID.String(), err)
@@ -305,6 +428,8 @@ func (s *InternalService) buildOperationPayload(op *models.ImageOperation) ([]by
 	switch op.OperationType {
 	case models.ImportOp:
 		return s.buildImportPayload(op, imageCfg)
+	case models.SaveOp:
+		return s.buildSavePayload(op, imageCfg)
 	case models.CopyOp:
 		return s.buildSharePayload(op, imageCfg)
 	case models.DeleteOp:
@@ -392,6 +517,72 @@ func (s *InternalService) buildImportPayload(
 		"trace_id", payload.TraceID,
 	)
 	return message, payload.TraceID, nil
+}
+
+func (s *InternalService) buildSavePayload(
+	op *models.ImageOperation,
+	imageCfg *config.ImageConfig,
+) ([]byte, string, error) {
+	logger := zap.S().With(
+		"operation_id", op.ID.String(),
+		"operation_type", op.OperationType,
+	)
+	image, err := s.imageRepo.GetByID(op.TargetID)
+	if err != nil {
+		logger.Errorf("failed to load image for save: %v", err)
+		return nil, "", fmt.Errorf(
+			"failed to load image %s for save operation: %w",
+			op.TargetID.String(),
+			err,
+		)
+	}
+	if image.SourceFrom == "" {
+		logger.Error("save operation missing source reference")
+		return nil, "", fmt.Errorf("save operation %s missing source", op.ID.String())
+	}
+
+	excludePaths, err := parseSaveOperationExcludePaths(op.Message)
+	if err != nil {
+		logger.Errorf("failed to parse save operation metadata: %v", err)
+		return nil, "", fmt.Errorf("failed to parse save operation metadata: %w", err)
+	}
+
+	payload := utils.ImageSaveMessage{
+		ImageID:       image.ID.String(),
+		OperationID:   op.ID.String(),
+		SourceID:      image.SourceFrom,
+		ExcludePaths:  excludePaths,
+		OperationType: "save",
+		TraceID:       types.NewUUID().String(),
+		TargetImage:   utils.GenerateFQIN(image.Type, image.Fqin, imageCfg),
+	}
+	message, err := json.Marshal(payload)
+	if err != nil {
+		logger.Errorf("failed to marshal save payload: %v", err)
+		return nil, payload.TraceID, fmt.Errorf("failed to marshal save payload: %w", err)
+	}
+	zap.S().Infow(
+		"failover: built save payload",
+		"operation_id", op.ID.String(),
+		"operation_type", op.OperationType,
+		"trace_id", payload.TraceID,
+	)
+	return message, payload.TraceID, nil
+}
+
+func parseSaveOperationExcludePaths(message string) ([]string, error) {
+	if strings.TrimSpace(message) == "" {
+		return nil, nil
+	}
+
+	var metadata struct {
+		ExcludePaths []string `json:"exclude_paths,omitempty"`
+	}
+	if err := json.Unmarshal([]byte(message), &metadata); err != nil {
+		return nil, err
+	}
+
+	return metadata.ExcludePaths, nil
 }
 
 // buildSharePayload 构造分享操作负载
@@ -974,7 +1165,7 @@ func (s *InternalService) completeOperation(
 }
 
 // handleSave 处理镜像保存操作
-// 当前逻辑占位，后续实现镜像保存到仓库的能力
+// 从底层存储中实际提取、打包并回传镜像至仓库
 //
 // 参数:
 // - ctx: 请求上下文
@@ -982,15 +1173,643 @@ func (s *InternalService) completeOperation(
 // - registry: 镜像仓库客户端实例
 //
 // 返回值:
-// - error: 预留的错误返回，当前始终为 nil
+// - error: 操作验证、投递任务或镜像信息同步期间返回的错误
 //
 // 处理流程:
-// 1. 预留保存逻辑
-// 2. 返回 nil 表示暂未实现
-func (s *InternalService) handleSave(_ context.Context, _ []byte, _ clients.RegistryClient) error {
-	// TODO: 实现镜像保存逻辑
-	zap.S().Infow("handle save invoked", "operation_type", OperationSave)
+// 1. 解析负载并校验操作状态合法性
+// 2. 拦截测试环境执行模拟响应，或向 JobManager 投递实际封装任务
+// 3. 任务执行完成后向 Registry 查询生成后大小，并更新状态与配额
+func (s *InternalService) handleSave(_ context.Context, payload []byte, registry clients.RegistryClient) error {
+	var savePayload utils.ImageSaveMessage
+	if err := json.Unmarshal(payload, &savePayload); err != nil {
+		zap.S().Errorf("failed to parse save payload: %v", err)
+		return fmt.Errorf("failed to parse save payload: %w", err)
+	}
+
+	logger := zap.S().With("trace_id", savePayload.TraceID)
+	logger.Infof("Starting save operation: image_id=%s, operation_id=%s, source_id=%s",
+		savePayload.ImageID, savePayload.OperationID, savePayload.SourceID)
+
+	operation, err := s.getAndValidateOperation(savePayload.OperationID, logger)
+	if err != nil {
+		return err
+	}
+
+	if err := s.updateOperationToRunning(operation, logger); err != nil {
+		return err
+	}
+
+	// Fake registry 行为，用于 LocalFVT / UT 环境跳过真正 K8s 调用
+	if os.Getenv("FAKE_REGISTRY") == "true" {
+		logger.Infof("Mocking K8s job save for %s", savePayload.ImageID)
+		time.Sleep(1 * time.Second)
+		return s.completeSaveOperation(&savePayload, operation, logger, 100*1024*1024)
+	}
+
+	err = s.runK8sSaveJob(&savePayload, logger)
+	if err != nil {
+		s.markOperationFailed(operation, err)
+		return err
+	}
+
+	logger.Infof(
+		"save job submitted asynchronously, waiting for jobmanager mq event: operation_id=%s",
+		savePayload.OperationID,
+	)
+	_ = registry
 	return nil
+}
+
+// HandleSaveJobEvent 根据 JobManager 推送的 MQ 事件完成镜像保存收尾逻辑
+// 仅处理 IMAGE_SAVE 的状态事件，并在终态时更新镜像与操作状态。
+//
+// 参数:
+// - ctx: 事件处理上下文，当前实现不依赖外部取消信号
+// - rawEvent: JobManager 发布的 protobuf 编码事件消息
+//
+// 返回值:
+// - error: 事件解析失败、操作查询失败或终态收尾失败时返回错误
+//
+// 处理流程:
+// 1. 反序列化 MQ 事件并过滤非 IMAGE_SAVE 状态消息
+// 2. 根据 workload_id 查找当前保存操作并检查是否已终态
+// 3. 成功事件触发收尾更新，失败事件则标记操作失败
+func (s *InternalService) HandleSaveJobEvent(_ context.Context, rawEvent []byte) error {
+	var event pbcommon.JobEvent
+	if err := proto.Unmarshal(rawEvent, &event); err != nil {
+		return fmt.Errorf("unmarshal save job event: %w", err)
+	}
+
+	if event.GetType() != pbcommon.JobEventType_STATE {
+		return nil
+	}
+	if event.GetWorkloadType() != pbcommon.WorkloadType_IMAGE_SAVE {
+		return nil
+	}
+
+	operationID := strings.TrimSpace(event.GetWorkloadId())
+	if operationID == "" {
+		return fmt.Errorf("save job event missing workload_id")
+	}
+
+	logger := zap.S().With(
+		"operation_id", operationID,
+		"job_id", strings.TrimSpace(event.GetJobId()),
+	)
+	operation, err := s.opRepo.GetByID(operationID)
+	if err != nil {
+		return fmt.Errorf("get save operation %s: %w", operationID, err)
+	}
+	if operation == nil {
+		return fmt.Errorf("save operation %s not found", operationID)
+	}
+	if operation.OperationType != models.SaveOp {
+		logger.Debugf("skip non-save operation event: %d", operation.OperationType)
+		return nil
+	}
+	if operation.Status == models.Success || operation.Status == models.FailedOp {
+		logger.Infof("skip terminal save operation %s with status %d", operationID, operation.Status)
+		return nil
+	}
+
+	switch event.GetJobState() {
+	case pbcommon.JobState_SUCCEEDED:
+		return s.finalizeSaveOperation(operation, logger)
+	case pbcommon.JobState_FAILED, pbcommon.JobState_DELETED, pbcommon.JobState_STOPPED:
+		err = buildSaveJobEventAbnormalStateError(event.GetJobId(), &event)
+		s.markOperationFailed(operation, err)
+		return err
+	default:
+		logger.Debugf("ignore non-terminal save job state: %v", event.GetJobState())
+		return nil
+	}
+}
+
+// finalizeSaveOperation 在保存任务成功后补齐镜像元数据与操作状态
+// 该步骤会重新查询镜像信息，并从仓库读取落地后的镜像体积。
+//
+// 参数:
+// - operation: 当前保存操作记录，用于关联目标镜像
+// - logger: 带上下文的日志记录器
+//
+// 返回值:
+// - error: 查询镜像、获取配置、读取镜像大小或完成操作失败时返回错误
+//
+// 处理流程:
+// 1. 根据操作目标重新加载镜像实体
+// 2. 按当前配置计算目标镜像地址并查询实际大小
+// 3. 调用 completeSaveOperation 完成镜像与配额更新
+func (s *InternalService) finalizeSaveOperation(
+	operation *models.ImageOperation,
+	logger *zap.SugaredLogger,
+) error {
+	image, err := s.imageRepo.GetByID(operation.TargetID)
+	if err != nil {
+		s.markOperationFailed(operation, fmt.Errorf("get image failed: %w", err))
+		return err
+	}
+	if image == nil {
+		err = fmt.Errorf("image %s not found for save operation %s", operation.TargetID.String(), operation.ID.String())
+		s.markOperationFailed(operation, err)
+		return err
+	}
+
+	imageCfg, err := s.fetchImageConfig()
+	if err != nil {
+		s.markOperationFailed(operation, err)
+		return err
+	}
+
+	targetImage := utils.GenerateFQIN(image.Type, image.Fqin, imageCfg)
+	registry, err := clients.NewRegistry()
+	if err != nil {
+		s.markOperationFailed(operation, fmt.Errorf("create registry instance failed: %w", err))
+		return err
+	}
+
+	size, err := registry.GetImageSize(targetImage)
+	if err != nil {
+		logger.Warnf(
+			"failed to get image size for target %s: %v, fallback to original image size %d",
+			targetImage,
+			err,
+			image.Size,
+		)
+		size = image.Size
+	}
+
+	payload := &utils.ImageSaveMessage{
+		ImageID:     image.ID.String(),
+		OperationID: operation.ID.String(),
+		TraceID:     operation.ID.String(),
+		TargetImage: targetImage,
+	}
+	return s.completeSaveOperation(payload, operation, logger, size)
+}
+
+// completeSaveOperation 完成镜像保存操作后的数据库更新与配额扣除
+// 该动作通常在对应的实际镜像落地任务完成并获取目标物理字节后调用
+//
+// 参数:
+// - payload: 保存操作透传的数据内容
+// - operation: 当前异步操作的主控记录
+// - logger: 日志调用对象
+// - size: 镜像入库成功的实际大小（字节）
+//
+// 返回值:
+// - error: 检查镜像、更新数据库或修改进度出现错误时返回反馈信息
+//
+// 处理流程:
+// 1. 通过 payload 中的目标标识查询待更新镜像记录
+// 2. 将镜像状态激活，回写占据底层的空间大小
+// 3. 通报扣减相应的分配配额用量
+// 4. 操作记作成功完成结束此次循环
+func (s *InternalService) completeSaveOperation(
+	payload *utils.ImageSaveMessage,
+	operation *models.ImageOperation,
+	logger *zap.SugaredLogger,
+	size int64,
+) error {
+	imageID := types.MustParseUUID(payload.ImageID)
+
+	image, err := s.imageRepo.GetByID(imageID)
+	if err != nil {
+		s.markOperationFailed(operation, fmt.Errorf("get image failed: %w", err))
+		return err
+	}
+
+	// 更新镜像状态和尺寸
+	image.Status = models.Active
+	image.Size = size
+	if err := s.imageRepo.Update(image); err != nil {
+		s.markOperationFailed(operation, fmt.Errorf("update image failed: %w", err))
+		return err
+	}
+
+	// 扣减 quota
+	s.applyQuotaUsage(image, payload.TraceID, size, true, "deduct", logger)
+
+	if err := s.completeOperation(operation, logger); err != nil {
+		return err
+	}
+	logger.Infof("Successfully completed save for %s", payload.ImageID)
+	return nil
+}
+
+// runK8sSaveJob 提交并触发 JobManager 执行镜像落盘存储与压缩的封装任务
+//
+// 参数:
+// - payload: 保存操作发送和挂载请求所需的上下文数据
+// - logger: 日志实体
+//
+// 返回值:
+// - error: 创建任务或调度执行过程中未通过的错误
+//
+// 处理流程:
+// 1. 获取源容器所属的元数据用于继承所属用户权限与调度亲和信息
+// 2. 基于元信息与负载构造并发送 Job 层级部署对象
+// 3. Job 创建成功后立即返回，由 JobManager MQ 事件异步驱动后续收尾
+func (s *InternalService) runK8sSaveJob(payload *utils.ImageSaveMessage, logger *zap.SugaredLogger) error {
+	logger.Infof("Submitting jobmanager job for save. exclude_paths: %v", payload.ExcludePaths)
+
+	ctx := context.Background()
+	imageCfg := config.GetConfig().Image
+	commonCfg := config.GetConfig().Common
+
+	// 1. 获取目标任务的信息，以便组装调度规则和权限信息
+	getHeader := &pbcommon.Header{
+		Token: env.GetServiceTokenWithPrefix(),
+	}
+	types.FillHeader(getHeader)
+	sourceReq := &jmpb.GetJobRequest{
+		Header: getHeader,
+		Id:     payload.SourceID,
+	}
+
+	sourceResp, err := s.jmClient.GetJob(ctx, sourceReq)
+	if err != nil {
+		return fmt.Errorf("failed to get source job %s via jobmanager: %w", payload.SourceID, err)
+	}
+
+	if sourceResp == nil || sourceResp.Job == nil || sourceResp.Job.Metadata == nil {
+		return fmt.Errorf("invalid job metadata returned from jobmanager for job %s", payload.SourceID)
+	}
+	sourceMeta := sourceResp.Job.Metadata
+	utilsImageName := strings.TrimSpace(imageCfg.Common.UtilsImageName)
+	if utilsImageName == "" {
+		utilsImageName = "aipilot-image-utils"
+	}
+	utilsImage := fmt.Sprintf(
+		"%s/%s/%s:%s",
+		imageCfg.Common.Registry.Address,
+		imageCfg.Common.Registry.StockProject,
+		utilsImageName,
+		commonCfg.Version,
+	)
+
+	createReq, err := buildCreateJobRequest(payload, sourceMeta, utilsImage)
+	if err != nil {
+		return err
+	}
+
+	createResp, err := s.jmClient.CreateJob(ctx, createReq)
+	if err != nil {
+		return fmt.Errorf("failed to create save job via jobmanager: %w", err)
+	}
+
+	jobID := createResp.GetId()
+	logger.Infof("Successfully submitted create job request to jobmanager, job_id: %s", jobID)
+
+	return nil
+}
+
+// buildSaveJobEventAbnormalStateError 根据 MQ 事件构造保存任务异常错误信息
+// 输出中会尽量带上 reason 与 message，便于定位 JobManager 失败原因。
+//
+// 参数:
+// - jobID: JobManager 返回的保存任务 ID
+// - event: JobManager 发布的状态事件
+//
+// 返回值:
+// - error: 包含任务状态、原因与消息的格式化错误
+//
+// 处理流程:
+// 1. 校验事件对象是否为空
+// 2. 提取状态原因与状态消息并拼接上下文
+// 3. 返回统一格式的异常状态错误
+func buildSaveJobEventAbnormalStateError(jobID string, event *pbcommon.JobEvent) error {
+	if event == nil {
+		return fmt.Errorf("save job %s finished with abnormal state: <nil>", jobID)
+	}
+
+	details := make([]string, 0, 2)
+	if reason := strings.TrimSpace(event.GetJobStateReason()); reason != "" {
+		details = append(details, fmt.Sprintf("reason=%s", reason))
+	}
+	if message := strings.TrimSpace(event.GetJobStateMessage()); message != "" {
+		details = append(details, fmt.Sprintf("message=%s", message))
+	}
+
+	if len(details) == 0 {
+		return fmt.Errorf("save job %s finished with abnormal state: %v", jobID, event.GetJobState())
+	}
+
+	return fmt.Errorf(
+		"save job %s finished with abnormal state: %v (%s)",
+		jobID,
+		event.GetJobState(),
+		strings.Join(details, ", "),
+	)
+}
+
+// buildSaveJobQueryError 将查询保存任务状态的错误转换为终态错误
+// 当前仅将 NotFound 视作可直接返回的终态失败。
+//
+// 参数:
+// - jobID: JobManager 返回的保存任务 ID
+// - err: 查询任务状态时得到的原始错误
+//
+// 返回值:
+// - error: 可直接终止流程的错误；非终态错误返回 nil
+//
+// 处理流程:
+// 1. 校验原始错误是否为空
+// 2. 判断 gRPC 错误码是否为 NotFound
+// 3. 将可终止错误包装为统一的保存任务错误
+func buildSaveJobQueryError(jobID string, err error) error {
+	if err == nil {
+		return nil
+	}
+
+	if grpcStatus.Code(err) == grpcCodes.NotFound {
+		return fmt.Errorf("save job %s not found: %w", jobID, err)
+	}
+
+	return nil
+}
+
+// buildSaveJobAbnormalStateError 根据 JobManager 状态结构构造保存任务异常错误
+// 该函数兼容旧测试与旧调用方，内部复用事件版错误构造逻辑。
+//
+// 参数:
+// - jobID: JobManager 返回的保存任务 ID
+// - status: JobManager 查询接口返回的任务状态结构
+//
+// 返回值:
+// - error: 包含异常状态详情的格式化错误
+//
+// 处理流程:
+// 1. 校验 status 是否为空
+// 2. 将状态结构转换为统一的 JobEvent 视图
+// 3. 复用事件版错误构造函数返回结果
+func buildSaveJobAbnormalStateError(jobID string, status *jmpb.JobStatus) error {
+	if status == nil {
+		return fmt.Errorf("save job %s finished with abnormal state: <nil>", jobID)
+	}
+
+	state := status.State
+	event := &pbcommon.JobEvent{
+		JobState:        &state,
+		JobStateReason:  &status.StateReason,
+		JobStateMessage: &status.StateMessage,
+	}
+	return buildSaveJobEventAbnormalStateError(jobID, event)
+}
+
+// buildK8sJobSpec 构造基于 Kubernetes 原生的任务结构(Job)定义
+// 构建的作业将调度并绑定底层宿主机套接字，对接导出指定正在活动的实例卷
+//
+// 参数:
+// - jobName: 新派发处理该业务的工作负载指定名
+// - sourceID: 需求导出数据的来源容器(源端负载)绑定项
+//
+// 返回值:
+// - *batchv1.Job: 生成的可执行核心规范对象模型
+//
+// 处理流程:
+// 1. 获取所分配作业需注入的特定网络命名空间
+// 2. 架构建与所需提取源对应的节点强制调度关联
+// 3. 通过 HostPath 形式将 runtime 的进程守护套件关联到作业并下达封装指令
+func buildK8sJobSpec(
+	jobName, sourceID, targetImage, utilsImage, secretName string,
+	excludePaths []string,
+) *batchv1.Job {
+	job, err := renderSaveJobTemplate(
+		jobName,
+		sourceID,
+		targetImage,
+		utilsImage,
+		secretName,
+		normalizeSaveExcludePaths(excludePaths),
+	)
+	if err != nil {
+		panic(err)
+	}
+	return job
+}
+
+// normalizeSaveExcludePaths 规范化镜像保存任务的排除路径列表
+// 默认追加 workspace 目录，避免将运行时挂载的工作区内容打进保存镜像。
+//
+// 参数:
+// - excludePaths: 调用方显式传入的排除路径列表
+//
+// 返回值:
+// - []string: 去重并补齐默认项后的排除路径列表
+//
+// 处理流程:
+// 1. 清理空字符串与多余空白
+// 2. 按出现顺序去重保留显式传入路径
+// 3. 确保默认 workspace 路径始终被排除
+func normalizeSaveExcludePaths(excludePaths []string) []string {
+	seen := make(map[string]struct{}, len(excludePaths)+1)
+	normalized := make([]string, 0, len(excludePaths)+1)
+
+	appendPath := func(path string) {
+		path = strings.TrimSpace(path)
+		if path == "" {
+			return
+		}
+		if _, ok := seen[path]; ok {
+			return
+		}
+		seen[path] = struct{}{}
+		normalized = append(normalized, path)
+	}
+
+	for _, path := range excludePaths {
+		appendPath(path)
+	}
+	appendPath(defaultSaveExcludePath)
+
+	return normalized
+}
+
+// renderSaveJobTemplate 渲染镜像保存 Job 模板并转换为 Kubernetes Job 对象
+// 模板负责承载大部分静态结构，函数只填充与当前任务相关的动态参数。
+//
+// 参数:
+// - jobName: 保存任务在 Kubernetes 中使用的 Job 名称
+// - sourceID: 来源容器所属任务 ID，用于亲和调度与参数传递
+// - targetImage: 保存后的目标镜像地址
+// - utilsImage: 执行保存逻辑的工具镜像地址
+// - secretName: 挂载到 Job 中的仓库认证 Secret 名称
+// - excludePaths: 可选的排除目录列表
+//
+// 返回值:
+// - *batchv1.Job: 渲染完成的 Kubernetes Job 对象
+// - error: 模板读取、渲染或 YAML 反序列化失败时返回错误
+//
+// 处理流程:
+// 1. 读取保存任务模板文件并解析为 Go template
+// 2. 组装运行时参数并执行模板渲染
+// 3. 将渲染结果反序列化为 Kubernetes Job 对象
+func renderSaveJobTemplate(
+	jobName, sourceID, targetImage, utilsImage, secretName string,
+	excludePaths []string,
+) (*batchv1.Job, error) {
+	templateBytes, err := os.ReadFile(saveJobTemplatePath())
+	if err != nil {
+		return nil, fmt.Errorf("read save job template: %w", err)
+	}
+
+	tmpl, err := template.New("save_job_default.yaml").Parse(string(templateBytes))
+	if err != nil {
+		return nil, fmt.Errorf("parse save job template: %w", err)
+	}
+
+	params := struct {
+		JobName             string
+		Namespace           string
+		SourceID            string
+		TargetImage         string
+		UtilsImage          string
+		SecretName          string
+		ContainerdNamespace string
+		ContainerdSockPath  string
+		JobIDLabel          string
+		ExcludePathsArg     string
+	}{
+		JobName:             jobName,
+		Namespace:           env.GetNamespace(),
+		SourceID:            sourceID,
+		TargetImage:         targetImage,
+		UtilsImage:          utilsImage,
+		SecretName:          secretName,
+		ContainerdNamespace: env.GetEnvOrDefault("CONTAINERD_NAMESPACE", "k8s.io"),
+		ContainerdSockPath:  env.GetEnvOrDefault("CONTAINERD_SOCK_PATH", "/run/k3s/containerd/containerd.sock"),
+		JobIDLabel:          types.JobIDLabel,
+		ExcludePathsArg:     strings.Join(excludePaths, ","),
+	}
+
+	var rendered bytes.Buffer
+	if err := tmpl.Execute(&rendered, params); err != nil {
+		return nil, fmt.Errorf("execute save job template: %w", err)
+	}
+
+	var job batchv1.Job
+	if err := yaml.Unmarshal(rendered.Bytes(), &job); err != nil {
+		return nil, fmt.Errorf("unmarshal save job template: %w", err)
+	}
+
+	return &job, nil
+}
+
+// saveJobTemplatePath 返回镜像保存任务模板的绝对路径
+// 优先基于当前源文件位置推导路径，避免依赖进程工作目录。
+//
+// 参数:
+// - 无
+//
+// 返回值:
+// - string: 模板文件路径；当无法获取当前文件位置时返回回退相对路径
+//
+// 处理流程:
+// 1. 通过 runtime.Caller 获取当前源文件路径
+// 2. 成功时按仓库结构拼接模板绝对路径
+// 3. 失败时返回兼容测试环境的相对路径
+func saveJobTemplatePath() string {
+	candidates := []string{
+		"/opt/uci/ai-platform/template/image/save_job_default.yaml",
+		filepath.Join("template", "image", "save_job_default.yaml"),
+	}
+
+	_, currentFile, _, ok := runtime.Caller(0)
+	if ok {
+		candidates = append(candidates, filepath.Join(
+			filepath.Dir(currentFile),
+			"..", "..", "..",
+			"template", "image", "save_job_default.yaml",
+		))
+	}
+
+	for _, candidate := range candidates {
+		if _, err := os.Stat(candidate); err == nil {
+			return candidate
+		}
+	}
+
+	return candidates[len(candidates)-1]
+}
+
+// buildCreateJobRequest 编译给 JobManager 发起创建镜像底舱采集的封装请求体
+// 支持重写该操作下的组织和集群并避免同其他源级工作负载冲突的任务下发
+//
+// 参数:
+// - payload: 带有关联目标的镜像工作请求消息正文
+// - sourceMeta: 源级工作端挂载或所属的基础描述和属性表
+//
+// 返回值:
+// - *jmpb.CreateJobRequest: 转交后续网络透传的最终服务层对象
+// - error: 当 JSON 化底层规格对象抛错后的原因信息
+//
+// 处理流程:
+// 1. 构建符合规范字符数要求的不重名独立任务派发名
+// 2. 将底层对象的规范定义转化为可下发的载体组块
+// 3. 将原属于上游应用的用户标识补充在头部并发往 JobManager 请求结构中
+func buildCreateJobRequest(
+	payload *utils.ImageSaveMessage,
+	sourceMeta *jmpb.JobMeta,
+	utilsImage string,
+) (*jmpb.CreateJobRequest, error) {
+	jobName := fmt.Sprintf("image-save-%s", payload.OperationID)
+	if len(jobName) > 63 {
+		jobName = jobName[:63]
+	}
+	k8sJob := buildK8sJobSpec(
+		jobName,
+		payload.SourceID,
+		payload.TargetImage,
+		utilsImage,
+		saveJobRegistrySecretName,
+		payload.ExcludePaths,
+	)
+	k8sBytes, err := json.Marshal(k8sJob)
+	if err != nil {
+		return nil, fmt.Errorf("failed to marshal k8s job for %s: %w", jobName, err)
+	}
+
+	createHeader := &pbcommon.Header{
+		Token: env.GetServiceTokenWithPrefix(),
+		User: &pbcommon.User{
+			Id: sourceMeta.OwnerId, // 系统级任务模拟原用户行为
+		},
+		Context: &pbcommon.Context{
+			ProjectId:      sourceMeta.ProjectId,
+			OrganizationId: sourceMeta.OrganizationId,
+		},
+	}
+	types.FillHeader(createHeader)
+
+	// 3. 构建供 JobManager 识别的任务结构并提交
+	return &jmpb.CreateJobRequest{
+		Header: createHeader,
+		Metadata: &jmpb.JobMeta{
+			WorkloadType:   pbcommon.WorkloadType_IMAGE_SAVE,
+			WorkloadId:     payload.OperationID, // 避免重复可以用本次操作单 ID 充当独立 Workload
+			Priority:       "low",
+			OwnerId:        sourceMeta.OwnerId,
+			OrganizationId: sourceMeta.OrganizationId,
+			ProjectId:      sourceMeta.ProjectId,
+			ClusterId:      sourceMeta.ClusterId,
+			QueueId:        sourceMeta.QueueId,
+			Name:           jobName,
+		},
+		Spec: &jmpb.JobSpec{
+			JobQuotaRequestDetail: &pbcommon.JobQuotaRequestDetail{
+				JobId:    payload.OperationID,
+				QueueId:  sourceMeta.QueueId,
+				Priority: "low",
+			},
+			K8SObjects: []*jmpb.WrappedK8SObject{
+				{
+					Type:      jmpb.JobK8SObjectType_JOB,
+					IsCrucial: true,
+					K8SObject: k8sBytes,
+				},
+			},
+		},
+	}, nil
 }
 
 // handleDelete 处理镜像删除操作
@@ -1170,7 +1989,9 @@ func prepareQuotaUsageRequest(
 		return nil, 0, fmt.Errorf("image is nil")
 	}
 
-	header := &pbcommon.Header{}
+	header := &pbcommon.Header{
+		Token: env.GetServiceTokenWithPrefix(),
+	}
 	types.FillHeader(header)
 	if traceID != "" {
 		header.Trace.Id = traceID
@@ -1208,7 +2029,7 @@ func prepareQuotaUsageRequest(
 		}
 		header.User.Id = ownerID
 		header.Context.ProjectId = image.ProjectID.String()
-		header.Context.OrganizationId = uuidToString(image.OrganizationID)
+		header.Context.OrganizationId = utils.UUIDToString(image.OrganizationID)
 		traceUserID = ownerID
 	case types.OwnerTypeProject:
 		if image.ProjectID == nil || image.ProjectID.IsEmpty() {
@@ -1221,7 +2042,7 @@ func prepareQuotaUsageRequest(
 			EntityId: image.ProjectID.String(),
 		}
 		header.Context.ProjectId = image.ProjectID.String()
-		header.Context.OrganizationId = uuidToString(image.OrganizationID)
+		header.Context.OrganizationId = utils.UUIDToString(image.OrganizationID)
 		header.User.Id = image.CreatorID
 		traceUserID = image.CreatorID
 	case types.OwnerTypeOrganization:
@@ -1253,7 +2074,7 @@ func prepareQuotaUsageRequest(
 	}, traceUserID, nil
 }
 
-// uuidToString 安全地将 UUID 指针转换为字符串
+// utils.UUIDToString 安全地将 UUID 指针转换为字符串
 // 指针为空或零值时返回空字符串。
 //
 // 参数:
@@ -1265,9 +2086,3 @@ func prepareQuotaUsageRequest(
 // 处理流程:
 // 1. 判断指针是否为空或零值
 // 2. 非空时返回对应的字符串表示
-func uuidToString(id *types.UUID) string {
-	if id == nil || id.IsEmpty() {
-		return ""
-	}
-	return id.String()
-}

@@ -25,6 +25,7 @@ commands:
       config-path: configs/**/[^.]*.yaml
       fake-registry: true
       quota-manager-endpoint: ${QuotaManagerServer:exposes.grpc}
+      center-endpoint: ${PlatformCenter:exposes.grpc}
 
 localfvt:
   scope: case

@@ -270,6 +270,8 @@ message CreateImageRequest {
       "save"
     ]
   }]; // 镜像来源类型：导入（import）、构建（build）或保存（save）
+  repeated string exclude_paths = 18; // 镜像保存时排除的路径
+  string source_image_id = 19; // 源镜像 ID，用于获取预估的镜像大小
 }
 
 // 创建镜像响应（返回异步导入任务信息）
@@ -412,6 +414,10 @@ message ListImagesRequest {
   }]; // 按镜像拥有者类型筛选：支持多选（user/project/organization/platform）
   // 排序字段和排序方向已复用 paging.sort 和 paging.order，不再单独定义
   bool statistics = 20; // 是否同时返回镜像统计信息
+  string from = 21 [(validate.rules).string = {
+    max_len: 512
+    ignore_empty: true
+  }]; // 按来源镜像标识筛选
 }
 
 // 列出镜像响应

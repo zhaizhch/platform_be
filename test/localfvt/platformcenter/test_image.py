@@ -15,6 +15,7 @@ SOURCE_IMAGE = "hub.bjuci.io/library/hello-world:latest"
 CREATOR_NAME = "测试用户3"
 PROJECT_NAME = "项目A"
 ORGANIZATION_NAME = "组织1"
+SAVE_SOURCE_IMAGE_ID = "3cc25668-1fd3-4e6d-bd7a-6293fdd1c801"
 
 def _build_headers(auth_headers):
     headers = get_request_header(project=PROJECT_ID, organization=ORG_ID)
@@ -754,7 +755,7 @@ class TestImageService:
         delete_timeout = 20
         delete_interval = 2
         while elapsed < delete_timeout:
-            get_status, _, _ = client.get(member_image_url, headers=owner_headers)
+            get_status, _, _ = client.get(member_image_url, headers=project_member_headers)
             if get_status == 404:
                 break
             time.sleep(delete_interval)
@@ -1665,3 +1666,89 @@ class TestImageService:
             msg = res_body.get('message')
         assert msg == "无权限访问镜像"
         log_result("i18n Chinese error message returned as expected for unauthorized access")
+
+    @pytest.mark.regression
+    def test_image_save(self, ctx, platform_auth_headers):
+        log_step, log_result = _make_step_logger(prefix="SaveImage")
+
+        print("\n💾 Starting image save test...\n")
+
+        log_step("Start PlatformCenter, QuotaManagerServer, and ImageWorker services")
+        platformcenter = ctx.grpc_server("PlatformCenter")
+        platformcenter.start()
+        quotamanager = ctx.grpc_server("QuotaManagerServer")
+        quotamanager.start()
+        image_worker = ctx.grpc_server("ImageWorker")
+        image_worker.start()
+        client = platformcenter.client(endpoint="restful")
+        log_result("Core services are running for image save scenario")
+
+        headers = _build_headers(platform_auth_headers["testuser-3"])
+        image_name = f"fs-save-{uuid.uuid4().hex[:8]}"
+        image_tag = f"v{uuid.uuid4().hex[:6]}"
+        image_url = None
+
+        try:
+            log_step("Create a save-type image request with source image and exclude paths")
+            payload = {
+                "name": image_name,
+                "tag": image_tag,
+                "source_type": "save",
+                "from": "00000000-0000-0000-0000-000000000000",
+                "source_image_id": SAVE_SOURCE_IMAGE_ID,
+                "exclude_paths": ["/data", "/tmp"],
+                "used_for": ["training", "inference"],
+                "description": "Image save FVT created from running instance",
+            }
+
+            status, _, res_body = client.post("/api/v2/images", body=payload, headers=headers)
+            assert status == 200, f"Expected 200, got {status}. Body: {res_body}"
+
+            image_id = getattr(res_body, "id", None)
+            operation_id = getattr(res_body, "operation_id", None)
+            assert image_id, "id should not be empty"
+            assert operation_id, "operation id should not be empty"
+            image_url = f"/api/v2/images/{image_id}"
+            log_result(f"Save request accepted with image id {image_id}")
+
+            log_step("Verify the image first enters saving status before async completion")
+            get_status, _, get_body = client.get(image_url, headers=headers)
+            assert get_status == 200, f"Expected 200 on first get, got {get_status}"
+            saving_image = getattr(get_body, "image", None)
+            assert saving_image is not None, "image payload should exist after create"
+            assert saving_image.status == "saving", f"Expected saving, got {saving_image.status}"
+            assert saving_image.source_type == "save", f"Expected save source_type, got {saving_image.source_type}"
+            assert saving_image.name == image_name
+            assert saving_image.tag == image_tag
+            assert "training" in saving_image.used_for
+            assert "inference" in saving_image.used_for
+            log_result("Initial image state matches save-image design")
+
+            log_step("Poll until ImageWorker finalizes the save operation")
+            image = _poll_image_status(client, image_url, headers, "active", timeout=60, interval=5)
+            assert image is not None, "Image was not activated in time"
+            assert image.status == "active"
+            assert image.source_type == "save"
+            assert int(image.size) == 100 * 1024 * 1024
+            log_result("Image transitioned from saving to active with finalized size")
+
+        finally:
+            if image_url is not None:
+                log_step("Delete the saved image and wait for cleanup")
+                delete_status, _, delete_body = client.delete(image_url, headers=headers)
+                assert delete_status == 200, f"Expected 200 on delete, got {delete_status}"
+                assert hasattr(delete_body, "operation_id"), "delete response should include operation_id"
+
+                elapsed = 0
+                timeout = 20
+                interval = 2
+                while elapsed < timeout:
+                    get_status, _, _ = client.get(image_url, headers=headers)
+                    if get_status == 404:
+                        break
+                    time.sleep(interval)
+                    elapsed += interval
+                else:
+                    raise AssertionError("saved image was not deleted within timeout")
+
+                log_result("Saved image cleanup completed successfully")

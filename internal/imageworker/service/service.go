@@ -12,16 +12,19 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/mq"
+	commonrabbitmq "gitlab.bjuci.io/platform-be/internal/common/mq/rabbitmq"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/imageworker/internalservice"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/clients"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/imagemanager/repositories"
-	proto "gitlab.bjuci.io/platform-be/proto/aipilot/v2/imageworker"
+	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	imageworkerpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/imageworker"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
+	gproto "google.golang.org/protobuf/proto"
 	"gorm.io/gorm"
 )
 
@@ -30,12 +33,14 @@ type workerInternalService interface {
 	RecoverPendingOperations(time.Duration, internalservice.OperationHandler) error
 	RecoverRunningOperations(internalservice.OperationHandler) error
 	HandleOperation(context.Context, internalservice.OperationType, []byte) error
+	HandleSaveJobEvent(context.Context, []byte) error
 }
 
 const (
 	defaultMaxParallelTasks = 20
 	queueCapacityMultiplier = 4
 	minQueueCapacity        = 64
+	saveJobEventQueueName   = types.QueueName + ".jobmanager.image-save"
 )
 
 type operationEnvelope struct {
@@ -51,16 +56,28 @@ type queuedOperation struct {
 	source   string
 }
 
+type serviceClients struct {
+	saveEventMQClient mq.PlatformMQ
+	quotaClient       clients.QuotaClient
+	jmClient          clients.JobManagerClient
+}
+
 // Service 是 ImageWorkerService 的 gRPC 处理器。
 type Service struct {
 	server.PlatformServiceBase
-	proto.UnimplementedImageWorkerServiceServer
+	imageworkerpb.UnimplementedImageWorkerServiceServer
 
 	// 内部服务
 	internalService workerInternalService
 
 	// 消息队列客户端
 	mqClient mq.PlatformMQ
+
+	// saveEventMQClient 专用于消费 JobManager IMAGE_SAVE 事件，避免与普通 operation consumer 共享同一 MQ client。
+	saveEventMQClient mq.PlatformMQ
+
+	// 任务管理客户端
+	jmClient clients.JobManagerClient
 
 	// 配额管理客户端
 	quotaClient clients.QuotaClient
@@ -86,12 +103,27 @@ var (
 	imageRepoFactory       = repositories.NewImageRepository
 	operationRepoFactory   = repositories.NewOperationRepository
 	quotaClientFactory     = clients.NewQuotaClient
+	jmClientFactory        = clients.NewJobManagerClient
+	ensureRegistrySecret   = internalservice.EnsureSaveJobRegistrySecret
 	internalServiceFactory = func(
+		jm clients.JobManagerClient,
 		quota clients.QuotaClient,
 		image repositories.ImageRepository,
 		op repositories.OperationRepository,
 	) workerInternalService {
-		return internalservice.NewInternalService(quota, image, op)
+		return internalservice.NewInternalService(jm, quota, image, op)
+	}
+	secondaryMQClientFactory = func(primary mq.PlatformMQ, cfg *config.Configuration) (mq.PlatformMQ, error) {
+		if primary == nil {
+			return nil, errors.New("mq client is nil")
+		}
+		if cfg == nil {
+			return nil, errors.New("config is nil")
+		}
+		if _, ok := primary.(*commonrabbitmq.RabbitMQ); !ok {
+			return primary, nil
+		}
+		return commonrabbitmq.InitRabbitMQ(&cfg.RabbitMQ)
 	}
 	mqRetryBackoff     = 5 * time.Second
 	errServiceStopping = errors.New("image worker service stopping")
@@ -117,6 +149,7 @@ func NewService(
 	db *gorm.DB,
 	mqClient mq.PlatformMQ, // 添加消息队列客户端
 	quotaManagerEndpoint string,
+	centerEndpoint string,
 ) *Service {
 	if !validateNewServiceInputs(db, mqClient) {
 		return nil
@@ -134,15 +167,9 @@ func NewService(
 		return nil
 	}
 
-	endpoint, err := resolveQuotaEndpoint(cfg, quotaManagerEndpoint)
+	serviceClients, err := initServiceClients(mqClient, cfg, quotaManagerEndpoint, centerEndpoint)
 	if err != nil {
 		zap.S().Error(err.Error())
-		return nil
-	}
-
-	quotaClient, err := quotaClientFactory(endpoint)
-	if err != nil {
-		zap.S().Errorf("failed to create quota manager client: %v", err)
 		return nil
 	}
 
@@ -156,12 +183,26 @@ func NewService(
 		queueCapacity = minQueueCapacity
 	}
 
-	internalSvc := internalServiceFactory(quotaClient, imageRepo, opRepo)
+	if err := ensureRegistrySecret(); err != nil {
+		zap.S().Errorf("failed to ensure image worker registry secret: %v", err)
+		if serviceClients.quotaClient != nil {
+			_ = serviceClients.quotaClient.Close()
+		}
+		if serviceClients.jmClient != nil {
+			_ = serviceClients.jmClient.Close()
+		}
+		closeSecondaryMQClient(serviceClients.saveEventMQClient, mqClient)
+		return nil
+	}
+
+	internalSvc := internalServiceFactory(serviceClients.jmClient, serviceClients.quotaClient, imageRepo, opRepo)
 
 	s := &Service{
 		internalService:          internalSvc,
+		jmClient:                 serviceClients.jmClient,
 		mqClient:                 mqClient,
-		quotaClient:              quotaClient,
+		saveEventMQClient:        serviceClients.saveEventMQClient,
+		quotaClient:              serviceClients.quotaClient,
 		stopCh:                   make(chan struct{}),
 		failoverInterval:         failoverInterval,
 		pendingAutoStartInterval: pendingAutoStartInterval,
@@ -183,6 +224,65 @@ func NewService(
 	s.startDaemons()
 
 	return s
+}
+
+func initServiceClients(
+	primaryMQClient mq.PlatformMQ,
+	cfg *config.Configuration,
+	quotaManagerEndpoint string,
+	centerEndpoint string,
+) (serviceClients, error) {
+	clients := serviceClients{}
+	cleanup := func() {
+		if clients.quotaClient != nil {
+			_ = clients.quotaClient.Close()
+		}
+		if clients.jmClient != nil {
+			_ = clients.jmClient.Close()
+		}
+		closeSecondaryMQClient(clients.saveEventMQClient, primaryMQClient)
+	}
+
+	var err error
+	clients.saveEventMQClient, err = secondaryMQClientFactory(primaryMQClient, cfg)
+	if err != nil {
+		return serviceClients{}, fmt.Errorf("failed to create save event mq client: %w", err)
+	}
+
+	quotaEndpoint, err := resolveQuotaEndpoint(cfg, quotaManagerEndpoint)
+	if err != nil {
+		cleanup()
+		return serviceClients{}, err
+	}
+
+	clients.quotaClient, err = quotaClientFactory(quotaEndpoint)
+	if err != nil {
+		cleanup()
+		return serviceClients{}, fmt.Errorf("failed to create quota manager client: %w", err)
+	}
+
+	platformCenterEndpoint, err := resolvePlatformCenterEndpoint(cfg, centerEndpoint)
+	if err != nil {
+		cleanup()
+		return serviceClients{}, err
+	}
+
+	clients.jmClient, err = jmClientFactory(platformCenterEndpoint)
+	if err != nil {
+		cleanup()
+		return serviceClients{}, fmt.Errorf("failed to create job manager client: %w", err)
+	}
+
+	return clients, nil
+}
+
+func closeSecondaryMQClient(secondary mq.PlatformMQ, primary mq.PlatformMQ) {
+	if secondary == nil || secondary == primary {
+		return
+	}
+	if err := secondary.Close(); err != nil {
+		zap.S().Warnf("failed to close secondary message queue client: %v", err)
+	}
 }
 
 // validateNewServiceInputs 校验创建 Service 所需的核心依赖是否可用。
@@ -309,7 +409,6 @@ func resolveQuotaEndpoint(cfg *config.Configuration, override string) (string, e
 // 1. 设置默认的守护间隔
 // 2. 若配置提供有效值则替换默认间隔
 // 3. 返回最终决定的两个时间间隔
-
 func resolveWorkerIntervals(cfg *config.Configuration) (time.Duration, time.Duration, int) {
 	failoverInterval := time.Minute
 	pendingAutoStartInterval := 2 * time.Minute
@@ -344,6 +443,7 @@ func (s *Service) startDaemons() {
 	s.spawn("operation scheduler", s.startOperationScheduler)
 	s.spawn("startup failover worker", s.runStartupFailover)
 	s.spawn("message queue daemon", s.startMessageQueueDaemon)
+	s.spawn("jobmanager image save event daemon", s.startSaveJobEventDaemon)
 	s.spawn("failover daemon", s.startFailoverDaemon)
 }
 
@@ -370,6 +470,13 @@ func (s *Service) spawn(name string, fn func()) {
 	}()
 }
 
+// 参数: 无
+//
+// 返回值:
+// - bool: 是否正在停止的状态
+//
+// 处理流程:
+// 1. 通过非阻塞检测 stopChan 通道是否被关闭判断服务是否处于停止中
 func (s *Service) isStopping() bool {
 	select {
 	case <-s.stopCh:
@@ -798,8 +905,14 @@ func (s *Service) startMessageQueueDaemon() {
 }
 
 // buildMQConsumptionOptions 根据当前配置构建消息队列消费参数。
-// 始终启用并行模式，并将并发度与任务最大上限对齐。
-
+// 参数: 无
+//
+// 返回值:
+// - *mq.ConsumptionOptions: 针对批量异步任务配制的消费选项参数
+//
+// 处理流程:
+// 1. 判断并获取最大的并发数额上限
+// 2. 根据并行要求配置相关选项并返回打包的设置体
 func (s *Service) buildMQConsumptionOptions() *mq.ConsumptionOptions {
 	concurrency := s.maxParallelTasks
 	if concurrency <= 0 {
@@ -812,6 +925,69 @@ func (s *Service) buildMQConsumptionOptions() *mq.ConsumptionOptions {
 	}
 	options.OptimizePrefetchCount()
 	return options
+}
+
+// startSaveJobEventDaemon 监听 JobManager 的 IMAGE_SAVE 状态事件并异步完成保存收尾。
+// 该消费者与镜像操作队列拆分，避免 save 操作在提交成功后继续占用工作协程。
+func (s *Service) startSaveJobEventDaemon() {
+	defer func() {
+		if r := recover(); r != nil {
+			zap.S().Errorf("panic recovered in save job event daemon: %v", r)
+		}
+		zap.S().Info("Save job event daemon exited")
+	}()
+
+	options := s.buildMQConsumptionOptions()
+	handler := func(msg []byte, _ map[string]interface{}) error {
+		defer func() {
+			if r := recover(); r != nil {
+				zap.S().Errorf("panic recovered in save job event handler: %v", r)
+			}
+		}()
+		return s.processSaveJobEvent(msg)
+	}
+
+	for {
+		select {
+		case <-s.stopCh:
+			zap.S().Info("Save job event daemon stopping due to stop signal before subscribe")
+			return
+		default:
+		}
+
+		if err := s.saveEventMQClient.ConsumeTopic(
+			saveJobEventQueueName,
+			mq.RoutingKeyJobManagerImageSave,
+			handler,
+			options,
+		); err != nil {
+			zap.S().Errorf("failed to start save job event consumer: %v", err)
+			select {
+			case <-s.stopCh:
+				zap.S().Info("Save job event daemon stopping due to stop signal")
+				return
+			case <-time.After(mqRetryBackoff):
+				continue
+			}
+		}
+
+		zap.S().Info("Save job event consumer successfully registered")
+		break
+	}
+
+	<-s.stopCh
+	zap.S().Info("Save job event daemon stopping due to stop signal")
+}
+
+func (s *Service) processSaveJobEvent(msg []byte) error {
+	var event pbcommon.JobEvent
+	if err := gproto.Unmarshal(msg, &event); err != nil {
+		return fmt.Errorf("unmarshal save job event: %w", err)
+	}
+	if event.GetWorkloadType() != pbcommon.WorkloadType_IMAGE_SAVE {
+		return nil
+	}
+	return s.internalService.HandleSaveJobEvent(context.Background(), msg)
 }
 
 // startFailoverDaemon 周期性触发故障恢复逻辑。
@@ -1029,6 +1205,16 @@ func (s *Service) dispatchOperation(envelope operationEnvelope, payload []byte) 
 			)
 			return err
 		}
+	case "save":
+		if err := s.internalService.HandleOperation(ctx, internalservice.OperationSave, payload); err != nil {
+			zap.S().Errorw(
+				"Failed to handle save operation",
+				"operation_id", envelope.OperationID,
+				"trace_id", envelope.TraceID,
+				"error", err,
+			)
+			return err
+		}
 	case "delete":
 		if err := s.internalService.HandleOperation(ctx, internalservice.OperationDelete, payload); err != nil {
 			zap.S().Errorw(
@@ -1077,6 +1263,9 @@ func (s *Service) Close() error {
 	s.wg.Wait()
 	zap.S().Info("Service goroutines stopped")
 
+	primaryMQClient := s.mqClient
+	saveEventMQClient := s.saveEventMQClient
+
 	if s.quotaClient != nil {
 		if err := s.quotaClient.Close(); err != nil {
 			zap.S().Warnf("failed to close quota client: %v", err)
@@ -1084,12 +1273,20 @@ func (s *Service) Close() error {
 		s.quotaClient = nil
 	}
 
-	if s.mqClient != nil {
-		if err := s.mqClient.Close(); err != nil {
+	if saveEventMQClient != nil && saveEventMQClient != primaryMQClient {
+		if err := saveEventMQClient.Close(); err != nil {
+			zap.S().Warnf("failed to close save event message queue client: %v", err)
+		}
+	}
+
+	if primaryMQClient != nil {
+		if err := primaryMQClient.Close(); err != nil {
 			zap.S().Warnf("failed to close message queue client: %v", err)
 		}
-		s.mqClient = nil
 	}
+
+	s.mqClient = nil
+	s.saveEventMQClient = nil
 	return nil
 }
 
@@ -1106,7 +1303,7 @@ func (s *Service) Close() error {
 // 2. 使服务能够被外部 gRPC 客户端访问
 func (s *Service) AttachToServer(server *grpc.Server) {
 	zap.S().Info("Attaching ImageWorkerService to gRPC server")
-	proto.RegisterImageWorkerServiceServer(server, s)
+	imageworkerpb.RegisterImageWorkerServiceServer(server, s)
 }
 
 // CollectMetrics 返回该服务需要收集的 Prometheus 指标集合。
@@ -1139,4 +1336,35 @@ func (s *Service) CollectMetrics() []prometheus.Collector {
 func (s *Service) ServiceName() string {
 	zap.S().Debug("ServiceName requested for ImageWorkerService")
 	return "ImageWorkerService"
+}
+
+// 参数:
+// - cfg: 已解析的配置实例
+// - override: 通过命令行或其他方式在启动时指定的覆盖值
+//
+// 返回值:
+// - string: 确定好的端点地址
+// - error: 当出现无法接受的空值时返回错误
+//
+// 处理流程:
+// 1. 读取配置文件中的原始端点并去除两端空白
+// 2. 若存在命令行覆盖则使用覆盖值
+// 3. 校验不可为空后直接返回
+func resolvePlatformCenterEndpoint(cfg *config.Configuration, override string) (string, error) {
+	endpoint := strings.TrimSpace(cfg.Image.Common.Center.CenterEndpoint)
+	trimmedOverride := strings.TrimSpace(override)
+	if trimmedOverride != "" {
+		zap.S().Infow(
+			"Overriding platform center endpoint via CLI flag",
+			"original", endpoint,
+			"override", trimmedOverride,
+		)
+		endpoint = trimmedOverride
+	}
+
+	if endpoint == "" {
+		return "", errors.New("job manager(platform center) endpoint is not configured")
+	}
+
+	return endpoint, nil
 }

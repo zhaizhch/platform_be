@@ -2,6 +2,7 @@
 package internalservice
 
 import (
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -65,12 +66,17 @@ type CreateImageRequest struct {
 	OrganizationID types.UUID           // 组织 ID
 	ClusterID      types.UUID           // 集群 ID
 	Size           int64                // 镜像大小（字节）
+	ExcludePaths   []string             // 排除的路径
 }
 
 // internalService 是 InternalService 的实现，持有各个 repository 的依赖
 type internalService struct {
 	imageRepo repositories.ImageRepository
 	opRepo    repositories.OperationRepository
+}
+
+type saveOperationMetadata struct {
+	ExcludePaths []string `json:"exclude_paths,omitempty"`
 }
 
 // ExistsByFQIN 检查指定 FQIN 是否已存在镜像
@@ -194,7 +200,7 @@ func (s *internalService) GetLabelsForImage(imageID types.UUID) ([]*models.Image
 	return s.imageRepo.GetLabelsForImage(imageID)
 }
 
-// CreateImage 创建镜像及对应的导入操作
+// CreateImage 创建镜像及对应的异步操作
 //
 // 参数:
 // - req: 创建镜像所需的字段集合
@@ -226,7 +232,7 @@ func (s *internalService) CreateImage(req *CreateImageRequest) (*models.Image, s
 		Type:           models.Custom,
 		UsedFor:        usedFor,
 		SourceType:     req.SourceType,
-		Status:         models.Importing,
+		Status:         initialStatusForSourceType(req.SourceType),
 		CreatorID:      req.CreatorID,
 		OwnerID:        req.OwnerID,
 		OwnerType:      req.OwnerType,
@@ -238,13 +244,20 @@ func (s *internalService) CreateImage(req *CreateImageRequest) (*models.Image, s
 		Size:           req.Size,
 	}
 
+	operationType := operationTypeForSourceType(req.SourceType)
+	operationMessage, err := operationMessageForSourceType(req.SourceType, req.ExcludePaths)
+	if err != nil {
+		return nil, "", err
+	}
+
 	// 创建操作记录
 	operation := &models.ImageOperation{
 		ID:            types.NewUUID(),
 		TargetID:      imageID,
 		TargetType:    models.ImageTarget,
-		OperationType: models.ImportOp,
+		OperationType: operationType,
 		Status:        models.Pending,
+		Message:       operationMessage,
 		CreatorID:     req.CreatorID,
 		CreatedAt:     time.Now(),
 	}
@@ -279,6 +292,55 @@ func (s *internalService) CreateImage(req *CreateImageRequest) (*models.Image, s
 	}
 
 	return image, operation.ID.String(), nil
+}
+
+func operationTypeForSourceType(sourceType models.SourceType) models.OperationType {
+	switch sourceType {
+	case models.Save:
+		return models.SaveOp
+	case models.Copy:
+		return models.CopyOp
+	case models.Build:
+		return models.BuildOp
+	default:
+		return models.ImportOp
+	}
+}
+
+func operationMessageForSourceType(sourceType models.SourceType, excludePaths []string) (string, error) {
+	if sourceType != models.Save {
+		return "", nil
+	}
+
+	metadata := saveOperationMetadata{ExcludePaths: excludePaths}
+	message, err := json.Marshal(metadata)
+	if err != nil {
+		return "", err
+	}
+
+	return string(message), nil
+}
+
+// initialStatusForSourceType 根据镜像来源类型选择初始状态
+// 保存来源的镜像进入 saving，其余来源保持 importing
+//
+// 参数:
+// - sourceType: 镜像来源类型
+//
+// 返回值:
+// - models.Status: 对应来源类型应使用的初始镜像状态
+//
+// 处理流程:
+// 1. 判断来源类型是否为 save
+// 2. save 场景返回 saving
+// 3. 其他场景统一返回 importing
+func initialStatusForSourceType(sourceType models.SourceType) models.Status {
+	switch sourceType {
+	case models.Save:
+		return models.Saving
+	default:
+		return models.Importing
+	}
 }
 
 // GetImage 获取镜像及其标签
