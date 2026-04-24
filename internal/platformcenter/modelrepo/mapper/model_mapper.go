@@ -26,6 +26,22 @@ type ModelMapper struct {
 	jsonUtils *JSONConversionUtils
 }
 
+func usageToNullableString(usage *api.Usage) *string {
+	if usage == nil || *usage == "" || *usage == types.UsageUnspecified {
+		return nil
+	}
+	value := string(*usage)
+	return &value
+}
+
+func nullableStringToUsage(usage *string) *api.Usage {
+	if usage == nil || *usage == "" {
+		return nil
+	}
+	value := api.Usage(*usage)
+	return &value
+}
+
 // NewModelMapper creates a new model mapper instance
 // Returns:
 //   - *ModelMapper: new model mapper instance
@@ -52,8 +68,9 @@ func (m *ModelMapper) ToEntity(apiModel *api.Model) (*domain.ModelEntity, error)
 
 	entity := &domain.ModelEntity{
 		Name:        apiModel.Name,
+		Category:    string(apiModel.Category),
 		Type:        string(apiModel.Type),
-		Usage:       string(apiModel.Usage),
+		Usage:       usageToNullableString(apiModel.Usage),
 		Language:    string(apiModel.Language),
 		CreatorID:   apiModel.CreatorID,
 		Builtin:     apiModel.Builtin,
@@ -154,6 +171,16 @@ func (m *ModelMapper) setJSONFields(entity *domain.ModelEntity, apiModel *api.Mo
 			SupportThinking:     apiModel.Specs.SupportThinking,
 			EmbeddingDimensions: apiModel.Specs.EmbeddingDimensions,
 			EmbeddingTokens:     apiModel.Specs.EmbeddingTokens,
+			SchemaVersion: func() string {
+				if apiModel.Specs.SchemaVersion != "" {
+					return apiModel.Specs.SchemaVersion
+				}
+				// CV 默认补齐 schema_version
+				if inferCategoryFromType(apiModel.Type) == string(types.ModelCategoryCV) {
+					return types.DefaultSchemaVersionForCVSpecs()
+				}
+				return ""
+			}(),
 		}
 	}
 
@@ -276,8 +303,9 @@ func (m *ModelMapper) ToAPI(ctx context.Context, entity *domain.ModelEntity) (*a
 		CreatedAt:   entity.CreatedAt,
 		UpdatedAt:   entity.UpdatedAt,
 		Name:        entity.Name,
+		Category:    types.ModelCategory(entity.Category),
 		Type:        api.ModelType(entity.Type),
-		Usage:       api.Usage(entity.Usage),
+		Usage:       nullableStringToUsage(entity.Usage),
 		Language:    api.Language(entity.Language),
 		CreatorID:   entity.CreatorID,
 		Builtin:     entity.Builtin,
@@ -288,6 +316,7 @@ func (m *ModelMapper) ToAPI(ctx context.Context, entity *domain.ModelEntity) (*a
 		Readme:      entity.Readme,
 		State:       api.ModelState(entity.State),
 		Tags:        []string(entity.Tags), // 直接转换，已在Scan时解析
+		SystemTags:  []string(entity.SystemTags),
 	}
 
 	// Convert optional UUID fields
@@ -298,12 +327,17 @@ func (m *ModelMapper) ToAPI(ctx context.Context, entity *domain.ModelEntity) (*a
 
 	// Convert Specs - 已在Scan时解析为ModelSpecs，直接转换
 	if !entity.Specs.IsZero() {
+		schemaVersion := entity.Specs.SchemaVersion
+		if schemaVersion == "" && inferCategoryFromType(api.ModelType(entity.Type)) == string(types.ModelCategoryCV) {
+			schemaVersion = types.DefaultSchemaVersionForCVSpecs()
+		}
 		apiModel.Specs = &api.ModelSpecs{
 			MaxContextLength:    entity.Specs.MaxContextLength,
 			ModelFamily:         entity.Specs.ModelFamily,
 			SupportThinking:     entity.Specs.SupportThinking,
 			EmbeddingDimensions: entity.Specs.EmbeddingDimensions,
 			EmbeddingTokens:     entity.Specs.EmbeddingTokens,
+			SchemaVersion:       schemaVersion,
 		}
 	}
 
@@ -335,11 +369,13 @@ func (m *ModelMapper) ToAPIListItem(
 		Builtin:     entity.Builtin,
 		CreatorID:   entity.CreatorID,
 		Type:        api.ModelType(entity.Type),
-		Usage:       api.Usage(entity.Usage),
+		Usage:       nullableStringToUsage(entity.Usage),
 		Language:    api.Language(entity.Language),
 		Recommended: entity.Recommended,
 		CreatedAt:   entity.CreatedAt,
 		UpdatedAt:   entity.UpdatedAt,
+		Category:    types.ModelCategory(entity.Category),
+		SystemTags:  []string(entity.SystemTags),
 	}, nil
 }
 
@@ -480,8 +516,9 @@ func (m *ModelMapper) createBaseEntity(modelInfo *api.ModelInfo) (*domain.ModelE
 			UpdatedAt: now,
 		},
 		Name:       modelInfo.Name,
+		Category:   string(modelInfo.Category),
 		Type:       string(modelInfo.Type),
-		Usage:      string(modelInfo.Usage),
+		Usage:      usageToNullableString(modelInfo.Usage),
 		Language:   string(modelInfo.Language),
 		Frameworks: domain.FrameworksJSONB(modelInfo.Frameworks), // 直接转换，Valuer会自动序列化
 		// Set Readme field - handle both nil and empty string cases
@@ -499,6 +536,35 @@ func (m *ModelMapper) createBaseEntity(modelInfo *api.ModelInfo) (*domain.ModelE
 	// Debug logging removed - using trace package for logging
 
 	return entity, nil
+}
+
+func inferCategoryFromType(modelType api.ModelType) string {
+	switch modelType {
+	case types.ModelTypeLLM, types.ModelTypeEmbedding, types.ModelTypeRerank, types.ModelTypeNLPOther:
+		return string(types.ModelCategoryNLP)
+	case types.ModelTypeMLLM, types.ModelTypeMultimodalOther:
+		return string(types.ModelCategoryMultimodal)
+	case types.ModelTypeImageGeneration,
+		types.ModelTypeImageDetection,
+		types.ModelTypeImageClassification,
+		types.ModelTypeVideoGeneration,
+		types.ModelTypeVideoDetection,
+		types.ModelTypeVideoClassification,
+		types.ModelTypeCVOther:
+		return string(types.ModelCategoryCV)
+	case types.ModelTypeTTS,
+		types.ModelTypeTextToAudio,
+		types.ModelTypeASR,
+		types.ModelTypeAudioToAudio,
+		types.ModelTypeAudioClassification,
+		types.ModelTypeVAD,
+		types.ModelTypeAudioOther:
+		return string(types.ModelCategoryAudio)
+	case types.ModelTypeMachineLearning, types.ModelTypeOtherOther:
+		return string(types.ModelCategoryOther)
+	default:
+		return ""
+	}
 }
 
 // setHeaderInfo sets organization, project and user information from header
@@ -685,9 +751,9 @@ func (m *ModelMapper) UpdateRequestToEntity(req *api.UpdateModelRequest, entity 
 	if updateInfo.Name != "" {
 		entity.Name = updateInfo.Name
 	}
-	// Usage字段：只有当不是空字符串时才更新（空字符串表示不更新）
-	if updateInfo.Usage != "" {
-		entity.Usage = string(updateInfo.Usage)
+	// Usage字段：nil 表示不更新；空值或 UNSPECIFIED 表示清空（置为 NULL）
+	if updateInfo.Usage != nil {
+		entity.Usage = usageToNullableString(updateInfo.Usage)
 	}
 	// Language字段：只有当不是空字符串时才更新（空字符串表示不更新）
 	if updateInfo.Language != "" {

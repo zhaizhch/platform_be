@@ -5,7 +5,7 @@
 
 -- Insert built-in model data into models table
 INSERT INTO models (
-    id, name, type, usage, language, creator_id,
+    id, name, category, type, usage, language, creator_id,
     builtin, recommended, cluster_id, organization_id, project_id, owner_id, owner_type,
     frameworks, description, readme, state,
     source_website, source_model_id, 
@@ -16,8 +16,9 @@ INSERT INTO models (
 (
     '550e8400-e29b-41d4-a716-446655440001'::UUID,        -- id
     'DeepSeek R1 Distill Qwen 32B',                      -- name
+    'NLP',                                               -- category
     'LLM',                                               -- type
-    'CHAT',                                              -- usage
+    'text-generation',                                   -- usage
     'CN_EN',                                             -- language
     1,                                                   -- creator_id
     
@@ -53,8 +54,9 @@ INSERT INTO models (
 (
     '550e8400-e29b-41d4-a716-446655440002'::UUID,        -- id
     'Qwen3-235B-A22B',                                   -- name
+    'NLP',                                               -- category
     'LLM',                                               -- type
-    'CHAT',                                              -- usage
+    'text-generation',                                   -- usage
     'CN_EN',                                             -- language
     1,                                                   -- creator_id
     
@@ -91,8 +93,9 @@ INSERT INTO models (
 (
     '550e8400-e29b-41d4-a716-446655440006'::UUID,        -- id
     'Qwen3-32B',                                         -- name
+    'NLP',                                               -- category
     'LLM',                                               -- type
-    'CHAT',                                              -- usage
+    'text-generation',                                   -- usage
     'CN_EN',                                             -- language
     1,                                                   -- creator_id
     
@@ -125,12 +128,13 @@ INSERT INTO models (
     '["infer_offline"]'::JSONB                           -- tags (支持低代码微调)
 ),
 
--- MLLM Models
+-- ASR (speech-to-text) built-ins
 (
     '550e8400-e29b-41d4-a716-446655440007'::UUID,        -- id
     'Whisper Large V3',                                  -- name
-    'MLLM',                                              -- type
-    'CHAT',                                              -- usage
+    'AUDIO',                                             -- category
+    'ASR',                                               -- type
+    'automatic-speech-recognition',                      -- usage
     'CN_EN',                                             -- language
     1,                                                   -- creator_id
     
@@ -164,11 +168,13 @@ INSERT INTO models (
     '["infer_offline"]'::JSONB                            -- tags (支持低代码微调)
 ),
 
+-- MLLM (vision-language) built-ins
 (
     '550e8400-e29b-41d4-a716-446655440008'::UUID,        -- id
     'Qwen3-VL-8B-Instruct',                              -- name
+    'MULTIMODAL',                                        -- category
     'MLLM',                                              -- type
-    'CHAT',                                              -- usage
+    'image-text-to-text',                                -- usage
     'CN_EN',                                             -- language
     1,                                                   -- creator_id
     
@@ -206,8 +212,9 @@ INSERT INTO models (
 (
     '550e8400-e29b-41d4-a716-446655440004'::UUID,        -- id
     'BGE M3',                                            -- name
+    'NLP',                                               -- category
     'EMBEDDING',                                         -- type
-    'EMBEDDING',                                         -- usage
+    'feature-extraction',                                -- usage
     'CN_EN',                                             -- language
     1,                                                   -- creator_id
     
@@ -241,8 +248,9 @@ INSERT INTO models (
 (
     '550e8400-e29b-41d4-a716-446655440005'::UUID,        -- id
     'BGE Re-Ranker v2 M3',                               -- name
+    'NLP',                                               -- category
     'RERANK',                                            -- type
-    'RERANK',                                            -- usage
+    'text-ranking',                                      -- usage
     'CN_EN',                                             -- language
     1,                                                   -- creator_id
     

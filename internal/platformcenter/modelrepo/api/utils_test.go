@@ -1,3 +1,5 @@
+//go:build test
+
 package api
 
 import (
@@ -8,6 +10,10 @@ import (
 
 	"github.com/stretchr/testify/assert"
 )
+
+func usagePtr(u Usage) *Usage {
+	return &u
+}
 
 // TestValidateModelInfo_SourceWebsite 测试SourceWebsite字段的验证逻辑
 func TestValidateModelInfo_SourceWebsite(t *testing.T) {
@@ -22,13 +28,14 @@ func TestValidateModelInfo_SourceWebsite(t *testing.T) {
 		{
 			name: "正常的下载方式创建模型",
 			modelInfo: &ModelInfo{
-				Name: "test-model",
-				Type: types.ModelTypeLLM,
+				Name:     "test-model",
+				Category: types.ModelCategoryNLP,
+				Type:     types.ModelTypeLLM,
 				Specs: &ModelSpecs{
 					MaxContextLength: 32768,
 					ModelFamily:      "TestFamily",
 				},
-				Usage:         types.UsageTextGeneration,
+				Usage:         usagePtr(types.UsageTextGeneration),
 				Language:      types.LanguageCNEN,
 				SourceWebsite: types.SourceWebsiteHuggingface,
 				SourceModelID: "test/model",
@@ -43,13 +50,14 @@ func TestValidateModelInfo_SourceWebsite(t *testing.T) {
 		{
 			name: "下载方式但SourceWebsite为空字符串",
 			modelInfo: &ModelInfo{
-				Name: "test-model-2",
-				Type: types.ModelTypeLLM,
+				Name:     "test-model-2",
+				Category: types.ModelCategoryNLP,
+				Type:     types.ModelTypeLLM,
 				Specs: &ModelSpecs{
 					MaxContextLength: 32768,
 					ModelFamily:      "TestFamily",
 				},
-				Usage:         types.UsageTextGeneration,
+				Usage:         usagePtr(types.UsageTextGeneration),
 				Language:      types.LanguageCNEN,
 				SourceWebsite: "",
 				SourceModelID: "test/model",
@@ -65,13 +73,14 @@ func TestValidateModelInfo_SourceWebsite(t *testing.T) {
 		{
 			name: "下载方式但SourceWebsite为未指定值",
 			modelInfo: &ModelInfo{
-				Name: "test-model-3",
-				Type: types.ModelTypeLLM,
+				Name:     "test-model-3",
+				Category: types.ModelCategoryNLP,
+				Type:     types.ModelTypeLLM,
 				Specs: &ModelSpecs{
 					MaxContextLength: 32768,
 					ModelFamily:      "TestFamily",
 				},
-				Usage:         types.UsageTextGeneration,
+				Usage:         usagePtr(types.UsageTextGeneration),
 				Language:      types.LanguageCNEN,
 				SourceWebsite: types.SourceWebsiteUnspecified,
 				SourceModelID: "test/model",
@@ -87,13 +96,14 @@ func TestValidateModelInfo_SourceWebsite(t *testing.T) {
 		{
 			name: "非下载方式不需要SourceWebsite",
 			modelInfo: &ModelInfo{
-				Name: "test-model-4",
-				Type: types.ModelTypeLLM,
+				Name:     "test-model-4",
+				Category: types.ModelCategoryNLP,
+				Type:     types.ModelTypeLLM,
 				Specs: &ModelSpecs{
 					MaxContextLength: 32768,
 					ModelFamily:      "TestFamily",
 				},
-				Usage:         types.UsageTextGeneration,
+				Usage:         usagePtr(types.UsageTextGeneration),
 				Language:      types.LanguageCNEN,
 				SourceWebsite: "",
 				SourceModelID: "",
@@ -108,13 +118,14 @@ func TestValidateModelInfo_SourceWebsite(t *testing.T) {
 		{
 			name: "下载方式使用ModelScope作为来源",
 			modelInfo: &ModelInfo{
-				Name: "test-model-5",
-				Type: types.ModelTypeLLM,
+				Name:     "test-model-5",
+				Category: types.ModelCategoryNLP,
+				Type:     types.ModelTypeLLM,
 				Specs: &ModelSpecs{
 					MaxContextLength: 32768,
 					ModelFamily:      "TestFamily",
 				},
-				Usage:         types.UsageTextGeneration,
+				Usage:         usagePtr(types.UsageTextGeneration),
 				Language:      types.LanguageCNEN,
 				SourceWebsite: types.SourceWebsiteModelscope,
 				SourceModelID: "test/model",
@@ -157,13 +168,14 @@ func TestValidateModelInfo_SourceModelID(t *testing.T) {
 		{
 			name: "正常的下载方式创建模型",
 			modelInfo: &ModelInfo{
-				Name: "test-model",
-				Type: types.ModelTypeLLM,
+				Name:     "test-model",
+				Category: types.ModelCategoryNLP,
+				Type:     types.ModelTypeLLM,
 				Specs: &ModelSpecs{
 					MaxContextLength: 32768,
 					ModelFamily:      "TestFamily",
 				},
-				Usage:         types.UsageTextGeneration,
+				Usage:         usagePtr(types.UsageTextGeneration),
 				Language:      types.LanguageCNEN,
 				SourceWebsite: types.SourceWebsiteHuggingface,
 				SourceModelID: "test/model",
@@ -178,13 +190,14 @@ func TestValidateModelInfo_SourceModelID(t *testing.T) {
 		{
 			name: "下载方式但SourceModelID为空字符串",
 			modelInfo: &ModelInfo{
-				Name: "test-model-2",
-				Type: types.ModelTypeLLM,
+				Name:     "test-model-2",
+				Category: types.ModelCategoryNLP,
+				Type:     types.ModelTypeLLM,
 				Specs: &ModelSpecs{
 					MaxContextLength: 32768,
 					ModelFamily:      "TestFamily",
 				},
-				Usage:         types.UsageTextGeneration,
+				Usage:         usagePtr(types.UsageTextGeneration),
 				Language:      types.LanguageCNEN,
 				SourceWebsite: types.SourceWebsiteHuggingface,
 				SourceModelID: "",
@@ -200,13 +213,14 @@ func TestValidateModelInfo_SourceModelID(t *testing.T) {
 		{
 			name: "下载方式但SourceModelID为空格",
 			modelInfo: &ModelInfo{
-				Name: "test-model-3",
-				Type: types.ModelTypeLLM,
+				Name:     "test-model-3",
+				Category: types.ModelCategoryNLP,
+				Type:     types.ModelTypeLLM,
 				Specs: &ModelSpecs{
 					MaxContextLength: 32768,
 					ModelFamily:      "TestFamily",
 				},
-				Usage:         types.UsageTextGeneration,
+				Usage:         usagePtr(types.UsageTextGeneration),
 				Language:      types.LanguageCNEN,
 				SourceWebsite: types.SourceWebsiteHuggingface,
 				SourceModelID: "   ",
@@ -222,13 +236,14 @@ func TestValidateModelInfo_SourceModelID(t *testing.T) {
 		{
 			name: "下载方式但SourceModelID为制表符",
 			modelInfo: &ModelInfo{
-				Name: "test-model-4",
-				Type: types.ModelTypeLLM,
+				Name:     "test-model-4",
+				Category: types.ModelCategoryNLP,
+				Type:     types.ModelTypeLLM,
 				Specs: &ModelSpecs{
 					MaxContextLength: 32768,
 					ModelFamily:      "TestFamily",
 				},
-				Usage:         types.UsageTextGeneration,
+				Usage:         usagePtr(types.UsageTextGeneration),
 				Language:      types.LanguageCNEN,
 				SourceWebsite: types.SourceWebsiteHuggingface,
 				SourceModelID: "\t\n",
@@ -244,13 +259,14 @@ func TestValidateModelInfo_SourceModelID(t *testing.T) {
 		{
 			name: "非下载方式不需要SourceModelID",
 			modelInfo: &ModelInfo{
-				Name: "test-model-5",
-				Type: types.ModelTypeLLM,
+				Name:     "test-model-5",
+				Category: types.ModelCategoryNLP,
+				Type:     types.ModelTypeLLM,
 				Specs: &ModelSpecs{
 					MaxContextLength: 32768,
 					ModelFamily:      "TestFamily",
 				},
-				Usage:         types.UsageTextGeneration,
+				Usage:         usagePtr(types.UsageTextGeneration),
 				Language:      types.LanguageCNEN,
 				SourceWebsite: "",
 				SourceModelID: "",
@@ -265,13 +281,14 @@ func TestValidateModelInfo_SourceModelID(t *testing.T) {
 		{
 			name: "下载方式SourceModelID包含有效内容",
 			modelInfo: &ModelInfo{
-				Name: "test-model-6",
-				Type: types.ModelTypeLLM,
+				Name:     "test-model-6",
+				Category: types.ModelCategoryNLP,
+				Type:     types.ModelTypeLLM,
 				Specs: &ModelSpecs{
 					MaxContextLength: 32768,
 					ModelFamily:      "TestFamily",
 				},
-				Usage:         types.UsageTextGeneration,
+				Usage:         usagePtr(types.UsageTextGeneration),
 				Language:      types.LanguageCNEN,
 				SourceWebsite: types.SourceWebsiteHuggingface,
 				SourceModelID: "deepseek-ai/DeepSeek-R1",
@@ -314,13 +331,14 @@ func TestValidateModelInfo_CombinedValidation(t *testing.T) {
 		{
 			name: "下载方式两个字段都有效",
 			modelInfo: &ModelInfo{
-				Name: "test-model",
-				Type: types.ModelTypeLLM,
+				Name:     "test-model",
+				Category: types.ModelCategoryNLP,
+				Type:     types.ModelTypeLLM,
 				Specs: &ModelSpecs{
 					MaxContextLength: 32768,
 					ModelFamily:      "TestFamily",
 				},
-				Usage:         types.UsageTextGeneration,
+				Usage:         usagePtr(types.UsageTextGeneration),
 				Language:      types.LanguageCNEN,
 				SourceWebsite: types.SourceWebsiteHuggingface,
 				SourceModelID: "test/model",
@@ -335,13 +353,14 @@ func TestValidateModelInfo_CombinedValidation(t *testing.T) {
 		{
 			name: "下载方式SourceWebsite无效但SourceModelID有效",
 			modelInfo: &ModelInfo{
-				Name: "test-model-2",
-				Type: types.ModelTypeLLM,
+				Name:     "test-model-2",
+				Category: types.ModelCategoryNLP,
+				Type:     types.ModelTypeLLM,
 				Specs: &ModelSpecs{
 					MaxContextLength: 32768,
 					ModelFamily:      "TestFamily",
 				},
-				Usage:         types.UsageTextGeneration,
+				Usage:         usagePtr(types.UsageTextGeneration),
 				Language:      types.LanguageCNEN,
 				SourceWebsite: types.SourceWebsiteUnspecified,
 				SourceModelID: "test/model",
@@ -357,13 +376,14 @@ func TestValidateModelInfo_CombinedValidation(t *testing.T) {
 		{
 			name: "下载方式SourceWebsite有效但SourceModelID无效",
 			modelInfo: &ModelInfo{
-				Name: "test-model-3",
-				Type: types.ModelTypeLLM,
+				Name:     "test-model-3",
+				Category: types.ModelCategoryNLP,
+				Type:     types.ModelTypeLLM,
 				Specs: &ModelSpecs{
 					MaxContextLength: 32768,
 					ModelFamily:      "TestFamily",
 				},
-				Usage:         types.UsageTextGeneration,
+				Usage:         usagePtr(types.UsageTextGeneration),
 				Language:      types.LanguageCNEN,
 				SourceWebsite: types.SourceWebsiteHuggingface,
 				SourceModelID: "",
@@ -379,13 +399,14 @@ func TestValidateModelInfo_CombinedValidation(t *testing.T) {
 		{
 			name: "下载方式两个字段都无效",
 			modelInfo: &ModelInfo{
-				Name: "test-model-4",
-				Type: types.ModelTypeLLM,
+				Name:     "test-model-4",
+				Category: types.ModelCategoryNLP,
+				Type:     types.ModelTypeLLM,
 				Specs: &ModelSpecs{
 					MaxContextLength: 32768,
 					ModelFamily:      "TestFamily",
 				},
-				Usage:         types.UsageTextGeneration,
+				Usage:         usagePtr(types.UsageTextGeneration),
 				Language:      types.LanguageCNEN,
 				SourceWebsite: "",
 				SourceModelID: "   ",
@@ -438,13 +459,14 @@ func TestValidateModelInfo_NonDownloadMethods(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			modelInfo := &ModelInfo{
-				Name: "test-model",
-				Type: types.ModelTypeLLM,
+				Name:     "test-model",
+				Category: types.ModelCategoryNLP,
+				Type:     types.ModelTypeLLM,
 				Specs: &ModelSpecs{
 					MaxContextLength: 32768,
 					ModelFamily:      "TestFamily",
 				},
-				Usage:         types.UsageTextGeneration,
+				Usage:         usagePtr(types.UsageTextGeneration),
 				Language:      types.LanguageCNEN,
 				SourceWebsite: "", // 空值
 				SourceModelID: "", // 空值
@@ -480,39 +502,36 @@ func TestValidateModelSpecs(t *testing.T) {
 			description: "nil specs对于LLM模型应该失败验证",
 		},
 		{
-			name:        "空specs应该失败",
+			name:        "空specs对LLM应该失败（model_family必填）",
 			specs:       &ModelSpecs{},
 			modelType:   types.ModelTypeLLM,
 			expectError: true,
-			errorMsg:    "max_context_length is required for LLM models and must be positive",
-			description: "空specs对于LLM模型应该失败验证",
+			errorMsg:    "model_family is required for LLM models",
+			description: "LLM弱校验：model_family必填",
 		},
 		{
 			name: "LLM模型有效的specs",
 			specs: &ModelSpecs{
-				MaxContextLength: 32768,
-				ModelFamily:      "Qwen",
-				SupportThinking:  true,
+				ModelFamily:     "Qwen",
+				SupportThinking: true,
 			},
 			modelType:   types.ModelTypeLLM,
 			expectError: false,
-			description: "LLM模型包含有效的LLM字段",
+			description: "LLM弱校验：max_context_length可选",
 		},
 		{
 			name: "MLLM模型有效的specs（使用LLM参数）",
 			specs: &ModelSpecs{
-				MaxContextLength: 16384,
-				ModelFamily:      "GPT-4V",
-				SupportThinking:  false,
+				ModelFamily:     "GPT-4V",
+				SupportThinking: false,
 			},
 			modelType:   types.ModelTypeMLLM,
 			expectError: false,
-			description: "MLLM模型使用LLM参数应该通过验证",
+			description: "MLLM弱校验：max_context_length可选",
 		},
 		{
 			name: "MLLM模型包含Embedding字段（不允许）",
 			specs: &ModelSpecs{
-				MaxContextLength:    16384,
 				ModelFamily:         "GPT-4V",
 				EmbeddingDimensions: 1024,
 				EmbeddingTokens:     8192,
@@ -523,18 +542,17 @@ func TestValidateModelSpecs(t *testing.T) {
 			description: "MLLM模型不应该包含Embedding字段",
 		},
 		{
-			name: "MLLM模型MaxContextLength为0但提供了其他字段",
+			name: "MLLM模型MaxContextLength为0允许（可选）",
 			specs: &ModelSpecs{
 				MaxContextLength: 0,
 				ModelFamily:      "GPT-4V",
 			},
 			modelType:   types.ModelTypeMLLM,
-			expectError: true,
-			errorMsg:    "max_context_length is required for MLLM models and must be positive",
-			description: "MLLM模型如果提供了字段，MaxContextLength必须为正数",
+			expectError: false,
+			description: "MLLM弱校验：max_context_length可选，0视为未提供",
 		},
 		{
-			name: "MLLM模型ModelFamily为空但提供了其他字段",
+			name: "MLLM模型ModelFamily为空应失败",
 			specs: &ModelSpecs{
 				MaxContextLength: 16384,
 				ModelFamily:      "",
@@ -547,7 +565,6 @@ func TestValidateModelSpecs(t *testing.T) {
 		{
 			name: "LLM模型包含Embedding字段（不允许）",
 			specs: &ModelSpecs{
-				MaxContextLength:    32768,
 				ModelFamily:         "Qwen",
 				EmbeddingDimensions: 1024,
 				EmbeddingTokens:     8192,
@@ -558,12 +575,11 @@ func TestValidateModelSpecs(t *testing.T) {
 			description: "LLM模型不应该包含Embedding字段",
 		},
 		{
-			name:        "nil specs对于Embedding模型应该失败",
+			name:        "nil specs对于Embedding模型应该通过（弱校验）",
 			specs:       nil,
 			modelType:   types.ModelTypeEmbedding,
-			expectError: true,
-			errorMsg:    "specs is required for EMBEDDING models",
-			description: "nil specs对于Embedding模型应该失败验证",
+			expectError: false,
+			description: "Embedding弱校验：specs可为空",
 		},
 		{
 			name:        "nil specs对于MLLM模型应该失败",
@@ -604,26 +620,24 @@ func TestValidateModelSpecs(t *testing.T) {
 			description: "Embedding模型不应该包含LLM字段",
 		},
 		{
-			name: "Embedding模型EmbeddingDimensions为0但提供了其他字段",
+			name: "Embedding模型EmbeddingDimensions为0允许（可选）",
 			specs: &ModelSpecs{
 				EmbeddingDimensions: 0,
 				EmbeddingTokens:     8192,
 			},
 			modelType:   types.ModelTypeEmbedding,
-			expectError: true,
-			errorMsg:    "embedding_dimensions is required for EMBEDDING models and must be positive",
-			description: "Embedding模型如果提供了字段，EmbeddingDimensions必须为正数",
+			expectError: false,
+			description: "Embedding弱校验：embedding_dimensions可选",
 		},
 		{
-			name: "Embedding模型EmbeddingTokens为0但提供了其他字段",
+			name: "Embedding模型EmbeddingTokens为0允许（可选）",
 			specs: &ModelSpecs{
 				EmbeddingDimensions: 1024,
 				EmbeddingTokens:     0,
 			},
 			modelType:   types.ModelTypeEmbedding,
-			expectError: true,
-			errorMsg:    "embedding_tokens is required for EMBEDDING models and must be positive",
-			description: "Embedding模型如果提供了字段，EmbeddingTokens必须为正数",
+			expectError: false,
+			description: "Embedding弱校验：embedding_tokens可选",
 		},
 		{
 			name:        "RERANK模型不需要specs验证",
@@ -751,4 +765,47 @@ func TestValidateRevisionInfoByImportMethod_SourceVersion(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestNormalizeLegacyCreateModelInfo_categoryAndUsage(t *testing.T) {
+	mi := &ModelInfo{
+		Name:     "legacy-model",
+		Category: "",
+		Type:     types.ModelTypeLLM,
+		Usage:    usagePtr(Usage("USAGE_CHAT")),
+		Language: types.LanguageCNEN,
+		Specs:    &ModelSpecs{MaxContextLength: 4096, ModelFamily: "TestFamily"},
+	}
+	NormalizeLegacyCreateModelInfo(mi)
+	assert.Equal(t, types.ModelCategoryNLP, mi.Category)
+	assert.NotNil(t, mi.Usage)
+	// 仅补全 category，不改写 usage
+	assert.Equal(t, Usage("USAGE_CHAT"), *mi.Usage)
+}
+
+func TestValidateCreateModelRequest_legacyUI(t *testing.T) {
+	err := ValidateCreateModelRequest(&CreateModelRequest{
+		ModelInfo: &ModelInfo{
+			Name:          "legacy-emb",
+			Category:      "",
+			Type:          types.ModelTypeEmbedding,
+			Usage:         usagePtr(Usage("EMBEDDING")),
+			Language:      types.LanguageEN,
+			SourceWebsite: types.SourceWebsiteHuggingface,
+			SourceModelID: "org/name",
+		},
+		RevisionInfo: &RevisionInfo{
+			Name:         "v1",
+			ImportMethod: types.ImportMethodDownload,
+		},
+	})
+	assert.NoError(t, err)
+}
+
+func TestIsLegacyUsageValue(t *testing.T) {
+	assert.True(t, IsLegacyUsageValue(Usage("CHAT")))
+	assert.True(t, IsLegacyUsageValue(Usage("embedding")))
+	assert.True(t, IsLegacyUsageValue(Usage("USAGE_RERANK")))
+	assert.True(t, IsLegacyUsageValue(Usage("文本生成")))
+	assert.False(t, IsLegacyUsageValue(Usage("text-generation")))
 }

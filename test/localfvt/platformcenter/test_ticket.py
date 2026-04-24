@@ -1280,8 +1280,9 @@ class TestTicketManagerStats:
         manual_upload_request_body = {
             "model_info": {
                 "name": "test-ticket-model-scenario1",
+                "category": "NLP",
                 "type": "LLM",
-                "usage": "USAGE_CHAT",
+                "usage": "text-generation",
                 "language": "CN_EN",
                 "frameworks": ["pytorch"],
                 "description": "测试场景1：创建模型时创建工单",
@@ -1626,8 +1627,8 @@ class TestTicketManagerStats:
         cluster_id = "00000000-0000-0000-0000-000000000001"
         db.execute(
             f"""
-            INSERT INTO models (id, name, type, usage, language, creator_id, owner_id, owner_type, state, created_at, updated_at, extra_info, frameworks, tags, cluster_id, readme, project_id, organization_id)
-            VALUES ('{model_id_1}', 'test-model-accept-pass', 'LLM', 'CHAT', 'EN', {creator_id}, {creator_id}, 1, 'IMPORTED', NOW(), NOW(), '{{}}', '[]', '[]', '{cluster_id}', '# Test Model', '{project_id}', '{org_id}')
+            INSERT INTO models (id, name, category, type, usage, language, creator_id, owner_id, owner_type, state, created_at, updated_at, extra_info, frameworks, tags, cluster_id, readme, project_id, organization_id)
+            VALUES ('{model_id_1}', 'test-model-accept-pass', 'NLP', 'LLM', 'text-generation', 'EN', {creator_id}, {creator_id}, 1, 'IMPORTED', NOW(), NOW(), '{{}}', '[]', '[]', '{cluster_id}', '# Test Model', '{project_id}', '{org_id}')
         """,
             fetch=False,
         )
@@ -1704,8 +1705,8 @@ class TestTicketManagerStats:
         # 注意：cluster_id 是必填字段，需要提供有效的 UUID
         db.execute(
             f"""
-            INSERT INTO models (id, name, type, usage, language, creator_id, owner_id, owner_type, state, created_at, updated_at, extra_info, frameworks, tags, cluster_id, readme, project_id, organization_id)
-            VALUES ('{model_id_2}', 'test-model-accept-fail', 'LLM', 'CHAT', 'EN', {creator_id}, {creator_id}, 1, 'IMPORTED', NOW(), NOW(), '{{}}', '[]', '[]', '{cluster_id}', '# Test Model', '{project_id}', '{org_id}')
+            INSERT INTO models (id, name, category, type, usage, language, creator_id, owner_id, owner_type, state, created_at, updated_at, extra_info, frameworks, tags, cluster_id, readme, project_id, organization_id)
+            VALUES ('{model_id_2}', 'test-model-accept-fail', 'NLP', 'LLM', 'text-generation', 'EN', {creator_id}, {creator_id}, 1, 'IMPORTED', NOW(), NOW(), '{{}}', '[]', '[]', '{cluster_id}', '# Test Model', '{project_id}', '{org_id}')
         """,
             fetch=False,
         )
@@ -2233,11 +2234,11 @@ class TestTicketManagerStats:
         db.execute(
             f"""
             INSERT INTO models (
-                id, name, type, usage, language, creator_id, owner_id, owner_type, state,
+                id, name, category, type, usage, language, creator_id, owner_id, owner_type, state,
                 created_at, updated_at, extra_info, frameworks, tags, cluster_id, readme,
                 project_id, organization_id
             ) VALUES (
-                '{model_id_1}', 'failover-model-available', 'LLM', 'CHAT', 'EN',
+                '{model_id_1}', 'failover-model-available', 'NLP', 'LLM', 'text-generation', 'EN',
                 {CREATOR_ID}, {CREATOR_ID}, 1, 'AVAILABLE',
                 NOW(), NOW() - INTERVAL '15 minutes', '{{}}', '[]', '[]',
                 '{CLUSTER_ID}', '# Test Model', '{PROJECT_ID}', '{ORG_ID}'
@@ -2284,11 +2285,11 @@ class TestTicketManagerStats:
         db.execute(
             f"""
             INSERT INTO models (
-                id, name, type, usage, language, creator_id, owner_id, owner_type, state,
+                id, name, category, type, usage, language, creator_id, owner_id, owner_type, state,
                 created_at, updated_at, extra_info, frameworks, tags, cluster_id, readme,
                 project_id, organization_id
             ) VALUES (
-                '{model_id_2}', 'failover-model-unavailable', 'LLM', 'CHAT', 'EN',
+                '{model_id_2}', 'failover-model-unavailable', 'NLP', 'LLM', 'text-generation', 'EN',
                 {CREATOR_ID}, {CREATOR_ID}, 1, 'UNAVAILABLE',
                 NOW(), NOW() - INTERVAL '15 minutes', '{{}}', '[]', '[]',
                 '{CLUSTER_ID}', '# Test Model', '{PROJECT_ID}', '{ORG_ID}'
@@ -2335,11 +2336,11 @@ class TestTicketManagerStats:
         db.execute(
             f"""
             INSERT INTO models (
-                id, name, type, usage, language, creator_id, owner_id, owner_type, state,
+                id, name, category, type, usage, language, creator_id, owner_id, owner_type, state,
                 created_at, updated_at, extra_info, frameworks, tags, cluster_id, readme,
                 project_id, organization_id
             ) VALUES (
-                '{model_id_3}', 'failover-model-imported', 'LLM', 'CHAT', 'EN',
+                '{model_id_3}', 'failover-model-imported', 'NLP', 'LLM', 'text-generation', 'EN',
                 {CREATOR_ID}, {CREATOR_ID}, 1, 'IMPORTED',
                 NOW(), NOW() - INTERVAL '15 minutes', '{{}}', '[]', '[]',
                 '{CLUSTER_ID}', '# Test Model', '{PROJECT_ID}', '{ORG_ID}'
@@ -2386,11 +2387,11 @@ class TestTicketManagerStats:
         db.execute(
             f"""
             INSERT INTO models (
-                id, name, type, usage, language, creator_id, owner_id, owner_type, state,
+                id, name, category, type, usage, language, creator_id, owner_id, owner_type, state,
                 created_at, updated_at, extra_info, frameworks, tags, cluster_id, readme,
                 project_id, organization_id
             ) VALUES (
-                '{model_id_4}', 'failover-model-importing', 'LLM', 'CHAT', 'EN',
+                '{model_id_4}', 'failover-model-importing', 'NLP', 'LLM', 'text-generation', 'EN',
                 {CREATOR_ID}, {CREATOR_ID}, 1, 'IMPORTING',
                 NOW(), NOW() - INTERVAL '3 minutes', '{{}}', '[]', '[]',
                 '{CLUSTER_ID}', '# Test Model', '{PROJECT_ID}', '{ORG_ID}'

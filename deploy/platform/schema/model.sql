@@ -6,8 +6,9 @@
 CREATE TABLE IF NOT EXISTS models (
     id UUID PRIMARY KEY, -- Unique identifier for the model, primary key
     name VARCHAR(255) NOT NULL, -- Model name, user-visible model identifier
-    type VARCHAR(50) NOT NULL CHECK (type IN ('LLM', 'EMBEDDING', 'RERANK', 'MLLM')), -- Model type: LLM(Large Language Model), EMBEDDING(Embedding Model), RERANK(Rerank Model), MLLM(Multimodal Large Language Model)
-    usage VARCHAR(50) NOT NULL, -- Model usage
+    category VARCHAR(50) NOT NULL CHECK (category IN ('NLP', 'MULTIMODAL', 'CV', 'AUDIO', 'OTHER')), -- Model category: NLP, MULTIMODAL, CV, AUDIO, OTHER
+    type VARCHAR(50) NOT NULL CHECK (type IN ('LLM', 'EMBEDDING', 'RERANK', 'MLLM', 'NLP_OTHER', 'MULTIMODAL_OTHER', 'CV_OTHER', 'AUDIO_OTHER', 'IMAGE_GENERATION', 'IMAGE_DETECTION', 'IMAGE_CLASSIFICATION', 'VIDEO_GENERATION', 'VIDEO_DETECTION', 'VIDEO_CLASSIFICATION', 'TTS', 'TEXT_TO_AUDIO', 'ASR', 'AUDIO_TO_AUDIO', 'AUDIO_CLASSIFICATION', 'VAD', 'MACHINE_LEARNING', 'OTHER_OTHER')), -- Model type across all categories
+    usage VARCHAR(50), -- Model usage, optional
     language VARCHAR(50) NOT NULL CHECK (language IN ('EN', 'CN', 'CN_EN', 'OTHERS')), -- Supported languages
     creator_id BIGINT NOT NULL, -- Model creator user ID
     builtin BOOLEAN DEFAULT FALSE, -- Whether it is a built-in model
@@ -21,6 +22,7 @@ CREATE TABLE IF NOT EXISTS models (
     description TEXT, -- Model description
     readme TEXT NOT NULL, -- Model documentation
     tags JSONB DEFAULT '[]', -- Model tags list, stored as JSON array
+    system_tags JSONB NOT NULL DEFAULT '[]', -- System tags list, stored as JSON array
     state VARCHAR(50) NOT NULL DEFAULT 'UNAVAILABLE' CHECK (state IN ('CREATED', 'IMPORTING', 'IMPORTED', 'AVAILABLE', 'ALLOCATED', 'ALLOCATING', 'UNAVAILABLE', 'DELETING')), -- Model state: CREATED(created), IMPORTING(importing), IMPORTED(imported), AVAILABLE(available), ALLOCATED(allocated), ALLOCATING(allocating), UNAVAILABLE(unavailable), DELETING(deleting). Note: IMPORT_COMMITTING is a revision state that maps to IMPORTING model state
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP, -- Record creation time
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP, -- Record last update time
@@ -78,6 +80,7 @@ CREATE TABLE IF NOT EXISTS model_revisions (
     upload_estimated_size BIGINT, -- Estimated upload size in bytes, used for manual upload
     upload_model_id VARCHAR(255), -- Manual upload model ID (format: xx/xx), used only for Manual Upload
     extra_info JSONB DEFAULT '{}', -- Revision extended metadata, stores additional information in JSON format
+    conf JSONB DEFAULT '{}', -- Raw model configuration captured from config files
     PRIMARY KEY (id),
     FOREIGN KEY (model_id) REFERENCES models(id) ON DELETE CASCADE, -- Foreign key constraint: cascade delete related revisions when model is deleted
     FOREIGN KEY (source_id) REFERENCES model_revision_sources(id) ON DELETE CASCADE -- Foreign key constraint: cascade delete related revisions when revision source is deleted
@@ -103,6 +106,9 @@ CREATE INDEX IF NOT EXISTS idx_models_owner_type_state ON models(owner_type, sta
 CREATE INDEX IF NOT EXISTS idx_models_frameworks ON models USING GIN(frameworks) WHERE deleted_at IS NULL; -- GIN index for efficient array containment queries
 CREATE INDEX IF NOT EXISTS idx_models_tags ON models USING GIN(tags) WHERE deleted_at IS NULL; -- GIN index for efficient tags array containment queries
 CREATE INDEX IF NOT EXISTS idx_models_state ON models(state) WHERE deleted_at IS NULL; -- Index for filtering by model state
+CREATE INDEX IF NOT EXISTS idx_models_category_type ON models(category, type) WHERE deleted_at IS NULL; -- Index for taxonomy filtering
+CREATE INDEX IF NOT EXISTS idx_models_category_type_usage ON models(category, type, usage) WHERE deleted_at IS NULL; -- Composite index for taxonomy and usage filtering
+CREATE INDEX IF NOT EXISTS idx_models_system_tags ON models USING GIN(system_tags) WHERE deleted_at IS NULL; -- GIN index for system tags containment queries
 CREATE INDEX IF NOT EXISTS idx_models_created_at ON models(created_at) WHERE deleted_at IS NULL; -- Index for sorting/filtering by creation time
 CREATE INDEX IF NOT EXISTS idx_models_updated_at ON models(updated_at) WHERE deleted_at IS NULL; -- Index for sorting/filtering by update time
 

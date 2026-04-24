@@ -1,3 +1,5 @@
+//go:build test
+
 package business
 
 import (
@@ -22,6 +24,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	grpccodes "google.golang.org/grpc/codes"
 )
+
+func usagePtr(u api.Usage) *api.Usage {
+	return &u
+}
 
 // TestHandleModelNameUniquenessError 测试模型名字唯一性错误处理
 func TestHandleModelNameUniquenessError(t *testing.T) {
@@ -809,7 +815,7 @@ func TestShareModelRevision_CreatorID(t *testing.T) {
 				CreatorName: tt.sourceCreatorName,
 				Name:        "source-model",
 				Type:        types.ModelTypeLLM,
-				Usage:       types.UsageTextGeneration,
+				Usage:       usagePtr(types.UsageTextGeneration),
 				Language:    types.LanguageEN,
 			}
 
@@ -877,7 +883,7 @@ func TestShareModelRevision_FieldCompleteness(t *testing.T) {
 				ID:               "550e8400-e29b-41d4-a716-446655440002",
 				Name:             "shared-model",
 				Type:             types.ModelTypeLLM,
-				Usage:            types.UsageTextGeneration,
+				Usage:            usagePtr(types.UsageTextGeneration),
 				Language:         types.LanguageEN,
 				CreatorID:        12345,
 				CreatorName:      "test-user",
@@ -1037,7 +1043,7 @@ func TestShareModelRevision_OwnerIDFieldPresence(t *testing.T) {
 			ID:               "550e8400-e29b-41d4-a716-446655440002",
 			Name:             "shared-model",
 			Type:             types.ModelTypeLLM,
-			Usage:            types.UsageTextGeneration,
+			Usage:            usagePtr(types.UsageTextGeneration),
 			Language:         types.LanguageEN,
 			CreatorID:        12345,
 			CreatorName:      "test-user",

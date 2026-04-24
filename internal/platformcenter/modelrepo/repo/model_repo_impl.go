@@ -464,6 +464,8 @@ func (r *modelRepoImpl) applyMultiValueCondition(
 }
 
 // applyStringArrayCondition 应用字符串数组条件
+//
+//nolint:gocyclo,funlen // 函数包含复杂的字符串数组条件处理逻辑，复杂度较高但逻辑清晰
 func (r *modelRepoImpl) applyStringArrayCondition(
 	ctx context.Context,
 	query *gorm.DB,
@@ -485,7 +487,30 @@ func (r *modelRepoImpl) applyStringArrayCondition(
 		return query.Where("state IN ?", values)
 	case "usages":
 		trace.GetLogger(ctx).Debugw("ListModels: adding usage filter", "usages", values)
-		return query.Where("usage IN ?", values)
+		hasUnspecified := false
+		nonNullUsages := make([]string, 0, len(values))
+		for _, v := range values {
+			if v == string(types.UsageUnspecified) || v == "" {
+				hasUnspecified = true
+				continue
+			}
+			nonNullUsages = append(nonNullUsages, v)
+		}
+
+		// When UNSPECIFIED is present, include NULL/empty usage rows as well.
+		// This is needed because `usage IN (?)` never matches NULL.
+		if hasUnspecified {
+			if len(nonNullUsages) == 0 {
+				return query.Where("(usage IS NULL OR usage = '')")
+			}
+			return query.Where("(usage IN ? OR usage IS NULL OR usage = '')", nonNullUsages)
+		}
+
+		return query.Where("usage IN ?", nonNullUsages)
+	case "categories":
+		return query.Where("category IN ?", values)
+	case "system_tags":
+		return r.applyJSONBArrayCondition(ctx, query, "system_tags", values)
 	case "frameworks":
 		trace.GetLogger(ctx).Debugw("ListModels: processing frameworks condition", "frameworks", values)
 		// frameworks是JSONB类型，使用PostgreSQL的JSONB操作符进行查询

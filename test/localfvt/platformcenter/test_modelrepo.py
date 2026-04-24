@@ -430,8 +430,9 @@ class TestModelRepo:
             request_body = {
                 "model_info": {
                     "name": "test-model-001",
+                    "category": "NLP",
                     "type": "LLM",
-                    "usage": "USAGE_TEXT_GENERATION",
+                    "usage": "text-generation",
                     "language": "CN_EN",
                     "frameworks": ["pytorch", "transformers"],
                     "description": "测试用大语言模型",
@@ -539,8 +540,9 @@ class TestModelRepo:
             manual_upload_request_body = {
                 "model_info": {
                     "name": "test-manual-upload-model",
+                    "category": "NLP",
                     "type": "LLM",
-                    "usage": "USAGE_CHAT",
+                    "usage": "text-generation",
                     "language": "CN_EN",
                     "frameworks": ["pytorch"],
                     "description": "手动上传的测试模型",
@@ -620,7 +622,7 @@ class TestModelRepo:
                 "model_info": {
                     "name": "updated-test-model",
                     "description": "更新后的测试模型描述",
-                    "usage": "USAGE_CHAT",
+                    "usage": "text-generation",
                     "frameworks": ["pytorch", "transformers", "onnx"]
                 }
             }
@@ -2490,8 +2492,9 @@ class TestModelRepo:
             create_model_body = {
                 "model_info": {
                     "name": "test-model-with-tags",
+                    "category": "NLP",
                     "type": "LLM",
-                    "usage": "USAGE_TEXT_GENERATION",
+                    "usage": "text-generation",
                     "language": "CN_EN",
                     "frameworks": ["pytorch"],
                     "description": "用于tags过滤测试的模型",
@@ -2954,33 +2957,23 @@ class TestModelRepo:
             
             # 创建 LLM 模型（带规格信息）
             print("\n--- Creating LLM Model with Specs ---")
-            llm_model_data = {
-                "name": "test-llm-model-with-specs",
-                "type": "LLM",
-                "usage": "GENERAL",
-                "language": "EN",
-                "description": "Test LLM model with specifications",
-                "readme": "Test LLM model readme",
-                "frameworks": ["pytorch", "transformers"],
-                "specs": {
-                    "max_context_length": 4096,
-                    "model_family": "transformer",
-                    "support_thinking": True
-                }
-            }
-            
-            llm_model_status, _, llm_model_response = client.post(
-                "/api/v2/models",
-                body=llm_model_data,
-                headers=full_header
-            )
-            
-            if llm_model_status == 201 and llm_model_response:
-                llm_model_id = llm_model_response.id
-                print(f"✓ Created LLM model: {llm_model_id}")
-                
-                # 创建 LLM 模型版本
-                llm_revision_data = {
+            llm_create_body = {
+                "model_info": {
+                    "name": "test-llm-model-with-specs",
+                    "category": "NLP",
+                    "type": "LLM",
+                    "usage": "text-generation",
+                    "language": "EN",
+                    "description": "Test LLM model with specifications",
+                    "readme": "Test LLM model readme",
+                    "frameworks": ["pytorch", "transformers"],
+                    "specs": {
+                        "max_context_length": 4096,
+                        "model_family": "transformer",
+                        "support_thinking": True
+                    }
+                },
+                "revision_info": {
                     "name": "llm-revision-with-specs",
                     "description": "Test LLM revision with specs",
                     "readme": "Test LLM revision readme",
@@ -2988,50 +2981,46 @@ class TestModelRepo:
                     "upload_model_id": "test/llm-model-name",
                     "upload_estimated_size": 2048000
                 }
-                
-                llm_revision_status, _, llm_revision_response = client.post(
-                    f"/api/v2/models/{llm_model_id}/revisions",
-                    body=llm_revision_data,
-                    headers=full_header
+            }
+
+            llm_model_status, _, llm_model_response = client.post(
+                "/api/v2/models",
+                body=llm_create_body,
+                headers=full_header
+            )
+
+            if llm_model_status in (200, 201) and llm_model_response:
+                llm_model_id = getattr(llm_model_response, "model_id", None) or getattr(
+                    llm_model_response, "id", None
                 )
-                
-                if llm_revision_status == 201 and llm_revision_response:
-                    llm_revision_id = llm_revision_response.id
+                llm_revision_id = getattr(llm_model_response, "revision_id", None)
+                print(f"✓ Created LLM model: {llm_model_id}")
+                if llm_model_id and llm_revision_id:
                     test_revisions.append({"id": llm_revision_id, "model_id": llm_model_id, "type": "LLM"})
                     print(f"✓ Created LLM revision: {llm_revision_id}")
                 else:
-                    print(f"✗ Failed to create LLM revision: {llm_revision_status}")
+                    print(f"✗ Failed to parse LLM create response: {llm_model_response}")
             else:
                 print(f"✗ Failed to create LLM model: {llm_model_status}")
 
             # 创建 Embedding 模型（带规格信息）
             print("\n--- Creating Embedding Model with Specs ---")
-            embedding_model_data = {
-                "name": "test-embedding-model-with-specs",
-                "type": "EMBEDDING",
-                "usage": "TEXT_EMBEDDING",
-                "language": "CN_EN",
-                "description": "Test Embedding model with specifications",
-                "readme": "Test Embedding model readme",
-                "frameworks": ["sentence-transformers", "pytorch"],
-                "specs": {
-                    "embedding_dimensions": 768,
-                    "embedding_tokens": 512
-                }
-            }
-            
-            embedding_model_status, _, embedding_model_response = client.post(
-                "/api/v2/models",
-                body=embedding_model_data,
-                headers=full_header
-            )
-            
-            if embedding_model_status == 201 and embedding_model_response:
-                embedding_model_id = embedding_model_response.id
-                print(f"✓ Created Embedding model: {embedding_model_id}")
-                
-                # 创建 Embedding 模型版本
-                embedding_revision_data = {
+            embedding_create_body = {
+                "model_info": {
+                    "name": "test-embedding-model-with-specs",
+                    "category": "NLP",
+                    "type": "EMBEDDING",
+                    "usage": "feature-extraction",
+                    "language": "CN_EN",
+                    "description": "Test Embedding model with specifications",
+                    "readme": "Test Embedding model readme",
+                    "frameworks": ["sentence-transformers", "pytorch"],
+                    "specs": {
+                        "embedding_dimensions": 768,
+                        "embedding_tokens": 512
+                    }
+                },
+                "revision_info": {
                     "name": "embedding-revision-with-specs",
                     "description": "Test Embedding revision with specs",
                     "readme": "Test Embedding revision readme",
@@ -3039,19 +3028,27 @@ class TestModelRepo:
                     "upload_model_id": "test/embedding-model-name",
                     "upload_estimated_size": 512000
                 }
-                
-                embedding_revision_status, _, embedding_revision_response = client.post(
-                    f"/api/v2/models/{embedding_model_id}/revisions",
-                    body=embedding_revision_data,
-                    headers=full_header
+            }
+
+            embedding_model_status, _, embedding_model_response = client.post(
+                "/api/v2/models",
+                body=embedding_create_body,
+                headers=full_header
+            )
+
+            if embedding_model_status in (200, 201) and embedding_model_response:
+                embedding_model_id = getattr(embedding_model_response, "model_id", None) or getattr(
+                    embedding_model_response, "id", None
                 )
-                
-                if embedding_revision_status == 201 and embedding_revision_response:
-                    embedding_revision_id = embedding_revision_response.id
-                    test_revisions.append({"id": embedding_revision_id, "model_id": embedding_model_id, "type": "EMBEDDING"})
+                embedding_revision_id = getattr(embedding_model_response, "revision_id", None)
+                print(f"✓ Created Embedding model: {embedding_model_id}")
+                if embedding_model_id and embedding_revision_id:
+                    test_revisions.append(
+                        {"id": embedding_revision_id, "model_id": embedding_model_id, "type": "EMBEDDING"}
+                    )
                     print(f"✓ Created Embedding revision: {embedding_revision_id}")
                 else:
-                    print(f"✗ Failed to create Embedding revision: {embedding_revision_status}")
+                    print(f"✗ Failed to parse Embedding create response: {embedding_model_response}")
             else:
                 print(f"✗ Failed to create Embedding model: {embedding_model_status}")
 
@@ -4324,22 +4321,24 @@ WHERE id = '{shared_revision_id}';
             platform_server.start(timeout=60)
             client = platform_server.client(endpoint="restful")
 
-            # 创建不同类型的模型
+            # 创建不同类型的模型（CreateModel 需 model_info + revision_info，taxonomy 与后端一致）
             model_types = [
                 {
                     "name": "test-rerank-model",
+                    "category": "NLP",
                     "type": "RERANK",
-                    "usage": "RERANKING",
+                    "usage": "text-ranking",
                     "language": "EN",
                     "description": "Test Rerank model",
                     "readme": "Test Rerank model readme",
                     "frameworks": ["sentence-transformers"],
-                    "specs": {"max_pairs": 512, "model_size": "110M"}
+                    "specs": {"max_pairs": 512, "model_size": "110M"},
                 },
                 {
                     "name": "test-mllm-model",
+                    "category": "MULTIMODAL",
                     "type": "MLLM",
-                    "usage": "MULTIMODAL",
+                    "usage": "image-text-to-text",
                     "language": "CN_EN",
                     "description": "Test MLLM model",
                     "readme": "Test MLLM model readme",
@@ -4348,10 +4347,10 @@ WHERE id = '{shared_revision_id}';
                         "llm_specs": {
                             "max_context_length": 16384,
                             "model_family": "GPT-4V",
-                            "support_thinking": True
+                            "support_thinking": True,
                         }
-                    }
-                }
+                    },
+                },
             ]
 
             created_models = []
@@ -4359,52 +4358,62 @@ WHERE id = '{shared_revision_id}';
 
             for model_data in model_types:
                 print(f"\n--- Creating {model_data['type']} Model ---")
-                
-                model_status, _, model_response = client.post(
-                    "/api/v2/models",
-                    body=model_data,
-                    headers=full_header
-                )
-                
-                if model_status == 201 and model_response:
-                    model_id = model_response.id
-                    created_models.append({
-                        "id": model_id,
+
+                create_body = {
+                    "model_info": {
+                        "name": model_data["name"],
+                        "category": model_data["category"],
                         "type": model_data["type"],
-                        "name": model_data["name"]
-                    })
-                    print(f"✓ Created {model_data['type']} model: {model_id}")
-                    print(f"  Model name: {model_response.name}")
-                    print(f"  Model type: {model_response.type}")
-                    print(f"  Model usage: {model_response.usage}")
-                    print(f"  Model language: {model_response.language}")
-                    
-                    # 创建模型版本
-                    revision_data = {
+                        "usage": model_data["usage"],
+                        "language": model_data["language"],
+                        "description": model_data["description"],
+                        "readme": model_data["readme"],
+                        "frameworks": model_data["frameworks"],
+                        "specs": model_data["specs"],
+                    },
+                    "revision_info": {
                         "name": f"{model_data['type'].lower()}-revision-1",
                         "description": f"Test {model_data['type']} revision",
                         "readme": f"Test {model_data['type']} revision readme",
                         "import_method": "MANUAL_UPLOAD",
                         "upload_model_id": f"test/{model_data['type'].lower()}-model",
-                        "upload_estimated_size": 1024000
-                    }
-                    
-                    revision_status, _, revision_response = client.post(
-                        f"/api/v2/models/{model_id}/revisions",
-                        body=revision_data,
-                        headers=full_header
+                        "upload_estimated_size": 1024000,
+                    },
+                }
+
+                model_status, _, model_response = client.post(
+                    "/api/v2/models",
+                    body=create_body,
+                    headers=full_header,
+                )
+
+                if model_status in (200, 201) and model_response:
+                    model_id = getattr(model_response, "model_id", None) or getattr(
+                        model_response, "id", None
                     )
-                    
-                    if revision_status == 201 and revision_response:
-                        revision_id = revision_response.id
-                        created_revisions.append({
-                            "id": revision_id,
-                            "model_id": model_id,
-                            "type": model_data["type"]
-                        })
+                    revision_id = getattr(model_response, "revision_id", None)
+                    created_models.append(
+                        {"id": model_id, "type": model_data["type"], "name": model_data["name"]}
+                    )
+                    print(f"✓ Created {model_data['type']} model: {model_id}")
+                    if hasattr(model_response, "name"):
+                        print(f"  Model name: {model_response.name}")
+                    if hasattr(model_response, "type"):
+                        print(f"  Model type: {model_response.type}")
+                    if hasattr(model_response, "usage"):
+                        print(f"  Model usage: {model_response.usage}")
+                    if hasattr(model_response, "language"):
+                        print(f"  Model language: {model_response.language}")
+
+                    if model_id and revision_id:
+                        created_revisions.append(
+                            {"id": revision_id, "model_id": model_id, "type": model_data["type"]}
+                        )
                         print(f"✓ Created {model_data['type']} revision: {revision_id}")
                     else:
-                        print(f"✗ Failed to create {model_data['type']} revision: {revision_status}")
+                        print(
+                            f"✗ Failed to parse create response for {model_data['type']}: {model_response}"
+                        )
                 else:
                     print(f"✗ Failed to create {model_data['type']} model: {model_status}")
 
@@ -4545,78 +4554,81 @@ WHERE id = '{shared_revision_id}';
             test_models = []
             test_revisions = []
             
-            # 创建测试模型
+            # 创建测试模型（首版与模型同事务创建）
             print("\n--- Creating Test Model ---")
-            model_data = {
-                "name": "test-model-for-status-validation",
-                "type": "LLM",
-                "usage": "GENERAL",
-                "language": "EN",
-                "description": "Test model for status validation",
-                "readme": "Test model readme",
-                "frameworks": ["pytorch"],
-                "specs": {
-                    "max_context_length": 4096,
-                    "model_family": "DEEPSEEK"
-                }
+            revision1_data = {
+                "name": "revision-1-available",
+                "description": "Test revision 1",
+                "readme": "Test revision 1 readme",
+                "import_method": "MANUAL_UPLOAD",
+                "upload_model_id": "test/model-1",
+                "upload_estimated_size": 1024000,
             }
-            
+            create_model_body = {
+                "model_info": {
+                    "name": "test-model-for-status-validation",
+                    "category": "NLP",
+                    "type": "LLM",
+                    "usage": "text-generation",
+                    "language": "EN",
+                    "description": "Test model for status validation",
+                    "readme": "Test model readme",
+                    "frameworks": ["pytorch"],
+                    "specs": {
+                        "max_context_length": 4096,
+                        "model_family": "DEEPSEEK",
+                    },
+                },
+                "revision_info": revision1_data,
+            }
+
             model_status, _, model_response = client.post(
                 "/api/v2/models",
-                body=model_data,
-                headers=full_header
+                body=create_model_body,
+                headers=full_header,
             )
-            
-            if model_status == 201 and model_response:
-                model_id = model_response.id
-                test_models.append({"id": model_id, "type": "LLM", "name": "test-model-for-status-validation"})
-                print(f"✓ Created model: {model_id}")
-                
-                # 创建多个版本用于测试不同状态
-                print("\n--- Creating Test Revisions ---")
-                
-                # 创建版本1 - 正常状态
-                revision1_data = {
-                    "name": "revision-1-available",
-                    "description": "Test revision 1",
-                    "readme": "Test revision 1 readme",
-                    "import_method": "MANUAL_UPLOAD",
-                    "upload_model_id": "test/model-1",
-                    "upload_estimated_size": 1024000
-                }
-                
-                revision1_status, _, revision1_response = client.post(
-                    f"/api/v2/models/{model_id}/revisions",
-                    body=revision1_data,
-                    headers=full_header
+
+            if model_status in (200, 201) and model_response:
+                model_id = getattr(model_response, "model_id", None) or getattr(
+                    model_response, "id", None
                 )
-                
-                if revision1_status == 201 and revision1_response:
-                    revision1_id = revision1_response.id
-                    test_revisions.append({"id": revision1_id, "model_id": model_id, "name": "revision-1-available"})
+                revision1_id = getattr(model_response, "revision_id", None)
+                test_models.append(
+                    {"id": model_id, "type": "LLM", "name": "test-model-for-status-validation"}
+                )
+                print(f"✓ Created model: {model_id}")
+                if revision1_id:
+                    test_revisions.append(
+                        {"id": revision1_id, "model_id": model_id, "name": "revision-1-available"}
+                    )
                     print(f"✓ Created revision 1: {revision1_id}")
                 else:
-                    print(f"✗ Failed to create revision 1: {revision1_status}, {revision1_response}")
-                
+                    print(f"✗ Failed to get revision 1 id from create response: {model_response}")
+
                 # 创建版本2 - 正常状态
+                print("\n--- Creating Test Revisions ---")
                 revision2_data = {
                     "name": "revision-2-available",
                     "description": "Test revision 2",
                     "readme": "Test revision 2 readme",
                     "import_method": "MANUAL_UPLOAD",
                     "upload_model_id": "test/model-2",
-                    "upload_estimated_size": 2048000
+                    "upload_estimated_size": 2048000,
                 }
-                
+
                 revision2_status, _, revision2_response = client.post(
                     f"/api/v2/models/{model_id}/revisions",
-                    body=revision2_data,
-                    headers=full_header
+                    body={"revision_info": revision2_data},
+                    headers=full_header,
                 )
-                
-                if revision2_status == 201 and revision2_response:
-                    revision2_id = revision2_response.id
-                    test_revisions.append({"id": revision2_id, "model_id": model_id, "name": "revision-2-available"})
+
+                if revision2_status in (200, 201) and revision2_response:
+                    revision2_id = getattr(revision2_response, "revision_id", None) or getattr(
+                        revision2_response, "id", None
+                    )
+                    test_revisions.append(
+                        {"id": revision2_id, "model_id": model_id, "name": "revision-2-available"}
+                    )
                     print(f"✓ Created revision 2: {revision2_id}")
                 else:
                     print(f"✗ Failed to create revision 2: {revision2_status}, {revision2_response}")
@@ -6688,8 +6700,9 @@ WHERE id = '{shared_revision_id}';
             create_model_request = {
                 "model_info": {
                     "name": "test-delete-with-revisions",
+                    "category": "NLP",
                     "type": "LLM",
-                    "usage": "USAGE_CHAT",
+                    "usage": "text-generation",
                     "language": "CN_EN",
                     "frameworks": ["pytorch"],
                     "description": "Test model for delete with revisions functionality",
@@ -6887,8 +6900,9 @@ WHERE id = '{shared_revision_id}';
                 create_request = {
                     "model_info": {
                         "name": f"test-batch-delete-force-{i}",
+                        "category": "NLP",
                         "type": "LLM",
-                        "usage": "USAGE_CHAT",
+                        "usage": "text-generation",
                         "language": "CN_EN",
                         "frameworks": ["pytorch"],
                         "description": f"Test model {i} for batch delete with force",
@@ -6971,8 +6985,9 @@ WHERE id = '{shared_revision_id}';
                 create_request = {
                     "model_info": {
                         "name": f"test-batch-delete-force-true-{i}",
+                        "category": "NLP",
                         "type": "LLM",
-                        "usage": "USAGE_CHAT",
+                        "usage": "text-generation",
                         "language": "CN_EN",
                         "frameworks": ["pytorch"],
                         "description": f"Test model {i} for force=true delete",
@@ -7213,8 +7228,9 @@ WHERE id = '{shared_revision_id}';
             create_model_request = {
                 "model_info": {
                     "name": "test-batch-delete-revisions",
+                    "category": "NLP",
                     "type": "LLM",
-                    "usage": "USAGE_CHAT",
+                    "usage": "text-generation",
                     "language": "CN_EN",
                     "frameworks": ["pytorch"],
                     "description": "Test model for batch delete revisions with force",
@@ -7360,8 +7376,9 @@ WHERE id = '{shared_revision_id}';
             create_model_request_force = {
                 "model_info": {
                     "name": "test-batch-delete-revisions-force-true",
+                    "category": "NLP",
                     "type": "LLM",
-                    "usage": "USAGE_CHAT",
+                    "usage": "text-generation",
                     "language": "CN_EN",
                     "frameworks": ["pytorch"],
                     "description": "Test model for force=true batch delete revisions",
@@ -8811,8 +8828,9 @@ WHERE id = '{shared_revision_id}';
             manual_upload_request_body = {
                 "model_info": {
                     "name": "test-ticket-model-scenario1",
+                    "category": "NLP",
                     "type": "LLM",
-                    "usage": "USAGE_CHAT",
+                    "usage": "text-generation",
                     "language": "CN_EN",
                     "frameworks": ["pytorch"],
                     "description": "测试场景1：创建模型时创建工单",
@@ -8999,11 +9017,13 @@ WHERE id = '{shared_revision_id}';
             model_request_512mb = {
                 "model_info": {
                     "name": "test-quota-512mb-model",
+                    "category": "NLP",
                     "type": "LLM",
-                    "usage": "USAGE_CHAT",
+                    "usage": "text-generation",
                     "language": "CN_EN",
                     "frameworks": ["pytorch"],
                     "description": "512MB模型（配额验证测试）",
+                    "readme": "# 配额测试 512MB",
                     "specs": {
                         "max_context_length": 2048,
                         "model_family": "DEEPSEEK"
@@ -9043,11 +9063,13 @@ WHERE id = '{shared_revision_id}';
             model_request_1gb = {
                 "model_info": {
                     "name": "test-quota-1gb-model",
+                    "category": "NLP",
                     "type": "LLM",
-                    "usage": "USAGE_CHAT",
+                    "usage": "text-generation",
                     "language": "CN_EN",
                     "frameworks": ["pytorch"],
                     "description": "1GB模型（配额验证测试）",
+                    "readme": "# 配额测试 1GB",
                     "specs": {
                         "max_context_length": 4096,
                         "model_family": "DEEPSEEK"
@@ -9087,11 +9109,13 @@ WHERE id = '{shared_revision_id}';
             model_request_1tb = {
                 "model_info": {
                     "name": "test-quota-1tb-model",
+                    "category": "NLP",
                     "type": "LLM",
-                    "usage": "USAGE_CHAT",
+                    "usage": "text-generation",
                     "language": "CN_EN",
                     "frameworks": ["pytorch"],
                     "description": "1TB模型（配额验证测试）",
+                    "readme": "# 配额测试 1TB",
                     "specs": {
                         "max_context_length": 8192,
                         "model_family": "DEEPSEEK"
@@ -9703,7 +9727,7 @@ WHERE id = '{shared_revision_id}';
                 "model_info": {
                     "name": f"Qwen2.5-7B-Instruct-updated-{int(time.time())}",
                     "description": f"更新后的平台级模型描述 - {int(time.time())}",
-                    "usage": "USAGE_CHAT"
+                    "usage": "text-generation"
                 }
             }
 
@@ -9766,7 +9790,7 @@ WHERE id = '{shared_revision_id}';
                 "model_info": {
                     "name": f"Qwen2.5-7B-Instruct-admin-updated-{int(time.time())}",
                     "description": f"Admin更新后的平台级模型描述 - {int(time.time())}",
-                    "usage": "USAGE_CHAT"
+                    "usage": "text-generation"
                 }
             }
 
@@ -10974,8 +10998,8 @@ WHERE id = '{shared_revision_id}';
             # 插入模型 (IMPORTED state = 4)
             db.execute(
                 f"""
-                INSERT INTO models (id, name, type, usage, language, creator_id, owner_id, owner_type, state, created_at, updated_at, extra_info, frameworks, tags, cluster_id, readme, project_id, organization_id)
-                VALUES ('{model_id}', 'test-model-accept-revision', 'LLM', 'CHAT', 'EN', {creator_id}, {creator_id}, 1, 'IMPORTED', NOW(), NOW(), '{{}}', '[]', '[]', '{cluster_id}', '# Test Model', '{project_id}', '{org_id}')
+                INSERT INTO models (id, name, category, type, usage, language, creator_id, owner_id, owner_type, state, created_at, updated_at, extra_info, frameworks, tags, cluster_id, readme, project_id, organization_id)
+                VALUES ('{model_id}', 'test-model-accept-revision', 'NLP', 'LLM', 'text-generation', 'EN', {creator_id}, {creator_id}, 1, 'IMPORTED', NOW(), NOW(), '{{}}', '[]', '[]', '{cluster_id}', '# Test Model', '{project_id}', '{org_id}')
             """,
                 fetch=False,
             )

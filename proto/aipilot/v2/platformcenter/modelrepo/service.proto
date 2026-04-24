@@ -15,6 +15,13 @@ import "aipilot/v2/platformcenter/modelrepo/messages.proto";
 // ========================================
 
 service ModelService {
+  // 获取当前 ModelRepo taxonomy（只读，用于前端下拉/级联）
+  rpc GetModelTaxonomy(GetModelTaxonomyRequest) returns (GetModelTaxonomyResponse) {
+    option (google.api.http) = {
+      get: "/api/v2/models/taxonomy"
+    };
+  }
+
   // 查询模型列表
   rpc ListModels(ListModelsRequest) returns (ListModelsResponse) {
     option (google.api.http) = {

@@ -130,7 +130,8 @@ func (s SpecsJSONB) IsZero() bool {
 		s.ModelFamily == "" &&
 		!s.SupportThinking &&
 		s.EmbeddingDimensions == 0 &&
-		s.EmbeddingTokens == 0
+		s.EmbeddingTokens == 0 &&
+		s.SchemaVersion == ""
 }
 
 // ExtraInfoJSONB 扩展信息的JSONB类型，实现Scanner/Valuer接口

@@ -1425,6 +1425,30 @@ func (b *modelBusiness) buildFilterConditions(
 		}
 	}
 
+	// 处理多值查询参数 - Categories
+	if len(req.Categories) > 0 {
+		categoryStrings := make([]string, 0, len(req.Categories))
+		for _, c := range req.Categories {
+			// 没有显式 UNSPECIFIED 常量，空值直接跳过
+			if c == "" {
+				continue
+			}
+			categoryStrings = append(categoryStrings, string(c))
+		}
+		processedCategories := b.processMultiValueStrings(categoryStrings)
+		if len(processedCategories) > 0 {
+			filterConditions["categories"] = processedCategories
+		}
+	}
+
+	// 处理多值查询参数 - SystemTags
+	if len(req.SystemTags) > 0 {
+		processedSystemTags := b.processMultiValueStrings(req.SystemTags)
+		if len(processedSystemTags) > 0 {
+			filterConditions["system_tags"] = processedSystemTags
+		}
+	}
+
 	return filterConditions
 }
 

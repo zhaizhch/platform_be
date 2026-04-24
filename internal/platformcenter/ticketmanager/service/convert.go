@@ -15,7 +15,6 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/utils"
 	modelrepoapi "gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
 	modelinternalapi "gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/internalapi"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/service"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/business"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
@@ -447,7 +446,7 @@ func convertModelToProto(m *modelrepoapi.Model) (*pbmodel.Model, error) {
 		Id:               m.ID,
 		Name:             m.Name,
 		Type:             pbmodel.ModelType(pbmodel.ModelType_value[string(m.Type)]),
-		Usage:            service.ConvertAPIUsageToPB(m.Usage),
+		Usage:            modelrepoapi.UsageStringPtr(m.Usage),
 		Language:         pbmodel.Language(pbmodel.Language_value[string(m.Language)]),
 		CreatorId:        m.CreatorID,
 		CreatorName:      m.CreatorName,

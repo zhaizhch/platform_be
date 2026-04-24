@@ -30,10 +30,11 @@ type ModelEntity struct {
 	types.BaseModel
 
 	// 基本信息字段
-	Name     string `json:"name"     gorm:"not null;size:255"`                                                     // 模型名称，必填，最大255字符
-	Type     string `json:"type"     gorm:"not null;size:50;check:type IN ('LLM', 'EMBEDDING', 'RERANK', 'MLLM')"` // 模型类型，限定枚举值
-	Usage    string `json:"usage"    gorm:"not null;size:50"`                                                      // 模型用途，必填，最大50字符
-	Language string `json:"language" gorm:"not null;size:50;check:language IN ('EN', 'CN', 'CN_EN', 'OTHERS')"`    // 支持语言，限定枚举值
+	Name     string  `json:"name"     gorm:"not null;size:255"` // 模型名称，必填，最大255字符
+	Category string  `json:"category" gorm:"not null;size:50"`  // 模型分类（枚举值由业务层 taxonomy 校验保证）
+	Type     string  `json:"type"     gorm:"not null;size:50"`  // 模型类型（枚举值由业务层 taxonomy 校验保证）
+	Usage    *string `json:"usage"    gorm:"size:50"`           // 模型用途，可选，最大50字符
+	Language string  `json:"language" gorm:"not null;size:50"`  // 支持语言（枚举值由业务层校验保证）
 
 	// 用户关联字段
 	CreatorID int64  `json:"creator_id" gorm:"not null"` // 创建者用户ID，必填
@@ -50,10 +51,11 @@ type ModelEntity struct {
 	ProjectID      *types.UUID `json:"project_id"      gorm:"type:uuid"` // 所属项目ID，可选
 
 	// 技术信息字段
-	Frameworks  FrameworksJSONB `json:"frameworks"  gorm:"column:frameworks;type:jsonb"` // 支持的算法框架，JSON格式，使用Scanner/Valuer自动解析
-	Description *string         `json:"description" gorm:"type:text"`                    // 模型描述，可选，文本类型
-	Readme      string          `json:"readme"      gorm:"not null;type:text"`           // 模型说明文档，必填，文本类型
-	Tags        TagsJSONB       `json:"tags"        gorm:"column:tags;type:jsonb"`       // 模型标签列表，JSON格式存储，使用Scanner/Valuer自动解析
+	Frameworks  FrameworksJSONB `json:"frameworks"  gorm:"column:frameworks;type:jsonb"`  // 支持的算法框架，JSON格式，使用Scanner/Valuer自动解析
+	Description *string         `json:"description" gorm:"type:text"`                     // 模型描述，可选，文本类型
+	Readme      string          `json:"readme"      gorm:"not null;type:text"`            // 模型说明文档，必填，文本类型
+	Tags        TagsJSONB       `json:"tags"        gorm:"column:tags;type:jsonb"`        // 模型标签列表，JSON格式存储，使用Scanner/Valuer自动解析
+	SystemTags  TagsJSONB       `json:"system_tags" gorm:"column:system_tags;type:jsonb"` // 系统标签列表，JSON格式存储，使用Scanner/Valuer自动解析
 
 	// 状态和来源字段
 	State         string  `json:"state"           gorm:"not null;size:50;default:'UNAVAILABLE';check:state IN ('CREATED', 'ALLOCATING', 'ALLOCATED', 'IMPORTING', 'IMPORTED', 'AVAILABLE', 'UNAVAILABLE', 'DELETING')"` // 模型状态，限定枚举值。注意：IMPORT_COMMITTING 是 revision 状态，映射到模型的 IMPORTING 状态
@@ -120,6 +122,7 @@ type ModelRevisionEntity struct {
 
 	// JSON存储字段
 	ExtraInfo []byte `json:"extra_info" gorm:"column:extra_info;type:jsonb;default:'{}'"` // 扩展信息，JSONB格式，默认空对象
+	Conf      []byte `json:"conf"       gorm:"column:conf;type:jsonb;default:'{}'"`       // 原生配置，JSONB格式，默认空对象
 
 	// 关联关系
 	Model  *ModelEntity               `json:"model"  gorm:"foreignKey:ModelID;references:ID;constraint:OnDelete:CASCADE"`  // 所属模型，级联删除

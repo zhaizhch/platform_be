@@ -21,8 +21,9 @@ func insertTestModelForDetails(t *testing.T, db *gorm.DB, modelID types.UUID, na
 			ID: modelID,
 		},
 		Name:        name,
+		Category:    string(types.ModelCategoryNLP),
 		Type:        "LLM",
-		Usage:       "GENERAL",
+		Usage:       modelUsagePtr(types.UsageTextGeneration),
 		Language:    "EN",
 		CreatorID:   1,
 		OwnerType:   1,
@@ -109,7 +110,8 @@ func TestGetModelRevisionDetails_Success(t *testing.T) {
 	assert.Equal(t, modelID.String(), response.Model.ID)
 	assert.Equal(t, "test-model", response.Model.Name)
 	assert.Equal(t, "LLM", string(response.Model.Type))
-	assert.Equal(t, "GENERAL", string(response.Model.Usage))
+	require.NotNil(t, response.Model.Usage)
+	assert.Equal(t, string(types.UsageTextGeneration), string(*response.Model.Usage))
 	assert.Equal(t, "EN", string(response.Model.Language))
 	assert.Equal(t, int64(1), response.Model.CreatorID)
 	assert.Equal(t, "AVAILABLE", string(response.Model.State))
@@ -143,8 +145,9 @@ func TestGetModelRevisionDetails_CompleteData(t *testing.T) {
 	model := &domain.ModelEntity{
 		BaseModel:   types.BaseModel{ID: modelID},
 		Name:        "complete-model",
-		Type:        "EMBEDDING",
-		Usage:       "EMBEDDING",
+		Category:    string(types.ModelCategoryNLP),
+		Type:        string(types.ModelTypeEmbedding),
+		Usage:       modelUsagePtr(types.UsageFeatureExtraction),
 		Language:    "CN_EN",
 		CreatorID:   100,
 		OwnerID:     intPtr(200),
@@ -203,8 +206,9 @@ func TestGetModelRevisionDetails_CompleteData(t *testing.T) {
 	// 验证模型完整信息
 	assert.Equal(t, modelID.String(), response.Model.ID)
 	assert.Equal(t, "complete-model", response.Model.Name)
-	assert.Equal(t, "EMBEDDING", string(response.Model.Type))
-	assert.Equal(t, "EMBEDDING", string(response.Model.Usage))
+	assert.Equal(t, string(types.ModelTypeEmbedding), string(response.Model.Type))
+	require.NotNil(t, response.Model.Usage)
+	assert.Equal(t, string(types.UsageFeatureExtraction), string(*response.Model.Usage))
 	assert.Equal(t, "CN_EN", string(response.Model.Language))
 	assert.Equal(t, int64(100), response.Model.CreatorID)
 	assert.NotNil(t, response.Model.OwnerID)

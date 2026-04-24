@@ -446,6 +446,7 @@ func (s *ModelRepoService) GetModelRevision(
 	}
 	filesStruct, _ := structpb.NewStruct(rev.Files)
 	extraInfoStruct, _ := structpb.NewStruct(rev.ExtraInfo)
+	confStruct, _ := structpb.NewStruct(rev.Conf)
 	pbRev := &pb.ModelRevision{
 		Id:                  rev.ID,
 		Name:                rev.Name,
@@ -462,6 +463,7 @@ func (s *ModelRepoService) GetModelRevision(
 		Readme:              rev.Readme,
 		Files:               filesStruct,
 		ExtraInfo:           extraInfoStruct,
+		Conf:                confStruct,
 		TotalSize:           rev.TotalSize,
 		UploadEstimatedSize: rev.UploadEstimatedSize,
 		UploadModelId:       rev.UploadModelID,

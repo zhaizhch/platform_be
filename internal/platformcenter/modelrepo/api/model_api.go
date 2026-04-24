@@ -32,6 +32,9 @@ type CreateResponse struct {
 	ID string `json:"id"`
 }
 
+// ModelCategory 模型分类
+type ModelCategory = types.ModelCategory
+
 // ModelType 模型类型
 type ModelType = types.ModelType
 
@@ -86,6 +89,9 @@ type ModelSpecs struct {
 	// Embedding相关字段
 	EmbeddingDimensions int32 `json:"embedding_dimensions,omitempty"` // 嵌入向量维度
 	EmbeddingTokens     int32 `json:"embedding_tokens,omitempty"`     // 支持的最大token数量
+
+	// CV/Audio specs schema version（CV 默认 1.0）
+	SchemaVersion string `json:"schema_version,omitempty"`
 }
 
 // Model 模型实体
@@ -103,8 +109,9 @@ type ModelSpecs struct {
 type Model struct {
 	ID               string                 `json:"id"`                // 模型唯一标识符
 	Name             string                 `json:"name"`              // 模型名称
+	Category         types.ModelCategory    `json:"category"`          // 模型分类
 	Type             ModelType              `json:"type"`              // 模型类型
-	Usage            Usage                  `json:"usage"`             // 模型用途
+	Usage            *Usage                 `json:"usage"`             // 模型用途（可选）
 	Language         Language               `json:"language"`          // 支持的语言
 	CreatorID        int64                  `json:"creator_id"`        // 创建者用户ID
 	CreatorName      string                 `json:"creator_name"`      // 创建者用户名称
@@ -123,6 +130,7 @@ type Model struct {
 	Description      string                 `json:"description"`       // 模型描述
 	Readme           string                 `json:"readme"`            // 模型文档
 	Tags             []string               `json:"tags"`              // 模型标签列表
+	SystemTags       []string               `json:"system_tags"`       // 系统标签列表
 	State            ModelState             `json:"state"`             // 模型状态
 	CreatedAt        time.Time              `json:"created_at"`        // 创建时间
 	UpdatedAt        time.Time              `json:"updated_at"`        // 更新时间
@@ -143,13 +151,15 @@ type ModelListItem struct {
 	Builtin     bool                     `json:"builtin"`      // 是否内置模型
 	CreatorID   int64                    `json:"creator_id"`   // 创建者用户ID
 	CreatorName string                   `json:"creator_name"` // 创建者用户名称
+	Category    types.ModelCategory      `json:"category"`     // 模型分类
 	Type        ModelType                `json:"type"`         // 模型类型
-	Usage       Usage                    `json:"usage"`        // 模型用途
+	Usage       *Usage                   `json:"usage"`        // 模型用途（可选）
 	Language    Language                 `json:"language"`     // 支持语言
 	Recommended bool                     `json:"recommended"`  // 是否推荐模型
 	CreatedAt   time.Time                `json:"created_at"`   // 创建时间
 	UpdatedAt   time.Time                `json:"updated_at"`   // 更新时间
 	Revisions   []*ModelRevisionListItem `json:"revisions"`    // 版本列表（仅 include_revisions=true 时返回）
+	SystemTags  []string                 `json:"system_tags"`  // 系统标签列表
 }
 
 // ModelRevisionListItem 模型版本列表项（轻量结构）
@@ -190,6 +200,7 @@ type ModelRevision struct {
 	UploadEstimatedSize *int64                 `json:"upload_estimated_size"` // 手动上传预估大小（字节）
 	UploadModelID       *string                `json:"upload_model_id"`       // 手动上传模型ID（格式：xx/xx）
 	ExtraInfo           map[string]interface{} `json:"extra_info"`            // 扩展元数据
+	Conf                map[string]interface{} `json:"conf"`                  // 原生配置（可选）
 }
 
 // ModelRevisionSource 模型版本源信息
@@ -225,10 +236,11 @@ type ModelRevisionSource struct {
 // - 配置模型的归属关系（集群、组织、项目）
 // - 记录模型的来源和技术规格信息
 type ModelInfo struct {
-	Name     string    `json:"name"            validate:"required,min=2,max=100"` // 模型名称，必填，2-100字符
-	Type     ModelType `json:"type"            validate:"required"`               // 模型类型，必填
-	Usage    Usage     `json:"usage"           validate:"required"`               // 模型用途，必填
-	Language Language  `json:"language"        validate:"required"`               // 支持的主要语言，必填
+	Name     string        `json:"name"            validate:"required,min=2,max=100"` // 模型名称（必填）
+	Category ModelCategory `json:"category"        validate:"omitempty"`              // 模型分类（旧 UI 可不传；服务端按 type 推断并补全）
+	Type     ModelType     `json:"type"            validate:"required"`               // 模型类型（必填）
+	Usage    *Usage        `json:"usage"`                                             // 模型用途，可选
+	Language Language      `json:"language"        validate:"required"`               // 支持的主要语言，必填
 	// ClusterID、OrganizationID、ProjectID由服务端从context中获取，不接受客户端输入
 	Frameworks    []string               `json:"frameworks"`                                        // 支持的框架列表
 	Description   string                 `json:"description"     validate:"max=1000"`               // 模型描述，最大1000字符
@@ -266,10 +278,11 @@ type ShareModelInfo struct {
 // - ManualUpload: 手动复制本地文件，FileMountPath由服务端自动生成
 // - SaveAs: 基于现有版本另存，使用SaveAsStoragePath指定源路径
 type RevisionInfo struct {
-	Name         string       `json:"name"                  validate:"required,min=1,max=32"` // 版本名称，必填，1-32字符
-	Description  *string      `json:"description"           validate:"omitempty,max=1000"`    // 版本描述，可选，最大1000字符
-	ImportMethod ImportMethod `json:"import_method"         validate:"required"`              // 导入方式，必填
-	Readme       *string      `json:"readme"                validate:"omitempty,min=1"`       // 版本说明文档，可选
+	Name         string                 `json:"name"                  validate:"required,min=1,max=32"` // 版本名称，必填，1-32字符
+	Description  *string                `json:"description"           validate:"omitempty,max=1000"`    // 版本描述，可选，最大1000字符
+	ImportMethod ImportMethod           `json:"import_method"         validate:"required"`              // 导入方式，必填
+	Readme       *string                `json:"readme"                validate:"omitempty,min=1"`       // 版本说明文档，可选
+	Conf         map[string]interface{} `json:"conf,omitempty"`                                         // 原生配置（可选，分享/复制场景可直接从DB继承）
 	// Files字段由服务端管理，不接受客户端输入
 	// TotalSize字段由服务端计算，不接受客户端输入
 	// FileMountPath字段由服务端自动生成，不接受客户端输入
@@ -310,7 +323,7 @@ type CreateModelResponse struct {
 // Note: Readme is handled by separate UpdateModelRevisionReadme
 type UpdateModelInfo struct {
 	Name        string                 `json:"name"        validate:"omitempty,min=2,max=100"`
-	Usage       Usage                  `json:"usage"`
+	Usage       *Usage                 `json:"usage"`
 	Language    Language               `json:"language"`
 	Frameworks  []string               `json:"frameworks"`
 	Description *string                `json:"description" validate:"omitempty,max=1000"`
@@ -338,21 +351,23 @@ type ListModelsRequest struct {
 
 	IncludeRevisions bool `json:"include_revisions,omitempty"`
 	// 移除单值查询字段，统一使用多值查询
-	Names          []string    `json:"names,omitempty"`           // 模型名称列表（支持模糊匹配）
-	Types          []ModelType `json:"types,omitempty"`           // 模型类型列表
-	States         []string    `json:"states,omitempty"`          // 模型状态列表
-	Builtin        *bool       `json:"builtin,omitempty"`         // 是否内置模型
-	Recommended    *bool       `json:"recommended,omitempty"`     // 是否推荐模型
-	ClusterID      *string     `json:"cluster_id,omitempty"`      // 集群ID
-	OrganizationID *string     `json:"organization_id,omitempty"` // 组织ID
-	ProjectID      *string     `json:"project_id,omitempty"`      // 项目ID
-	OwnerID        *int64      `json:"owner_id,omitempty"`        // 拥有者ID
-	CreatorID      *int64      `json:"creator_id,omitempty"`      // 创建者ID
-	Frameworks     []string    `json:"frameworks,omitempty"`      // 框架列表
-	OwnerTypes     []OwnerType `json:"ownertypes,omitempty"`      // 属主类型列表
-	Languages      []Language  `json:"languages,omitempty"`       // 语言列表
-	Usages         []Usage     `json:"usages,omitempty"`          // 用途列表
-	Tags           []string    `json:"tags,omitempty"`            // 模型标签列表（多值过滤），可选
+	Names          []string              `json:"names,omitempty"`           // 模型名称列表（支持模糊匹配）
+	Types          []ModelType           `json:"types,omitempty"`           // 模型类型列表
+	States         []string              `json:"states,omitempty"`          // 模型状态列表
+	Builtin        *bool                 `json:"builtin,omitempty"`         // 是否内置模型
+	Recommended    *bool                 `json:"recommended,omitempty"`     // 是否推荐模型
+	ClusterID      *string               `json:"cluster_id,omitempty"`      // 集群ID
+	OrganizationID *string               `json:"organization_id,omitempty"` // 组织ID
+	ProjectID      *string               `json:"project_id,omitempty"`      // 项目ID
+	OwnerID        *int64                `json:"owner_id,omitempty"`        // 拥有者ID
+	CreatorID      *int64                `json:"creator_id,omitempty"`      // 创建者ID
+	Frameworks     []string              `json:"frameworks,omitempty"`      // 框架列表
+	OwnerTypes     []OwnerType           `json:"ownertypes,omitempty"`      // 属主类型列表
+	Languages      []Language            `json:"languages,omitempty"`       // 语言列表
+	Usages         []Usage               `json:"usages,omitempty"`          // 用途列表
+	Tags           []string              `json:"tags,omitempty"`            // 模型标签列表（多值过滤），可选
+	Categories     []types.ModelCategory `json:"categories,omitempty"`      // 模型分类过滤
+	SystemTags     []string              `json:"system_tags,omitempty"`     // 系统标签过滤
 
 	// 用户信息和权限相关字段
 	UserInfo          map[string]string `json:"user_info,omitempty"`           // 用户信息

@@ -210,30 +210,15 @@ func (b *modelBusiness) validateUpdateModelRequest(
 		return nil // 允许只更新部分字段，ModelInfo为nil时跳过验证
 	}
 
-	// 验证Usage字段（如果提供）
-	if req.ModelInfo.Usage != "" {
-		validUsages := []types.Usage{
-			types.UsageTextGeneration,
-			types.UsageCodeGeneration,
-			types.UsageChat,
-			types.UsageEmbedding,
-			types.UsageRerank,
-		}
-
-		isValidUsage := false
-		for _, validUsage := range validUsages {
-			if req.ModelInfo.Usage == validUsage {
-				isValidUsage = true
-				break
+	// 验证 Usage（如果提供）；临时允许老 usage 取值（仅校验放行，不做映射/改写）
+	if req.ModelInfo.Usage != nil {
+		category := types.ModelCategory(existingEntity.Category)
+		modelType := types.ModelType(existingEntity.Type)
+		u := *req.ModelInfo.Usage
+		if !api.IsLegacyUsageValue(u) {
+			if err := types.ValidateModelTaxonomy(category, modelType, &u); err != nil {
+				return commonerrors.NewRPCErrorf(codes.InvalidArguments, "invalid taxonomy: %v", err)
 			}
-		}
-
-		if !isValidUsage {
-			return commonerrors.NewRPCErrorf(
-				codes.InvalidArguments,
-				"invalid usage: %s, must be one of: TEXT_GENERATION, CODE_GENERATION, CHAT, EMBEDDING, RERANK",
-				req.ModelInfo.Usage,
-			)
 		}
 	}
 

@@ -15,6 +15,11 @@ import (
 	"gorm.io/gorm"
 )
 
+func modelUsagePtr(u types.Usage) *string {
+	v := string(u)
+	return &v
+}
+
 // setupTestDB 创建测试用的内存数据库和表结构
 // 使用 AutoMigrate 自动创建表，确保 GORM 正确处理 UUID 类型
 func setupTestDB(t *testing.T) *gorm.DB {
@@ -110,8 +115,9 @@ func TestUpdateRevisionState_Success(t *testing.T) {
 	model := &domain.ModelEntity{
 		BaseModel: types.BaseModel{ID: modelID},
 		Name:      "test-model",
+		Category:  string(types.ModelCategoryNLP),
 		Type:      "LLM",
-		Usage:     "GENERAL",
+		Usage:     modelUsagePtr(types.UsageTextGeneration),
 		Language:  "EN",
 		CreatorID: 0,
 		OwnerType: 1,
@@ -179,8 +185,9 @@ func TestUpdateRevisionState_SameState(t *testing.T) {
 	model := &domain.ModelEntity{
 		BaseModel: types.BaseModel{ID: modelID},
 		Name:      "test-model",
+		Category:  string(types.ModelCategoryNLP),
 		Type:      "LLM",
-		Usage:     "GENERAL",
+		Usage:     modelUsagePtr(types.UsageTextGeneration),
 		Language:  "EN",
 		CreatorID: 0,
 		OwnerType: 1,
@@ -234,8 +241,9 @@ func TestUpdateRevisionState_InvalidStateTransition(t *testing.T) {
 	model := &domain.ModelEntity{
 		BaseModel: types.BaseModel{ID: modelID},
 		Name:      "test-model",
+		Category:  string(types.ModelCategoryNLP),
 		Type:      "LLM",
-		Usage:     "GENERAL",
+		Usage:     modelUsagePtr(types.UsageTextGeneration),
 		Language:  "EN",
 		CreatorID: 0,
 		OwnerType: 1,
@@ -328,8 +336,9 @@ func TestUpdateRevisionState_ValidStateTransition(t *testing.T) {
 			model := &domain.ModelEntity{
 				BaseModel: types.BaseModel{ID: modelID},
 				Name:      "test-model",
+				Category:  string(types.ModelCategoryNLP),
 				Type:      "LLM",
-				Usage:     "GENERAL",
+				Usage:     modelUsagePtr(types.UsageTextGeneration),
 				Language:  "EN",
 				CreatorID: 0,
 				OwnerType: 1,
@@ -393,8 +402,9 @@ func TestUpdateRevisionState_ErrorDetails(t *testing.T) {
 	model := &domain.ModelEntity{
 		BaseModel: types.BaseModel{ID: modelID},
 		Name:      "test-model",
+		Category:  string(types.ModelCategoryNLP),
 		Type:      "LLM",
-		Usage:     "GENERAL",
+		Usage:     modelUsagePtr(types.UsageTextGeneration),
 		Language:  "EN",
 		CreatorID: 0,
 		OwnerType: 1,
@@ -451,8 +461,9 @@ func TestUpdateRevisionState_AllocatedToAvailable(t *testing.T) {
 	model := &domain.ModelEntity{
 		BaseModel: types.BaseModel{ID: modelID},
 		Name:      "test-model",
+		Category:  string(types.ModelCategoryNLP),
 		Type:      "LLM",
-		Usage:     "GENERAL",
+		Usage:     modelUsagePtr(types.UsageTextGeneration),
 		Language:  "EN",
 		CreatorID: 0,
 		OwnerType: 1,
@@ -519,8 +530,9 @@ func TestUpdateRevisionState_TransactionRollback(t *testing.T) {
 	model := &domain.ModelEntity{
 		BaseModel: types.BaseModel{ID: modelID},
 		Name:      "test-model",
+		Category:  string(types.ModelCategoryNLP),
 		Type:      "LLM",
-		Usage:     "GENERAL",
+		Usage:     modelUsagePtr(types.UsageTextGeneration),
 		Language:  "EN",
 		CreatorID: 0,
 		OwnerType: 1,

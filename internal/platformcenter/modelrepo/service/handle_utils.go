@@ -21,23 +21,39 @@ import (
 // 以下函数负责在 gRPC protobuf 类型和内部 API 类型之间进行转换
 // 这种设计模式提供了协议无关性，便于后续扩展和维护
 
+var pbModelTypeToAPI = map[pb.ModelType]api.ModelType{
+	pb.ModelType_LLM:                    types.ModelTypeLLM,
+	pb.ModelType_EMBEDDING:              types.ModelTypeEmbedding,
+	pb.ModelType_RERANK:                 types.ModelTypeRerank,
+	pb.ModelType_MLLM:                   types.ModelTypeMLLM,
+	pb.ModelType_IMAGE_GENERATION:       types.ModelTypeImageGeneration,
+	pb.ModelType_IMAGE_DETECTION:        types.ModelTypeImageDetection,
+	pb.ModelType_IMAGE_CLASSIFICATION:   types.ModelTypeImageClassification,
+	pb.ModelType_VIDEO_GENERATION:       types.ModelTypeVideoGeneration,
+	pb.ModelType_VIDEO_DETECTION:        types.ModelTypeVideoDetection,
+	pb.ModelType_VIDEO_CLASSIFICATION:   types.ModelTypeVideoClassification,
+	pb.ModelType_TTS:                    types.ModelTypeTTS,
+	pb.ModelType_TEXT_TO_AUDIO:          types.ModelTypeTextToAudio,
+	pb.ModelType_ASR:                    types.ModelTypeASR,
+	pb.ModelType_AUDIO_TO_AUDIO:         types.ModelTypeAudioToAudio,
+	pb.ModelType_AUDIO_CLASSIFICATION:   types.ModelTypeAudioClassification,
+	pb.ModelType_VAD:                    types.ModelTypeVAD,
+	pb.ModelType_NLP_OTHER:              types.ModelTypeNLPOther,
+	pb.ModelType_MULTIMODAL_OTHER:       types.ModelTypeMultimodalOther,
+	pb.ModelType_CV_OTHER:               types.ModelTypeCVOther,
+	pb.ModelType_AUDIO_OTHER:            types.ModelTypeAudioOther,
+	pb.ModelType_MACHINE_LEARNING:       types.ModelTypeMachineLearning,
+	pb.ModelType_OTHER_OTHER:            types.ModelTypeOtherOther,
+	pb.ModelType_MODEL_TYPE_UNSPECIFIED: types.ModelTypeUnspecified,
+}
+
 // convertPBModelTypeToAPI 转换模型类型
 // 将 gRPC protobuf 定义的模型类型转换为内部 API 类型
 func convertPBModelTypeToAPI(pbType pb.ModelType) api.ModelType {
-	switch pbType {
-	case pb.ModelType_LLM:
-		return types.ModelTypeLLM
-	case pb.ModelType_EMBEDDING:
-		return types.ModelTypeEmbedding
-	case pb.ModelType_RERANK:
-		return types.ModelTypeRerank
-	case pb.ModelType_MLLM:
-		return types.ModelTypeMLLM
-	case pb.ModelType_MODEL_TYPE_UNSPECIFIED:
-		return types.ModelTypeUnspecified
-	default:
-		return types.ModelTypeLLM // 默认值
+	if t, ok := pbModelTypeToAPI[pbType]; ok {
+		return t
 	}
+	return types.ModelTypeUnspecified
 }
 
 // convertPBLanguageToAPI 转换语言类型
@@ -58,24 +74,10 @@ func convertPBLanguageToAPI(pbLang pb.Language) api.Language {
 	}
 }
 
-// convertPBUsageToAPI 转换模型用途
-// 将 gRPC protobuf 定义的模型用途转换为内部 API 类型
-// 支持的用途：文本生成、代码生成、聊天、嵌入、重排序
-func convertPBUsageToAPI(pbUsage pb.Usage) api.Usage {
-	switch pbUsage {
-	case pb.Usage_USAGE_TEXT_GENERATION:
-		return types.UsageTextGeneration
-	case pb.Usage_USAGE_CODE_GENERATION:
-		return types.UsageCodeGeneration
-	case pb.Usage_USAGE_CHAT:
-		return types.UsageChat
-	case pb.Usage_USAGE_EMBEDDING:
-		return types.UsageEmbedding
-	case pb.Usage_USAGE_RERANK:
-		return types.UsageRerank
-	default:
-		return types.UsageTextGeneration // 默认值
-	}
+// convertPBUsageToAPI converts protobuf usage string to API usage.
+// Protobuf contract uses canonical kebab-case string, e.g. "text-generation".
+func convertPBUsageToAPI(pbUsage string) api.Usage {
+	return api.Usage(pbUsage)
 }
 
 // convertPBSourceWebsiteToAPI 转换来源网站
@@ -122,11 +124,19 @@ func convertPBModelSpecsToAPI(pbSpecs *pb.ModelSpecs) *api.ModelSpecs {
 	apiSpecs.SupportThinking = pbSpecs.SupportThinking
 	apiSpecs.EmbeddingDimensions = pbSpecs.EmbeddingDimensions
 	apiSpecs.EmbeddingTokens = pbSpecs.EmbeddingTokens
+	apiSpecs.SchemaVersion = pbSpecs.SchemaVersion
 
 	return apiSpecs
 }
 
-// convertAPIRevisionToPB 转换模型版本
+// convertAPIRevisionToPB converts an API ModelRevision to protobuf ModelRevision.
+//
+// Impact scope:
+//   - This function is only used when building `pb.Model.Revisions` from `api.Model.Revisions`
+//     in `ConvertAPIModelToPB` (e.g. GetModel with include_revisions, and CreateModel response
+//     paths that return a `pb.Model` containing revisions).
+//   - It is NOT used by `ListModelRevisions` or `GetModelRevision`, which manually assemble
+//     `pb.ModelRevision` in `revision_handler.go`.
 func convertAPIRevisionToPB(apiRevision *api.ModelRevision) *pb.ModelRevision {
 	if apiRevision == nil {
 		return nil
@@ -232,6 +242,11 @@ func convertAPISourceWebsiteToPB(apiSource api.SourceWebsite) pb.SourceWebsite {
 // 将内部 API 模型类型转换为 gRPC protobuf 模型类型
 // 使用 protobuf 枚举值映射进行转换
 func convertAPIModelTypeToPB(apiType api.ModelType) pb.ModelType {
+	// NOTE: Protobuf enum names share one scope across enums.
+	// Model type uses `OTHER_OTHER` while internal/DB uses "OTHER_OTHER".
+	if string(apiType) == string(types.ModelTypeOtherOther) {
+		return pb.ModelType_OTHER_OTHER
+	}
 	return pb.ModelType(pb.ModelType_value[string(apiType)])
 }
 
@@ -242,29 +257,18 @@ func convertAPILanguageToPB(apiLanguage api.Language) pb.Language {
 	return pb.Language(pb.Language_value[string(apiLanguage)])
 }
 
-// ConvertAPIUsageToPB 转换模型用途
-// 将内部 API 模型用途转换为 gRPC protobuf 模型用途
-// 支持从TEXT_GENERATION, CHAT等格式转换为USAGE_TEXT_GENERATION, USAGE_CHAT等格式
-func ConvertAPIUsageToPB(apiUsage api.Usage) pb.Usage {
-	switch apiUsage {
-	case types.UsageTextGeneration:
-		return pb.Usage_USAGE_TEXT_GENERATION
-	case types.UsageCodeGeneration:
-		return pb.Usage_USAGE_CODE_GENERATION
-	case types.UsageChat:
-		return pb.Usage_USAGE_CHAT
-	case types.UsageEmbedding:
-		return pb.Usage_USAGE_EMBEDDING
-	case types.UsageRerank:
-		return pb.Usage_USAGE_RERANK
-	default:
-		return pb.Usage_USAGE_UNSPECIFIED
+// ConvertAPIUsageToPBPtr converts API usage to protobuf optional string pointer.
+// Returns nil when usage is unspecified/empty.
+func ConvertAPIUsageToPBPtr(apiUsage *api.Usage) *string {
+	if apiUsage == nil || *apiUsage == "" || *apiUsage == types.UsageUnspecified {
+		return nil
 	}
+	s := string(*apiUsage)
+	return &s
 }
 
-// convertPBUsagesToAPI 转换模型用途列表
-// 将 gRPC protobuf 定义的模型用途列表转换为内部 API 类型
-func convertPBUsagesToAPI(pbUsages []pb.Usage) []api.Usage {
+// convertPBUsagesToAPI converts protobuf usage strings to API.
+func convertPBUsagesToAPI(pbUsages []string) []api.Usage {
 	if pbUsages == nil {
 		return nil
 	}
@@ -273,6 +277,48 @@ func convertPBUsagesToAPI(pbUsages []pb.Usage) []api.Usage {
 		apiUsages[i] = convertPBUsageToAPI(pbUsage)
 	}
 	return apiUsages
+}
+
+func convertPBCategoriesToAPI(pbCategories []pb.ModelCategory) []types.ModelCategory {
+	if pbCategories == nil {
+		return nil
+	}
+	out := make([]types.ModelCategory, 0, len(pbCategories))
+	for _, c := range pbCategories {
+		if c == pb.ModelCategory_MODEL_CATEGORY_UNSPECIFIED {
+			continue
+		}
+		switch c {
+		case pb.ModelCategory_NLP:
+			out = append(out, types.ModelCategoryNLP)
+		case pb.ModelCategory_MULTIMODAL:
+			out = append(out, types.ModelCategoryMultimodal)
+		case pb.ModelCategory_CV:
+			out = append(out, types.ModelCategoryCV)
+		case pb.ModelCategory_AUDIO:
+			out = append(out, types.ModelCategoryAudio)
+		case pb.ModelCategory_OTHER:
+			out = append(out, types.ModelCategoryOther)
+		}
+	}
+	return out
+}
+
+func convertPBCategoryToAPI(pbCategory pb.ModelCategory) types.ModelCategory {
+	switch pbCategory {
+	case pb.ModelCategory_NLP:
+		return types.ModelCategoryNLP
+	case pb.ModelCategory_MULTIMODAL:
+		return types.ModelCategoryMultimodal
+	case pb.ModelCategory_CV:
+		return types.ModelCategoryCV
+	case pb.ModelCategory_AUDIO:
+		return types.ModelCategoryAudio
+	case pb.ModelCategory_OTHER:
+		return types.ModelCategoryOther
+	default:
+		return ""
+	}
 }
 
 // convertAPISpecsToPB 转换模型规格
@@ -296,6 +342,7 @@ func convertAPISpecsToPB(apiSpecs *api.ModelSpecs) *pb.ModelSpecs {
 	pbSpecs.SupportThinking = apiSpecs.SupportThinking
 	pbSpecs.EmbeddingDimensions = apiSpecs.EmbeddingDimensions
 	pbSpecs.EmbeddingTokens = apiSpecs.EmbeddingTokens
+	pbSpecs.SchemaVersion = apiSpecs.SchemaVersion
 
 	return pbSpecs
 }
@@ -369,8 +416,9 @@ func ConvertAPIModelToPB(apiModel *api.Model) *pb.Model {
 	return &pb.Model{
 		Id:               apiModel.ID,
 		Name:             apiModel.Name,
+		Category:         pb.ModelCategory(pb.ModelCategory_value[string(apiModel.Category)]),
 		Type:             convertAPIModelTypeToPB(apiModel.Type),
-		Usage:            ConvertAPIUsageToPB(apiModel.Usage),
+		Usage:            ConvertAPIUsageToPBPtr(apiModel.Usage),
 		Language:         convertAPILanguageToPB(apiModel.Language),
 		CreatorId:        apiModel.CreatorID,
 		CreatorName:      apiModel.CreatorName,
@@ -397,6 +445,7 @@ func ConvertAPIModelToPB(apiModel *api.Model) *pb.Model {
 		Specs:            pbSpecs,
 		ExtraInfo:        convertMapToStruct(apiModel.ExtraInfo),
 		Revisions:        pbRevisions,
+		SystemTags:       apiModel.SystemTags,
 	}
 }
 
@@ -426,13 +475,15 @@ func ConvertAPIModelListItemToPB(item *api.ModelListItem) *pb.ModelListItem {
 		Builtin:     item.Builtin,
 		CreatorId:   item.CreatorID,
 		CreatorName: item.CreatorName,
+		Category:    pb.ModelCategory(pb.ModelCategory_value[string(item.Category)]),
 		Type:        convertAPIModelTypeToPB(item.Type),
-		Usage:       ConvertAPIUsageToPB(item.Usage),
+		Usage:       ConvertAPIUsageToPBPtr(item.Usage),
 		Language:    convertAPILanguageToPB(item.Language),
 		Recommended: item.Recommended,
 		CreatedAt:   timestamppb.New(item.CreatedAt),
 		UpdatedAt:   timestamppb.New(item.UpdatedAt),
 		Revisions:   pbRevisions,
+		SystemTags:  item.SystemTags,
 	}
 }
 
