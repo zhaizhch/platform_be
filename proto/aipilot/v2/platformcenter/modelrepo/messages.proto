@@ -59,7 +59,8 @@ message ListModelsRequest {
   repeated aipilot.v2.common.Ownership ownertypes = 23 [(validate.rules).repeated = {max_items: 10, items: {enum: {defined_only: true}}}]; // 属主类型列表，最多10个
   repeated Language languages = 24 [(validate.rules).repeated = {max_items: 10, items: {enum: {defined_only: true}}}]; // 语言列表，最多10个
   // canonical usage 字符串（kebab-case），例如 "text-generation"
-  repeated string usages = 25 [(validate.rules).repeated = {max_items: 20, items: {string: {min_len: 1, max_len: 64, pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"}}}]; // 用途列表，最多20个
+  // usages：兼容旧客户端取值；服务端/业务层再做规范化与过滤语义
+  repeated string usages = 25 [(validate.rules).repeated = {max_items: 20, items: {string: {min_len: 1, max_len: 64}}}]; // 用途列表，最多20个
   repeated string tags = 26 [(validate.rules).repeated = {max_items: 20, items: {string: {max_len: 100}}}]; // 模型标签列表（多值过滤），可选，最多20个，每个最大100字符
 
   // taxonomy 扩展过滤
@@ -201,7 +202,7 @@ message CompleteUploadRequest {
   aipilot.v2.common.Header header = 1 [(validate.rules).message.required = true];
   string model_id = 11 [(validate.rules).string = {uuid: true}]; // 模型ID
   string revision_id = 12 [(validate.rules).string = {uuid: true}]; // 版本ID
-  optional string readme_filename = 13 [(validate.rules).string = {max_len: 255}]; // README文件名（可选，默认为"README.md"）
+  optional string readme_filename = 13 [(validate.rules).string = {max_len: 255, ignore_empty: true}]; // README文件名（可选，默认为"README.md"）
 }
 
 // 完成手动上传响应
@@ -282,7 +283,7 @@ message ShareModelRevisionRequest {
   ShareModelInfo model_info = 16; // 新模型的基本信息，可选，大部分字段从源模型自动复制
   
   // 新版本信息（可重新命名版本）
-  optional string revision_name = 17 [(validate.rules).string = {min_len: 1, max_len: 255, pattern: "^[a-zA-Z0-9._]+$"}]; // 新版本名称，不填则使用原版本名称
+  optional string revision_name = 17 [(validate.rules).string = {min_len: 1, max_len: 255, ignore_empty: true, pattern: "^[a-zA-Z0-9._]+$"}]; // 新版本名称，不填则使用原版本名称
   optional string revision_description = 18; // 新版本描述，不填则使用原版本描述
 }
 
