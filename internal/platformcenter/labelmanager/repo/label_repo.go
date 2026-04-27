@@ -9,10 +9,9 @@ import (
 	"gorm.io/gorm"
 )
 
-// TODO: implement real DB operations
-
-func (r *labelTaskRepo) Create(_ context.Context, _ *gorm.DB, _ *labelapi.LabelTaskPO) error {
-	return nil
+// Create inserts a new label task record into the database.
+func (r *labelTaskRepo) Create(ctx context.Context, db *gorm.DB, task *labelapi.LabelTaskPO) error {
+	return db.WithContext(ctx).Create(task).Error
 }
 
 func (r *labelTaskRepo) Update(_ context.Context, _ *gorm.DB, _ *labelapi.LabelTaskPO) error {

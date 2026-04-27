@@ -104,19 +104,20 @@ type ImageConfig struct {
 
 // Configuration is the global Configuration of the app. to be extended...
 type Configuration struct {
-	Databases Databases `mapstructure:"db"          validate:"required"`
+	Databases Databases `mapstructure:"db"           validate:"required"`
 	Redis     struct {
 		Master Redis `mapstructure:"master"`
-	} `mapstructure:"redis"       validate:"required"`
-	Token       AuthConf             `mapstructure:"auth"`
-	RabbitMQ    RabbitMQ             `mapstructure:"mq"          validate:"required"`
-	Image       ImageConfig          `mapstructure:"image"`
-	Common      CommonConfig         `mapstructure:"common"`
-	Train       TrainConfig          `mapstructure:"train"`
-	InferCenter InferCenterConfig    `mapstructure:"infercenter"`
-	Minio       MinioConfig          `mapstructure:"minio"`
-	ModelRepo   ModelRepoFailoverCfg `mapstructure:"modelrepo"`
-	Dataset     DatasetConfig        `mapstructure:"dataset"`
+	} `mapstructure:"redis"        validate:"required"`
+	Token        AuthConf             `mapstructure:"auth"`
+	RabbitMQ     RabbitMQ             `mapstructure:"mq"           validate:"required"`
+	Image        ImageConfig          `mapstructure:"image"`
+	Common       CommonConfig         `mapstructure:"common"`
+	Train        TrainConfig          `mapstructure:"train"`
+	InferCenter  InferCenterConfig    `mapstructure:"infercenter"`
+	Minio        MinioConfig          `mapstructure:"minio"`
+	ModelRepo    ModelRepoFailoverCfg `mapstructure:"modelrepo"`
+	Dataset      DatasetConfig        `mapstructure:"dataset"`
+	LabelManager LabelManagerConfig   `mapstructure:"labelmanager"`
 }
 
 // Config is the global Configuration of the app.
@@ -269,6 +270,43 @@ type MinioConfig struct {
 // DatasetConfig 数据集服务配置
 type DatasetConfig struct {
 	Failover FailoverConfig `mapstructure:"failover"`
+}
+
+// LabelManagerConfig 标注管理服务配置
+type LabelManagerConfig struct {
+	Runtime LabelManagerRuntimeConfig `mapstructure:"runtime"`
+	Ports   LabelManagerPortsConfig   `mapstructure:"ports"`
+	Timeout LabelManagerTimeoutConfig `mapstructure:"timeout"`
+	Paths   LabelManagerPathsConfig   `mapstructure:"paths"`
+}
+
+// LabelManagerRuntimeConfig 标注管理运行时配置
+type LabelManagerRuntimeConfig struct {
+	LabelStudio LabelManagerLabelStudioConfig `mapstructure:"label_studio"`
+}
+
+// LabelManagerLabelStudioConfig Label Studio 配置
+type LabelManagerLabelStudioConfig struct {
+	AMD64 string `mapstructure:"amd64"`
+	ARM64 string `mapstructure:"arm64"`
+}
+
+// LabelManagerPortsConfig 端口配置
+type LabelManagerPortsConfig struct {
+	Service int `mapstructure:"service"`
+	Agent   int `mapstructure:"agent"`
+}
+
+// LabelManagerTimeoutConfig 超时配置
+type LabelManagerTimeoutConfig struct {
+	StartupSeconds int `mapstructure:"startup_seconds"`
+}
+
+// LabelManagerPathsConfig 路径配置
+type LabelManagerPathsConfig struct {
+	Infer string `mapstructure:"infer"`
+	Mount string `mapstructure:"mount"`
+	Data  string `mapstructure:"data"`
 }
 
 // FailoverConfig 故障转移配置

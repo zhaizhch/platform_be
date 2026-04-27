@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 )
 
 // LabelTaskStatus defines the integer status codes for label tasks.
@@ -34,6 +35,17 @@ const (
 	// LabelTaskStatusFailed indicates the task has failed unrecoverably.
 	LabelTaskStatusFailed LabelTaskStatus = 8
 )
+
+// CreateLabelTaskAuthContext holds the extracted authentication context for creating label tasks.
+// This is used by the service layer to perform permission validation.
+type CreateLabelTaskAuthContext struct {
+	Header   *pbcommon.Header // Original request header for permission checks
+	UserID   int64
+	ProjID   types.UUID
+	QueueID  types.UUID
+	MgmtMode bool
+	Priority string // Queue priority level for permission check
+}
 
 // LabelMode defines the annotation mode for a label task.
 type LabelMode = string
@@ -62,8 +74,8 @@ type LabelTaskPO struct {
 	LabelMode   string `gorm:"column:label_mode"  json:"label_mode"`
 
 	// Lifecycle
-	Status           LabelTaskStatus `gorm:"column:status"             json:"status"`
-	AgentHeartbeatAt *time.Time      `gorm:"column:agent_heartbeat_at" json:"agent_heartbeat_at,omitempty"`
+	Status           int32      `gorm:"column:status"             json:"status"`
+	AgentHeartbeatAt *time.Time `gorm:"column:agent_heartbeat_at" json:"agent_heartbeat_at,omitempty"`
 
 	// JSONB config
 	LabelServiceConfig LabelServiceConfig `gorm:"column:label_service_config;type:jsonb" json:"label_service_config"`

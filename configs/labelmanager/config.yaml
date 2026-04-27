@@ -1,0 +1,17 @@
+# LabelManager configuration
+runtime:
+  label_studio:
+    amd64: "app-rt26.1-labelstudio-amd64"
+    arm64: "app-rt26.1-labelstudio-arm64"
+
+ports:
+  service: 8085
+  agent: 9090
+
+timeout:
+  startup_seconds: 600
+
+paths:
+  infer: "/"
+  mount: "/workspace/app"
+  data: "label_studio_data"
