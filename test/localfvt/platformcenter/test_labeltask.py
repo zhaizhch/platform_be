@@ -3,15 +3,9 @@ import uuid
 from test.localfvt.utils import header
 from test.localfvt.utils.service_utils import wait_for_services
 
-# 使用 conftest.py 中预置的 org1/projectA 数据
-ORG_ID = "a1b2c3d4-e5f6-4890-abcd-ef1234567890"
-PROJECT_ID = "b2c3d4e5-f6a7-4891-bcde-f23456789012"
-
-# 使用占位 UUID，实际测试中需替换为真实的数据集 ID
-DATASET_ID = "550e8400-e29b-41d4-a716-446655440000"
-DATASET_VERSION_ID = "550e8400-e29b-41d4-a716-446655440001"
-
-SUCCESS = "success"
+ORG_ID = "f0e1d2c3-b4a5-4987-ba9c-d1e2f3a4b5c6"
+PROJECT_ID = "1a2b3c4d-5e6f-4789-a0b1-c2d3e4f5a6b7"
+QUEUE_ID = "7a8b9c0d-1e2f-4345-a6b7-c8d9e0f1a2b3"
 
 
 class TestLabelTaskManager:
@@ -23,14 +17,20 @@ class TestLabelTaskManager:
         platformcenter = ctx.grpc_server("PlatformCenter")
         platformcenter.start()
 
+        infercenter = ctx.grpc_server("InferCenter")
+        infercenter.start()
+
+        quotamanager = ctx.grpc_server("QuotaManagerServer")
+        quotamanager.start()
+
         labelmanager = ctx.grpc_server("LabelManagerServer")
         labelmanager.start()
 
-        wait_for_services(platformcenter, labelmanager)
+        wait_for_services(platformcenter, labelmanager, infercenter, quotamanager)
 
         client = platformcenter.client(endpoint="restful")
 
-        auth_headers = platform_auth_headers["testuser-3"]
+        auth_headers = platform_auth_headers["testuser-8"]
         headers = {
             **auth_headers,
             "Content-Type": "application/json",
@@ -38,12 +38,44 @@ class TestLabelTaskManager:
             "Project-ID": PROJECT_ID,
         }
 
+        # 创建SAVEAS数据集请求
+        create_dataset_request = {
+            "dataset": {
+                "name": "TestDataset4",
+                "source_name": "test_source",
+                "description": "This is a test dataset",
+                "category": "SFT",
+                "format": "ALPACA_FT",
+                "purpose": "ANNOTATED",
+                "supports_fine_tuning": True,
+                "tags": {"environment": "test", "project": "dataset_test"},
+            },
+            "version": {
+                "name": "v.2",
+                "description": "Initial version",
+                "import_method": "SAVE_AS",
+                "size": 1024,
+                "saveas_storage_path": "pvc://batch:/test/data/saveas_source_path",
+            },
+        }
+
+        # 创建数据集
+        status, _, res_body = client.post(
+            "/api/v2/datasets", body=create_dataset_request, headers=headers
+        )
+
+        # 验证创建成功
+        assert status == 200
+        dataset_id = res_body.id
+        version_id = res_body.version_id
+        print(f"创建数据集成功: {res_body}")
+
         task_name = f"fvt-label-task-{uuid.uuid4().hex[:8]}"
         create_body = {
             "name": task_name,
             "description": "FVT 端到端标注任务测试",
-            "dataset_id": DATASET_ID,
-            "dataset_version_id": DATASET_VERSION_ID,
+            "dataset_id": dataset_id,
+            "dataset_version_id": version_id,
             "config": {
                 "label_mode": "manual",
                 "compute_quota_config": {
@@ -57,16 +89,25 @@ class TestLabelTaskManager:
                     "priority": "low",
                 },
                 "ephemeral_storage_limit_gib": 10,
+                "queue_id": QUEUE_ID  # 需要指定队列ID
             },
         }
 
+        # 发送创建标注任务请求
         status, _, res_body = client.post(
             "/api/v2/datasets/labeltasks",
             body=create_body,
             headers=headers,
         )
 
-        assert status == 200, f"创建标注任务失败，HTTP status={status}, body={res_body}"
+        # 验证响应状态码
+        assert status == 200, f"创建标注任务失败，状态码: {status}, 响应: {res_body}"
+        
+        # 验证返回的响应体包含 label_task_id
+        assert hasattr(res_body, 'id'), f"响应缺少id字段: {res_body}"
+        task_id = res_body.id
+        assert task_id, f"label_task_id为空: {res_body}"
+        
         print(f"创建标注任务成功: {res_body}")
 
         """查询标注任务列表 - 验证 ListLabelTasks 接口"""

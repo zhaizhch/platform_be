@@ -6,11 +6,14 @@ package main
 import (
 	"flag"
 
+	"gitlab.bjuci.io/platform-be/internal/common/grpcdial"
+	"gitlab.bjuci.io/platform-be/internal/common/interceptor/timeout"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	lmcsvc "gitlab.bjuci.io/platform-be/internal/labelmanager/service"
 
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
+	"google.golang.org/grpc"
 )
 
 type arguments struct {
@@ -22,6 +25,7 @@ type arguments struct {
 	LogLevel            int
 	CenterEndpoint      string
 	InferCenterEndpoint string
+	QMEndpoint          string
 }
 
 func parseArguments() (args arguments) {
@@ -33,6 +37,7 @@ func parseArguments() (args arguments) {
 	flag.IntVar(&args.LogLevel, "log-level", 0, "Log level.")
 	flag.StringVar(&args.CenterEndpoint, "center-endpoint", "", "gRPC endpoint of Platform Center.")
 	flag.StringVar(&args.InferCenterEndpoint, "infer-center-endpoint", "", "gRPC endpoint of Infer Center.")
+	flag.StringVar(&args.QMEndpoint, "qm-endpoint", "", "gRPC endpoint of Quota Manager.")
 	flag.Parse()
 	return args
 }
@@ -62,7 +67,25 @@ func main() {
 
 	initializeOrDie(srv)
 
-	lmcService, err := lmcsvc.NewLMCService(srv.GetComponents())
+	// Create connection to platform center for quota manager access
+	var platformConn *grpc.ClientConn
+	if args.CenterEndpoint != "" {
+		var err error
+		platformConn, err = grpc.NewClient(
+			args.CenterEndpoint,
+			grpcdial.Options(grpcdial.SetOptionParams(timeout.InfinityTimeout))...,
+		)
+		if err != nil {
+			zap.S().Panicf("failed to connect to platform center (%s): %v", args.CenterEndpoint, err)
+		}
+	}
+
+	lmcService, err := lmcsvc.NewLMCService(
+		srv.GetComponents(),
+		args.InferCenterEndpoint,
+		platformConn,
+		"", // Reserved for future use (was qmEndpoint)
+	)
 	if err != nil {
 		zap.S().Panicf("failed to create LMC service: %v", err)
 	}

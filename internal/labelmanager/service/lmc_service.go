@@ -8,11 +8,15 @@ import (
 	"fmt"
 
 	"gitlab.bjuci.io/platform-be/internal/common/components"
+	"gitlab.bjuci.io/platform-be/internal/common/grpcdial"
+	"gitlab.bjuci.io/platform-be/internal/common/interceptor/timeout"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	"gitlab.bjuci.io/platform-be/internal/labelmanager/business"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pblmc "gitlab.bjuci.io/platform-be/proto/aipilot/v2/labelmanager"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/labelmanager"
+	pbquota "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
+	pbserving "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/serving"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"google.golang.org/grpc"
@@ -24,17 +28,49 @@ type LMCService struct {
 	server.PlatformServiceBase
 	pblmc.UnimplementedLMCServiceServer
 
-	mgr business.LabelTaskManagerInterface
+	mgr           business.LabelTaskManagerInterface
+	servingClient pbserving.OnlineInferenceServiceClient
+	quotaClient   pbquota.QuotaManagerServiceClient
 }
 
 // NewLMCService creates and initializes the controller service.
-func NewLMCService(comp components.PlatformComponents) (server.PlatformService, error) {
+func NewLMCService(
+	comp components.PlatformComponents,
+	infercenterEndpoint string,
+	platformConn *grpc.ClientConn,
+	_ string, // Reserved for future use (was qmEndpoint)
+) (server.PlatformService, error) {
 	if comp.GetDB() == nil {
 		return nil, fmt.Errorf("DB instance is nil")
 	}
 
-	mgr := business.NewLabelTaskManager(comp.GetDB())
-	return &LMCService{mgr: mgr}, nil
+	// Create gRPC connection to infercenter
+	servingConn, err := grpc.NewClient(
+		infercenterEndpoint,
+		grpcdial.Options(grpcdial.SetOptionParams(timeout.InfinityTimeout))...,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("failed to connect to infercenter: %w", err)
+	}
+
+	servingClient := pbserving.NewOnlineInferenceServiceClient(servingConn)
+
+	// Use platform connection to access QuotaManager service (same as servingmanager and traincenter)
+	if platformConn == nil {
+		return nil, fmt.Errorf("platform connection is required for quota access")
+	}
+	quotaClient := pbquota.NewQuotaManagerServiceClient(platformConn)
+
+	mgr := business.NewLabelTaskManager(comp.GetDB(), servingClient, quotaClient)
+
+	svc := &LMCService{
+		mgr:           mgr,
+		servingClient: servingClient,
+		quotaClient:   quotaClient,
+	}
+	svc.AddDownwardClientConn("infercenter", servingConn)
+	svc.AddDownwardClientConn("quotamanager", platformConn)
+	return svc, nil
 }
 
 // CollectMetrics returns Prometheus metrics for this service.

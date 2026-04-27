@@ -21,6 +21,13 @@ INSERT INTO runtime_definitions (
       "annotations": {},
       "image": "hub.bjuci.io/ai-platform/aipilot-labelstudio:2.6.0-amd64",
       "envs": {
+        "LOG_LEVEL": "INFO",
+        "CSRF_COOKIE_SECURE": "1",
+        "SESSION_COOKIE_SECURE": "1",
+        "CSRF_COOKIE_HTTPONLY": "0",
+        "SESSION_COOKIE_HTTPONLY": "1",
+        "CSRF_COOKIE_SAMESITE": "Lax",
+        "SESSION_COOKIE_SAMESITE": "Lax"
       },
       "launcher": "",
       "conda_home": "",
@@ -55,6 +62,13 @@ INSERT INTO runtime_definitions (
       "annotations": {},
       "image": "hub.bjuci.io/ai-platform/aipilot-labelstudio:2.6.0-arm64",
       "envs": {
+        "LOG_LEVEL": "INFO",
+        "CSRF_COOKIE_SECURE": "1",
+        "SESSION_COOKIE_SECURE": "1",
+        "CSRF_COOKIE_HTTPONLY": "0",
+        "SESSION_COOKIE_HTTPONLY": "1",
+        "CSRF_COOKIE_SAMESITE": "Lax",
+        "SESSION_COOKIE_SAMESITE": "Lax"
       },
       "launcher": "",
       "conda_home": "",

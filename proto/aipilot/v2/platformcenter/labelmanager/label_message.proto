@@ -27,6 +27,9 @@ message LabelTaskConfig {
 
   // 临时存储大小（EmptyDir限制），单位GB
   int32 ephemeral_storage_limit_gib = 5 [(validate.rules).int32 = {gte: 1, lte: 100}];
+
+  // 队列ID，指定使用的资源队列，必填
+  string queue_id = 6 [(validate.rules).string = {uuid: true}];
 }
 
 

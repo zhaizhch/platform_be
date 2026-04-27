@@ -11,7 +11,9 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/authmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/api"
 	projectAPI "gitlab.bjuci.io/platform-be/internal/projectcommon/internalapi"
+	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
+	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
 
@@ -529,6 +531,82 @@ func CheckQueueWithParentID(
 
 	logger.Debugf("[ProjectManager] fetch Queue %s information: %s", queueID, orgUnit.Name)
 	return orgUnit.Name, nil // Return the name of the queue organization unit
+}
+
+// BuildQueuePermissionItem builds a VerifyPermissionItem for queue quota permission check.
+// It returns the appropriate permission item based on the priority level:
+// - High priority: PermissionUseQueueHighPriorityQuota
+// - Other priorities: PermissionUseQueueQuota
+func BuildQueuePermissionItem(queueID types.UUID, priority string) internalapi.VerifyPermissionItem {
+	var queueAuthCode platformapi.PlatformPermission
+	if priority == types.High {
+		queueAuthCode = platformapi.PermissionUseQueueHighPriorityQuota
+	} else {
+		queueAuthCode = platformapi.PermissionUseQueueQuota
+	}
+
+	return internalapi.VerifyPermissionItem{
+		OrgUnit: projectAPI.OrgUnit{
+			Type: types.QueueLevel,
+			ID:   queueID,
+		},
+		PermissionIDs: []int64{
+			platformapi.PermissionIDMap[queueAuthCode],
+		},
+	}
+}
+
+// CheckManagementPermissions checks if user has the specified project permission and optional additional permissions.
+// This is used for operations that require both project-level and resource-level permissions.
+// Parameters:
+//   - db: database connection
+//   - header: request header containing user and project info
+//   - userAuthCode: the project-level permission to check
+//   - otherPermission: optional additional permission to check (e.g., queue quota permission)
+//   - needFrozenState: whether to check if the project is frozen
+//
+// Returns:
+//   - bool: whether the user has all required permissions
+//   - error: error if permission verification fails
+func CheckManagementPermissions(
+	db *gorm.DB,
+	header *pbcommon.Header,
+	userAuthCode platformapi.PlatformPermission,
+	otherPermission *internalapi.VerifyPermissionItem,
+	needFrozenState bool,
+) (bool, error) {
+	permissionList := []internalapi.VerifyPermissionItem{
+		{
+			OrgUnit: projectAPI.OrgUnit{
+				Type: types.ProjectLevel,
+				ID:   types.MustParseUUID(header.GetContext().GetProjectId()),
+			},
+			PermissionIDs: []int64{
+				platformapi.PermissionIDMap[userAuthCode],
+			},
+		},
+	}
+	if otherPermission != nil {
+		permissionList = append(permissionList, *otherPermission)
+	}
+
+	// Verify permissions
+	pass, lacks, err := internalapi.VerifyPermissions(
+		db,
+		header.GetUser().GetId(),
+		permissionList,
+		header.GetContext().GetInManagementMode(),
+		needFrozenState,
+	)
+
+	logger := trace.GetLogger(context.Background())
+	logger.Info("CheckManagementPermissions",
+		zap.Any("permissionList", permissionList),
+		zap.Any("pass", pass),
+		zap.Any("lacks", lacks),
+		zap.Any("err", err),
+	)
+	return pass, err
 }
 
 // CheckShareDatasetPermission checks if user has CreateSharedDataset permission for the specified target org unit
