@@ -160,8 +160,8 @@ message Model {
   string id = 1 [(google.api.field_behavior) = OUTPUT_ONLY]; // 模型唯一标识符
   string name = 2 [(validate.rules).string = {min_len: 2, max_len: 100, pattern: "^[\\p{Han}a-zA-Z0-9._-]+$"}]; // 模型名称
   ModelType type = 3 [(validate.rules).enum = {defined_only: true, not_in: [0]}]; // 模型类型
-  // usage：服务端会做 taxonomy 校验；协议层仅限制长度以兼容旧客户端取值（如 USAGE_* / 中文标签）
-  optional string usage = 4 [(validate.rules).string = {max_len: 64, ignore_empty: true}];
+  // usages：服务端会做 taxonomy 校验；协议层仅限制长度以兼容旧客户端取值（如 USAGE_* / 中文标签）
+  repeated string usages = 4 [(validate.rules).repeated = {max_items: 20, items: {string: {min_len: 1, max_len: 64}}}];
   Language language = 5 [(validate.rules).enum = {defined_only: true, not_in: [0]}]; // 支持的语言
   int64 creator_id = 6 [(validate.rules).int64.gt = 0]; // 创建者用户ID
   string creator_name = 7 [(google.api.field_behavior) = OUTPUT_ONLY]; // 创建者用户名称
@@ -211,7 +211,7 @@ message ModelListItem {
   int64 creator_id = 6; // 创建者用户ID
   string creator_name = 7 [(google.api.field_behavior) = OUTPUT_ONLY]; // 创建者用户名称
   ModelType type = 8; // 模型类型
-  optional string usage = 9 [(validate.rules).string = {max_len: 64, ignore_empty: true}];
+  repeated string usages = 9 [(validate.rules).repeated = {max_items: 20, items: {string: {min_len: 1, max_len: 64}}}];
   Language language = 10; // 语言
   bool recommended = 11; // 是否推荐
   google.protobuf.Timestamp created_at = 12 [(google.api.field_behavior) = OUTPUT_ONLY]; // 创建时间
@@ -287,7 +287,7 @@ message ModelRevision {
 message ModelInfo {
   string name = 1 [(validate.rules).string = {min_len: 2, max_len: 100, pattern: "^[\\p{Han}a-zA-Z0-9._-]+$"}]; // 模型名称
   ModelType type = 2 [(validate.rules).enum = {defined_only: true, not_in: [0]}]; // 模型类型
-  optional string usage = 3 [(validate.rules).string = {max_len: 64, ignore_empty: true}];
+  repeated string usages = 3 [(validate.rules).repeated = {max_items: 20, items: {string: {min_len: 1, max_len: 64}}}];
   Language language = 4 [(validate.rules).enum = {defined_only: true, not_in: [0]}]; // 支持的语言
   // cluster_id、organization_id、project_id由服务端从context中获取，不接受客户端输入
   repeated string frameworks = 5; // 支持的框架列表
@@ -331,7 +331,7 @@ message RevisionInfo {
 // 更新模型信息（所有字段可选）
 message UpdateModelInfo {
   string name = 1 [(validate.rules).string = {min_len: 2, max_len: 100, ignore_empty: true, pattern: "^[\\p{Han}a-zA-Z0-9._-]+$"}]; // 模型名称
-  optional string usage = 2 [(validate.rules).string = {max_len: 64, ignore_empty: true}];
+  repeated string usages = 2 [(validate.rules).repeated = {max_items: 20, items: {string: {min_len: 1, max_len: 64}}}];
   optional Language language = 3; // 支持的语言（可选）
   repeated string frameworks = 4; // 支持的框架列表
   optional string description = 5 [(validate.rules).string = {max_len: 1000}]; // 模型描述
