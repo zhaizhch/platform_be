@@ -1562,52 +1562,12 @@ class TestTicketManagerStats:
         3. 验收通过 -> 检查模型版本状态变为 AVAILABLE
         4. 验收不通过 -> 检查模型版本状态变为 IMPORTING
         """
-        # 获取 service token 并设置环境变量
-        import os
-        import time
-        platformctl = ctx.platformctl("PlatformctlTool")
-        current_dir = os.getcwd()
-        tmp_file = os.path.join(current_dir, "platformctl.stdout")
-        platformctl.set_stdout(tmp_file)
-        platformctl.start()
-        
-        # 等待 platformctl 输出 service token
-        start_time = time.time()
-        api_key = None
-        while time.time() - start_time < 30:
-            if os.path.exists(tmp_file):
-                file_size = os.path.getsize(tmp_file)
-                if file_size > 0:
-                    with open(tmp_file, 'r', encoding='utf-8') as f:
-                        content = f.read()
-                    if "APIKey:" in content:
-                        key_part = content.split("APIKey:")[1]
-                        api_key = key_part.split('\n', 1)[0].strip()
-                        if len(api_key) > 0:
-                            break
-            time.sleep(0.5)
-        else:
-            raise Exception("Failed to get service token from platformctl")
-        
-        os.remove(tmp_file)
-        
-        # 设置 SERVICE_TOKEN 环境变量给 PlatformCenter
         platformcenter = ctx.grpc_server("PlatformCenter")
-        new_env_vars = {
-            'SERVICE_TOKEN': api_key
-        }
-        platformcenter.update_env(new_env_vars)
         platformcenter.start()
-        time.sleep(2)  # 等待服务完全启动
         
         # 启动 QuotaManagerServer，AcceptRevision 需要连接配额服务扣减配额
         quotamanager = ctx.grpc_server("QuotaManagerServer")
-        quotamanager_env_vars = {
-            'SERVICE_TOKEN': api_key
-        }
-        quotamanager.update_env(quotamanager_env_vars)
         quotamanager.start(timeout=60)
-        time.sleep(2)  # 等待配额服务完全启动，确保 gRPC 连接可用
         
         client = platformcenter.client(endpoint="restful")
         db = ctx.pgsql_database("PlatformPgsqlDB")
