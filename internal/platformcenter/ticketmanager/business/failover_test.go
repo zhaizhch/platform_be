@@ -9,8 +9,7 @@ import (
 
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/common/util"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
+	modelinternalapi "gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/ticketmanager/repo"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
@@ -74,13 +73,25 @@ func newTestFailoverManager(t *testing.T) (*FailoverManager, *gorm.DB, *mockData
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
 
-	err = db.AutoMigrate(&api.Ticket{}, &api.TicketLog{}, &domain.ModelEntity{}, &domain.ModelRevisionEntity{})
+	err = db.AutoMigrate(&api.Ticket{}, &api.TicketLog{})
 	require.NoError(t, err)
 
 	ticketRepo := repo.NewTicketRepo()
 	dsClient := &mockDatasetClient{}
 	fm := NewFailoverManager(db, ticketRepo, dsClient, nil)
 	return fm, db, dsClient
+}
+
+type fakeRevisionLister struct {
+	revisions []*modelinternalapi.RevisionListItem
+}
+
+func (f fakeRevisionLister) ListRevisions(
+	_ context.Context,
+	_ *gorm.DB,
+	_ *modelinternalapi.ListRevisionsRequest,
+) (*modelinternalapi.ListRevisionsResponse, error) {
+	return &modelinternalapi.ListRevisionsResponse{Revisions: f.revisions}, nil
 }
 
 func TestProcessModelFailover(t *testing.T) {
@@ -117,56 +128,17 @@ func TestProcessModelFailover(t *testing.T) {
 	ticket.ID = ticketID
 	err := db.Create(ticket).Error
 	require.NoError(t, err)
-
-	// Create a model in the database
-	model := &domain.ModelEntity{
-		BaseModel: types.BaseModel{
-			ID:        modelID,
-			CreatedAt: time.Now(),
-			UpdatedAt: time.Now(),
-		},
-		Name:        "Test Model",
-		Category:    string(types.ModelCategoryNLP),
-		Type:        "LLM",
-		Usage:       util.StringPtr(string(types.UsageTextGeneration)),
-		Language:    "EN",
-		CreatorID:   1,
-		OwnerType:   int32(types.OwnerTypeUser),
-		Description: func() *string { s := "Test Model Description"; return &s }(),
-		Readme:      "Test Model README",
-		State:       "AVAILABLE",
-	}
-	err = db.Create(model).Error
-	require.NoError(t, err)
-
-	// Create a model revision in the database
-	revision := &domain.ModelRevisionEntity{
-		BaseModel: types.BaseModel{
+	fm.revisionLister = fakeRevisionLister{revisions: []*modelinternalapi.RevisionListItem{
+		{
 			ID:        revisionID,
+			ModelID:   modelID,
+			State:     string(types.RevisionStateAvailable),
 			CreatedAt: time.Now(),
-			UpdatedAt: time.Now(),
 		},
-		Name:         "v1.0",
-		ModelID:      modelID,
-		Description:  func() *string { s := "Test Revision Description"; return &s }(),
-		State:        string(types.RevisionStateAvailable),
-		ImportMethod: string(types.ImportMethodManualUpload),
-		Readme:       "Test Revision README",
-	}
-	err = db.Create(revision).Error
-	require.NoError(t, err)
+	}}
 
 	// Run failover
 	fm.processModelFailover(ctx)
-
-	// 添加调试日志
-	var allRevisions []domain.ModelRevisionEntity
-	err = db.Find(&allRevisions).Error
-	require.NoError(t, err)
-	t.Logf("Total revisions in DB: %d", len(allRevisions))
-	for _, rev := range allRevisions {
-		t.Logf("Revision: ID=%s, ModelID=%s, State=%s", rev.ID, rev.ModelID, rev.State)
-	}
 
 	// Verify ticket status updated to CLOSE
 	var updatedTicket api.Ticket
@@ -209,44 +181,14 @@ func TestProcessModelFailover_Imported(t *testing.T) {
 	ticket.ID = ticketID
 	err := db.Create(ticket).Error
 	require.NoError(t, err)
-
-	// Create a model in the database
-	model := &domain.ModelEntity{
-		BaseModel: types.BaseModel{
-			ID:        modelID,
-			CreatedAt: time.Now(),
-			UpdatedAt: time.Now(),
-		},
-		Name:        "Test Model",
-		Category:    string(types.ModelCategoryNLP),
-		Type:        "LLM",
-		Usage:       util.StringPtr(string(types.UsageTextGeneration)),
-		Language:    "EN",
-		CreatorID:   1,
-		OwnerType:   int32(types.OwnerTypeUser),
-		Description: func() *string { s := "Test Model Description"; return &s }(),
-		Readme:      "Test Model README",
-		State:       "AVAILABLE",
-	}
-	err = db.Create(model).Error
-	require.NoError(t, err)
-
-	// Create a model revision in the database
-	revision := &domain.ModelRevisionEntity{
-		BaseModel: types.BaseModel{
+	fm.revisionLister = fakeRevisionLister{revisions: []*modelinternalapi.RevisionListItem{
+		{
 			ID:        revisionID,
+			ModelID:   modelID,
+			State:     string(types.RevisionStateImported),
 			CreatedAt: time.Now(),
-			UpdatedAt: time.Now(),
 		},
-		Name:         "v1.0",
-		ModelID:      modelID,
-		Description:  func() *string { s := "Test Revision Description"; return &s }(),
-		State:        string(types.RevisionStateImported),
-		ImportMethod: string(types.ImportMethodManualUpload),
-		Readme:       "Test Revision README",
-	}
-	err = db.Create(revision).Error
-	require.NoError(t, err)
+	}}
 
 	// Run failover
 	fm.processModelFailover(ctx)
