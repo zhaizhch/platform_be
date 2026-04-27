@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/repo"
 
@@ -83,7 +82,7 @@ func TestRecoverDeletingRevisions_DeleteSingleRevisionAndModel(t *testing.T) {
 	model.Name = "test-model"
 	model.Category = string(types.ModelCategoryNLP)
 	model.Type = "LLM"
-	model.Usage = util.StringPtr("test")
+	model.Usages = domain.UsagesJSONB{"test"}
 	model.Language = "CN"
 	model.CreatorID = 1
 	model.OwnerType = 1
@@ -176,7 +175,7 @@ func TestRecoverModelsWithoutRevisions_DeleteExpiredModel(t *testing.T) {
 	model.Name = "no-revision-model"
 	model.Category = string(types.ModelCategoryNLP)
 	model.Type = "LLM"
-	model.Usage = util.StringPtr("test")
+	model.Usages = domain.UsagesJSONB{"test"}
 	model.Language = "CN"
 	model.CreatorID = 1
 	model.OwnerType = 1

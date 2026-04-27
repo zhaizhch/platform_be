@@ -18,10 +18,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func usagePtr(u api.Usage) *api.Usage {
-	return &u
-}
-
 func TestModelMapper_ToEntity_CVSchemaVersionDefault(t *testing.T) {
 	ctx := context.Background()
 	mapper := NewModelMapper()
@@ -66,7 +62,7 @@ func TestModelMapper_ToEntity(t *testing.T) {
 				ID:             "550e8400-e29b-41d4-a716-446655440000",
 				Name:           "test-model",
 				Type:           types.ModelTypeLLM,
-				Usage:          usagePtr(types.UsageTextGeneration),
+				Usages:         []api.Usage{types.UsageTextGeneration},
 				Language:       types.LanguageEN,
 				ClusterID:      util.Ptr("550e8400-e29b-41d4-a716-446655440001"),
 				OrganizationID: util.Ptr("550e8400-e29b-41d4-a716-446655440002"),
@@ -111,7 +107,7 @@ func TestModelMapper_ToEntity(t *testing.T) {
 				ID:               "550e8400-e29b-41d4-a716-446655440000",
 				Name:             "test-model",
 				Type:             types.ModelTypeLLM,
-				Usage:            usagePtr(types.UsageTextGeneration),
+				Usages:           []api.Usage{types.UsageTextGeneration},
 				Language:         types.LanguageEN,
 				CreatorID:        12345,
 				CreatorName:      "Test Creator",
@@ -150,8 +146,11 @@ func TestModelMapper_ToEntity(t *testing.T) {
 				// Verify field mapping correctness
 				assert.Equal(t, tt.apiModel.Name, entity.Name)
 				assert.Equal(t, string(tt.apiModel.Type), entity.Type)
-				require.NotNil(t, entity.Usage)
-				assert.Equal(t, string(*tt.apiModel.Usage), *entity.Usage)
+				wantUsages := make([]string, 0, len(tt.apiModel.Usages))
+				for _, u := range tt.apiModel.Usages {
+					wantUsages = append(wantUsages, string(u))
+				}
+				assert.Equal(t, wantUsages, []string(entity.Usages))
 				assert.Equal(t, string(tt.apiModel.Language), entity.Language)
 
 				// Verify basic field mapping (name fields are handled at API layer, not domain layer)
@@ -177,7 +176,7 @@ func TestModelMapper_ToAPI(t *testing.T) {
 		},
 		Name:           "test-model",
 		Type:           string(types.ModelTypeLLM),
-		Usage:          util.Ptr(string(types.UsageTextGeneration)),
+		Usages:         domain.UsagesJSONB{string(types.UsageTextGeneration)},
 		Language:       string(types.LanguageEN),
 		ClusterID:      &uuid2,
 		OrganizationID: &uuid3,
@@ -192,8 +191,7 @@ func TestModelMapper_ToAPI(t *testing.T) {
 	assert.Equal(t, entity.ID.String(), apiModel.ID) // UUID to string conversion
 	assert.Equal(t, entity.Name, apiModel.Name)
 	assert.Equal(t, types.ModelType(entity.Type), apiModel.Type) // String to enum conversion
-	require.NotNil(t, apiModel.Usage)
-	assert.Equal(t, types.Usage(*entity.Usage), *apiModel.Usage)
+	assert.Equal(t, []api.Usage{types.UsageTextGeneration}, apiModel.Usages)
 	assert.Equal(t, types.Language(entity.Language), apiModel.Language)       // String to enum conversion
 	assert.Equal(t, entity.ClusterID.String(), *apiModel.ClusterID)           // UUID to string conversion
 	assert.Equal(t, entity.OrganizationID.String(), *apiModel.OrganizationID) // Optional UUID field
@@ -214,7 +212,7 @@ func TestModelMapper_CreateRequestToEntity(t *testing.T) {
 				ModelInfo: &api.ModelInfo{
 					Name:       "test-model",
 					Type:       types.ModelTypeLLM,
-					Usage:      usagePtr(types.UsageTextGeneration),
+					Usages:     []api.Usage{types.UsageTextGeneration},
 					Language:   types.LanguageEN,
 					Frameworks: []string{"pytorch", "tensorflow"},
 					Readme:     util.Ptr("Test model readme"), // 现在是可选字段
@@ -277,15 +275,15 @@ func TestModelMapper_CreateRequestToEntity(t *testing.T) {
 func TestModelMapper_UpdateRequestToEntity(t *testing.T) {
 	existingEntity := &domain.ModelEntity{
 		Name:        "old-name",
-		Usage:       util.Ptr("old-usage"),
+		Usages:      domain.UsagesJSONB{"old-usage"},
 		Builtin:     false,
 		Recommended: false,
 	}
 
 	updateReq := &api.UpdateModelRequest{
 		ModelInfo: &api.UpdateModelInfo{
-			Name:  "new-name",
-			Usage: usagePtr("new-usage"),
+			Name:   "new-name",
+			Usages: []api.Usage{"new-usage"},
 			// Builtin, Recommended 字段在 UpdateModelInfo 中不存在
 			Description: util.Ptr("new description"),
 		},
@@ -298,8 +296,7 @@ func TestModelMapper_UpdateRequestToEntity(t *testing.T) {
 	require.NoError(t, err)
 	// Check that provided fields were updated
 	assert.Equal(t, "new-name", existingEntity.Name)
-	require.NotNil(t, existingEntity.Usage)
-	assert.Equal(t, "new-usage", *existingEntity.Usage)
+	assert.Equal(t, domain.UsagesJSONB{"new-usage"}, existingEntity.Usages)
 	assert.Equal(t, "new description", *existingEntity.Description)
 	// Verify that fields not in update request remain unchanged
 	assert.Equal(t, false, existingEntity.Builtin)

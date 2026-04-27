@@ -17,6 +17,8 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/repo"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
+	_ "github.com/ncruces/go-sqlite3/embed" // import sqlite3 driver
+
 	sqlite "github.com/ncruces/go-sqlite3/gormlite"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"

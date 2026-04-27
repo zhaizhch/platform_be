@@ -14,10 +14,6 @@ import (
 	"gorm.io/gorm"
 )
 
-func strPtr(s string) *string {
-	return &s
-}
-
 // TestBatchGetUserModelsInProjects 测试批量查询用户在指定项目中的模型
 func TestBatchGetUserModelsInProjects(t *testing.T) {
 	// 创建内存数据库
@@ -45,7 +41,7 @@ func TestBatchGetUserModelsInProjects(t *testing.T) {
 			Name:           "model1",
 			Category:       string(types.ModelCategoryNLP),
 			Type:           "LLM",
-			Usage:          strPtr(string(types.UsageTextGeneration)),
+			Usages:         domain.UsagesJSONB{string(types.UsageTextGeneration)},
 			Language:       "EN",
 			CreatorID:      userID1,
 			OwnerID:        &userID1,
@@ -59,7 +55,7 @@ func TestBatchGetUserModelsInProjects(t *testing.T) {
 			Name:           "model2",
 			Category:       string(types.ModelCategoryNLP),
 			Type:           string(types.ModelTypeEmbedding),
-			Usage:          strPtr(string(types.UsageFeatureExtraction)),
+			Usages:         domain.UsagesJSONB{string(types.UsageFeatureExtraction)},
 			Language:       "CN",
 			CreatorID:      userID1,
 			OwnerID:        &userID1,
@@ -73,7 +69,7 @@ func TestBatchGetUserModelsInProjects(t *testing.T) {
 			Name:           "model3",
 			Category:       string(types.ModelCategoryNLP),
 			Type:           "LLM",
-			Usage:          strPtr(string(types.UsageTextGeneration)),
+			Usages:         domain.UsagesJSONB{string(types.UsageTextGeneration)},
 			Language:       "EN",
 			CreatorID:      userID2,
 			OwnerID:        &userID2,
@@ -87,7 +83,7 @@ func TestBatchGetUserModelsInProjects(t *testing.T) {
 			Name:           "model4",
 			Category:       string(types.ModelCategoryNLP),
 			Type:           "LLM",
-			Usage:          strPtr(string(types.UsageTextGeneration)),
+			Usages:         domain.UsagesJSONB{string(types.UsageTextGeneration)},
 			Language:       "EN",
 			CreatorID:      userID1,
 			OwnerID:        &userID1,
@@ -173,7 +169,7 @@ func TestBatchGetModelsInProjects(t *testing.T) {
 			Name:           "model1",
 			Category:       string(types.ModelCategoryNLP),
 			Type:           "LLM",
-			Usage:          strPtr(string(types.UsageTextGeneration)),
+			Usages:         domain.UsagesJSONB{string(types.UsageTextGeneration)},
 			Language:       "EN",
 			CreatorID:      userID1,
 			OwnerID:        &userID1,
@@ -187,7 +183,7 @@ func TestBatchGetModelsInProjects(t *testing.T) {
 			Name:           "model2",
 			Category:       string(types.ModelCategoryNLP),
 			Type:           string(types.ModelTypeEmbedding),
-			Usage:          strPtr(string(types.UsageFeatureExtraction)),
+			Usages:         domain.UsagesJSONB{string(types.UsageFeatureExtraction)},
 			Language:       "CN",
 			CreatorID:      userID2,
 			OwnerID:        &userID2,
@@ -201,7 +197,7 @@ func TestBatchGetModelsInProjects(t *testing.T) {
 			Name:           "model3",
 			Category:       string(types.ModelCategoryNLP),
 			Type:           "LLM",
-			Usage:          strPtr(string(types.UsageTextGeneration)),
+			Usages:         domain.UsagesJSONB{string(types.UsageTextGeneration)},
 			Language:       "EN",
 			CreatorID:      userID1,
 			OwnerID:        &userID1,
@@ -277,7 +273,7 @@ func TestBatchGetUserModelsInOrgs(t *testing.T) {
 			Name:           "model1",
 			Category:       string(types.ModelCategoryNLP),
 			Type:           "LLM",
-			Usage:          strPtr(string(types.UsageTextGeneration)),
+			Usages:         domain.UsagesJSONB{string(types.UsageTextGeneration)},
 			Language:       "EN",
 			CreatorID:      userID1,
 			OwnerID:        &userID1,
@@ -291,7 +287,7 @@ func TestBatchGetUserModelsInOrgs(t *testing.T) {
 			Name:           "model2",
 			Category:       string(types.ModelCategoryNLP),
 			Type:           string(types.ModelTypeEmbedding),
-			Usage:          strPtr(string(types.UsageFeatureExtraction)),
+			Usages:         domain.UsagesJSONB{string(types.UsageFeatureExtraction)},
 			Language:       "CN",
 			CreatorID:      userID1,
 			OwnerID:        &userID1,
@@ -305,7 +301,7 @@ func TestBatchGetUserModelsInOrgs(t *testing.T) {
 			Name:           "model3",
 			Category:       string(types.ModelCategoryNLP),
 			Type:           "LLM",
-			Usage:          strPtr(string(types.UsageTextGeneration)),
+			Usages:         domain.UsagesJSONB{string(types.UsageTextGeneration)},
 			Language:       "EN",
 			CreatorID:      userID2,
 			OwnerID:        &userID2,
@@ -319,7 +315,7 @@ func TestBatchGetUserModelsInOrgs(t *testing.T) {
 			Name:           "model4",
 			Category:       string(types.ModelCategoryNLP),
 			Type:           "LLM",
-			Usage:          strPtr(string(types.UsageTextGeneration)),
+			Usages:         domain.UsagesJSONB{string(types.UsageTextGeneration)},
 			Language:       "EN",
 			CreatorID:      userID1,
 			OwnerID:        &userID1,
@@ -406,7 +402,7 @@ func TestBatchGetModelsInOrgs(t *testing.T) {
 			Name:           "model1",
 			Category:       string(types.ModelCategoryNLP),
 			Type:           "LLM",
-			Usage:          strPtr(string(types.UsageTextGeneration)),
+			Usages:         domain.UsagesJSONB{string(types.UsageTextGeneration)},
 			Language:       "EN",
 			CreatorID:      userID1,
 			OwnerID:        &userID1,
@@ -420,7 +416,7 @@ func TestBatchGetModelsInOrgs(t *testing.T) {
 			Name:           "model2",
 			Category:       string(types.ModelCategoryNLP),
 			Type:           string(types.ModelTypeEmbedding),
-			Usage:          strPtr(string(types.UsageFeatureExtraction)),
+			Usages:         domain.UsagesJSONB{string(types.UsageFeatureExtraction)},
 			Language:       "CN",
 			CreatorID:      userID2,
 			OwnerID:        &userID2,
@@ -434,7 +430,7 @@ func TestBatchGetModelsInOrgs(t *testing.T) {
 			Name:           "model3",
 			Category:       string(types.ModelCategoryNLP),
 			Type:           "LLM",
-			Usage:          strPtr(string(types.UsageTextGeneration)),
+			Usages:         domain.UsagesJSONB{string(types.UsageTextGeneration)},
 			Language:       "EN",
 			CreatorID:      userID1,
 			OwnerID:        &userID1,
@@ -510,7 +506,7 @@ func TestBatchGetUserAllModels(t *testing.T) {
 			Name:           "model1",
 			Category:       string(types.ModelCategoryNLP),
 			Type:           "LLM",
-			Usage:          strPtr(string(types.UsageTextGeneration)),
+			Usages:         domain.UsagesJSONB{string(types.UsageTextGeneration)},
 			Language:       "EN",
 			CreatorID:      userID1,
 			OwnerID:        &userID1,
@@ -524,7 +520,7 @@ func TestBatchGetUserAllModels(t *testing.T) {
 			Name:           "model2",
 			Category:       string(types.ModelCategoryNLP),
 			Type:           string(types.ModelTypeEmbedding),
-			Usage:          strPtr(string(types.UsageFeatureExtraction)),
+			Usages:         domain.UsagesJSONB{string(types.UsageFeatureExtraction)},
 			Language:       "CN",
 			CreatorID:      userID1,
 			OwnerID:        &userID1,
@@ -538,7 +534,7 @@ func TestBatchGetUserAllModels(t *testing.T) {
 			Name:           "model3",
 			Category:       string(types.ModelCategoryNLP),
 			Type:           "LLM",
-			Usage:          strPtr(string(types.UsageTextGeneration)),
+			Usages:         domain.UsagesJSONB{string(types.UsageTextGeneration)},
 			Language:       "EN",
 			CreatorID:      userID1,
 			OwnerID:        &userID1,
@@ -552,7 +548,7 @@ func TestBatchGetUserAllModels(t *testing.T) {
 			Name:           "model4",
 			Category:       string(types.ModelCategoryNLP),
 			Type:           "LLM",
-			Usage:          strPtr(string(types.UsageTextGeneration)),
+			Usages:         domain.UsagesJSONB{string(types.UsageTextGeneration)},
 			Language:       "EN",
 			CreatorID:      userID2,
 			OwnerID:        &userID2,
@@ -687,7 +683,7 @@ func TestListModels(t *testing.T) {
 			Name:           "llm-model-1",
 			Category:       string(types.ModelCategoryNLP),
 			Type:           "LLM",
-			Usage:          strPtr(string(types.UsageTextGeneration)),
+			Usages:         domain.UsagesJSONB{string(types.UsageTextGeneration)},
 			Language:       "EN",
 			CreatorID:      userID1,
 			OwnerID:        &userID1,
@@ -703,7 +699,7 @@ func TestListModels(t *testing.T) {
 			Name:           "embedding-model-1",
 			Category:       string(types.ModelCategoryNLP),
 			Type:           string(types.ModelTypeEmbedding),
-			Usage:          strPtr(string(types.UsageFeatureExtraction)),
+			Usages:         domain.UsagesJSONB{string(types.UsageFeatureExtraction)},
 			Language:       "CN",
 			CreatorID:      userID1,
 			OwnerID:        &userID1,
@@ -719,7 +715,7 @@ func TestListModels(t *testing.T) {
 			Name:           "llm-model-2",
 			Category:       string(types.ModelCategoryNLP),
 			Type:           "LLM",
-			Usage:          strPtr(string(types.UsageTextGeneration)),
+			Usages:         domain.UsagesJSONB{string(types.UsageTextGeneration)},
 			Language:       "EN",
 			CreatorID:      userID2,
 			OwnerID:        &userID2,
@@ -735,7 +731,7 @@ func TestListModels(t *testing.T) {
 			Name:           "platform-model-1",
 			Category:       string(types.ModelCategoryNLP),
 			Type:           "LLM",
-			Usage:          strPtr(string(types.UsageTextGeneration)),
+			Usages:         domain.UsagesJSONB{string(types.UsageTextGeneration)},
 			Language:       "EN",
 			CreatorID:      userID1,
 			OwnerID:        nil,
@@ -751,7 +747,7 @@ func TestListModels(t *testing.T) {
 			Name:           "org-model-1",
 			Category:       string(types.ModelCategoryNLP),
 			Type:           string(types.ModelTypeRerank),
-			Usage:          strPtr(string(types.UsageTextRanking)),
+			Usages:         domain.UsagesJSONB{string(types.UsageTextRanking)},
 			Language:       "CN_EN",
 			CreatorID:      userID1,
 			OwnerID:        nil,
@@ -1017,13 +1013,13 @@ func TestListModels(t *testing.T) {
 
 		// 验证所有返回的模型都是通用用途
 		for _, model := range models {
-			if model.Usage == nil || *model.Usage != string(types.UsageTextGeneration) {
-				t.Errorf("Expected %s usage, got %v", types.UsageTextGeneration, model.Usage)
+			if len(model.Usages) == 0 || model.Usages[0] != string(types.UsageTextGeneration) {
+				t.Errorf("Expected %s usage, got %v", types.UsageTextGeneration, model.Usages)
 			}
 		}
 	})
 
-	// 测试10.1: usage = NULL 的过滤（通过 USAGE_UNSPECIFIED 命中）
+	// 测试10.1: usages 为空数组 的过滤（通过 USAGE_UNSPECIFIED 命中）
 	var nullUsageModelID types.UUID
 	t.Run("FilterByUsageNullViaUnspecified", func(t *testing.T) {
 		nullUsageModelID = types.NewUUID()
@@ -1032,7 +1028,7 @@ func TestListModels(t *testing.T) {
 			Name:           "null-usage-model",
 			Category:       string(types.ModelCategoryNLP),
 			Type:           "LLM",
-			Usage:          nil,
+			Usages:         domain.UsagesJSONB{},
 			Language:       "EN",
 			CreatorID:      userID1,
 			OwnerID:        &userID1,
@@ -1059,12 +1055,12 @@ func TestListModels(t *testing.T) {
 		if len(models) != 1 {
 			t.Errorf("Expected 1 NULL usage model, got %d", len(models))
 		}
-		if models[0].Usage != nil {
-			t.Errorf("Expected nil usage, got %v", models[0].Usage)
+		if len(models[0].Usages) != 0 {
+			t.Errorf("Expected empty usages, got %v", models[0].Usages)
 		}
 	})
 
-	// 测试10.2: usages 同时包含具体值 + USAGE_UNSPECIFIED，应同时命中非空与 NULL
+	// 测试10.2: usages 同时包含具体值 + USAGE_UNSPECIFIED，应同时命中非空与空数组
 	t.Run("FilterByUsageValuePlusUnspecified", func(t *testing.T) {
 		filterConditions := map[string]interface{}{
 			"usages": []string{string(types.UsageTextGeneration), string(types.UsageUnspecified)},
