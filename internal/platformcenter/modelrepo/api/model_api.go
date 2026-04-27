@@ -111,7 +111,7 @@ type Model struct {
 	Name             string                 `json:"name"`              // 模型名称
 	Category         types.ModelCategory    `json:"category"`          // 模型分类
 	Type             ModelType              `json:"type"`              // 模型类型
-	Usage            *Usage                 `json:"usage"`             // 模型用途（可选）
+	Usages           []Usage                `json:"usages"`            // 模型用途列表（空表示未设置）
 	Language         Language               `json:"language"`          // 支持的语言
 	CreatorID        int64                  `json:"creator_id"`        // 创建者用户ID
 	CreatorName      string                 `json:"creator_name"`      // 创建者用户名称
@@ -153,7 +153,7 @@ type ModelListItem struct {
 	CreatorName string                   `json:"creator_name"` // 创建者用户名称
 	Category    types.ModelCategory      `json:"category"`     // 模型分类
 	Type        ModelType                `json:"type"`         // 模型类型
-	Usage       *Usage                   `json:"usage"`        // 模型用途（可选）
+	Usages      []Usage                  `json:"usages"`       // 模型用途列表（空表示未设置）
 	Language    Language                 `json:"language"`     // 支持语言
 	Recommended bool                     `json:"recommended"`  // 是否推荐模型
 	CreatedAt   time.Time                `json:"created_at"`   // 创建时间
@@ -239,7 +239,7 @@ type ModelInfo struct {
 	Name     string        `json:"name"            validate:"required,min=2,max=100"` // 模型名称（必填）
 	Category ModelCategory `json:"category"        validate:"omitempty"`              // 模型分类（旧 UI 可不传；服务端按 type 推断并补全）
 	Type     ModelType     `json:"type"            validate:"required"`               // 模型类型（必填）
-	Usage    *Usage        `json:"usage"`                                             // 模型用途，可选
+	Usages   []Usage       `json:"usages"`                                            // 模型用途列表（空表示未设置）
 	Language Language      `json:"language"        validate:"required"`               // 支持的主要语言，必填
 	// ClusterID、OrganizationID、ProjectID由服务端从context中获取，不接受客户端输入
 	Frameworks    []string               `json:"frameworks"`                                        // 支持的框架列表
@@ -323,7 +323,7 @@ type CreateModelResponse struct {
 // Note: Readme is handled by separate UpdateModelRevisionReadme
 type UpdateModelInfo struct {
 	Name        string                 `json:"name"        validate:"omitempty,min=2,max=100"`
-	Usage       *Usage                 `json:"usage"`
+	Usages      []Usage                `json:"usages"`
 	Language    Language               `json:"language"`
 	Frameworks  []string               `json:"frameworks"`
 	Description *string                `json:"description" validate:"omitempty,max=1000"`

@@ -1147,7 +1147,7 @@ func (s *ModelRepoService) BatchPreCheckRevisionInfo(
 			State:         info.State,
 			SourceName:    info.SourceName,
 			ModelType:     info.ModelType,
-			ModelUsage:    info.ModelUsage,
+			ModelUsages:   []string(info.ModelUsages),
 			ModelLanguage: info.ModelLanguage,
 			ModelSpecs:    pbModelSpecs,
 		}

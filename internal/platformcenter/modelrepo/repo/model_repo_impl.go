@@ -486,27 +486,59 @@ func (r *modelRepoImpl) applyStringArrayCondition(
 		trace.GetLogger(ctx).Debugw("ListModels: processing states condition", "states", values)
 		return query.Where("state IN ?", values)
 	case "usages":
-		trace.GetLogger(ctx).Debugw("ListModels: adding usage filter", "usages", values)
+		trace.GetLogger(ctx).Debugw("ListModels: adding usages filter (jsonb)", "usages", values)
+		isSQLite := r.db != nil && r.db.Dialector != nil && r.db.Dialector.Name() == "sqlite"
 		hasUnspecified := false
-		nonNullUsages := make([]string, 0, len(values))
+		nonEmpty := make([]string, 0, len(values))
 		for _, v := range values {
 			if v == string(types.UsageUnspecified) || v == "" {
 				hasUnspecified = true
 				continue
 			}
-			nonNullUsages = append(nonNullUsages, v)
+			nonEmpty = append(nonEmpty, v)
 		}
 
-		// When UNSPECIFIED is present, include NULL/empty usage rows as well.
-		// This is needed because `usage IN (?)` never matches NULL.
-		if hasUnspecified {
-			if len(nonNullUsages) == 0 {
-				return query.Where("(usage IS NULL OR usage = '')")
+		// usages 为空数组表示未设置（兼容迁移前的 NULL）
+		if hasUnspecified && len(nonEmpty) == 0 {
+			if isSQLite {
+				return query.Where("COALESCE(json_array_length(usages), 0) = 0")
 			}
-			return query.Where("(usage IN ? OR usage IS NULL OR usage = '')", nonNullUsages)
+			return query.Where("(usages IS NULL OR usages = '[]'::jsonb)")
 		}
+		if hasUnspecified && len(nonEmpty) > 0 {
+			if isSQLite {
+				conds := make([]string, 0, len(nonEmpty)+1)
+				args := make([]interface{}, 0, len(nonEmpty))
+				conds = append(conds, "COALESCE(json_array_length(usages), 0) = 0")
+				for _, v := range nonEmpty {
+					conds = append(conds, "EXISTS (SELECT 1 FROM json_each(usages) WHERE value = ?)")
+					args = append(args, v)
+				}
+				return query.Where("("+strings.Join(conds, " OR ")+")", args...)
+			}
 
-		return query.Where("usage IN ?", nonNullUsages)
+			conds := make([]string, 0, len(nonEmpty)+1)
+			args := make([]interface{}, 0, len(nonEmpty))
+			conds = append(conds, "(usages IS NULL OR usages = '[]'::jsonb)")
+			for _, v := range nonEmpty {
+				jsonbArray, err := json.Marshal([]string{v})
+				if err != nil {
+					trace.GetLogger(ctx).Warnw(
+						"Failed to marshal JSONB array for usage value",
+						"value", v,
+						"error", err,
+					)
+					continue
+				}
+				conds = append(conds, "usages @> ?")
+				args = append(args, string(jsonbArray))
+			}
+			if len(args) == 0 {
+				return query.Where(conds[0])
+			}
+			return query.Where("("+strings.Join(conds, " OR ")+")", args...)
+		}
+		return r.applyJSONBArrayCondition(ctx, query, "usages", nonEmpty)
 	case "categories":
 		return query.Where("category IN ?", values)
 	case "system_tags":
@@ -572,6 +604,27 @@ func (r *modelRepoImpl) applyJSONBArrayCondition(
 ) *gorm.DB {
 	if len(values) == 0 {
 		return query
+	}
+
+	// SQLite does not support Postgres JSONB operators (@>, ::jsonb).
+	// For tests (sqlite) and local runs, fall back to JSON1 extension: json_each().
+	if r.db != nil && r.db.Dialector != nil && r.db.Dialector.Name() == "sqlite" {
+		if len(values) == 1 {
+			return query.Where(
+				"EXISTS (SELECT 1 FROM json_each("+columnName+") WHERE value = ?)",
+				values[0],
+			)
+		}
+		validConditions := make([]string, 0, len(values))
+		validArgs := make([]interface{}, 0, len(values))
+		for _, v := range values {
+			validConditions = append(
+				validConditions,
+				"EXISTS (SELECT 1 FROM json_each("+columnName+") WHERE value = ?)",
+			)
+			validArgs = append(validArgs, v)
+		}
+		return query.Where("("+strings.Join(validConditions, " OR ")+")", validArgs...)
 	}
 
 	// 对于单个值，直接使用 @> 操作符

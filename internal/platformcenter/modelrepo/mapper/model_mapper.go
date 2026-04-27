@@ -26,20 +26,26 @@ type ModelMapper struct {
 	jsonUtils *JSONConversionUtils
 }
 
-func usageToNullableString(usage *api.Usage) *string {
-	if usage == nil || *usage == "" || *usage == types.UsageUnspecified {
-		return nil
+func apiUsagesToDomain(usages []api.Usage) domain.UsagesJSONB {
+	if len(usages) == 0 {
+		return domain.UsagesJSONB{}
 	}
-	value := string(*usage)
-	return &value
+	out := make([]string, len(usages))
+	for i, u := range usages {
+		out[i] = string(u)
+	}
+	return domain.UsagesJSONB(out)
 }
 
-func nullableStringToUsage(usage *string) *api.Usage {
-	if usage == nil || *usage == "" {
-		return nil
+func domainUsagesToAPI(usages domain.UsagesJSONB) []api.Usage {
+	if len(usages) == 0 {
+		return []api.Usage{}
 	}
-	value := api.Usage(*usage)
-	return &value
+	out := make([]api.Usage, 0, len(usages))
+	for _, s := range []string(usages) {
+		out = append(out, api.Usage(s))
+	}
+	return out
 }
 
 // NewModelMapper creates a new model mapper instance
@@ -70,7 +76,7 @@ func (m *ModelMapper) ToEntity(apiModel *api.Model) (*domain.ModelEntity, error)
 		Name:        apiModel.Name,
 		Category:    string(apiModel.Category),
 		Type:        string(apiModel.Type),
-		Usage:       usageToNullableString(apiModel.Usage),
+		Usages:      apiUsagesToDomain(apiModel.Usages),
 		Language:    string(apiModel.Language),
 		CreatorID:   apiModel.CreatorID,
 		Builtin:     apiModel.Builtin,
@@ -305,7 +311,7 @@ func (m *ModelMapper) ToAPI(ctx context.Context, entity *domain.ModelEntity) (*a
 		Name:        entity.Name,
 		Category:    types.ModelCategory(entity.Category),
 		Type:        api.ModelType(entity.Type),
-		Usage:       nullableStringToUsage(entity.Usage),
+		Usages:      domainUsagesToAPI(entity.Usages),
 		Language:    api.Language(entity.Language),
 		CreatorID:   entity.CreatorID,
 		Builtin:     entity.Builtin,
@@ -369,7 +375,7 @@ func (m *ModelMapper) ToAPIListItem(
 		Builtin:     entity.Builtin,
 		CreatorID:   entity.CreatorID,
 		Type:        api.ModelType(entity.Type),
-		Usage:       nullableStringToUsage(entity.Usage),
+		Usages:      domainUsagesToAPI(entity.Usages),
 		Language:    api.Language(entity.Language),
 		Recommended: entity.Recommended,
 		CreatedAt:   entity.CreatedAt,
@@ -518,7 +524,7 @@ func (m *ModelMapper) createBaseEntity(modelInfo *api.ModelInfo) (*domain.ModelE
 		Name:       modelInfo.Name,
 		Category:   string(modelInfo.Category),
 		Type:       string(modelInfo.Type),
-		Usage:      usageToNullableString(modelInfo.Usage),
+		Usages:     apiUsagesToDomain(modelInfo.Usages),
 		Language:   string(modelInfo.Language),
 		Frameworks: domain.FrameworksJSONB(modelInfo.Frameworks), // 直接转换，Valuer会自动序列化
 		// Set Readme field - handle both nil and empty string cases
@@ -751,9 +757,9 @@ func (m *ModelMapper) UpdateRequestToEntity(req *api.UpdateModelRequest, entity 
 	if updateInfo.Name != "" {
 		entity.Name = updateInfo.Name
 	}
-	// Usage字段：nil 表示不更新；空值或 UNSPECIFIED 表示清空（置为 NULL）
-	if updateInfo.Usage != nil {
-		entity.Usage = usageToNullableString(updateInfo.Usage)
+	// Usages：保持与 tags/frameworks 一致的语义：nil 表示不更新；空切片表示清空（写入 []）；非空覆盖
+	if updateInfo.Usages != nil {
+		entity.Usages = apiUsagesToDomain(updateInfo.Usages)
 	}
 	// Language字段：只有当不是空字符串时才更新（空字符串表示不更新）
 	if updateInfo.Language != "" {
