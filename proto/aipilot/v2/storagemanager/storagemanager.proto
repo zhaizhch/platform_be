@@ -1,0 +1,103 @@
+syntax = "proto3";
+
+option go_package = "gitlab.bjuci.io/platform-be/proto/aipilot/v2/storagemanager";
+package aipilot.v2.storagemanager;
+
+import "validate/validate.proto";
+import "google/protobuf/empty.proto";
+
+import "aipilot/v2/common/header.proto";
+
+// StorageManagerService 负责异步管理底层文件系统的目录。
+// 所有写操作（创建/删除）均为异步：调用方提交任务后立即返回 task_id，
+// 后端 worker 通过 workqueue 处理，失败时会自动重试；服务 failover 时会
+// 从 DB 中恢复所有尚未到达终态的任务，继续处理。
+service StorageManagerService {
+  // CreateDirectoryAsync 异步创建目录，立即返回 task_id 供查询
+  rpc CreateDirectoryAsync(CreateDirectoryAsyncRequest) returns (CreateDirectoryAsyncResponse) {}
+  // RemoveDirectoryAsync 异步删除目录，立即返回 task_id 供查询
+  rpc RemoveDirectoryAsync(RemoveDirectoryAsyncRequest) returns (RemoveDirectoryAsyncResponse) {}
+  // GetDirectoryTask 查询异步任务的当前状态
+  rpc GetDirectoryTask(GetDirectoryTaskRequest) returns (GetDirectoryTaskResponse) {}
+  // CancelDirectoryTask 取消一个尚未进入终态的异步任务
+  rpc CancelDirectoryTask(CancelDirectoryTaskRequest) returns (google.protobuf.Empty) {}
+}
+
+// DirectoryTaskOp 异步任务的操作类型
+enum DirectoryTaskOp {
+  DIRECTORY_TASK_OP_UNSPECIFIED = 0;
+  DIRECTORY_TASK_OP_CREATE = 1;
+  DIRECTORY_TASK_OP_DELETE = 2;
+}
+
+// DirectoryTaskStatus 异步任务的状态机
+enum DirectoryTaskStatus {
+  DIRECTORY_TASK_STATUS_UNSPECIFIED = 0;
+  // Pending 已入库尚未被 worker 拾取
+  DIRECTORY_TASK_STATUS_PENDING = 1;
+  // Processing worker 正在处理
+  DIRECTORY_TASK_STATUS_PROCESSING = 2;
+  // Succeeded 终态：处理成功
+  DIRECTORY_TASK_STATUS_SUCCEEDED = 3;
+  // Failed 终态：重试耗尽后依然失败
+  DIRECTORY_TASK_STATUS_FAILED = 4;
+  // Cancelled 终态：被调用方主动取消
+  DIRECTORY_TASK_STATUS_CANCELLED = 5;
+}
+
+// CreateDirectoryAsyncRequest 异步创建目录请求
+message CreateDirectoryAsyncRequest {
+  aipilot.v2.common.Header header = 1;
+  // 相对 host-root 的目录路径，不可为空
+  string path = 11 [(validate.rules).string.min_len = 1];
+}
+
+// CreateDirectoryAsyncResponse 异步创建目录响应
+message CreateDirectoryAsyncResponse {
+  // 后端生成的任务 id，调用方可据此轮询任务状态
+  string task_id = 1;
+}
+
+// RemoveDirectoryAsyncRequest 异步删除目录请求
+message RemoveDirectoryAsyncRequest {
+  aipilot.v2.common.Header header = 1;
+  // 相对 host-root 的目录路径，不可为空
+  string path = 11 [(validate.rules).string.min_len = 1];
+}
+
+// RemoveDirectoryAsyncResponse 异步删除目录响应
+message RemoveDirectoryAsyncResponse {
+  // 后端生成的任务 id，调用方可据此轮询任务状态
+  string task_id = 1;
+}
+
+// GetDirectoryTaskRequest 查询任务请求
+message GetDirectoryTaskRequest {
+  aipilot.v2.common.Header header = 1;
+  // 任务 id, uuid
+  string task_id = 11 [(validate.rules).string = {uuid: true}];
+}
+
+// GetDirectoryTaskResponse 查询任务响应
+message GetDirectoryTaskResponse {
+  string task_id = 1;
+  string path = 2;
+  DirectoryTaskOp op = 3;
+  DirectoryTaskStatus status = 4;
+  int32 retry_count = 5;
+  int32 max_retries = 6;
+  // 最近一次失败原因（若有）
+  string last_error = 7;
+  // 创建时间，unix 秒
+  int64 created_at = 8;
+  // 最近更新时间，unix 秒
+  int64 updated_at = 9;
+  // 终态时间，unix 秒，仅在 Succeeded/Failed/Cancelled 时有效
+  int64 completed_at = 10;
+}
+
+// CancelDirectoryTaskRequest 取消任务请求
+message CancelDirectoryTaskRequest {
+  aipilot.v2.common.Header header = 1;
+  string task_id = 11 [(validate.rules).string = {uuid: true}];
+}

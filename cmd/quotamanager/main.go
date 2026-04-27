@@ -15,6 +15,8 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/storagemanager/filesystem"
 	"gitlab.bjuci.io/platform-be/internal/storagemanager/filesystem/local"
 	"gitlab.bjuci.io/platform-be/internal/storagemanager/filesystem/mock"
+	smmgr "gitlab.bjuci.io/platform-be/internal/storagemanager/manager"
+	smsvc "gitlab.bjuci.io/platform-be/internal/storagemanager/service"
 	pbjob "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
 	inferpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/serving"
 	pbpm "gitlab.bjuci.io/platform-be/proto/aipilot/v2/projectmanager"
@@ -142,9 +144,24 @@ func main() {
 	pmcClient := pbpm.NewPMCServiceClient(qmConnection)
 	authService, _ := authsrv.NewAuthManagerService(quotaServer.GetComponents().GetDB(), pmcClient)
 
+	// Wire the async storage manager: a single workqueue-backed manager
+	// drives both the grpc service and the failover recovery runner. The
+	// service persists each create/delete request first and the worker
+	// pool performs the filesystem operation asynchronously.
+	storageMgr := smmgr.NewManager(
+		quotaServer.GetComponents().GetDB(),
+		fileSystem,
+		smmgr.Options{},
+	)
+	storageService := smsvc.NewService(storageMgr)
+
 	quotaServer.RegisterService(quotaService)
 	quotaServer.RegisterService(authService)
 	quotaServer.RegisterService(pmcService)
+	quotaServer.RegisterService(storageService)
+	// AddRunner so the manager starts its workers and performs failover
+	// recovery of unfinished storage_task rows when the server boots.
+	quotaServer.AddRunner(storageMgr)
 	if pmcSrvRunner != nil {
 		quotaServer.AddRunner(pmcSrvRunner)
 	}
