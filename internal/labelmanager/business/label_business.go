@@ -7,12 +7,12 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/hierarchy"
-	"gitlab.bjuci.io/platform-be/internal/common/offlinejob/crd"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/common/util"
@@ -212,12 +212,16 @@ func buildLabelStudioCustomBackend(
 		ShareDevMounts: []*pbserving.ShareDevMount{
 			{
 				Scope: labelapi.ShareDevMountScope,
-				SubPath: filepath.Join(crd.Sep, globalConfig.SharefsRoot, hierarchy.DEVELOPMENT,
+				// SubPath 为相对 scope 逻辑根的路径，不得以前导 / 开头（Serving CreateServingTaskRequest PGV）
+				SubPath: strings.TrimPrefix(filepath.Join(
+					globalConfig.SharefsRoot,
+					hierarchy.DEVELOPMENT,
 					hierarchy.GenerateDirectoryPath(quotaapi.StorageQuotaTypeDevelopment,
 						orgID,
 						projID,
 						userID),
 					string(types.WorkloadTypeAppLabelStudio), labelTaskID.String(), labelconfig.GetDataPath()),
+					string(filepath.Separator)),
 				MountPath: labelconfig.GetMountPath(),
 			},
 		},

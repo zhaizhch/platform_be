@@ -9154,7 +9154,7 @@ WHERE id = '{shared_revision_id}';
 
     @pytest.mark.smoke
     @pytest.mark.regression
-    def test_complete_upload_and_remanual_upload(self, ctx, platform_auth_headers):
+    def test_complete_upload_and_remanual_upload(self, ctx, platform_auth_headers, internal_service_token):
         """测试 CompleteUpload 和 RemanualUpload 接口
 
         使用测试数据中的 unavailable manual upload revision 进行测试：
@@ -9173,53 +9173,14 @@ WHERE id = '{shared_revision_id}';
         try:
             print("Starting CompleteUpload and RemanualUpload test...")
 
-            import os
             import time
-            
-            # 获取 service token（用于测试状态检查逻辑）
-            print("\n=== Getting Service Token ===")
-            platformctl = ctx.platformctl("PlatformctlTool")
-            current_dir = os.getcwd()
-            tmp_file = os.path.join(current_dir, "platformctl.stdout")
-            platformctl.set_stdout(tmp_file)
-            platformctl.start()
-            
-            # 等待 platformctl 输出 service token
-            start_time = time.time()
-            api_key = None
-            while time.time() - start_time < 30:
-                if os.path.exists(tmp_file):
-                    file_size = os.path.getsize(tmp_file)
-                    if file_size > 0:
-                        with open(tmp_file, 'r', encoding='utf-8') as f:
-                            content = f.read()
-                        if "APIKey:" in content:
-                            key_part = content.split("APIKey:")[1]
-                            api_key = key_part.split('\n', 1)[0].strip()
-                            if len(api_key) > 0:
-                                print(f"✓ Service token obtained: {api_key[:20]}...")
-                                break
-                time.sleep(0.5)
-            else:
-                raise Exception("Failed to get service token from platformctl")
-            
-            os.remove(tmp_file)
 
             # 启动服务
             platform_server = ctx.grpc_server("PlatformCenter")
-            # 设置 SERVICE_TOKEN 环境变量给 PlatformCenter
-            new_env_vars = {
-                'SERVICE_TOKEN': api_key
-            }
-            platform_server.update_env(new_env_vars)
             platform_server.start(timeout=60)
             time.sleep(2)
             
             quota_server = ctx.grpc_server("QuotaManagerServer")
-            quota_server_env_vars = {
-                'SERVICE_TOKEN': api_key
-            }
-            quota_server.update_env(quota_server_env_vars)
             quota_server.start(timeout=60)
             time.sleep(1)
 
@@ -9288,7 +9249,7 @@ WHERE id = '{shared_revision_id}';
                     username="service-user",
                     is_service_user=True,
                 ),
-                token=f"APIKey {api_key}",
+                token=internal_service_token,
                 context=header_pb2.Context(
                     organization_id="a1b2c3d4-e5f6-4890-abcd-ef1234567890",
                     project_id="b2c3d4e5-f6a7-4891-bcde-f23456789012",
@@ -10914,7 +10875,7 @@ WHERE id = '{shared_revision_id}';
             raise
 
     @pytest.mark.smoke
-    def test_accept_revision(self, ctx):
+    def test_accept_revision(self, ctx, internal_service_token):
         """测试 AcceptRevision 接口：
         1. 创建 IMPORTED 状态的模型和版本
         2. 使用 service token 调用 AcceptRevision API
@@ -10930,52 +10891,14 @@ WHERE id = '{shared_revision_id}';
             print("Starting AcceptRevision test...")
             print("=" * 80)
             
-            # 步骤1: 获取 service token
-            print("\n=== Step 1: Get Service Token ===")
-            platformctl = ctx.platformctl("PlatformctlTool")
-            current_dir = os.getcwd()
-            tmp_file = os.path.join(current_dir, "platformctl.stdout")
-            platformctl.set_stdout(tmp_file)
-            platformctl.start()
-            
-            # 等待 platformctl 输出 service token
-            start_time = time.time()
-            api_key = None
-            while time.time() - start_time < 30:
-                if os.path.exists(tmp_file):
-                    file_size = os.path.getsize(tmp_file)
-                    if file_size > 0:
-                        with open(tmp_file, 'r', encoding='utf-8') as f:
-                            content = f.read()
-                        if "APIKey:" in content:
-                            key_part = content.split("APIKey:")[1]
-                            api_key = key_part.split('\n', 1)[0].strip()
-                            if len(api_key) > 0:
-                                print(f"✓ Service token obtained: {api_key[:20]}...")
-                                break
-                time.sleep(0.5)
-            else:
-                raise Exception("Failed to get service token from platformctl")
-            
-            os.remove(tmp_file)
-            
             # 步骤2: 启动服务
             print("\n=== Step 2: Start Services ===")
-            # 设置 SERVICE_TOKEN 环境变量给 PlatformCenter
             platformcenter = ctx.grpc_server("PlatformCenter")
-            new_env_vars = {
-                'SERVICE_TOKEN': api_key
-            }
-            platformcenter.update_env(new_env_vars)
             platformcenter.start(timeout=60)
             time.sleep(2)  # 等待服务完全启动
             
             # 启动 QuotaManagerServer，AcceptRevision 需要连接配额服务扣减配额
             quotamanager = ctx.grpc_server("QuotaManagerServer")
-            quotamanager_env_vars = {
-                'SERVICE_TOKEN': api_key
-            }
-            quotamanager.update_env(quotamanager_env_vars)
             quotamanager.start(timeout=60)
             time.sleep(2)  # 等待配额服务完全启动，确保 gRPC 连接可用
             
@@ -11028,7 +10951,7 @@ WHERE id = '{shared_revision_id}';
                     username="service-user",
                     is_service_user=True,
                 ),
-                token=f"APIKey {api_key}",
+                token=internal_service_token,
                 context=header_pb2.Context(
                     organization_id=org_id,
                     project_id=project_id,
