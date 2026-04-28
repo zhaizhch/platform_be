@@ -95,7 +95,7 @@ enum SourceWebsite {
 // 说明：
 // - 业务/DB 已使用 canonical 字符串（internal/common/types.Usage）
 // - 为避免 proto enum 与业务常量不一致，协议层直接改为 string
-// - 空值表示未指定 usage
+// - 空值表示未指定 usages（空数组等价于未指定）
 
 
 // 版本导入方法

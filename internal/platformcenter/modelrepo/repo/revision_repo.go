@@ -232,7 +232,7 @@ type ModelRevisionRepo interface {
 	//   - ctx: 上下文
 	//   - db: 数据库连接实例
 	//   - revisionIDs: 版本ID列表
-	//   - includeModel: 是否包含模型信息（usage, language, specs）
+	//   - includeModel: 是否包含模型信息（usages, language, specs）
 	// 返回:
 	//   - []*domain.ModelRevisionInfo: 版本信息列表
 	//   - error: 查询失败时的错误信息
