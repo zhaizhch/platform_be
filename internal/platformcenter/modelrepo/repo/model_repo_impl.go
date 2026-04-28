@@ -810,7 +810,7 @@ func (r *modelRepoImpl) ListModels(
 			"id",
 			"name",
 			"type",
-			"usage",
+			"usages",
 			"language",
 			"creator_id",
 			"owner_type",
