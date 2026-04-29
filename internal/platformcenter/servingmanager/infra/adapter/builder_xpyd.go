@@ -50,7 +50,7 @@ func (a *PDSeparationBuilder) BuildObjects(ctx *ServingContext) ([]types.Wrapped
 	// 3. 配置prefill角色
 	prefillRole := &StormService.Spec.Template.Spec.Roles[0]
 	prefillContainer := &prefillRole.Template.Spec.Containers[0]
-	if err := a.configureRole(ctx, prefillContainer, &prefillRole.Template.Spec, "prefill"); err != nil {
+	if err := a.configureRole(ctx, prefillContainer, &prefillRole.Template, "prefill"); err != nil {
 		return nil, fmt.Errorf("failed to configure prefill role: %w", err)
 	}
 	prefillRole.Replicas = &ctx.Task.Resources.Roleset.PReplicas
@@ -58,7 +58,7 @@ func (a *PDSeparationBuilder) BuildObjects(ctx *ServingContext) ([]types.Wrapped
 	// 4. 配置 decode 角色
 	decodeRole := &StormService.Spec.Template.Spec.Roles[1]
 	decodeContainer := &decodeRole.Template.Spec.Containers[0]
-	if err := a.configureRole(ctx, decodeContainer, &decodeRole.Template.Spec, "decode"); err != nil {
+	if err := a.configureRole(ctx, decodeContainer, &decodeRole.Template, "decode"); err != nil {
 		return nil, fmt.Errorf("failed to configure decode role: %w", err)
 	}
 	decodeRole.Replicas = &ctx.Task.Resources.Roleset.DReplicas
@@ -90,9 +90,10 @@ func (a *PDSeparationBuilder) BuildObjects(ctx *ServingContext) ([]types.Wrapped
 func (a *PDSeparationBuilder) configureRole(
 	ctx *ServingContext,
 	container *k8score.Container,
-	podSpec *k8score.PodSpec,
+	template *k8score.PodTemplateSpec,
 	role string,
 ) error {
+	podSpec := &template.Spec
 	// 添加运行时环境变量
 	if err := addRuntimeEnv(ctx, container, role); err != nil {
 		return fmt.Errorf("failed to add runtime env: %w", err)
@@ -125,7 +126,7 @@ func (a *PDSeparationBuilder) configureRole(
 	}
 
 	// 添加节点亲和性
-	if err := addNodeAffinity(ctx, podSpec, role); err != nil {
+	if err := addNodeAffinity(ctx, template, role); err != nil {
 		return fmt.Errorf("failed to add node affinity: %w", err)
 	}
 

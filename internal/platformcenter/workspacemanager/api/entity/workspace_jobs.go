@@ -171,13 +171,15 @@ type WorkspaceRuntimeConfig struct {
 	SaveOutput bool `json:"save_output,omitempty"`
 	// 其他自定义参数，以 map 形式存储
 	ExtraParams map[string]interface{} `json:"extra_params,omitempty"`
+	// EnableAutoFaultTolerance 是否开启自动容错
+	EnableAutoFaultTolerance bool `json:"enable_auto_fault_tolerance,omitempty"`
 }
 
 // Value 实现 driver.Valuer 接口，用于将 WorkspaceRuntimeConfig 序列化为 JSON 存储到数据库
 func (d *WorkspaceRuntimeConfig) Value() (driver.Value, error) {
 	if len(d.Envs) == 0 && d.QueueID.String() == "" && d.Priority == "" &&
 		d.PostCommands == "" &&
-		!d.SaveOutput && len(d.ExtraParams) == 0 {
+		!d.SaveOutput && len(d.ExtraParams) == 0 && !d.EnableAutoFaultTolerance {
 		return nil, nil
 	}
 	return json.Marshal(d)

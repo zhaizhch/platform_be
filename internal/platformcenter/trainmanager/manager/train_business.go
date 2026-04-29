@@ -506,6 +506,7 @@ func buildRuntimeConfigFromRequest(req *pb.CreateFinetunesTaskRequest, result *e
 		if req.GetRuntimeConfig().GetResourceGroups() != nil {
 			result.RuntimeConfig.ResourceGroups = req.GetRuntimeConfig().GetResourceGroups()
 		}
+		result.RuntimeConfig.EnableAutoFaultTolerance = req.GetRuntimeConfig().GetEnableAutoFaultTolerance()
 	}
 }
 
@@ -572,6 +573,7 @@ func BuildEntityFromTrainRequest(req *pb.CreateTrainingsTaskRequest) *entity.Tra
 				Rev: req.GetImage().GetRev(),
 			}
 		}
+		result.RuntimeConfig.EnableAutoFaultTolerance = req.GetRuntimeConfig().GetEnableAutoFaultTolerance()
 	}
 
 	// 代码
@@ -696,21 +698,22 @@ func ConvertToPBTrainList(detailEntity *entity.TrainDetailEntity) (*pb.TrainList
 
 	// 简单字段映射
 	list := &pb.TrainListResponse{
-		Id:                detailEntity.ID,
-		CreatedAt:         detailEntity.CreatedAt.String(),
-		UserId:            detailEntity.UserID,
-		ProjectId:         detailEntity.ProjectID.String(),
-		OrganizationId:    detailEntity.OrganizationID.String(),
-		JobType:           detailEntity.JobType,
-		Name:              detailEntity.Name,
-		TrainId:           detailEntity.TrainID.String(),
-		TrainType:         detailEntity.FineTuneType,
-		ParameterStrategy: detailEntity.FineTuneParameterStrategy,
-		TrainStatus:       types.StatusToString(types.State(detailEntity.TrainStatus)),
-		QueueId:           detailEntity.RuntimeConfig.QueueID.String(),
-		Priority:          detailEntity.RuntimeConfig.Priority,
-		Location:          detailEntity.TrainResults.Location,
-		TrainFramework:    detailEntity.TrainFramework,
+		Id:                       detailEntity.ID,
+		CreatedAt:                detailEntity.CreatedAt.String(),
+		UserId:                   detailEntity.UserID,
+		ProjectId:                detailEntity.ProjectID.String(),
+		OrganizationId:           detailEntity.OrganizationID.String(),
+		JobType:                  detailEntity.JobType,
+		Name:                     detailEntity.Name,
+		TrainId:                  detailEntity.TrainID.String(),
+		TrainType:                detailEntity.FineTuneType,
+		ParameterStrategy:        detailEntity.FineTuneParameterStrategy,
+		TrainStatus:              types.StatusToString(types.State(detailEntity.TrainStatus)),
+		QueueId:                  detailEntity.RuntimeConfig.QueueID.String(),
+		Priority:                 detailEntity.RuntimeConfig.Priority,
+		Location:                 detailEntity.TrainResults.Location,
+		TrainFramework:           detailEntity.TrainFramework,
+		EnableAutoFaultTolerance: detailEntity.RuntimeConfig.EnableAutoFaultTolerance,
 	}
 
 	// 处理时间字段
@@ -956,12 +959,14 @@ func handleHyperExtraParams(entity *entity.TrainDetailEntity, detail *pb.TrainDe
 func handleRuntimeConfigField(entity *entity.TrainDetailEntity, detail *pb.TrainDetailResponse) {
 	if entity.RuntimeConfig.QueueID.String() != "" || entity.RuntimeConfig.Priority != "" ||
 		entity.RuntimeConfig.Strategy != "" || len(entity.RuntimeConfig.Envs) > 0 ||
-		len(entity.RuntimeConfig.ResourceGroups) > 0 {
+		len(entity.RuntimeConfig.ResourceGroups) > 0 || entity.RuntimeConfig.Image != nil ||
+		entity.RuntimeConfig.EnableAutoFaultTolerance {
 		detail.RuntimeConfig = &pb.TrainingRuntimeConfig{
-			QueueId:  entity.RuntimeConfig.QueueID.String(),
-			Priority: entity.RuntimeConfig.Priority,
-			Strategy: entity.RuntimeConfig.Strategy,
-			Envs:     entity.RuntimeConfig.Envs,
+			QueueId:                  entity.RuntimeConfig.QueueID.String(),
+			Priority:                 entity.RuntimeConfig.Priority,
+			Strategy:                 entity.RuntimeConfig.Strategy,
+			Envs:                     entity.RuntimeConfig.Envs,
+			EnableAutoFaultTolerance: entity.RuntimeConfig.EnableAutoFaultTolerance,
 		}
 
 		// 处理ResourceGroups

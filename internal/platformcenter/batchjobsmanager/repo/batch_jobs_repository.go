@@ -122,8 +122,9 @@ func (r *batchJobsRepo) addConfigFieldsToUpdate(updates map[string]interface{}, 
 		updates["image_config"] = job.ImageConfig
 	}
 
-	// RuntimeConfig 是一个结构体，需要检查是否为空值
-	if job.RuntimeConfig.QueueID.String() != "" || job.RuntimeConfig.Priority != "" || len(job.RuntimeConfig.Envs) > 0 {
+	// RuntimeConfig 是一个结构体，需要检查是否为空值（含仅开启自动容错）
+	if job.RuntimeConfig.QueueID.String() != "" || job.RuntimeConfig.Priority != "" ||
+		len(job.RuntimeConfig.Envs) > 0 || job.RuntimeConfig.EnableAutoFaultTolerance {
 		updates["runtime_config"] = job.RuntimeConfig
 	}
 
@@ -145,7 +146,6 @@ func (r *batchJobsRepo) addStatusFieldsToUpdate(updates map[string]interface{}, 
 	}
 	if job.RunResult.Location != "" || len(job.RunResult.ModelRevisions) > 0 ||
 		len(job.RunResult.DatasetVersionInfo) > 0 ||
-		len(job.RunResult.ModelRevisions) > 0 ||
 		job.RunResult.RuntimeInfo.Name != "" ||
 		job.RunResult.Yaml != nil {
 		updates["run_result"] = job.RunResult

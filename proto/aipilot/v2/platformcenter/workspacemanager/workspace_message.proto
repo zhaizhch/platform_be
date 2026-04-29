@@ -90,6 +90,9 @@ message WorkspaceRuntimeConfig {
 
   // 优先级
   string priority = 3 [(validate.rules).string = {in: ["high", "medium", "low"], ignore_empty: true}];
+
+  // 是否开启自动容错（默认 false）；创建关联 Serving 任务时在 Pod 模板写入容错引擎识别用 label
+  bool enable_auto_fault_tolerance = 4;
 }
 
 // WorkspaceStorageConfig 存储配置
@@ -371,6 +374,9 @@ message WorkspaceListItem {
 
   // job id
   string job_id = 24;
+
+  // 是否开启自动容错（与 runtime_config 中一致）
+  bool enable_auto_fault_tolerance = 25;
 }
 
 // GetWorkspaceStatsRequest 获取开发环境统计信息请求

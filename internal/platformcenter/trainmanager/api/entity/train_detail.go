@@ -347,10 +347,12 @@ type TrainingRuntimeConfig struct {
 	Priority string `json:"priority,omitempty"`
 	// 运行策略 选填
 	Strategy string `json:"strategy,omitempty"`
-	// 使用map存储不同类型的资源节点
-	ResourceGroups map[string]*commonpb.ComputingQuotaItem `json:"resource_groups,omitempty" gorm:"type:json"`
+	// 使用 map 存储不同类型的资源节点
+	ResourceGroups map[string]*commonpb.ComputingQuotaItem `json:"resource_groups,omitempty"             gorm:"type:json"`
 	// 镜像
 	Image *api.ResourceIdentifier `json:"image,omitempty"`
+	// EnableAutoFaultTolerance 是否开启自动容错（存于 runtime_config JSON）
+	EnableAutoFaultTolerance bool `json:"enable_auto_fault_tolerance,omitempty"`
 }
 
 // Value 实现 driver.Valuer 接口，用于将 TrainingRuntimeConfig 序列化为 JSON 存储到数据库
@@ -361,7 +363,8 @@ func (t *TrainingRuntimeConfig) Value() (driver.Value, error) {
 		t.Priority == "" &&
 		t.Strategy == "" &&
 		len(t.ResourceGroups) == 0 &&
-		t.Image == nil {
+		t.Image == nil &&
+		!t.EnableAutoFaultTolerance {
 		return nil, nil
 	}
 	return json.Marshal(t)

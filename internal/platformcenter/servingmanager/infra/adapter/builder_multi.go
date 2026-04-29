@@ -49,12 +49,12 @@ func (a *MultiNodeBuilder) BuildObjects(ctx *ServingContext) ([]types.WrappedK8s
 	}
 
 	// 2. 配置HeadGroup
-	if err := a.configureGroup(ctx, &RayCluster.Spec.Template.Spec.HeadGroupSpec.Template.Spec, "head"); err != nil {
+	if err := a.configureGroup(ctx, &RayCluster.Spec.Template.Spec.HeadGroupSpec.Template, "head"); err != nil {
 		return nil, fmt.Errorf("failed to configure head group: %w", err)
 	}
 
 	// 3. 配置WorkerGroup
-	if err := a.configureGroup(ctx, &RayCluster.Spec.Template.Spec.WorkerGroupSpecs[0].Template.Spec, "worker"); err != nil {
+	if err := a.configureGroup(ctx, &RayCluster.Spec.Template.Spec.WorkerGroupSpecs[0].Template, "worker"); err != nil {
 		return nil, fmt.Errorf("failed to configure worker group: %w", err)
 	}
 
@@ -96,9 +96,10 @@ func (a *MultiNodeBuilder) BuildObjects(ctx *ServingContext) ([]types.WrappedK8s
 // configureGroup 配置单个组的容器和Pod规格
 func (a *MultiNodeBuilder) configureGroup(
 	ctx *ServingContext,
-	podSpec *k8score.PodSpec,
+	template *k8score.PodTemplateSpec,
 	group string,
 ) error {
+	podSpec := &template.Spec
 	if len(podSpec.Containers) == 0 {
 		return fmt.Errorf("pod spec has no containers")
 	}
@@ -132,7 +133,7 @@ func (a *MultiNodeBuilder) configureGroup(
 	}
 
 	// 添加节点亲和性
-	if err := addNodeAffinity(ctx, podSpec, group); err != nil {
+	if err := addNodeAffinity(ctx, template, group); err != nil {
 		return fmt.Errorf("failed to add node affinity: %w", err)
 	}
 

@@ -113,7 +113,7 @@ func (a *SingleNodeBuilder) configureDeployment(ctx *ServingContext, deployment 
 		return err
 	}
 
-	if err := addNodeAffinity(ctx, &deployment.Spec.Template.Spec, ""); err != nil {
+	if err := addNodeAffinity(ctx, &deployment.Spec.Template, ""); err != nil {
 		return fmt.Errorf("failed to add node affinity: %w", err)
 	}
 

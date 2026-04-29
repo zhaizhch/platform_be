@@ -11,7 +11,6 @@ import "aipilot/v2/common/workload.proto";
 
 import "aipilot/v2/platformcenter/datasetmanager/dataset_types.proto";
 
-
 // 创建预处理任务请求 
 message CreatePreprocessJobRequest {
   aipilot.v2.common.Header header = 1;

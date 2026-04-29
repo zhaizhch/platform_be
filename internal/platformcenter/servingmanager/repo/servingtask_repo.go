@@ -209,6 +209,7 @@ func (r *ServingTaskRepo) List(
 			s.stopped_at,
 			s.deploy_mode,
 			s.task_type,
+			COALESCE((s.serving_config->>'enable_auto_fault_tolerance')::boolean, false) AS enable_auto_fault_tolerance,
 			s.model_info,
 			s.ongoing_status,
 			COALESCE(s.resources->>'queue_id', '') as queue_id,

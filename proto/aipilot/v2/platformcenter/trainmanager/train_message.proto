@@ -289,6 +289,9 @@ message TrainingRuntimeConfig {
 
   // 使用map存储不同类型的资源节点
   map<string, aipilot.v2.common.ComputingQuotaItem> resource_groups = 5;
+
+  // 是否开启自动容错（默认 false）；为 true 时在 Pod 模板写入容错引擎识别用 label
+  bool enable_auto_fault_tolerance = 6;
 }
 
 // ElasticPolicy 弹性策略结构体
@@ -552,5 +555,8 @@ message TrainListResponse {
 
   // 训练框架
   string train_framework = 23;
+
+  // 是否开启自动容错（与 runtime_config 中一致，便于列表展示）
+  bool enable_auto_fault_tolerance = 24;
 }
 
