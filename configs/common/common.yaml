@@ -3,6 +3,7 @@ common:
   sharefs_root: /public
   sharefs_method: hostpath
   sharefs_total_size: 1000
+  sharefs_group: 38888
   node_affinity:
     enabled: true
 

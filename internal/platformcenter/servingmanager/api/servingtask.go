@@ -534,6 +534,11 @@ type CustomBackendConfig struct {
 	BindAppDedicatedHostname *bool `json:"bind_app_dedicated_hostname,omitempty"`
 	// AppHostname：持久化中的专用访问 FQDN（与 proto app_hostname 一致）。
 	AppHostname string `json:"app_hostname,omitempty"`
+
+	// RunAsRoot 为 true 时主容器以 UID 0 运行，便于开发环境安装系统包。
+	// 仍应用 capabilities drop ALL、allowPrivilegeEscalation=false、RuntimeDefault seccomp、privileged=false。
+	// 与 root 配套的 UID 0 及能力/seccomp 等仅当 run_as_root；runAsGroup/FSGroup 见 common.sharefs_group（与 root 无关）。
+	RunAsRoot bool `json:"run_as_root,omitempty"`
 }
 
 // ExtraPort 额外的 K8s Service 端口定义（用于 APP 间内部通信）

@@ -70,6 +70,7 @@ func applyCustomBackendFromProto(out *ServingConfig, cb *pb.CustomBackendConfig)
 		AuthBypassPathPrefixes:   cb.AuthBypassPathPrefixes,
 		EphemeralStorageLimitGiB: cb.EphemeralStorageLimitGib,
 		HasUI:                    cb.GetHasUi(),
+		RunAsRoot:                cb.GetRunAsRoot(),
 	}
 	if cb.GatewayStripPrefix != nil {
 		v := cb.GetGatewayStripPrefix()
@@ -308,6 +309,7 @@ func (sc *ServingConfig) ToDTO(taskType ServingTaskType) *pb.ServingConfig {
 			AppHostname:              sc.CustomBackend.AppHostname,
 			EphemeralStorageLimitGib: sc.CustomBackend.EphemeralStorageLimitGiB,
 			HasUi:                    sc.CustomBackend.HasUI,
+			RunAsRoot:                sc.CustomBackend.RunAsRoot,
 		}
 		if sc.CustomBackend.GatewayStripPrefix != nil {
 			v := *sc.CustomBackend.GatewayStripPrefix
@@ -341,7 +343,6 @@ func (sc *ServingConfig) ToDTO(taskType ServingTaskType) *pb.ServingConfig {
 				MountPath: sm.MountPath,
 			})
 		}
-		// 处理 command_mode
 		if sc.CustomBackend.UserCommand != "" {
 			cbConfig.CommandMode = &pb.CustomBackendConfig_UserCommand{
 				UserCommand: sc.CustomBackend.UserCommand,
@@ -366,7 +367,6 @@ func (sc *ServingConfig) ToDTO(taskType ServingTaskType) *pb.ServingConfig {
 			info.RuntimeParams = runtimeParams
 		}
 	}
-
 	// 处理 vllm_params（向后兼容）
 	if len(sc.VllmParams) > 0 {
 		vllmParams, err := structpb.NewStruct(sc.VllmParams)

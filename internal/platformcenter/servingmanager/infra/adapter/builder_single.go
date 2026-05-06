@@ -117,6 +117,8 @@ func (a *SingleNodeBuilder) configureDeployment(ctx *ServingContext, deployment 
 		return fmt.Errorf("failed to add node affinity: %w", err)
 	}
 
+	applyCustomBackendSecurityContext(ctx, &deployment.Spec.Template.Spec)
+
 	deployment.Spec.Replicas = &ctx.Task.DesiredReplicas
 	return nil
 }

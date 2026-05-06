@@ -29,6 +29,8 @@ spec:
       schedulerName: {{.scheduler_name | default "volcano"}}
       automountServiceAccountToken: false
       serviceAccountName: default
+      securityContext:
+        fsGroupChangePolicy: OnRootMismatch
       volumes:
       - name: tmp-volume
         emptyDir: {}

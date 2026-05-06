@@ -834,6 +834,72 @@ func resolveCustomBackendProbes(ctx *ServingContext) (servicePort int32, readine
 	return servicePort, readinessPath
 }
 
+func applyRunAsRootContainerSecurity(c *k8score.Container, cb *api.CustomBackendConfig) {
+	if cb == nil || !cb.RunAsRoot {
+		return
+	}
+	if c.SecurityContext == nil {
+		c.SecurityContext = &k8score.SecurityContext{}
+	}
+	sc := c.SecurityContext
+
+	privileged := false
+	sc.Privileged = &privileged
+	noEscalation := false
+	sc.AllowPrivilegeEscalation = &noEscalation
+	if sc.SeccompProfile == nil {
+		sc.SeccompProfile = &k8score.SeccompProfile{Type: k8score.SeccompProfileTypeRuntimeDefault}
+	}
+	if sc.Capabilities == nil {
+		sc.Capabilities = &k8score.Capabilities{
+			Drop: []k8score.Capability{k8score.Capability("ALL")},
+		}
+	}
+
+	rootUID := int64(0)
+	sc.RunAsUser = &rootUID
+	runAsNonRoot := false
+	sc.RunAsNonRoot = &runAsNonRoot
+}
+
+// applyCustomBackendSecurityContext 为 Serving Deployment 的 agent 容器与 Pod 注入安全上下文。
+// Pod fsGroupChangePolicy 由 application/default 模板固定为 OnRootMismatch，不在代码或 common 配置中覆盖。
+// - common.sharefs_group：只要 CommonCfg 非空，即同时写入容器 runAsGroup 与 Pod FSGroup（与是否 run_as_root 无关，含 0）。
+// - custom_backend.run_as_root：额外写入 UID 0，并强制 privileged=false、allowPrivilegeEscalation=false、
+// capabilities drop ALL、RuntimeDefault seccomp。
+func applyCustomBackendSecurityContext(ctx *ServingContext, pod *k8score.PodSpec) {
+	if ctx == nil || ctx.Task == nil || pod == nil {
+		return
+	}
+	agentIdx := -1
+	for i := range pod.Containers {
+		if pod.Containers[i].Name == "agent" {
+			agentIdx = i
+			break
+		}
+	}
+	if agentIdx < 0 {
+		return
+	}
+	c := &pod.Containers[agentIdx]
+
+	if ctx.Task.ServingConfig != nil {
+		applyRunAsRootContainerSecurity(c, ctx.Task.ServingConfig.CustomBackend)
+	}
+
+	if ctx.CommonCfg != nil {
+		g := ctx.CommonCfg.SharefsGroup
+		if c.SecurityContext == nil {
+			c.SecurityContext = &k8score.SecurityContext{}
+		}
+		c.SecurityContext.RunAsGroup = &g
+		if pod.SecurityContext == nil {
+			pod.SecurityContext = &k8score.PodSecurityContext{}
+		}
+		pod.SecurityContext.FSGroup = &g
+	}
+}
+
 // workloadName 生成 workload（Deployment 等）的名称。
 // - 推理类任务：s{taskID 后 8 位} 或 s{task8}-{job8}（与历史 AIbrix/serving 一致）
 // - APP：app-{task8} 或 app-{task8}-{job8}，与 ConfigMap（deploymentName-cfg）等同源前缀

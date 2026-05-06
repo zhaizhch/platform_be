@@ -2489,6 +2489,117 @@ func TestBuildAppStorageVolumesAndMounts(t *testing.T) {
 	assert.Equal(t, "/workspace/datasets/"+verID.String(), mounts[1].MountPath)
 }
 
+func TestApplyCustomBackendSecurityContext(t *testing.T) {
+	gid := int64(1000)
+
+	t.Run("noop without flags", func(t *testing.T) {
+		pod := &k8score.PodSpec{Containers: []k8score.Container{{Name: "agent"}}}
+		applyCustomBackendSecurityContext(&ServingContext{
+			Task: &api.ServingTaskPO{
+				ServingConfig: &api.ServingConfig{
+					CustomBackend: &api.CustomBackendConfig{},
+				},
+			},
+		}, pod)
+		assert.Nil(t, pod.Containers[0].SecurityContext)
+	})
+
+	t.Run("non-root with CommonCfg sets runAsGroup and fsGroup only", func(t *testing.T) {
+		pod := &k8score.PodSpec{Containers: []k8score.Container{{Name: "agent"}}}
+		applyCustomBackendSecurityContext(&ServingContext{
+			CommonCfg: &config.CommonConfig{SharefsGroup: gid},
+			Task: &api.ServingTaskPO{
+				ServingConfig: &api.ServingConfig{
+					CustomBackend: &api.CustomBackendConfig{},
+				},
+			},
+		}, pod)
+		sc := pod.Containers[0].SecurityContext
+		require.NotNil(t, sc)
+		assert.Nil(t, sc.RunAsUser)
+		assert.EqualValues(t, gid, *sc.RunAsGroup)
+		require.NotNil(t, pod.SecurityContext)
+		assert.EqualValues(t, gid, *pod.SecurityContext.FSGroup)
+	})
+
+	t.Run("no CustomBackend still sets groups when CommonCfg present", func(t *testing.T) {
+		pod := &k8score.PodSpec{Containers: []k8score.Container{{Name: "agent"}}}
+		applyCustomBackendSecurityContext(&ServingContext{
+			CommonCfg: &config.CommonConfig{SharefsGroup: gid},
+			Task:      &api.ServingTaskPO{ServingConfig: &api.ServingConfig{}},
+		}, pod)
+		sc := pod.Containers[0].SecurityContext
+		require.NotNil(t, sc)
+		assert.Nil(t, sc.RunAsUser)
+		assert.EqualValues(t, gid, *sc.RunAsGroup)
+		require.NotNil(t, pod.SecurityContext)
+		assert.EqualValues(t, gid, *pod.SecurityContext.FSGroup)
+	})
+
+	t.Run("run_as_root without CommonCfg leaves group unset", func(t *testing.T) {
+		pod := &k8score.PodSpec{Containers: []k8score.Container{{Name: "agent"}}}
+		applyCustomBackendSecurityContext(&ServingContext{
+			Task: &api.ServingTaskPO{
+				ServingConfig: &api.ServingConfig{
+					CustomBackend: &api.CustomBackendConfig{RunAsRoot: true},
+				},
+			},
+		}, pod)
+		sc := pod.Containers[0].SecurityContext
+		require.NotNil(t, sc)
+		assert.Nil(t, sc.RunAsGroup)
+		assert.Nil(t, pod.SecurityContext)
+	})
+
+	t.Run("run as root hardening", func(t *testing.T) {
+		pod := &k8score.PodSpec{Containers: []k8score.Container{{Name: "agent"}}}
+		applyCustomBackendSecurityContext(&ServingContext{
+			CommonCfg: &config.CommonConfig{SharefsGroup: 0},
+			Task: &api.ServingTaskPO{
+				ServingConfig: &api.ServingConfig{
+					CustomBackend: &api.CustomBackendConfig{RunAsRoot: true},
+				},
+			},
+		}, pod)
+		sc := pod.Containers[0].SecurityContext
+		require.NotNil(t, sc)
+		assert.EqualValues(t, 0, *sc.RunAsUser)
+		require.NotNil(t, sc.RunAsNonRoot)
+		assert.False(t, *sc.RunAsNonRoot)
+		require.NotNil(t, sc.Privileged)
+		assert.False(t, *sc.Privileged)
+		require.NotNil(t, sc.AllowPrivilegeEscalation)
+		assert.False(t, *sc.AllowPrivilegeEscalation)
+		require.NotNil(t, sc.Capabilities)
+		assert.Equal(t, []k8score.Capability{k8score.Capability("ALL")}, sc.Capabilities.Drop)
+		require.NotNil(t, sc.SeccompProfile)
+		assert.Equal(t, k8score.SeccompProfileTypeRuntimeDefault, sc.SeccompProfile.Type)
+		require.NotNil(t, sc.RunAsGroup)
+		assert.EqualValues(t, 0, *sc.RunAsGroup)
+		require.NotNil(t, pod.SecurityContext)
+		require.NotNil(t, pod.SecurityContext.FSGroup)
+		assert.EqualValues(t, 0, *pod.SecurityContext.FSGroup)
+	})
+
+	t.Run("run_as_root with common SharefsGroup sets fsGroup", func(t *testing.T) {
+		pod := &k8score.PodSpec{Containers: []k8score.Container{{Name: "agent"}}}
+		cc := &config.CommonConfig{SharefsGroup: gid}
+		applyCustomBackendSecurityContext(&ServingContext{
+			CommonCfg: cc,
+			Task: &api.ServingTaskPO{
+				ServingConfig: &api.ServingConfig{
+					CustomBackend: &api.CustomBackendConfig{RunAsRoot: true},
+				},
+			},
+		}, pod)
+		sc := pod.Containers[0].SecurityContext
+		require.NotNil(t, sc)
+		assert.EqualValues(t, gid, *sc.RunAsGroup)
+		require.NotNil(t, pod.SecurityContext)
+		assert.EqualValues(t, gid, *pod.SecurityContext.FSGroup)
+	})
+}
+
 // BenchmarkGenerateVLLMParams 基准测试 generateVLLMParams 函数
 func BenchmarkGenerateVLLMParams(b *testing.B) {
 	ctx := &ServingContext{

@@ -337,14 +337,16 @@ type FailoverConfig struct {
 
 // CommonConfig Platform通用配置
 type CommonConfig struct {
-	Version          string             `mapstructure:"version"`
-	SharefsRoot      string             `mapstructure:"sharefs_root"`
-	SharefsMethod    string             `mapstructure:"sharefs_method"`
-	SharefsTotalSize int                `mapstructure:"sharefs_total_size"` // in GB
-	SharefsPVCName   string             `mapstructure:"sharefs_pvc_name"`   // PVC name when sharefs_method=pvc
-	RDMA             CommonRDMAConfig   `mapstructure:"rdma"`
-	Dataplane        DataplaneConfig    `mapstructure:"dataplane"`
-	NodeAffinity     NodeAffinityConfig `mapstructure:"node_affinity"`
+	Version          string `mapstructure:"version"`
+	SharefsRoot      string `mapstructure:"sharefs_root"`
+	SharefsMethod    string `mapstructure:"sharefs_method"`
+	SharefsTotalSize int    `mapstructure:"sharefs_total_size"` // in GB
+	SharefsPVCName   string `mapstructure:"sharefs_pvc_name"`   // PVC name when sharefs_method=pvc
+	// SharefsGroup 写入 Serving agent 容器 runAsGroup 与 Pod FSGroup（与 run_as_root 无关，含 0）。
+	SharefsGroup int64              `mapstructure:"sharefs_group"`
+	RDMA         CommonRDMAConfig   `mapstructure:"rdma"`
+	Dataplane    DataplaneConfig    `mapstructure:"dataplane"`
+	NodeAffinity NodeAffinityConfig `mapstructure:"node_affinity"`
 }
 
 // CommonRDMAConfig 通用RDMA配置
