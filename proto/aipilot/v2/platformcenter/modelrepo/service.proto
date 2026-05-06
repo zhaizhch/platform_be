@@ -15,13 +15,6 @@ import "aipilot/v2/platformcenter/modelrepo/messages.proto";
 // ========================================
 
 service ModelService {
-  // 获取当前 ModelRepo taxonomy（只读，用于前端下拉/级联）
-  rpc GetModelTaxonomy(GetModelTaxonomyRequest) returns (GetModelTaxonomyResponse) {
-    option (google.api.http) = {
-      get: "/api/v2/models/taxonomy"
-    };
-  }
-
   // 查询模型列表
   rpc ListModels(ListModelsRequest) returns (ListModelsResponse) {
     option (google.api.http) = {
@@ -133,6 +126,15 @@ service ModelService {
   rpc GetModelRevisionDownloadProgress(GetModelRevisionDownloadProgressRequest) returns (GetModelRevisionDownloadProgressResponse) {
     option (google.api.http) = {
       get: "/api/v2/models/{model_id}/revisions/{revision_id}/download-progress"
+    };
+  }
+
+  // 获取当前 ModelRepo taxonomy（只读，用于前端下拉/级联）
+  // 必须声明在 GET /api/v2/models/{model_id}* 之后：grpc-gateway ServeMux 按注册逆序匹配，
+  // 否则 /api/v2/models/taxonomy 会先命中 {model_id}=taxonomy 导致 UUID 校验失败。
+  rpc GetModelTaxonomy(GetModelTaxonomyRequest) returns (GetModelTaxonomyResponse) {
+    option (google.api.http) = {
+      get: "/api/v2/models/taxonomy"
     };
   }
   

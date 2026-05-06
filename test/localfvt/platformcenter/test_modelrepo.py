@@ -5087,6 +5087,34 @@ WHERE id = '{shared_revision_id}';
             traceback.print_exc()
             raise
 
+    @pytest.mark.smoke
+    def test_get_model_taxonomy_rest_route(self, ctx):
+        """FVT: GET /api/v2/models/taxonomy 必须命中 GetModelTaxonomy（返回 categories）
+
+        回归 grpc-gateway 路由：若字面量 /taxonomy 晚于 /api/v2/models/{model_id} 注册，
+        则会把 taxonomy 当作 model_id，触发 invalid uuid。此处用真实 gateway 做端到端校验。
+        """
+        basic_auth_header = header.get_basic_auth_header("admin", "admin")
+        request_header = header.get_request_header(
+            organization="a1b2c3d4-e5f6-4890-abcd-ef1234567890",
+            project="b2c3d4e5-f6a7-4891-bcde-f23456789012",
+        )
+        full_header = {**basic_auth_header, **request_header}
+
+        platform_server = ctx.grpc_server("PlatformCenter")
+        platform_server.start(timeout=60)
+        client = platform_server.client(endpoint="restful")
+
+        status, _, body = client.get("/api/v2/models/taxonomy", headers=full_header)
+        assert status == 200, (
+            f"expected 200 from GetModelTaxonomy, got {status}, body={body!r} "
+            "(if 400/invalid uuid, gateway likely routed to GetModel)"
+        )
+        assert body is not None
+        assert hasattr(body, "categories"), "taxonomy response must include categories"
+        assert isinstance(body.categories, list)
+        assert len(body.categories) > 0, "taxonomy categories should be non-empty"
+
     def _validate_models_by_scope(self, models, expected_scope, organization_id=None, project_id=None, management_mode=True):
         """验证模型列表是否符合权限范围
         
