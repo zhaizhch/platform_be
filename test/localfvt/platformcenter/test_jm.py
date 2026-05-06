@@ -539,6 +539,9 @@ class TestJobGrpcManager:
         assert status == 200
         assert len(res_body.pods) == 1
         assert res_body.pods[0].state == "POD_PENDING"
+        assert len(res_body.pods[0].container_statuses) == 1
+        assert res_body.pods[0].container_statuses[0].id == "containerd://968030b99bc69f4c2dd5ef215c4273f0c1acbb394bcc3a9ef398b76098e8ea76"
+        assert res_body.pods[0].container_statuses[0].name == "agent"
     
     @pytest.mark.smoke
     def test_list_jobs_restful(self, ctx, module_data, platform_auth_headers):

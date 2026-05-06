@@ -10,7 +10,8 @@ CREATE TABLE IF NOT EXISTS job_pods (
    deleted_at      TIMESTAMP WITH TIME ZONE,
    -- status --
    state           VARCHAR(63) NOT NULL,
-   state_reason    VARCHAR(63)
+   state_reason    VARCHAR(63),
+   containers      JSONB
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_job_pods_unique

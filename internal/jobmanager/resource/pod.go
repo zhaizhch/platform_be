@@ -61,26 +61,34 @@ func (p *podRepo) Update(ctx context.Context, job *domain.Job, resource k8smeta.
 
 var _ concreteResourceRepoInterface = new(podRepo)
 
-func resolvePodStatus(pod *core.Pod) domain.PodStatus {
+func resolveContainerStatuses(pod *core.Pod) (output []domain.ContainerStatus) {
+	for i := range pod.Status.ContainerStatuses {
+		output = append(output, domain.ContainerStatus{
+			Name: pod.Status.ContainerStatuses[i].Name,
+			ID:   pod.Status.ContainerStatuses[i].ContainerID,
+		})
+	}
+	return output
+}
+
+func resolvePodStatus(pod *core.Pod) (podStatus domain.PodStatus) {
+	podStatus.Containers = resolveContainerStatuses(pod)
+	podStatus.StateReason = pod.Status.Reason
+
 	// 终止中
 	if pod.DeletionTimestamp != nil {
-		return domain.PodStatus{
-			State: domain.PodStateTerminating,
-		}
+		podStatus.State = domain.PodStateTerminating
+		return podStatus
 	}
 
 	// 已成功和已失败
 	switch pod.Status.Phase {
 	case core.PodSucceeded:
-		return domain.PodStatus{
-			State:       domain.PodStateSuccess,
-			StateReason: pod.Status.Reason,
-		}
+		podStatus.State = domain.PodStateSuccess
+		return podStatus
 	case core.PodFailed:
-		return domain.PodStatus{
-			State:       domain.PodStateFailed,
-			StateReason: pod.Status.Reason,
-		}
+		podStatus.State = domain.PodStateFailed
+		return podStatus
 	}
 
 	// ContainerCreating 和 ImagePullBackOff
@@ -88,14 +96,12 @@ func resolvePodStatus(pod *core.Pod) domain.PodStatus {
 	for i := range statuses {
 		if statuses[i].State.Waiting != nil {
 			if statuses[i].State.Waiting.Reason == "ContainerCreating" {
-				return domain.PodStatus{
-					State: domain.PodStateContainerCreating,
-				}
+				podStatus.State = domain.PodStateContainerCreating
+				return podStatus
 			}
 			if statuses[i].State.Waiting.Reason == "ImagePullBackOff" {
-				return domain.PodStatus{
-					State: domain.PodStateImagePullBackOff,
-				}
+				podStatus.State = domain.PodStateImagePullBackOff
+				return podStatus
 			}
 		}
 	}
@@ -103,25 +109,21 @@ func resolvePodStatus(pod *core.Pod) domain.PodStatus {
 	// Pending, Starting and Available
 	switch pod.Status.Phase {
 	case core.PodPending:
-		return domain.PodStatus{
-			State: domain.PodStatePending,
-		}
+		podStatus.State = domain.PodStatePending
+		return podStatus
 	case core.PodRunning:
 		for _, cond := range pod.Status.Conditions {
 			if cond.Type == core.ContainersReady || cond.Type == core.PodReady {
 				if cond.Status == core.ConditionTrue {
-					return domain.PodStatus{
-						State: domain.PodStateAvailable,
-					}
+					podStatus.State = domain.PodStateAvailable
+					return podStatus
 				}
 			}
 		}
-		return domain.PodStatus{
-			State: domain.PodStateStarting,
-		}
+		podStatus.State = domain.PodStateStarting
+		return podStatus
 	default:
-		return domain.PodStatus{
-			State: domain.PodStateUnknown,
-		}
+		podStatus.State = domain.PodStateUnknown
+		return podStatus
 	}
 }

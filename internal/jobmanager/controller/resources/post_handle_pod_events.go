@@ -2,6 +2,7 @@ package resources
 
 import (
 	"context"
+	"reflect"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/resource"
@@ -73,7 +74,7 @@ func (p *PodEventPostHandler) postHandleEventPodUpdated(event *ResourceEvent) {
 	k8sNewStatus := resource.Resolver.ResolvePod(k8sNewPod)
 	k8sOldStatus := resource.Resolver.ResolvePod(k8sOldPod)
 
-	if k8sNewStatus == k8sOldStatus {
+	if reflect.DeepEqual(k8sNewStatus, k8sOldStatus) {
 		return
 	}
 

@@ -31,15 +31,27 @@ func Job(job *domain.Job, includeMetadata, includeSpec, includeStatus bool) *pb.
 // Pod converts pod
 func Pod(pod *domain.Pod) *pb.Pod {
 	return &pb.Pod{
-		Id:           pod.ID.String(),
-		Name:         pod.Metadata.Name,
-		JobId:        pod.Metadata.JobID.String(),
-		WorkloadType: commonpb.WorkloadType(commonpb.WorkloadType_value[string(pod.Metadata.WorkloadType)]),
-		WorkloadId:   pod.Metadata.WorkloadID.String(),
-		State:        pb.PodState(pb.PodState_value[string(pod.Status.State)]),
-		StateReason:  pod.Status.StateReason,
-		CreatedAt:    timestamppb.New(pod.CreatedAt),
+		Id:                pod.ID.String(),
+		Name:              pod.Metadata.Name,
+		JobId:             pod.Metadata.JobID.String(),
+		WorkloadType:      commonpb.WorkloadType(commonpb.WorkloadType_value[string(pod.Metadata.WorkloadType)]),
+		WorkloadId:        pod.Metadata.WorkloadID.String(),
+		State:             pb.PodState(pb.PodState_value[string(pod.Status.State)]),
+		StateReason:       pod.Status.StateReason,
+		CreatedAt:         timestamppb.New(pod.CreatedAt),
+		ContainerStatuses: ContainerStatuses(pod.Status.Containers),
 	}
+}
+
+// ContainerStatuses converts ContainerStatuses
+func ContainerStatuses(statuses domain.ContainerStatuses) (output []*pb.ContainerStatus) {
+	for _, status := range statuses {
+		output = append(output, &pb.ContainerStatus{
+			Id:   status.ID,
+			Name: status.Name,
+		})
+	}
+	return output
 }
 
 // VersionedResources converts VersionedResources

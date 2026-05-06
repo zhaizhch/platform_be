@@ -35,6 +35,15 @@ message Pod {
   // google.protobuf.Timestamp updated_at = 9;
   // 关联的负载ID
   string workload_id = 10;
+  // container_statuses 容器状态里列表
+  repeated ContainerStatus container_statuses = 11;
+}
+
+message ContainerStatus {
+  // name 名字
+  string name = 1;
+  // id 唯一标识
+  string id = 2;
 }
 
 // Pod状态
