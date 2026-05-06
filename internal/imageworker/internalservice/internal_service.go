@@ -1447,7 +1447,44 @@ func (s *InternalService) runK8sSaveJob(payload *utils.ImageSaveMessage, logger 
 		commonCfg.Version,
 	)
 
-	createReq, err := buildCreateJobRequest(payload, sourceMeta, utilsImage)
+	listPodsHeader := &pbcommon.Header{
+		Token: env.GetServiceTokenWithPrefix(),
+		User: &pbcommon.User{
+			Id: sourceMeta.OwnerId,
+		},
+		Context: &pbcommon.Context{
+			OrganizationId: sourceMeta.OrganizationId,
+			ProjectId:      sourceMeta.ProjectId,
+		},
+	}
+
+	listPodsReq := &jmpb.ListPodsRequest{
+		Header: listPodsHeader,
+		Filters: &jmpb.PodFilters{
+			JobId: &payload.SourceID,
+		},
+	}
+	podsResp, err := s.jmClient.ListPods(ctx, listPodsReq)
+	if err != nil {
+		return fmt.Errorf("failed to list pods for source job %s via jobmanager: %w", payload.SourceID, err)
+	}
+	if podsResp == nil || len(podsResp.Pods) == 0 {
+		return fmt.Errorf("no pods found for source job %s", payload.SourceID)
+	}
+	var containerID string
+	if len(podsResp.Pods[0].ContainerStatuses) > 0 {
+		containerID = podsResp.Pods[0].ContainerStatuses[0].Id
+		if strings.HasPrefix(containerID, "containerd://") {
+			containerID = strings.TrimPrefix(containerID, "containerd://")
+		} else if strings.HasPrefix(containerID, "docker://") {
+			containerID = strings.TrimPrefix(containerID, "docker://")
+		}
+	}
+	if containerID == "" {
+		return fmt.Errorf("no container status found in pod for source job %s", payload.SourceID)
+	}
+
+	createReq, err := buildCreateJobRequest(payload, sourceMeta, utilsImage, containerID)
 	if err != nil {
 		return err
 	}
@@ -1571,12 +1608,13 @@ func buildSaveJobAbnormalStateError(jobID string, status *jmpb.JobStatus) error 
 // 2. 架构建与所需提取源对应的节点强制调度关联
 // 3. 通过 HostPath 形式将 runtime 的进程守护套件关联到作业并下达封装指令
 func buildK8sJobSpec(
-	jobName, sourceID, targetImage, utilsImage, secretName string,
+	jobName, sourceID, containerID, targetImage, utilsImage, secretName string,
 	excludePaths []string,
 ) *batchv1.Job {
 	job, err := renderSaveJobTemplate(
 		jobName,
 		sourceID,
+		containerID,
 		targetImage,
 		utilsImage,
 		secretName,
@@ -1645,7 +1683,7 @@ func normalizeSaveExcludePaths(excludePaths []string) []string {
 // 2. 组装运行时参数并执行模板渲染
 // 3. 将渲染结果反序列化为 Kubernetes Job 对象
 func renderSaveJobTemplate(
-	jobName, sourceID, targetImage, utilsImage, secretName string,
+	jobName, sourceID, containerID, targetImage, utilsImage, secretName string,
 	excludePaths []string,
 ) (*batchv1.Job, error) {
 	templateBytes, err := os.ReadFile(saveJobTemplatePath())
@@ -1662,6 +1700,7 @@ func renderSaveJobTemplate(
 		JobName             string
 		Namespace           string
 		SourceID            string
+		ContainerID         string
 		TargetImage         string
 		UtilsImage          string
 		SecretName          string
@@ -1673,6 +1712,7 @@ func renderSaveJobTemplate(
 		JobName:             jobName,
 		Namespace:           env.GetNamespace(),
 		SourceID:            sourceID,
+		ContainerID:         containerID,
 		TargetImage:         targetImage,
 		UtilsImage:          utilsImage,
 		SecretName:          secretName,
@@ -1751,6 +1791,7 @@ func buildCreateJobRequest(
 	payload *utils.ImageSaveMessage,
 	sourceMeta *jmpb.JobMeta,
 	utilsImage string,
+	containerID string,
 ) (*jmpb.CreateJobRequest, error) {
 	jobName := fmt.Sprintf("image-save-%s", payload.OperationID)
 	if len(jobName) > 63 {
@@ -1759,6 +1800,7 @@ func buildCreateJobRequest(
 	k8sJob := buildK8sJobSpec(
 		jobName,
 		payload.SourceID,
+		containerID,
 		payload.TargetImage,
 		utilsImage,
 		saveJobRegistrySecretName,

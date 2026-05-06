@@ -546,7 +546,7 @@ func TestBuildCreateJobRequest_OnlyJobIsCrucial(t *testing.T) {
 		ClusterId:      "cluster-1",
 		QueueId:        "queue-1",
 	}
-	req, err := buildCreateJobRequest(payload, sourceMeta, "utils-image:latest")
+	req, err := buildCreateJobRequest(payload, sourceMeta, "utils-image:latest", "test-container-id")
 	require.NoError(t, err)
 	require.NotNil(t, req)
 	require.NotNil(t, req.Spec)
@@ -612,7 +612,7 @@ func TestBuildCreateJobRequest_DefaultNamespace(t *testing.T) {
 		ClusterId:      "cluster-1",
 		QueueId:        "queue-1",
 	}
-	req, err := buildCreateJobRequest(payload, sourceMeta, "utils-image:latest")
+	req, err := buildCreateJobRequest(payload, sourceMeta, "utils-image:latest", "test-container-id")
 	require.NoError(t, err)
 	for _, obj := range req.Spec.K8SObjects {
 		if obj.Type != jmpb.JobK8SObjectType_JOB {
@@ -633,6 +633,7 @@ func TestBuildK8sJobSpec_UsesTemplate(t *testing.T) {
 	job := buildK8sJobSpec(
 		"image-save-op",
 		"source-789",
+		"container-789",
 		"registry.local/project/image:tag",
 		"utils-image:latest",
 		saveJobRegistrySecretName,
@@ -643,7 +644,7 @@ func TestBuildK8sJobSpec_UsesTemplate(t *testing.T) {
 	require.Equal(t, "test-ns", job.Namespace)
 	require.Len(t, job.Spec.Template.Spec.Containers, 1)
 	require.Equal(t, []string{
-		"source-789",
+		"container-789",
 		"registry.local/project/image:tag",
 		"/tmp/cache,/var/log,/workspace",
 	}, job.Spec.Template.Spec.Containers[0].Args)
