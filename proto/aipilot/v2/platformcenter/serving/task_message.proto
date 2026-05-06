@@ -341,6 +341,10 @@ message CustomBackendConfig {
 
     // 平台生成的专用主机名（FQDN），仅查询/响应时填充；Create/Update 请求须忽略。
     string app_hostname = 31 [(validate.rules).string = {max_len: 253, ignore_empty: true}];
+
+    // 主容器以 UID 0（root）运行，便于开发环境 apt 等；仍强制 capabilities drop ALL、非特权、RuntimeDefault seccomp。
+    // runAsGroup/fsGroup 由 common.sharefs_group 注入，与是否 root 无关。
+    bool run_as_root = 32;
 }
 
 // DatasetVersionRef 数据集版本引用（供 JM resource_refs DATASET）
