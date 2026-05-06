@@ -1,12 +1,18 @@
 package domain
 
 import (
+	"database/sql"
+	"database/sql/driver"
+	"encoding/json"
 	"fmt"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 )
 
 type (
+	// ContainerStatuses 容器状态列表
+	ContainerStatuses []ContainerStatus
+
 	// Pod k8s的Pod
 	Pod struct {
 		types.BaseModel
@@ -33,11 +39,51 @@ type (
 		State PodState
 		// StateReason 状态原因
 		StateReason string
+		// Containers 容器列表
+		Containers ContainerStatuses `gorm:"type:jsonb"`
+	}
+	// ContainerStatus 容器状态
+	ContainerStatus struct {
+		// Name 容器名称
+		Name string
+		// ID 唯一标识
+		ID string
 	}
 
 	// PodState Pod状态
 	PodState string
 )
+
+var (
+	_ sql.Scanner  = new(ContainerStatuses)
+	_ driver.Value = new(ContainerStatuses)
+)
+
+// Scan scan value into jsonb, implements sql.Scanner interface
+func (statuses *ContainerStatuses) Scan(value interface{}) error {
+	bytes, ok := value.([]byte)
+	if !ok {
+		return fmt.Errorf("failed to cast ContainerStatuses value: %v", value)
+	}
+	if len(bytes) == 0 {
+		return nil
+	}
+
+	result := make([]ContainerStatus, 0)
+	if err := json.Unmarshal(bytes, &result); err != nil {
+		return fmt.Errorf("failed to unmarshal ContainerStatuses value: %v", value)
+	}
+	*statuses = ContainerStatuses(result)
+	return nil
+}
+
+// Value return json value, implement driver.Valuer interface
+func (statuses ContainerStatuses) Value() (driver.Value, error) {
+	if len(statuses) == 0 {
+		return nil, nil
+	}
+	return json.Marshal([]ContainerStatus(statuses))
+}
 
 // TableName returns table name
 func (*Pod) TableName() string {
