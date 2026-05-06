@@ -9,6 +9,48 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 )
 
+// FaultTypeToNodeLabel 返回该故障类型对应的节点调度屏蔽标签 key。
+//
+// 所有故障类型共用同一 label key（types.NodeFaultLabel），
+// 具体屏蔽范围由 value 决定（见 FaultTypeToNodeLabelValue）。
+// 对于需要打/查标签的调用方，只需要 key 与 value 配对即可完成标签读写。
+//
+// 未匹配的 FaultType（含 FaultTypeUnspecified）返回空字符串，调用方需据此跳过标签校验。
+func FaultTypeToNodeLabel(t FaultType) string {
+	switch t {
+	case FaultTypeGPUXIDError, FaultTypeGPUECCError, FaultTypeNodeDown:
+		return types.NodeFaultLabel
+	default:
+		return ""
+	}
+}
+
+// FaultTypeToNodeLabelValue 返回该故障类型在打标签时使用的 value，
+// 用于区分屏蔽范围（GPU 类 Pod vs 整机 Pod）。
+// 未匹配的 FaultType 返回空字符串。
+func FaultTypeToNodeLabelValue(t FaultType) string {
+	switch t {
+	case FaultTypeGPUXIDError, FaultTypeGPUECCError:
+		return types.NodeFaultValueGPU
+	case FaultTypeNodeDown:
+		return types.NodeFaultValueNode
+	default:
+		return ""
+	}
+}
+
+// FaultTypeOnlyGPU returns whether the fault type should only target accelerator (GPU/NPU/...) pods on the node.
+//
+// For GPU hardware faults, only pods requesting accelerator resources should be force-deleted to avoid impacting CPU workloads.
+func FaultTypeOnlyGPU(t FaultType) bool {
+	switch t {
+	case FaultTypeGPUXIDError, FaultTypeGPUECCError:
+		return true
+	default:
+		return false
+	}
+}
+
 // ==============================
 // 枚举常量定义
 // ==============================
@@ -108,7 +150,7 @@ func (a *AffectedTargets) Scan(value interface{}) error {
 type NodeFaultRecord struct {
 	types.BaseModel
 	// NodeName 发生故障的底层 K8s Node 名称（业务索引字段）
-	// 联合索引 (node_name, fault_type) 对应防抖查询 WHERE node_name=? AND fault_type=? ORDER BY created_at DESC
+	// 联合索引 (node_name, fault_type) 供按节点与类型筛选、排序
 	NodeName string `gorm:"not null;index:idx_nf,priority:1"       json:"node_name"`
 	// FaultType 故障种类，对应 FaultType 枚举（TINYINT 存储）
 	FaultType FaultType `gorm:"not null;index:idx_nf,priority:2"       json:"fault_type"`

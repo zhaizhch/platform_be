@@ -28,7 +28,8 @@ import (
 )
 
 type (
-	// FaultTolerancePod 面向容错流程的轻量 Pod 视图，避免上层直接依赖 core.Pod。
+	// FaultTolerancePod 是面向容错流程的轻量 Pod 视图，
+	// 用于避免在上层模块直接依赖 k8s Pod 类型。
 	FaultTolerancePod struct {
 		Namespace string
 		Name      string
@@ -81,17 +82,18 @@ type (
 		// GetPod 查询Pod
 		GetPod(ctx context.Context, podName string) (pod *core.Pod, err error)
 		// LabelFaultNode 为故障节点打上"不可用"标签。
-		// 按需求支持两类标签：
-		//   - types.GPUUnavailableLabel   GPU 部分故障（仅屏蔽 GPU 类 Pod 调度）
-		//   - types.NodeUnavailableLabel  整机故障（屏蔽全部 Pod 调度）
+		// 统一使用 types.NodeFaultLabel 作为 key，由 value 区分屏蔽范围：
+		//   - types.NodeFaultValueGPU   GPU 部分故障（仅屏蔽 GPU 类 Pod 调度）
+		//   - types.NodeFaultValueNode  整机故障（屏蔽全部 Pod 调度）
 		LabelFaultNode(ctx context.Context, nodeName, labelKey, labelValue string) error
 		// MatchNodeLabel 查询节点 label 是否命中条件：
 		//   - labelValue 非空：要求 labels[labelKey] 与 labelValue 完全一致；
 		//   - labelValue 为空：仅判断 labelKey 是否存在（任意 value）。
 		// 节点不存在时视同 "无标签" 返回 (false, nil)。
 		MatchNodeLabel(ctx context.Context, nodeName, labelKey, labelValue string) (bool, error)
-		// ListFaultTolerancePods 列出节点上带平台 JobID 且启用自动容错的 Pod。
-		// onlyGPU=true 时仅返回申请了加速器资源的 Pod。
+		// ListFaultTolerancePods 列出指定节点上启用了自动容错的平台 AI Pod。
+		// onlyGPU=true 时，只返回至少申请了一种加速器（GPU/NPU 等）资源的 Pod，
+		// 用于 GPU 类故障场景只驱逐 GPU 任务、保留 CPU 任务。
 		ListFaultTolerancePods(ctx context.Context, nodeName string, onlyGPU bool) ([]FaultTolerancePod, error)
 		// ForceDeletePod 强制删除指定 Pod。
 		ForceDeletePod(ctx context.Context, namespace, podName string, gracePeriodSeconds int64) error
@@ -142,9 +144,9 @@ func (r *repo) getNode(ctx context.Context, nodeName string) (*core.Node, error)
 // LabelFaultNode implements RepoInterface.
 //
 // 设计要点：
-//   - 按需求支持两类标签，由调用方传入：
-//     · types.GPUUnavailableLabel   GPU 部分故障（仅屏蔽 GPU 类 Pod 调度）
-//     · types.NodeUnavailableLabel  整机故障（屏蔽全部 Pod 调度）
+//   - 统一使用 types.NodeFaultLabel 作为 key，由 value 决定屏蔽范围：
+//     · types.NodeFaultValueGPU   GPU 部分故障（仅屏蔽 GPU 类 Pod 调度）
+//     · types.NodeFaultValueNode  整机故障（屏蔽全部 Pod 调度）
 //   - 使用 retry.RetryOnConflict 处理并发 Update 引发的 resourceVersion 冲突；
 //   - 若节点上相同 key/value 的标签已存在则跳过更新，保证幂等。
 func (r *repo) LabelFaultNode(ctx context.Context, nodeName, labelKey, labelValue string) error {
@@ -181,6 +183,9 @@ func (r *repo) LabelFaultNode(ctx context.Context, nodeName, labelKey, labelValu
 }
 
 // MatchNodeLabel implements RepoInterface.
+//
+// 节点不存在时视同无标签（返回 false, nil），避免历史 / 已下线节点无法归档故障记录；
+// 其它错误原样上抛给调用方决策（通常会直接回 5xx 并由运维人工复查）。
 func (r *repo) MatchNodeLabel(ctx context.Context, nodeName, labelKey, labelValue string) (bool, error) {
 	if labelKey == "" {
 		return false, fmt.Errorf("MatchNodeLabel: label key must not be empty")
@@ -212,6 +217,15 @@ func (r *repo) MatchNodeLabel(ctx context.Context, nodeName, labelKey, labelValu
 }
 
 // ListFaultTolerancePods implements RepoInterface.
+//
+// 行为约定：
+//   - 使用 fieldSelector=spec.nodeName=<node> 精确限定节点上的 Pod，
+//     避免全集群 Pod 扫描；
+//   - 使用 labelSelector 仅返回带 platform JobID 且 EnableAutoFaultTolerance=true 的 Pod，
+//     非平台托管或未启用容错开关的 Pod 不应被此接口返回；
+//   - onlyGPU=true 时在内存侧过滤未申请任何加速器资源的 Pod，以避免 GPU 类故障
+//     误伤 CPU 类负载（例如同节点上的预处理/评估任务）；
+//   - 遇到节点不存在或网络错误时向上抛错，由调用方决定是否回写 FAILED 或重试。
 func (r *repo) ListFaultTolerancePods(
 	ctx context.Context,
 	nodeName string,
@@ -221,6 +235,7 @@ func (r *repo) ListFaultTolerancePods(
 		return nil, fmt.Errorf("ListFaultTolerancePods: nodeName must not be empty")
 	}
 
+	// labelSelector: 必须携带 platform JobID 且 EnableAutoFaultTolerance=true
 	jobIDExists, err := labels.NewRequirement(types.JobIDLabel, selection.Exists, nil)
 	if err != nil {
 		return nil, fmt.Errorf("build label requirement failed: %w", err)
@@ -260,6 +275,11 @@ func (r *repo) ListFaultTolerancePods(
 	return out, nil
 }
 
+// podRequestsAccelerator 判断 Pod 是否申请了任意加速器资源。
+//
+// 识别策略是启发式的：检查 initContainers / containers 的 Requests / Limits 中，
+// 是否存在 Resource 名称命中常见加速器命名模式（gpu / npu / mlu / vcore / vmem 等）。
+// 命中即视为 GPU/加速器类负载，不追求 100% 精确，而是尽量覆盖主流供应商。
 func podRequestsAccelerator(pod *core.Pod) bool {
 	check := func(c *core.Container) bool {
 		if c == nil {
@@ -290,7 +310,17 @@ func podRequestsAccelerator(pod *core.Pod) bool {
 	return false
 }
 
+// isAcceleratorResourceName 识别 Kubernetes 资源名是否属于加速器类资源。
+//
+// 涵盖：
+//   - NVIDIA GPU:          nvidia.com/gpu
+//   - NVIDIA MIG / vGPU:   nvidia.com/mig-*, nvidia.com/vgpu
+//   - 华为昇腾 NPU:        huawei.com/Ascend* / huawei.com/npu*
+//   - 寒武纪:              cambricon.com/mlu*
+//   - 天数 iluvatar:       iluvatar.ai/vcore / iluvatar.ai/vmem
+//   - 海光:                hygon.com/dcu*
 func isAcceleratorResourceName(name string) bool {
+	// 快速通道：平台内置 nvidia.com/gpu
 	if name == types.AccelResourceNameNvidia ||
 		name == types.AccelResourceNameIluvatarVCore ||
 		name == types.AccelResourceNameIluvatarVMem {
