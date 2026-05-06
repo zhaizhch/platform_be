@@ -16,13 +16,13 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/retryhandler"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/cache"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/service"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/convert"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/domain"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/repo"
-	modeldomain "gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
+	modelapi "gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
+	modelinternalapi "gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/projectcommon/api"
 	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	internalpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/jobmanager"
@@ -32,6 +32,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
+	"gorm.io/gorm"
 	k8sapps "k8s.io/api/apps/v1"
 	k8score "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/util/wait"
@@ -89,7 +90,6 @@ func setupDB(t *testing.T) {
 		&domain.VersionedResource{},
 		&domain.JobOperation{},
 		&api.Queue{},
-		&modeldomain.ModelEntity{},
 	)
 	dbSuite.SetT(t)
 	dbSuite.SetupSuite()
@@ -97,8 +97,8 @@ func setupDB(t *testing.T) {
 	repo.InitDB(dbSuite.DB())
 	cache.Init()
 	svc.db = repo.DB()
+	svc.modelLister = fakeModelLister{}
 	createQueue(t)
-	createModel(t)
 }
 
 func cleanDB(t *testing.T) {
@@ -128,26 +128,31 @@ func createQueue(t *testing.T) *api.Queue {
 	return q
 }
 
-func createModel(t *testing.T) *modeldomain.ModelEntity {
-	m := &modeldomain.ModelEntity{
-		BaseModel: types.BaseModel{
-			ID:        types.MustParseUUID("8b9c0d1e-2f3a-4456-b7c8-d9e0f1a2b3c4"),
-			CreatedAt: time.Now(),
-		},
-		Name:      "model1",
-		Category:  string(types.ModelCategoryNLP),
-		Type:      "LLM",
-		Usage:     util.StringPtr(string(types.UsageTextGeneration)),
-		Language:  "EN",
-		CreatorID: 1,
-		OwnerID:   nil,
-		OwnerType: 1, // USER
-		State:     "AVAILABLE",
-		Readme:    "Test model 1",
+type fakeModelLister struct{}
+
+func (fakeModelLister) ListModels(
+	_ context.Context,
+	_ *gorm.DB,
+	modelIDs []types.UUID,
+) (*modelinternalapi.ListModelsResponse, error) {
+	models := make([]*modelapi.Model, 0, len(modelIDs))
+	for _, id := range modelIDs {
+		// 仅返回测试用到的那一个 model
+		if id.String() == "8b9c0d1e-2f3a-4456-b7c8-d9e0f1a2b3c4" {
+			models = append(models, &modelapi.Model{
+				ID:        id.String(),
+				Name:      "model1",
+				Category:  types.ModelCategoryNLP,
+				Type:      types.ModelTypeLLM,
+				Usages:    []modelapi.Usage{types.UsageTextGeneration},
+				Language:  types.LanguageEN,
+				OwnerType: types.OwnerTypeUser,
+				State:     types.ModelStateAvailable,
+				Readme:    "Test model 1",
+			})
+		}
 	}
-	err := svc.db.Create(m).Error
-	assert.Nil(t, err)
-	return m
+	return &modelinternalapi.ListModelsResponse{Models: models}, nil
 }
 
 func createOneJob(t *testing.T) *domain.Job {

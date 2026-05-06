@@ -8,7 +8,7 @@ CREATE TABLE IF NOT EXISTS models (
     name VARCHAR(255) NOT NULL, -- Model name, user-visible model identifier
     category VARCHAR(50) NOT NULL CHECK (category IN ('NLP', 'MULTIMODAL', 'CV', 'AUDIO', 'OTHER')), -- Model category: NLP, MULTIMODAL, CV, AUDIO, OTHER
     type VARCHAR(50) NOT NULL CHECK (type IN ('LLM', 'EMBEDDING', 'RERANK', 'MLLM', 'NLP_OTHER', 'MULTIMODAL_OTHER', 'CV_OTHER', 'AUDIO_OTHER', 'IMAGE_GENERATION', 'IMAGE_DETECTION', 'IMAGE_CLASSIFICATION', 'VIDEO_GENERATION', 'VIDEO_DETECTION', 'VIDEO_CLASSIFICATION', 'TTS', 'TEXT_TO_AUDIO', 'ASR', 'AUDIO_TO_AUDIO', 'AUDIO_CLASSIFICATION', 'VAD', 'MACHINE_LEARNING', 'OTHER_OTHER')), -- Model type across all categories
-    usage VARCHAR(50), -- Model usage, optional
+    usages JSONB DEFAULT '[]', -- Model usages, optional (json array of strings)
     language VARCHAR(50) NOT NULL CHECK (language IN ('EN', 'CN', 'CN_EN', 'OTHERS')), -- Supported languages
     creator_id BIGINT NOT NULL, -- Model creator user ID
     builtin BOOLEAN DEFAULT FALSE, -- Whether it is a built-in model
@@ -107,7 +107,7 @@ CREATE INDEX IF NOT EXISTS idx_models_frameworks ON models USING GIN(frameworks)
 CREATE INDEX IF NOT EXISTS idx_models_tags ON models USING GIN(tags) WHERE deleted_at IS NULL; -- GIN index for efficient tags array containment queries
 CREATE INDEX IF NOT EXISTS idx_models_state ON models(state) WHERE deleted_at IS NULL; -- Index for filtering by model state
 CREATE INDEX IF NOT EXISTS idx_models_category_type ON models(category, type) WHERE deleted_at IS NULL; -- Index for taxonomy filtering
-CREATE INDEX IF NOT EXISTS idx_models_category_type_usage ON models(category, type, usage) WHERE deleted_at IS NULL; -- Composite index for taxonomy and usage filtering
+CREATE INDEX IF NOT EXISTS idx_models_usages ON models USING GIN(usages) WHERE deleted_at IS NULL; -- GIN index for usages containment queries
 CREATE INDEX IF NOT EXISTS idx_models_system_tags ON models USING GIN(system_tags) WHERE deleted_at IS NULL; -- GIN index for system tags containment queries
 CREATE INDEX IF NOT EXISTS idx_models_created_at ON models(created_at) WHERE deleted_at IS NULL; -- Index for sorting/filtering by creation time
 CREATE INDEX IF NOT EXISTS idx_models_updated_at ON models(updated_at) WHERE deleted_at IS NULL; -- Index for sorting/filtering by update time

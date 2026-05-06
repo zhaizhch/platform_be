@@ -25,10 +25,6 @@ import (
 	grpccodes "google.golang.org/grpc/codes"
 )
 
-func usagePtr(u api.Usage) *api.Usage {
-	return &u
-}
-
 // TestHandleModelNameUniquenessError 测试模型名字唯一性错误处理
 func TestHandleModelNameUniquenessError(t *testing.T) {
 	tests := []struct {
@@ -815,7 +811,7 @@ func TestShareModelRevision_CreatorID(t *testing.T) {
 				CreatorName: tt.sourceCreatorName,
 				Name:        "source-model",
 				Type:        types.ModelTypeLLM,
-				Usage:       usagePtr(types.UsageTextGeneration),
+				Usages:      []api.Usage{types.UsageTextGeneration},
 				Language:    types.LanguageEN,
 			}
 
@@ -823,7 +819,7 @@ func TestShareModelRevision_CreatorID(t *testing.T) {
 			sharedModel := &api.Model{
 				Name:          "shared-model",
 				Type:          sourceModelAPI.Type,
-				Usage:         sourceModelAPI.Usage,
+				Usages:        sourceModelAPI.Usages,
 				Language:      sourceModelAPI.Language,
 				CreatorID:     sourceModelAPI.CreatorID, // 从源模型复制CreatorID
 				State:         types.ModelStateAvailable,
@@ -883,7 +879,7 @@ func TestShareModelRevision_FieldCompleteness(t *testing.T) {
 				ID:               "550e8400-e29b-41d4-a716-446655440002",
 				Name:             "shared-model",
 				Type:             types.ModelTypeLLM,
-				Usage:            usagePtr(types.UsageTextGeneration),
+				Usages:           []api.Usage{types.UsageTextGeneration},
 				Language:         types.LanguageEN,
 				CreatorID:        12345,
 				CreatorName:      "test-user",
@@ -937,7 +933,7 @@ func TestShareModelRevision_FieldCompleteness(t *testing.T) {
 			assert.NotEmpty(t, sharedModel.ID, "模型ID应该存在")
 			assert.NotEmpty(t, sharedModel.Name, "模型名称应该存在")
 			assert.NotEmpty(t, sharedModel.Type, "模型类型应该存在")
-			assert.NotEmpty(t, sharedModel.Usage, "模型用途应该存在")
+			assert.NotEmpty(t, sharedModel.Usages, "模型用途应该存在")
 			assert.NotEmpty(t, sharedModel.Language, "模型语言应该存在")
 			assert.NotZero(t, sharedModel.CreatorID, "创建者ID应该存在")
 			assert.NotEmpty(t, sharedModel.CreatorName, "创建者名称应该存在")
@@ -1043,7 +1039,7 @@ func TestShareModelRevision_OwnerIDFieldPresence(t *testing.T) {
 			ID:               "550e8400-e29b-41d4-a716-446655440002",
 			Name:             "shared-model",
 			Type:             types.ModelTypeLLM,
-			Usage:            usagePtr(types.UsageTextGeneration),
+			Usages:           []api.Usage{types.UsageTextGeneration},
 			Language:         types.LanguageEN,
 			CreatorID:        12345,
 			CreatorName:      "test-user",

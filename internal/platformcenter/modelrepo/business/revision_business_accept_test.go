@@ -8,21 +8,18 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	commonerrors "gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/infra/clients"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/mapper"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/repo"
+
+	_ "github.com/ncruces/go-sqlite3/embed" // import sqlite3 driver
 
 	sqlite "github.com/ncruces/go-sqlite3/gormlite"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 )
-
-func modelUsagePtr(u types.Usage) *string {
-	return util.StringPtr(string(u))
-}
 
 // mockQuotaManagerClient 用于测试的 mock quota client
 type mockQuotaManagerClient struct {
@@ -143,7 +140,7 @@ func createValidModelEntity(
 		Name:           "test-model",
 		Category:       string(types.ModelCategoryNLP),
 		Type:           string(types.ModelTypeLLM),
-		Usage:          modelUsagePtr(types.UsageTextGeneration),
+		Usages:         domain.UsagesJSONB{string(types.UsageTextGeneration)},
 		Language:       string(types.LanguageEN),
 		CreatorID:      1,
 		OwnerType:      int32(ownerType),

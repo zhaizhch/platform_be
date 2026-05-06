@@ -105,7 +105,7 @@ func insertTestModel(t *testing.T, db *gorm.DB, modelID types.UUID, name string)
 		Name:        name,
 		Category:    string(types.ModelCategoryNLP),
 		Type:        "LLM",
-		Usage:       modelUsagePtr(types.UsageTextGeneration),
+		Usages:      domain.UsagesJSONB{string(types.UsageTextGeneration)},
 		Language:    "EN",
 		CreatorID:   1,
 		OwnerType:   1,

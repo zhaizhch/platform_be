@@ -11,10 +11,6 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-func usagePtr(u Usage) *Usage {
-	return &u
-}
-
 // TestValidateModelInfo_SourceWebsite 测试SourceWebsite字段的验证逻辑
 func TestValidateModelInfo_SourceWebsite(t *testing.T) {
 	tests := []struct {
@@ -35,7 +31,7 @@ func TestValidateModelInfo_SourceWebsite(t *testing.T) {
 					MaxContextLength: 32768,
 					ModelFamily:      "TestFamily",
 				},
-				Usage:         usagePtr(types.UsageTextGeneration),
+				Usages:        []Usage{types.UsageTextGeneration},
 				Language:      types.LanguageCNEN,
 				SourceWebsite: types.SourceWebsiteHuggingface,
 				SourceModelID: "test/model",
@@ -57,7 +53,7 @@ func TestValidateModelInfo_SourceWebsite(t *testing.T) {
 					MaxContextLength: 32768,
 					ModelFamily:      "TestFamily",
 				},
-				Usage:         usagePtr(types.UsageTextGeneration),
+				Usages:        []Usage{types.UsageTextGeneration},
 				Language:      types.LanguageCNEN,
 				SourceWebsite: "",
 				SourceModelID: "test/model",
@@ -80,7 +76,7 @@ func TestValidateModelInfo_SourceWebsite(t *testing.T) {
 					MaxContextLength: 32768,
 					ModelFamily:      "TestFamily",
 				},
-				Usage:         usagePtr(types.UsageTextGeneration),
+				Usages:        []Usage{types.UsageTextGeneration},
 				Language:      types.LanguageCNEN,
 				SourceWebsite: types.SourceWebsiteUnspecified,
 				SourceModelID: "test/model",
@@ -103,7 +99,7 @@ func TestValidateModelInfo_SourceWebsite(t *testing.T) {
 					MaxContextLength: 32768,
 					ModelFamily:      "TestFamily",
 				},
-				Usage:         usagePtr(types.UsageTextGeneration),
+				Usages:        []Usage{types.UsageTextGeneration},
 				Language:      types.LanguageCNEN,
 				SourceWebsite: "",
 				SourceModelID: "",
@@ -125,7 +121,7 @@ func TestValidateModelInfo_SourceWebsite(t *testing.T) {
 					MaxContextLength: 32768,
 					ModelFamily:      "TestFamily",
 				},
-				Usage:         usagePtr(types.UsageTextGeneration),
+				Usages:        []Usage{types.UsageTextGeneration},
 				Language:      types.LanguageCNEN,
 				SourceWebsite: types.SourceWebsiteModelscope,
 				SourceModelID: "test/model",
@@ -175,7 +171,7 @@ func TestValidateModelInfo_SourceModelID(t *testing.T) {
 					MaxContextLength: 32768,
 					ModelFamily:      "TestFamily",
 				},
-				Usage:         usagePtr(types.UsageTextGeneration),
+				Usages:        []Usage{types.UsageTextGeneration},
 				Language:      types.LanguageCNEN,
 				SourceWebsite: types.SourceWebsiteHuggingface,
 				SourceModelID: "test/model",
@@ -197,7 +193,7 @@ func TestValidateModelInfo_SourceModelID(t *testing.T) {
 					MaxContextLength: 32768,
 					ModelFamily:      "TestFamily",
 				},
-				Usage:         usagePtr(types.UsageTextGeneration),
+				Usages:        []Usage{types.UsageTextGeneration},
 				Language:      types.LanguageCNEN,
 				SourceWebsite: types.SourceWebsiteHuggingface,
 				SourceModelID: "",
@@ -220,7 +216,7 @@ func TestValidateModelInfo_SourceModelID(t *testing.T) {
 					MaxContextLength: 32768,
 					ModelFamily:      "TestFamily",
 				},
-				Usage:         usagePtr(types.UsageTextGeneration),
+				Usages:        []Usage{types.UsageTextGeneration},
 				Language:      types.LanguageCNEN,
 				SourceWebsite: types.SourceWebsiteHuggingface,
 				SourceModelID: "   ",
@@ -243,7 +239,7 @@ func TestValidateModelInfo_SourceModelID(t *testing.T) {
 					MaxContextLength: 32768,
 					ModelFamily:      "TestFamily",
 				},
-				Usage:         usagePtr(types.UsageTextGeneration),
+				Usages:        []Usage{types.UsageTextGeneration},
 				Language:      types.LanguageCNEN,
 				SourceWebsite: types.SourceWebsiteHuggingface,
 				SourceModelID: "\t\n",
@@ -266,7 +262,7 @@ func TestValidateModelInfo_SourceModelID(t *testing.T) {
 					MaxContextLength: 32768,
 					ModelFamily:      "TestFamily",
 				},
-				Usage:         usagePtr(types.UsageTextGeneration),
+				Usages:        []Usage{types.UsageTextGeneration},
 				Language:      types.LanguageCNEN,
 				SourceWebsite: "",
 				SourceModelID: "",
@@ -288,7 +284,7 @@ func TestValidateModelInfo_SourceModelID(t *testing.T) {
 					MaxContextLength: 32768,
 					ModelFamily:      "TestFamily",
 				},
-				Usage:         usagePtr(types.UsageTextGeneration),
+				Usages:        []Usage{types.UsageTextGeneration},
 				Language:      types.LanguageCNEN,
 				SourceWebsite: types.SourceWebsiteHuggingface,
 				SourceModelID: "deepseek-ai/DeepSeek-R1",
@@ -338,7 +334,7 @@ func TestValidateModelInfo_CombinedValidation(t *testing.T) {
 					MaxContextLength: 32768,
 					ModelFamily:      "TestFamily",
 				},
-				Usage:         usagePtr(types.UsageTextGeneration),
+				Usages:        []Usage{types.UsageTextGeneration},
 				Language:      types.LanguageCNEN,
 				SourceWebsite: types.SourceWebsiteHuggingface,
 				SourceModelID: "test/model",
@@ -360,7 +356,7 @@ func TestValidateModelInfo_CombinedValidation(t *testing.T) {
 					MaxContextLength: 32768,
 					ModelFamily:      "TestFamily",
 				},
-				Usage:         usagePtr(types.UsageTextGeneration),
+				Usages:        []Usage{types.UsageTextGeneration},
 				Language:      types.LanguageCNEN,
 				SourceWebsite: types.SourceWebsiteUnspecified,
 				SourceModelID: "test/model",
@@ -383,7 +379,7 @@ func TestValidateModelInfo_CombinedValidation(t *testing.T) {
 					MaxContextLength: 32768,
 					ModelFamily:      "TestFamily",
 				},
-				Usage:         usagePtr(types.UsageTextGeneration),
+				Usages:        []Usage{types.UsageTextGeneration},
 				Language:      types.LanguageCNEN,
 				SourceWebsite: types.SourceWebsiteHuggingface,
 				SourceModelID: "",
@@ -406,7 +402,7 @@ func TestValidateModelInfo_CombinedValidation(t *testing.T) {
 					MaxContextLength: 32768,
 					ModelFamily:      "TestFamily",
 				},
-				Usage:         usagePtr(types.UsageTextGeneration),
+				Usages:        []Usage{types.UsageTextGeneration},
 				Language:      types.LanguageCNEN,
 				SourceWebsite: "",
 				SourceModelID: "   ",
@@ -466,7 +462,7 @@ func TestValidateModelInfo_NonDownloadMethods(t *testing.T) {
 					MaxContextLength: 32768,
 					ModelFamily:      "TestFamily",
 				},
-				Usage:         usagePtr(types.UsageTextGeneration),
+				Usages:        []Usage{types.UsageTextGeneration},
 				Language:      types.LanguageCNEN,
 				SourceWebsite: "", // 空值
 				SourceModelID: "", // 空值
@@ -772,15 +768,13 @@ func TestNormalizeLegacyCreateModelInfo_categoryAndUsage(t *testing.T) {
 		Name:     "legacy-model",
 		Category: "",
 		Type:     types.ModelTypeLLM,
-		Usage:    usagePtr(Usage("USAGE_CHAT")),
+		Usages:   []Usage{Usage("USAGE_CHAT")},
 		Language: types.LanguageCNEN,
 		Specs:    &ModelSpecs{MaxContextLength: 4096, ModelFamily: "TestFamily"},
 	}
 	NormalizeLegacyCreateModelInfo(mi)
 	assert.Equal(t, types.ModelCategoryNLP, mi.Category)
-	assert.NotNil(t, mi.Usage)
-	// 仅补全 category，不改写 usage
-	assert.Equal(t, Usage("USAGE_CHAT"), *mi.Usage)
+	assert.Equal(t, []Usage{Usage("USAGE_CHAT")}, mi.Usages)
 }
 
 func TestValidateCreateModelRequest_legacyUI(t *testing.T) {
@@ -789,7 +783,7 @@ func TestValidateCreateModelRequest_legacyUI(t *testing.T) {
 			Name:          "legacy-emb",
 			Category:      "",
 			Type:          types.ModelTypeEmbedding,
-			Usage:         usagePtr(Usage("EMBEDDING")),
+			Usages:        []Usage{Usage("EMBEDDING")},
 			Language:      types.LanguageEN,
 			SourceWebsite: types.SourceWebsiteHuggingface,
 			SourceModelID: "org/name",

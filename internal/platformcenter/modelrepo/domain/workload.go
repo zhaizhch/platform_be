@@ -51,7 +51,7 @@ type ModelRevisionInfo struct {
 	SourceName    string `json:"source_name"              gorm:"column:source_name"`     // 源名称（source_model_id 或 upload_model_id）
 	// 以下字段仅在 include_model=true 时返回
 	ModelType     string      `json:"model_type,omitempty"     gorm:"column:model_type"`                             // 模型类型
-	ModelUsage    string      `json:"model_usage,omitempty"    gorm:"column:model_usage"`                            // 模型用途
+	ModelUsages   UsagesJSONB `json:"model_usages,omitempty"   gorm:"column:model_usages;type:jsonb"`                // 模型用途列表（JSONB数组字符串）
 	ModelLanguage string      `json:"model_language,omitempty" gorm:"column:model_language"`                         // 模型语言
 	ModelSpecs    *ModelSpecs `json:"model_specs,omitempty"    gorm:"column:model_specs;type:jsonb;serializer:json"` // 模型规格信息
 }

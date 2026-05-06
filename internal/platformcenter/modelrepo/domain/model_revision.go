@@ -30,11 +30,16 @@ type ModelEntity struct {
 	types.BaseModel
 
 	// 基本信息字段
-	Name     string  `json:"name"     gorm:"not null;size:255"` // 模型名称，必填，最大255字符
-	Category string  `json:"category" gorm:"not null;size:50"`  // 模型分类（枚举值由业务层 taxonomy 校验保证）
-	Type     string  `json:"type"     gorm:"not null;size:50"`  // 模型类型（枚举值由业务层 taxonomy 校验保证）
-	Usage    *string `json:"usage"    gorm:"size:50"`           // 模型用途，可选，最大50字符
-	Language string  `json:"language" gorm:"not null;size:50"`  // 支持语言（枚举值由业务层校验保证）
+	// 模型名称，必填，最大255字符
+	Name string `json:"name"     gorm:"not null;size:255"`
+	// 模型分类（枚举值由业务层 taxonomy 校验保证）
+	Category string `json:"category" gorm:"not null;size:50"`
+	// 模型类型（枚举值由业务层 taxonomy 校验保证）
+	Type string `json:"type"     gorm:"not null;size:50"`
+	// 模型用途列表（JSONB数组；空表示未设置）
+	Usages UsagesJSONB `json:"usages"   gorm:"column:usages;type:jsonb"`
+	// 支持语言（枚举值由业务层校验保证）
+	Language string `json:"language" gorm:"not null;size:50"`
 
 	// 用户关联字段
 	CreatorID int64  `json:"creator_id" gorm:"not null"` // 创建者用户ID，必填

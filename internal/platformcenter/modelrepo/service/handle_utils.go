@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
@@ -257,16 +258,6 @@ func convertAPILanguageToPB(apiLanguage api.Language) pb.Language {
 	return pb.Language(pb.Language_value[string(apiLanguage)])
 }
 
-// ConvertAPIUsageToPBPtr converts API usage to protobuf optional string pointer.
-// Returns nil when usage is unspecified/empty.
-func ConvertAPIUsageToPBPtr(apiUsage *api.Usage) *string {
-	if apiUsage == nil || *apiUsage == "" || *apiUsage == types.UsageUnspecified {
-		return nil
-	}
-	s := string(*apiUsage)
-	return &s
-}
-
 // convertPBUsagesToAPI converts protobuf usage strings to API.
 func convertPBUsagesToAPI(pbUsages []string) []api.Usage {
 	if pbUsages == nil {
@@ -418,7 +409,7 @@ func ConvertAPIModelToPB(apiModel *api.Model) *pb.Model {
 		Name:             apiModel.Name,
 		Category:         pb.ModelCategory(pb.ModelCategory_value[string(apiModel.Category)]),
 		Type:             convertAPIModelTypeToPB(apiModel.Type),
-		Usage:            ConvertAPIUsageToPBPtr(apiModel.Usage),
+		Usages:           usagesToStringSlice(apiModel.Usages),
 		Language:         convertAPILanguageToPB(apiModel.Language),
 		CreatorId:        apiModel.CreatorID,
 		CreatorName:      apiModel.CreatorName,
@@ -449,6 +440,21 @@ func ConvertAPIModelToPB(apiModel *api.Model) *pb.Model {
 	}
 }
 
+func usagesToStringSlice(usages []api.Usage) []string {
+	if len(usages) == 0 {
+		return []string{}
+	}
+	out := make([]string, 0, len(usages))
+	for _, u := range usages {
+		s := strings.TrimSpace(string(u))
+		if s == "" || api.Usage(s) == types.UsageUnspecified {
+			continue
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
 // ConvertAPIModelListItemToPB converts lightweight API model list item to protobuf list item.
 func ConvertAPIModelListItemToPB(item *api.ModelListItem) *pb.ModelListItem {
 	if item == nil {
@@ -477,7 +483,7 @@ func ConvertAPIModelListItemToPB(item *api.ModelListItem) *pb.ModelListItem {
 		CreatorName: item.CreatorName,
 		Category:    pb.ModelCategory(pb.ModelCategory_value[string(item.Category)]),
 		Type:        convertAPIModelTypeToPB(item.Type),
-		Usage:       ConvertAPIUsageToPBPtr(item.Usage),
+		Usages:      usagesToStringSlice(item.Usages),
 		Language:    convertAPILanguageToPB(item.Language),
 		Recommended: item.Recommended,
 		CreatedAt:   timestamppb.New(item.CreatedAt),

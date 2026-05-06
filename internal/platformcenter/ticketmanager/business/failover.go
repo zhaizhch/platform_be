@@ -30,10 +30,11 @@ const (
 
 // FailoverManager handles ticket failover logic
 type FailoverManager struct {
-	db            *gorm.DB
-	ticketRepo    ticketrepo.TicketRepo
-	datasetClient pbdataset.DatasetManagerServiceClient
-	modelClient   pbmodel.ModelServiceClient
+	db             *gorm.DB
+	ticketRepo     ticketrepo.TicketRepo
+	datasetClient  pbdataset.DatasetManagerServiceClient
+	modelClient    pbmodel.ModelServiceClient
+	revisionLister revisionLister
 }
 
 // NewFailoverManager creates a new failover manager
@@ -44,11 +45,30 @@ func NewFailoverManager(
 	modelClient pbmodel.ModelServiceClient,
 ) *FailoverManager {
 	return &FailoverManager{
-		db:            db,
-		ticketRepo:    ticketRepo,
-		datasetClient: datasetClient,
-		modelClient:   modelClient,
+		db:             db,
+		ticketRepo:     ticketRepo,
+		datasetClient:  datasetClient,
+		modelClient:    modelClient,
+		revisionLister: defaultRevisionLister{},
 	}
+}
+
+type revisionLister interface {
+	ListRevisions(
+		ctx context.Context,
+		db *gorm.DB,
+		req *internalapi.ListRevisionsRequest,
+	) (*internalapi.ListRevisionsResponse, error)
+}
+
+type defaultRevisionLister struct{}
+
+func (defaultRevisionLister) ListRevisions(
+	ctx context.Context,
+	db *gorm.DB,
+	req *internalapi.ListRevisionsRequest,
+) (*internalapi.ListRevisionsResponse, error) {
+	return internalapi.ListRevisions(ctx, db, req)
 }
 
 // ProcessFailover processes ticket failover
@@ -288,7 +308,7 @@ func (fm *FailoverManager) processModelFailover(ctx context.Context) {
 		TimeInterval: interval, // 查询最近 N 天的 revisions
 	}
 
-	resp, err := internalapi.ListRevisions(ctx, fm.db, req)
+	resp, err := fm.revisionLister.ListRevisions(ctx, fm.db, req)
 	if err != nil {
 		logger.Panicf("Failover: Failed to list revisions by status: %v", err)
 		return

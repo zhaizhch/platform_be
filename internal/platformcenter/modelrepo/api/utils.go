@@ -72,14 +72,44 @@ func NormalizeLegacyCreateModelInfo(mi *ModelInfo) {
 	}
 }
 
-// UsageStringPtr converts API Usage to protobuf optional string semantics.
-// Returns nil when usage is unspecified/empty.
-func UsageStringPtr(u *Usage) *string {
-	if u == nil || *u == "" || *u == types.UsageUnspecified {
+// NormalizeUsages trims, drops empty/UNSPECIFIED, and de-duplicates while keeping order.
+// Note: This function does NOT map legacy values to canonical.
+func NormalizeUsages(usages []Usage) []Usage {
+	if len(usages) == 0 {
 		return nil
 	}
-	s := string(*u)
-	return &s
+	out := make([]Usage, 0, len(usages))
+	seen := make(map[Usage]struct{}, len(usages))
+	for _, u := range usages {
+		u = Usage(strings.TrimSpace(string(u)))
+		if u == "" {
+			continue
+		}
+		if u == "" || u == types.UsageUnspecified {
+			continue
+		}
+		if _, ok := seen[u]; ok {
+			continue
+		}
+		seen[u] = struct{}{}
+		out = append(out, u)
+	}
+	return out
+}
+
+// Legacy values are allowed for compatibility (no rewrite), but should not participate in strict taxonomy validation.
+func stripLegacyUsages(usages []Usage) []Usage {
+	if len(usages) == 0 {
+		return nil
+	}
+	out := make([]Usage, 0, len(usages))
+	for _, u := range usages {
+		if IsLegacyUsageValue(u) {
+			continue
+		}
+		out = append(out, u)
+	}
+	return out
 }
 
 // ValidateModelInfo 验证模型信息
@@ -93,15 +123,11 @@ func ValidateModelInfo(modelInfo *ModelInfo, revisionInfo *RevisionInfo) error {
 		return err
 	}
 
-	// taxonomy 校验（usage 可选）
-	// CreateModel：旧 UI 可不传 category；usage 允许临时透传老值（仅校验放行，不做改写）。
-	var usage *types.Usage
-	if modelInfo.Usage != nil {
-		u := *modelInfo.Usage
-		if !IsLegacyUsageValue(u) {
-			usage = &u
-		}
-	}
+	// taxonomy 校验（usages 可选）
+	// CreateModel：旧 UI 可不传 category；usages 允许临时透传老值（仅校验放行，不做改写）。
+	modelInfo.Usages = NormalizeUsages(modelInfo.Usages)
+	usages := modelInfo.Usages
+	strictUsages := stripLegacyUsages(usages)
 	inferredCategory := inferCategoryFromType(modelInfo.Type)
 	if modelInfo.Category == "" {
 		return fmt.Errorf("category is required: provide category or a supported type for auto-inference")
@@ -109,8 +135,10 @@ func ValidateModelInfo(modelInfo *ModelInfo, revisionInfo *RevisionInfo) error {
 	if modelInfo.Category != inferredCategory {
 		return fmt.Errorf("category does not match type: category=%s type=%s", modelInfo.Category, modelInfo.Type)
 	}
-	if err := types.ValidateModelTaxonomy(modelInfo.Category, modelInfo.Type, usage); err != nil {
-		return fmt.Errorf("invalid taxonomy: %w", err)
+	for _, u := range strictUsages {
+		if err := types.ValidateModelTaxonomy(modelInfo.Category, modelInfo.Type, &u); err != nil {
+			return fmt.Errorf("invalid taxonomy: %w", err)
+		}
 	}
 
 	// 验证sourceWebsite和sourceModelId在download时的必填性

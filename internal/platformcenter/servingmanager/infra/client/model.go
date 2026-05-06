@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
@@ -102,7 +103,13 @@ func mergeModelSpecsToAttributes(attributes map[string]string, revision *pbcente
 	if revision == nil {
 		return
 	}
-	attributes["usage"] = revision.ModelUsage
+	// modelrepo 已将 model_usage 升级为 model_usages，这里按 list 写入 Attributes。
+	// Attributes 是 map[string]string，因此使用 JSON 数组字符串承载。
+	if b, err := json.Marshal(revision.ModelUsages); err == nil {
+		attributes["usages"] = string(b)
+	} else {
+		attributes["usages"] = "[]"
+	}
 	attributes["language"] = revision.ModelLanguage
 	attributes["storage_path"] = revision.FileMountPath
 

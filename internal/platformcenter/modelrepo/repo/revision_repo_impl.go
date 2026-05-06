@@ -551,7 +551,7 @@ func (r *modelRevisionRepoImpl) BatchPreCheckRevisionInfo(
 				ELSE NULL
 			END as source_name,
 			m.type as model_type,
-			m.usage as model_usage,
+			m.usages as model_usages,
 			m.language as model_language,
 			m.specs as model_specs
 		`

@@ -5,7 +5,7 @@
 
 -- Insert built-in model data into models table
 INSERT INTO models (
-    id, name, category, type, usage, language, creator_id,
+    id, name, category, type, usages, language, creator_id,
     builtin, recommended, cluster_id, organization_id, project_id, owner_id, owner_type,
     frameworks, description, readme, state,
     source_website, source_model_id, 
@@ -18,7 +18,7 @@ INSERT INTO models (
     'DeepSeek R1 Distill Qwen 32B',                      -- name
     'NLP',                                               -- category
     'LLM',                                               -- type
-    'text-generation',                                   -- usage
+    '["text-generation"]'::JSONB,                        -- usages
     'CN_EN',                                             -- language
     1,                                                   -- creator_id
     
@@ -56,7 +56,7 @@ INSERT INTO models (
     'Qwen3-235B-A22B',                                   -- name
     'NLP',                                               -- category
     'LLM',                                               -- type
-    'text-generation',                                   -- usage
+    '["text-generation"]'::JSONB,                        -- usages
     'CN_EN',                                             -- language
     1,                                                   -- creator_id
     
@@ -95,7 +95,7 @@ INSERT INTO models (
     'Qwen3-32B',                                         -- name
     'NLP',                                               -- category
     'LLM',                                               -- type
-    'text-generation',                                   -- usage
+    '["text-generation"]'::JSONB,                        -- usages
     'CN_EN',                                             -- language
     1,                                                   -- creator_id
     
@@ -134,7 +134,7 @@ INSERT INTO models (
     'Whisper Large V3',                                  -- name
     'AUDIO',                                             -- category
     'ASR',                                               -- type
-    'automatic-speech-recognition',                      -- usage
+    '["automatic-speech-recognition"]'::JSONB,           -- usages
     'CN_EN',                                             -- language
     1,                                                   -- creator_id
     
@@ -174,7 +174,7 @@ INSERT INTO models (
     'Qwen3-VL-8B-Instruct',                              -- name
     'MULTIMODAL',                                        -- category
     'MLLM',                                              -- type
-    'image-text-to-text',                                -- usage
+    '["image-text-to-text"]'::JSONB,                     -- usages
     'CN_EN',                                             -- language
     1,                                                   -- creator_id
     
@@ -214,7 +214,7 @@ INSERT INTO models (
     'BGE M3',                                            -- name
     'NLP',                                               -- category
     'EMBEDDING',                                         -- type
-    'feature-extraction',                                -- usage
+    '["feature-extraction"]'::JSONB,                     -- usages
     'CN_EN',                                             -- language
     1,                                                   -- creator_id
     
@@ -250,7 +250,7 @@ INSERT INTO models (
     'BGE Re-Ranker v2 M3',                               -- name
     'NLP',                                               -- category
     'RERANK',                                            -- type
-    'text-ranking',                                      -- usage
+    '["text-ranking"]'::JSONB,                           -- usages
     'CN_EN',                                             -- language
     1,                                                   -- creator_id
     

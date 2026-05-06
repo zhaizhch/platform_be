@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
+	"gitlab.bjuci.io/platform-be/internal/common/config"
 	commonerrors "gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/constants"
@@ -16,6 +17,14 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+// setupTestConfig 设置测试配置（避免依赖带 build tag 的测试文件）
+func setupTestConfigForUtils(t *testing.T) {
+	t.Helper()
+	cfg := config.GetConfig()
+	cfg.Common.SharefsRoot = "/public"
+	cfg.Common.SharefsMethod = "hostpath"
+}
 
 // TestGenerateModelImportTicketTitle 验证模型导入工单标题格式（包含日期）
 func TestGenerateModelImportTicketTitle(t *testing.T) {
@@ -181,7 +190,7 @@ func TestProcessPagingParams_SortWhitelistAndDefault(t *testing.T) {
 }
 
 func TestBuildModelMountPath(t *testing.T) {
-	setupTestConfig(t)
+	setupTestConfigForUtils(t)
 	// 创建测试用的UUID
 	orgID := types.NewUUID()
 	projID := types.NewUUID()
@@ -293,7 +302,7 @@ func TestBuildModelMountPath(t *testing.T) {
 }
 
 func TestBuildPlatformModelMountPath(t *testing.T) {
-	setupTestConfig(t)
+	setupTestConfigForUtils(t)
 	targetModelID := types.NewUUID()
 	targetVersionID := types.NewUUID()
 
@@ -305,7 +314,7 @@ func TestBuildPlatformModelMountPath(t *testing.T) {
 }
 
 func TestBuildOrganizationModelMountPath(t *testing.T) {
-	setupTestConfig(t)
+	setupTestConfigForUtils(t)
 	orgID := types.NewUUID()
 	targetModelID := types.NewUUID()
 	targetVersionID := types.NewUUID()
@@ -318,7 +327,7 @@ func TestBuildOrganizationModelMountPath(t *testing.T) {
 }
 
 func TestBuildProjectModelMountPath(t *testing.T) {
-	setupTestConfig(t)
+	setupTestConfigForUtils(t)
 	orgID := types.NewUUID()
 	projID := types.NewUUID()
 	targetModelID := types.NewUUID()
@@ -332,7 +341,7 @@ func TestBuildProjectModelMountPath(t *testing.T) {
 }
 
 func TestBuildPrivateModelMountPath(t *testing.T) {
-	setupTestConfig(t)
+	setupTestConfigForUtils(t)
 	orgID := types.NewUUID()
 	projID := types.NewUUID()
 	targetModelID := types.NewUUID()
@@ -377,7 +386,7 @@ func TestPathComponentsNoDoubleSlashes(t *testing.T) {
 
 // TestPathFormat 测试路径格式的正确性
 func TestPathFormat(t *testing.T) {
-	setupTestConfig(t)
+	setupTestConfigForUtils(t)
 	targetModelID := types.NewUUID()
 	targetVersionID := types.NewUUID()
 

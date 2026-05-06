@@ -446,7 +446,7 @@ func convertModelToProto(m *modelrepoapi.Model) (*pbmodel.Model, error) {
 		Id:               m.ID,
 		Name:             m.Name,
 		Type:             pbmodel.ModelType(pbmodel.ModelType_value[string(m.Type)]),
-		Usage:            modelrepoapi.UsageStringPtr(m.Usage),
+		Usages:           usagesToStrings(m.Usages),
 		Language:         pbmodel.Language(pbmodel.Language_value[string(m.Language)]),
 		CreatorId:        m.CreatorID,
 		CreatorName:      m.CreatorName,
@@ -474,6 +474,21 @@ func convertModelToProto(m *modelrepoapi.Model) (*pbmodel.Model, error) {
 		Revisions:        revisions,
 		Tags:             m.Tags,
 	}, nil
+}
+
+func usagesToStrings(usages []modelrepoapi.Usage) []string {
+	if len(usages) == 0 {
+		return []string{}
+	}
+	out := make([]string, 0, len(usages))
+	for _, u := range usages {
+		s := strings.TrimSpace(string(u))
+		if s == "" {
+			continue
+		}
+		out = append(out, s)
+	}
+	return out
 }
 
 // convertRevisionToProto converts API layer ModelRevision to Proto layer ModelRevision

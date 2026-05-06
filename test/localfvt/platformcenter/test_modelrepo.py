@@ -432,7 +432,7 @@ class TestModelRepo:
                     "name": "test-model-001",
                     "category": "NLP",
                     "type": "LLM",
-                    "usage": "text-generation",
+                    "usages": ["text-generation"],
                     "language": "CN_EN",
                     "frameworks": ["pytorch", "transformers"],
                     "description": "测试用大语言模型",
@@ -542,7 +542,7 @@ class TestModelRepo:
                     "name": "test-manual-upload-model",
                     "category": "NLP",
                     "type": "LLM",
-                    "usage": "text-generation",
+                    "usages": ["text-generation"],
                     "language": "CN_EN",
                     "frameworks": ["pytorch"],
                     "description": "手动上传的测试模型",
@@ -622,7 +622,7 @@ class TestModelRepo:
                 "model_info": {
                     "name": "updated-test-model",
                     "description": "更新后的测试模型描述",
-                    "usage": "text-generation",
+                    "usages": ["text-generation"],
                     "frameworks": ["pytorch", "transformers", "onnx"]
                 }
             }
@@ -671,11 +671,11 @@ class TestModelRepo:
             original_language = None
             if status == 200 and hasattr(get_body, 'model'):
                 original_name = getattr(get_body.model, 'name', None)
-                original_usage = getattr(get_body.model, 'usage', None)
+                original_usage = getattr(get_body.model, 'usages', None)
                 original_language = getattr(get_body.model, 'language', None)
-                print(f"Original model info - name: {original_name}, usage: {original_usage}, language: {original_language}")
+                print(f"Original model info - name: {original_name}, usages: {original_usage}, language: {original_language}")
             
-            # 只更新tags字段（根据proto定义，usage和language都是optional，不传递时不应更新）
+            # 只更新tags字段（根据proto定义，usages和language都是optional，不传递时不应更新）
             update_tags = ["updated-tag-value", "tag2", "tag3"]
             update_tag_body = {
                 "model_info": {
@@ -714,16 +714,16 @@ class TestModelRepo:
             else:
                 print("Warning: model object has no tags attribute")
             
-            # 验证其他optional字段（usage、language）未被意外更新
+            # 验证其他optional字段（usages、language）未被意外更新
             if original_name:
                 current_name = getattr(model, 'name', None)
                 assert current_name == original_name, f"Name should not change: expected {original_name}, got {current_name}"
                 print(f"✓ Model name unchanged: {current_name}")
             
             if original_usage:
-                current_usage = getattr(model, 'usage', None)
-                assert current_usage == original_usage, f"Usage should not change: expected {original_usage}, got {current_usage}"
-                print(f"✓ Model usage unchanged: {current_usage}")
+                current_usage = getattr(model, 'usages', None)
+                assert current_usage == original_usage, f"Usages should not change: expected {original_usage}, got {current_usage}"
+                print(f"✓ Model usages unchanged: {current_usage}")
             
             if original_language:
                 current_language = getattr(model, 'language', None)
@@ -2494,7 +2494,7 @@ class TestModelRepo:
                     "name": "test-model-with-tags",
                     "category": "NLP",
                     "type": "LLM",
-                    "usage": "text-generation",
+                    "usages": ["text-generation"],
                     "language": "CN_EN",
                     "frameworks": ["pytorch"],
                     "description": "用于tags过滤测试的模型",
@@ -2962,7 +2962,7 @@ class TestModelRepo:
                     "name": "test-llm-model-with-specs",
                     "category": "NLP",
                     "type": "LLM",
-                    "usage": "text-generation",
+                    "usages": ["text-generation"],
                     "language": "EN",
                     "description": "Test LLM model with specifications",
                     "readme": "Test LLM model readme",
@@ -3010,7 +3010,7 @@ class TestModelRepo:
                     "name": "test-embedding-model-with-specs",
                     "category": "NLP",
                     "type": "EMBEDDING",
-                    "usage": "feature-extraction",
+                    "usages": ["feature-extraction"],
                     "language": "CN_EN",
                     "description": "Test Embedding model with specifications",
                     "readme": "Test Embedding model readme",
@@ -3094,7 +3094,7 @@ class TestModelRepo:
                     print(f"Model ID: {revision_info.model_id}")
                     print(f"File Mount Path: {revision_info.file_mount_path}")
                     print(f"Model Type: {revision_info.model_type}")
-                    print(f"Model Usage: {revision_info.model_usage}")
+                    print(f"Model Usages: {revision_info.model_usages}")
                     print(f"Model Language: {revision_info.model_language}")
                     print(f"Model Specs: {revision_info.model_specs}")
                     
@@ -3103,7 +3103,7 @@ class TestModelRepo:
                     assert hasattr(revision_info, 'model_id'), "Missing model_id"
                     assert hasattr(revision_info, 'file_mount_path'), "Missing file_mount_path"
                     assert hasattr(revision_info, 'model_type'), "Missing model_type"
-                    assert hasattr(revision_info, 'model_usage'), "Missing model_usage"
+                    assert hasattr(revision_info, 'model_usages'), "Missing model_usages"
                     assert hasattr(revision_info, 'model_language'), "Missing model_language"
                     assert hasattr(revision_info, 'model_specs'), "Missing model_specs"
                     
@@ -3522,18 +3522,18 @@ class TestModelRepo:
                         
                         # 验证模型信息字段（include_model=True 时应该存在）
                         print(f"Model Type: {revision_info.model_type}")
-                        print(f"Model Usage: {revision_info.model_usage}")
+                        print(f"Model Usages: {revision_info.model_usages}")
                         print(f"Model Language: {revision_info.model_language}")
                         print(f"Model Specs: {revision_info.model_specs}")
                         
                         assert hasattr(revision_info, 'model_type'), "Missing model_type"
-                        assert hasattr(revision_info, 'model_usage'), "Missing model_usage"
+                        assert hasattr(revision_info, 'model_usages'), "Missing model_usages"
                         assert hasattr(revision_info, 'model_language'), "Missing model_language"
                         assert hasattr(revision_info, 'model_specs'), "Missing model_specs"
                         
                         # 验证模型信息不为空
                         assert revision_info.model_type != "", "model_type should not be empty"
-                        assert revision_info.model_usage != "", "model_usage should not be empty"
+                        assert len(revision_info.model_usages) > 0, "model_usages should not be empty"
                         assert revision_info.model_language != "", "model_language should not be empty"
                         # model_specs 可能为空字符串，这是允许的
                         
@@ -3727,10 +3727,10 @@ WHERE id = '{shared_revision_id}';
                         f"Invalid state: {revision_info.state}"
                     
                     # 验证模型信息字段（include_model=False 时应该为空或不存在）
-                    if hasattr(revision_info, 'model_usage'):
-                        print(f"Model Usage: '{revision_info.model_usage}'")
-                        assert revision_info.model_usage == "" or revision_info.model_usage is None, \
-                            f"model_usage should be empty when include_model=false, got: '{revision_info.model_usage}'"
+                    if hasattr(revision_info, 'model_usages'):
+                        print(f"Model Usages: {list(revision_info.model_usages)}")
+                        assert len(revision_info.model_usages) == 0, \
+                            f"model_usages should be empty when include_model=false, got: {list(revision_info.model_usages)}"
                     
                     if hasattr(revision_info, 'model_language'):
                         print(f"Model Language: '{revision_info.model_language}'")
@@ -3776,7 +3776,7 @@ WHERE id = '{shared_revision_id}';
                 print(f"  Model ID: {single_revision.model_id}")
                 print(f"  State: {single_revision.state}")
                 print(f"  Source Name: {single_revision.source_name}")
-                print(f"  Model Usage: {single_revision.model_usage}")
+                print(f"  Model Usages: {single_revision.model_usages}")
                 print(f"  Model Language: {single_revision.model_language}")
                 print(f"  Model Specs: {single_revision.model_specs}")
                 
@@ -3985,18 +3985,18 @@ WHERE id = '{shared_revision_id}';
                     
                     # 验证模型信息字段（include_model=True 时应该存在）
                     print(f"Model Type: {revision_info.model_type}")
-                    print(f"Model Usage: {revision_info.model_usage}")
+                    print(f"Model Usages: {revision_info.model_usages}")
                     print(f"Model Language: {revision_info.model_language}")
                     print(f"Model Specs: {revision_info.model_specs}")
                     
                     assert hasattr(revision_info, 'model_type'), "Missing model_type"
-                    assert hasattr(revision_info, 'model_usage'), "Missing model_usage"
+                    assert hasattr(revision_info, 'model_usages'), "Missing model_usages"
                     assert hasattr(revision_info, 'model_language'), "Missing model_language"
                     assert hasattr(revision_info, 'model_specs'), "Missing model_specs"
                     
                     # 验证模型信息不为空
                     assert revision_info.model_type != "", "model_type should not be empty"
-                    assert revision_info.model_usage != "", "model_usage should not be empty"
+                    assert len(revision_info.model_usages) > 0, "model_usages should not be empty"
                     assert revision_info.model_language != "", "model_language should not be empty"
                     
                     print(f"✓ Revision {i+1} validation passed")
@@ -4061,10 +4061,10 @@ WHERE id = '{shared_revision_id}';
                         print(f"  ✓ source_name validation passed for {import_method} (include_model=False)")
                     
                     # 验证模型信息字段（include_model=False 时应该为空或不存在）
-                    if hasattr(revision_info, 'model_usage'):
-                        print(f"Model Usage: '{revision_info.model_usage}'")
-                        assert revision_info.model_usage == "" or revision_info.model_usage is None, \
-                            f"model_usage should be empty when include_model=false, got: '{revision_info.model_usage}'"
+                    if hasattr(revision_info, 'model_usages'):
+                        print(f"Model Usages: {list(revision_info.model_usages)}")
+                        assert len(revision_info.model_usages) == 0, \
+                            f"model_usages should be empty when include_model=false, got: {list(revision_info.model_usages)}"
                     
                     if hasattr(revision_info, 'model_language'):
                         print(f"Model Language: '{revision_info.model_language}'")
@@ -4327,7 +4327,7 @@ WHERE id = '{shared_revision_id}';
                     "name": "test-rerank-model",
                     "category": "NLP",
                     "type": "RERANK",
-                    "usage": "text-ranking",
+                    "usages": ["text-ranking"],
                     "language": "EN",
                     "description": "Test Rerank model",
                     "readme": "Test Rerank model readme",
@@ -4338,7 +4338,7 @@ WHERE id = '{shared_revision_id}';
                     "name": "test-mllm-model",
                     "category": "MULTIMODAL",
                     "type": "MLLM",
-                    "usage": "image-text-to-text",
+                    "usages": ["image-text-to-text"],
                     "language": "CN_EN",
                     "description": "Test MLLM model",
                     "readme": "Test MLLM model readme",
@@ -4364,7 +4364,7 @@ WHERE id = '{shared_revision_id}';
                         "name": model_data["name"],
                         "category": model_data["category"],
                         "type": model_data["type"],
-                        "usage": model_data["usage"],
+                        "usages": model_data["usages"],
                         "language": model_data["language"],
                         "description": model_data["description"],
                         "readme": model_data["readme"],
@@ -4400,8 +4400,8 @@ WHERE id = '{shared_revision_id}';
                         print(f"  Model name: {model_response.name}")
                     if hasattr(model_response, "type"):
                         print(f"  Model type: {model_response.type}")
-                    if hasattr(model_response, "usage"):
-                        print(f"  Model usage: {model_response.usage}")
+                    if hasattr(model_response, "usages"):
+                        print(f"  Model usages: {model_response.usages}")
                     if hasattr(model_response, "language"):
                         print(f"  Model language: {model_response.language}")
 
@@ -4455,7 +4455,7 @@ WHERE id = '{shared_revision_id}';
                         print(f"State: {revision_info.state}")
                         print(f"Source Name: {revision_info.source_name}")
                         print(f"Model Type: {revision_info.model_type}")
-                        print(f"Model Usage: {revision_info.model_usage}")
+                        print(f"Model Usages: {revision_info.model_usages}")
                         print(f"Model Language: {revision_info.model_language}")
                         print(f"Model Specs: {revision_info.model_specs}")
                         
@@ -4474,13 +4474,13 @@ WHERE id = '{shared_revision_id}';
                         
                         # 验证模型信息字段
                         assert hasattr(revision_info, 'model_type'), "Missing model_type"
-                        assert hasattr(revision_info, 'model_usage'), "Missing model_usage"
+                        assert hasattr(revision_info, 'model_usages'), "Missing model_usages"
                         assert hasattr(revision_info, 'model_language'), "Missing model_language"
                         assert hasattr(revision_info, 'model_specs'), "Missing model_specs"
                         
                         # 验证模型信息不为空
                         assert revision_info.model_type != "", "model_type should not be empty"
-                        assert revision_info.model_usage != "", "model_usage should not be empty"
+                        assert len(revision_info.model_usages) > 0, "model_usages should not be empty"
                         assert revision_info.model_language != "", "model_language should not be empty"
                         
                         # 验证模型类型与预期一致
@@ -4569,7 +4569,7 @@ WHERE id = '{shared_revision_id}';
                     "name": "test-model-for-status-validation",
                     "category": "NLP",
                     "type": "LLM",
-                    "usage": "text-generation",
+                    "usages": ["text-generation"],
                     "language": "EN",
                     "description": "Test model for status validation",
                     "readme": "Test model readme",
@@ -6702,7 +6702,7 @@ WHERE id = '{shared_revision_id}';
                     "name": "test-delete-with-revisions",
                     "category": "NLP",
                     "type": "LLM",
-                    "usage": "text-generation",
+                    "usages": ["text-generation"],
                     "language": "CN_EN",
                     "frameworks": ["pytorch"],
                     "description": "Test model for delete with revisions functionality",
@@ -6902,7 +6902,7 @@ WHERE id = '{shared_revision_id}';
                         "name": f"test-batch-delete-force-{i}",
                         "category": "NLP",
                         "type": "LLM",
-                        "usage": "text-generation",
+                        "usages": ["text-generation"],
                         "language": "CN_EN",
                         "frameworks": ["pytorch"],
                         "description": f"Test model {i} for batch delete with force",
@@ -6987,7 +6987,7 @@ WHERE id = '{shared_revision_id}';
                         "name": f"test-batch-delete-force-true-{i}",
                         "category": "NLP",
                         "type": "LLM",
-                        "usage": "text-generation",
+                        "usages": ["text-generation"],
                         "language": "CN_EN",
                         "frameworks": ["pytorch"],
                         "description": f"Test model {i} for force=true delete",
@@ -7230,7 +7230,7 @@ WHERE id = '{shared_revision_id}';
                     "name": "test-batch-delete-revisions",
                     "category": "NLP",
                     "type": "LLM",
-                    "usage": "text-generation",
+                    "usages": ["text-generation"],
                     "language": "CN_EN",
                     "frameworks": ["pytorch"],
                     "description": "Test model for batch delete revisions with force",
@@ -7378,7 +7378,7 @@ WHERE id = '{shared_revision_id}';
                     "name": "test-batch-delete-revisions-force-true",
                     "category": "NLP",
                     "type": "LLM",
-                    "usage": "text-generation",
+                    "usages": ["text-generation"],
                     "language": "CN_EN",
                     "frameworks": ["pytorch"],
                     "description": "Test model for force=true batch delete revisions",
@@ -8830,7 +8830,7 @@ WHERE id = '{shared_revision_id}';
                     "name": "test-ticket-model-scenario1",
                     "category": "NLP",
                     "type": "LLM",
-                    "usage": "text-generation",
+                    "usages": ["text-generation"],
                     "language": "CN_EN",
                     "frameworks": ["pytorch"],
                     "description": "测试场景1：创建模型时创建工单",
@@ -9019,7 +9019,7 @@ WHERE id = '{shared_revision_id}';
                     "name": "test-quota-512mb-model",
                     "category": "NLP",
                     "type": "LLM",
-                    "usage": "text-generation",
+                    "usages": ["text-generation"],
                     "language": "CN_EN",
                     "frameworks": ["pytorch"],
                     "description": "512MB模型（配额验证测试）",
@@ -9065,7 +9065,7 @@ WHERE id = '{shared_revision_id}';
                     "name": "test-quota-1gb-model",
                     "category": "NLP",
                     "type": "LLM",
-                    "usage": "text-generation",
+                    "usages": ["text-generation"],
                     "language": "CN_EN",
                     "frameworks": ["pytorch"],
                     "description": "1GB模型（配额验证测试）",
@@ -9111,7 +9111,7 @@ WHERE id = '{shared_revision_id}';
                     "name": "test-quota-1tb-model",
                     "category": "NLP",
                     "type": "LLM",
-                    "usage": "text-generation",
+                    "usages": ["text-generation"],
                     "language": "CN_EN",
                     "frameworks": ["pytorch"],
                     "description": "1TB模型（配额验证测试）",
@@ -9688,7 +9688,7 @@ WHERE id = '{shared_revision_id}';
                 "model_info": {
                     "name": f"Qwen2.5-7B-Instruct-updated-{int(time.time())}",
                     "description": f"更新后的平台级模型描述 - {int(time.time())}",
-                    "usage": "text-generation"
+                    "usages": ["text-generation"]
                 }
             }
 
@@ -9751,7 +9751,7 @@ WHERE id = '{shared_revision_id}';
                 "model_info": {
                     "name": f"Qwen2.5-7B-Instruct-admin-updated-{int(time.time())}",
                     "description": f"Admin更新后的平台级模型描述 - {int(time.time())}",
-                    "usage": "text-generation"
+                    "usages": ["text-generation"]
                 }
             }
 
@@ -10921,8 +10921,8 @@ WHERE id = '{shared_revision_id}';
             # 插入模型 (IMPORTED state = 4)
             db.execute(
                 f"""
-                INSERT INTO models (id, name, category, type, usage, language, creator_id, owner_id, owner_type, state, created_at, updated_at, extra_info, frameworks, tags, cluster_id, readme, project_id, organization_id)
-                VALUES ('{model_id}', 'test-model-accept-revision', 'NLP', 'LLM', 'text-generation', 'EN', {creator_id}, {creator_id}, 1, 'IMPORTED', NOW(), NOW(), '{{}}', '[]', '[]', '{cluster_id}', '# Test Model', '{project_id}', '{org_id}')
+                INSERT INTO models (id, name, category, type, usages, language, creator_id, owner_id, owner_type, state, created_at, updated_at, extra_info, frameworks, tags, cluster_id, readme, project_id, organization_id)
+                VALUES ('{model_id}', 'test-model-accept-revision', 'NLP', 'LLM', '["text-generation"]'::jsonb, 'EN', {creator_id}, {creator_id}, 1, 'IMPORTED', NOW(), NOW(), '{{}}', '[]', '[]', '{cluster_id}', '# Test Model', '{project_id}', '{org_id}')
             """,
                 fetch=False,
             )

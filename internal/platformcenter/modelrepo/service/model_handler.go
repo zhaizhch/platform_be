@@ -309,13 +309,7 @@ func (s *ModelRepoService) CreateModel(
 			Name:     req.ModelInfo.Name,
 			Category: convertPBCategoryToAPI(req.ModelInfo.Category),
 			Type:     convertPBModelTypeToAPI(req.ModelInfo.Type),
-			Usage: func() *api.Usage {
-				if req.ModelInfo.Usage == nil {
-					return nil
-				}
-				usage := convertPBUsageToAPI(*req.ModelInfo.Usage)
-				return &usage
-			}(),
+			Usages:   convertPBUsagesToAPI(req.ModelInfo.Usages),
 			Language: convertPBLanguageToAPI(req.ModelInfo.Language),
 			// ClusterID、OrganizationID、ProjectID由服务端从context中获取
 			Frameworks:    req.ModelInfo.Frameworks,
@@ -571,11 +565,10 @@ func (s *ModelRepoService) UpdateModel(
 		}
 		// 如果客户端没有传递tags字段，tags保持为nil，表示不更新该字段
 
-		// 处理Usage字段：如果客户端传递了usage字段，则转换；否则不更新
-		var usage *api.Usage
-		if req.ModelInfo.Usage != nil {
-			parsedUsage := convertPBUsageToAPI(*req.ModelInfo.Usage)
-			usage = &parsedUsage
+		// 处理Usages字段：nil 表示不更新；空数组表示清空（置为 []）
+		var usages []api.Usage
+		if req.ModelInfo.Usages != nil {
+			usages = convertPBUsagesToAPI(req.ModelInfo.Usages)
 		}
 
 		// 处理Language字段：如果客户端传递了language字段，则转换；否则不更新
@@ -586,7 +579,7 @@ func (s *ModelRepoService) UpdateModel(
 
 		apiUpdate = &api.UpdateModelInfo{
 			Name:        req.ModelInfo.Name,
-			Usage:       usage,
+			Usages:      usages,
 			Language:    language,
 			Frameworks:  req.ModelInfo.Frameworks,
 			Description: description,

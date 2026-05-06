@@ -29,9 +29,24 @@ type JobManagerService struct {
 	pb.UnimplementedJobManagerServiceServer
 	db               *gorm.DB
 	internalJMClient internalpb.JobManagerServiceClient
+	modelLister      modelLister
 }
 
 var _ pb.JobManagerServiceServer = new(JobManagerService)
+
+type modelLister interface {
+	ListModels(ctx context.Context, db *gorm.DB, modelIDs []types.UUID) (*modelinternalapi.ListModelsResponse, error)
+}
+
+type defaultModelLister struct{}
+
+func (defaultModelLister) ListModels(
+	ctx context.Context,
+	db *gorm.DB,
+	modelIDs []types.UUID,
+) (*modelinternalapi.ListModelsResponse, error) {
+	return modelinternalapi.ListModels(ctx, db, modelIDs)
+}
 
 // CreateJob implements jobmanager.JobManagerServiceServer.
 func (s *JobManagerService) CreateJob(ctx context.Context, req *pb.CreateJobRequest) (*pb.CreateJobResponse, error) {
@@ -89,7 +104,12 @@ func (s *JobManagerService) fillModelTypes(ctx context.Context, resources []*pb.
 	if len(modelIDs) == 0 {
 		return nil
 	}
-	modelResp, err := modelinternalapi.ListModels(ctx, s.db, modelIDs)
+
+	lister := s.modelLister
+	if lister == nil {
+		lister = defaultModelLister{}
+	}
+	modelResp, err := lister.ListModels(ctx, s.db, modelIDs)
 	if err != nil {
 		return errors.NewRPCErrorf(codes.CreateJobFailed, "fillModelTypes failed: %v", err)
 	}
@@ -398,7 +418,12 @@ func (s *JobManagerService) ListHotModels(
 	for i := range modelCounts {
 		modelIDs[i] = types.MustParseUUID(modelCounts[i].ModelID)
 	}
-	modelResp, err := modelinternalapi.ListModels(ctx, s.db, modelIDs)
+
+	lister := s.modelLister
+	if lister == nil {
+		lister = defaultModelLister{}
+	}
+	modelResp, err := lister.ListModels(ctx, s.db, modelIDs)
 	if err != nil {
 		zap.S().Errorf("ListHotModels.ListModels failed: %v", err)
 		return nil, errors.NewRPCErrorf(codes.ListHotModelsFailed, "ListHotModels.ListModels failed: %v", err)
