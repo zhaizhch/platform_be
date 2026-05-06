@@ -203,9 +203,41 @@ func StatusToString(status State) string {
 		return "Succeed"
 	case Failed:
 		return "Failed"
+	case Stopping:
+		return "Stopping"
+	case Stopped:
+		return "Stopped"
 	default:
 		return "Unknown"
 	}
+}
+
+// StringToStateMap 状态字符串到State枚举的反向映射
+// 用于将API请求中的字符串表示转换为内部State枚举值
+var StringToStateMap = map[string]State{
+	"Init":       Init,
+	"Pending":    Pending,
+	"Starting":   Starting,
+	"Scheduling": Scheduling,
+	"Running":    Running,
+	"Canceling":  Canceling,
+	"Cancelled":  Cancelled,
+	"Succeed":    Succeed,
+	"Failed":     Failed,
+	"Stopping":   Stopping,
+	"Stopped":    Stopped,
+}
+
+// ParseState 从字符串解析State
+// 用于将API请求中的字符串参数转换为内部枚举类型
+// 参数s: 字符串表示的状态（如 "Running", "Stopped", "Failed" 等）
+// 返回值: 对应的State枚举值，无效输入返回0
+func ParseState(s string) State {
+	if state, ok := StringToStateMap[s]; ok {
+		return state
+	}
+	// 返回0表示无效值
+	return 0
 }
 
 // RuntimeType is the type of runtime

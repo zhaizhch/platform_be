@@ -60,8 +60,6 @@ class TestWorkspaceManager:
                         "ENV1": "value1",
                         "ENV2": "value2"
                     },
-                    "post_commands": "echo hello && echo world",
-                    "save_output": True
                 },
                 "resource_config": {
                     "resource_groups": {
@@ -172,7 +170,7 @@ class TestWorkspaceManager:
         basic_auth_header = header.get_basic_auth_header("testuser-8", "testuser-8")
         headers = header.get_request_header(project=self.project_id, organization=self.organization)
         headers.update(basic_auth_header)
-
+    
         # 先创建一个开发环境
         create_request = {
             "header": {
@@ -211,13 +209,13 @@ class TestWorkspaceManager:
                 }
             }
         }
-
+    
         status, _, res_body = client.post("/api/v2/workspaces", body=create_request, headers=headers)
         print("创建开发环境响应状态码: {}".format(status))
         assert status == 200
         workspace_id = res_body.id
         print("创建的开发环境ID: {}".format(workspace_id))
-
+    
         # 测试正常启动开发环境
         start_url = f"/api/v2/workspaces/{workspace_id}/start"
         status, _, res_body = client.post(start_url, body={}, headers=headers)
@@ -227,7 +225,7 @@ class TestWorkspaceManager:
         # 如果 serving task 不存在或状态不对，可能会返回 400 或 409
         # 主要验证接口路由和参数校验逻辑
         assert status in [200, 400, 409]
-
+    
         # 测试启动不存在的开发环境
         non_existent_id = str(uuid.uuid4())
         start_url_non_existent = f"/api/v2/workspaces/{non_existent_id}/start"
@@ -986,9 +984,7 @@ class TestWorkspaceManager:
                     "envs": {
                         "ENV1": "value1",
                         "ENV2": "value2"
-                    },
-                    "post_commands": "echo hello",
-                    "save_output": True
+                    }
                 },
                 "resource_config": {
                     "resource_groups": {
@@ -1074,7 +1070,6 @@ class TestWorkspaceManager:
         print("获取开发环境详情响应状态码: {}".format(status))
         print("获取开发环境详情响应体: {}".format(res_body))
         assert status == 403
-
 
     # 获取开发环境统计信息
     @pytest.mark.smoke

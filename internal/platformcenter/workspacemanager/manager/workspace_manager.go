@@ -231,3 +231,22 @@ func (m *WorkspaceManager) GetStats(
 
 	return stats, nil
 }
+
+// GetWorkspaceLiteByTaskID 根据任务 ID 获取开发环境任务的轻量级详情
+func (m *WorkspaceManager) GetWorkspaceLiteByTaskID(
+	ctx context.Context,
+	taskID types.UUID,
+) (*entity.WorkspaceJobsEntity, error) {
+	// 从数据库中获取开发环境任务的轻量级详情
+	workspace, err := m.workspaceRepo.GetWorkspaceLiteByTaskID(ctx, m.db, taskID)
+	if err != nil {
+		// 处理数据库错误，如记录不存在等
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, api.ErrNotFound
+		}
+		zap.S().Errorf("failed to get workspace detail lite by task ID: %v", err)
+		return nil, api.ErrInternal
+	}
+
+	return workspace, nil
+}

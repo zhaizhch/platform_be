@@ -47,4 +47,7 @@ type WorkspaceManagerInterface interface {
 
 	// GetStats 统计开发环境任务数量，按运行状态分类
 	GetStats(ctx context.Context, param *api.WorkspaceServiceQueryParams) (*api.WorkspaceStats, error)
+
+	// GetWorkspaceLiteByTaskID 根据任务 ID 获取开发环境任务的轻量级详情
+	GetWorkspaceLiteByTaskID(ctx context.Context, taskID types.UUID) (*entity.WorkspaceJobsEntity, error)
 }

@@ -69,7 +69,7 @@ service WorkspaceService {
   }
 
   // Web登录开发环境
-  rpc WebLoginWorkspace(QueryWorkspaceRequest) returns (aipilot.v2.common.SuccessResponse) {
+  rpc LoginWorkspace(QueryWorkspaceRequest) returns (LoginWorkspaceResponse) {
     option (google.api.http) = {
       post: "/api/v2/workspaces/login/{workspace_id}"
       body: "*"

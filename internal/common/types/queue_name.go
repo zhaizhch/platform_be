@@ -6,3 +6,6 @@ const TrainQueueName = "train_task_queue"
 
 // BatchJobQueueName is the name of the RabbitMQ queue for inference tasks
 const BatchJobQueueName = "Batch_job_queue"
+
+// WorkspaceQueueName is the name of the RabbitMQ queue for workspace tasks
+const WorkspaceQueueName = "workspace_task_queue"

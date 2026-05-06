@@ -30,11 +30,12 @@ const (
 	DefaultDesiredReplicas = 1 // 开发环境默认为单副本
 
 	// OperationStartWorkspace 工作空间操作名称常量
-	OperationStartWorkspace  = "StartWorkspace"       // 启动工作空间
-	OperationStopWorkspace   = "StopWorkspace"        // 停止工作空间
-	OperationDeleteWorkspace = "DeleteWorkspace"      // 删除工作空间
-	OperationUpdateWorkspace = "UpdateWorkspace"      // 更新工作空间
-	OperationExtendWorkspace = "ExtendWorkspaceLease" // 续期工作空间
+	OperationStartWorkspace    = "StartWorkspace"       // 启动工作空间
+	OperationStopWorkspace     = "StopWorkspace"        // 停止工作空间
+	OperationDeleteWorkspace   = "DeleteWorkspace"      // 删除工作空间
+	OperationUpdateWorkspace   = "UpdateWorkspace"      // 更新工作空间
+	OperationExtendWorkspace   = "ExtendWorkspaceLease" // 续期工作空间
+	OperationWebLoginWorkspace = "WebLoginWorkspace"    // Web登录工作空间
 
 	// ExtraConfigJobID ExtraConfig key 常量
 	ExtraConfigJobID = "job_id" // job_id 在 ExtraConfig 中的 key
@@ -44,14 +45,39 @@ const (
 	EnvTypeSSH     = "ssh"     // SSH 远程开发环境
 	EnvTypeVSCode  = "vscode"  // VSCode Web 开发环境
 
-	// ResourceType 资源类型常量
-	ResourceTypeCPU = "cpu" // CPU 资源
-	ResourceTypeGPU = "gpu" // GPU 资源
+	// EnvAppHTTPPathPrefix ContainerEnvironment 容器环境变量常量
+	EnvAppHTTPPathPrefix = "AIPILOT_APP_HTTP_PATH_PREFIX" // 应用HTTP路径前缀环境变量
+
+	// JupyterLabSuffix  JupyterLab后缀
+	JupyterLabSuffix = "lab"
+	// JupyterLabLoginURI Jupyter后缀
+	JupyterLabLoginURI = "/lab?token="
 )
 
-// Entrypoint 容器入口点配置变量（因为slice不能作为const）
+// EntrypointCommand 容器入口点配置变量（因为slice不能作为const）
 var (
 	EntrypointCommand = "tini" // 容器入口命令
-	// EntrypointArgs todo 需要后续更新最终参数
-	EntrypointArgs = []string{"-g", "--", "start.sh", "start-notebook.py"} // 容器启动参数
 )
+
+// BuildEntrypointArgs 构建容器启动参数
+// workspaceID: 工作空间ID，用作Jupyter的token
+// workDir: 工作目录路径
+func BuildEntrypointArgs(workspaceID string, workDir string) []string {
+	// -g: tini的全局模式
+	// --: 分隔符，后面的参数传递给子进程
+	// start.sh: Jupyter启动脚本
+	// start-notebook.py: Notebook启动脚本
+	// 后续参数通过shell从环境变量中读取并传递
+	// 注意：
+	// 1. 使用 \\\" 转义双引号，确保 YAML 序列化后 shell 能正确展开环境变量
+	// 2. token 使用单引号包裹
+	return []string{
+		"-g", "--",
+		"bash", "-c",
+		"start.sh start-notebook.py " +
+			"--ServerApp.base_url=\\\"${AIPILOT_APP_HTTP_PATH_PREFIX}\\\" " +
+			"--ServerApp.root_dir='" + workDir + "' " +
+			"--ServerApp.token='" + workspaceID + "' " +
+			"--allow-root",
+	}
+}

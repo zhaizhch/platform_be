@@ -4,6 +4,7 @@ package handler
 import (
 	"context"
 	stderrors "errors"
+	"net/url"
 
 	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
@@ -162,11 +163,8 @@ func (h *WorkspaceHandler) StartWorkspace(
 		return nil, err
 	}
 
-	// 6. 检查workspace状态，只有未部署状态才能启动
-	if workspaceEntity.DeployStatus != int32(types.Init) {
-		err := errors.NewRPCErrorf(
-			codes.WorkspaceOperateStatusConflict,
-			"[workspace-service] workspace is in a state that is not allowed to start")
+	// 6. 检查workspace状态
+	if err := validateStartWorkspaceStatus(workspaceEntity); err != nil {
 		logger.Error(err)
 		return nil, err
 	}
@@ -182,9 +180,12 @@ func (h *WorkspaceHandler) StartWorkspace(
 		return nil, errors.NewRPCError(codes.WorkspaceExternalServiceError, "start serving task failed")
 	}
 
+	logger.Infof("[workspace-service] start serving task successfully with ID: %v", resp)
 	// 8. 更新workspace状态
 	workspaceEntity = updateWorkspaceStatusByResponse(workspaceEntity, resp)
-	workspaceEntity = updateWorkspaceStatus(workspaceEntity, int32(types.Pending), int32(types.Unavailable))
+	logger.Infof("[workspace-service] update serving task successfully with ID: %v", workspaceEntity)
+	workspaceEntity = updateWorkspaceStatus(workspaceEntity, int32(types.Pending))
+	workspaceEntity = updateWorkspaceToStart(workspaceEntity)
 	if err := h.workspaceMgr.UpdateWorkspace(ctx, workspaceEntity); err != nil {
 		logger.Errorf("[workspace-service] update workspace failed: %v", err)
 		return nil, h.dealManagerError(err)
@@ -211,11 +212,8 @@ func (h *WorkspaceHandler) StopWorkspace(
 		return nil, err
 	}
 
-	// 6. 检查workspace状态，INIT状态不可以停止，其他状态都可以
-	if workspaceEntity.DeployStatus == int32(types.Init) {
-		err := errors.NewRPCErrorf(
-			codes.WorkspaceOperateStatusConflict,
-			"[workspace-service] workspace is in a state that is not allowed to stop")
+	// 6. 检查workspace状态
+	if err := validateStopWorkspaceStatus(workspaceEntity); err != nil {
 		logger.Error(err)
 		return nil, err
 	}
@@ -229,14 +227,6 @@ func (h *WorkspaceHandler) StopWorkspace(
 	if err != nil {
 		logger.Errorf("[workspace-service] stop serving task failed: %v", err)
 		return nil, errors.NewRPCError(codes.WorkspaceExternalServiceError, "stop serving task failed")
-	}
-
-	// 8. 更新workspace状态
-	workspaceEntity = clearWorkspaceExtraConfig(workspaceEntity)
-	workspaceEntity = updateWorkspaceStatus(workspaceEntity, int32(types.Stopping), int32(types.Unavailable))
-	if err := h.workspaceMgr.UpdateWorkspace(ctx, workspaceEntity); err != nil {
-		logger.Errorf("[workspace-service] update workspace failed: %v", err)
-		return nil, h.dealManagerError(err)
 	}
 
 	logger.Infof("[workspace-service] workspace stopped successfully with ID: %s", workspaceID.String())
@@ -333,8 +323,8 @@ func (h *WorkspaceHandler) UpdateWorkspace(
 
 	// 7. 合并更新配置到现有workspace实体
 	updatedEntity := h.buildWorkspaceEntityFromUpdateRequest(req, workspaceID,
-		req.GetHeader().GetUser().GetId())
-	updatedEntity = updateWorkspaceStatus(updatedEntity, int32(types.Init), int32(types.Unavailable))
+		req.GetHeader().GetUser().GetId(), workspaceEntity)
+	updatedEntity = updateWorkspaceStatus(updatedEntity, int32(types.Init))
 
 	// 8 调用ServingManager进行app创建
 	// 构建ServingTaskRequest
@@ -672,6 +662,9 @@ func (h *WorkspaceHandler) GetWorkspace(
 	if workspaceEntity.OrganizationID.String() != "" {
 		list[0].OrganizationId = workspaceEntity.OrganizationID.String()
 	}
+	if workspaceEntity.RuntimeConfig.QueueID.String() != "" {
+		list[0].QueueId = workspaceEntity.RuntimeConfig.QueueID.String()
+	}
 
 	filledList, err := FillAllNames(ctx, h.db, list, userIDList, orgUnits)
 	if err != nil {
@@ -681,6 +674,7 @@ func (h *WorkspaceHandler) GetWorkspace(
 		workspaceDetail.UserName = filledList[0].UserName
 		workspaceDetail.ProjectName = filledList[0].ProjectName
 		workspaceDetail.OrganizationName = filledList[0].OrganizationName
+		workspaceDetail.QueueName = filledList[0].QueueName
 	}
 
 	logger.Infof("[workspace-service] get workspace detail success: %s", workspaceID.String())
@@ -704,10 +698,6 @@ func (h *WorkspaceHandler) GetWorkspaceStats(
 	req *pb.GetWorkspaceStatsRequest,
 ) (*pb.GetWorkspaceStatsResponse, error) {
 	// 1. 校验请求头部
-	if err := types.ValidateHeader(req.Header, true, true, false, true); err != nil {
-		return nil, errors.NewRPCErrorf(codes.InvalidParams, "invalid header params")
-	}
-
 	userID, _, _, traceID := types.GetHeaderInfo(req.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
@@ -742,18 +732,105 @@ func (h *WorkspaceHandler) GetWorkspaceStats(
 		return nil, h.dealManagerError(err)
 	}
 
+	// 5. 返回统计结果（如果stats为nil则使用0值，方便前端处理）
+	if stats == nil {
+		stats = &api.WorkspaceStats{}
+	}
+
 	logger.Infof("[workspace-service] workspace stats retrieved successfully: "+
 		"total=%d, running=%d, pending=%d, init=%d, stopped=%d, other=%d",
 		stats.Total, stats.Running, stats.Pending, stats.Init, stats.Stopped, stats.Other)
 
-	// 5. 返回统计结果
+	// 使用指针类型，确保 0 值也会被序列化到响应中
 	return &pb.GetWorkspaceStatsResponse{
-		Total:   stats.Total,
-		Running: stats.Running,
-		Pending: stats.Pending,
-		Init:    stats.Init,
-		Stopped: stats.Stopped,
-		Other:   stats.Other,
+		Total:   &stats.Total,
+		Running: &stats.Running,
+		Pending: &stats.Pending,
+		Init:    &stats.Init,
+		Stopped: &stats.Stopped,
+		Other:   &stats.Other,
+	}, nil
+}
+
+// LoginWorkspace Web登录开发环境
+/*
+ 1. 校验并解析请求对象，同时进行权限验证（管理员不能操作）
+ 2. 获取workspace信息
+ 3. 调用ServingClient的detail接口获取base_url
+ 4. 使用base_url + /lab?token= + workspace_id访问，获取cookie
+ 5. 构造返回：redirect_url和cookie
+*/
+func (h *WorkspaceHandler) LoginWorkspace(
+	ctx context.Context,
+	req *pb.QueryWorkspaceRequest,
+) (*pb.LoginWorkspaceResponse, error) {
+	// 1-5. 准备工作空间操作（权限验证、获取workspace、验证所有权）
+	// 注意：Web登录操作不允许管理员执行，仅限本人/本项目及工程
+	ctx, logger, workspaceID, workspaceEntity, err := h.prepareWorkspaceOperation(ctx,
+		req, workspaceutil.OperationWebLoginWorkspace, false)
+	if err != nil {
+		return nil, err
+	}
+
+	// 6. 验证workspace是否有关联的serving task
+	if err := validateServingTaskExists(workspaceEntity); err != nil {
+		logger.Error(err)
+		return nil, err
+	}
+
+	// 7. 检查workspace状态，只有RUNNING状态才能登录
+	if err := validateWebLoginWorkspaceStatus(workspaceEntity); err != nil {
+		logger.Error(err)
+		return nil, err
+	}
+
+	// 8. 调用ServingClient的detail接口获取base_url
+	detailReq := &pbserving.InferenceResourceOpRequest{
+		Header: req.GetHeader(),
+		Id:     workspaceEntity.ServingTaskID.String(),
+	}
+	detailResp, err := h.servingClient.GetServingTask(ctx, detailReq)
+	if err != nil {
+		logger.Errorf("[workspace-service] get serving task detail failed: %v", err)
+		return nil, errors.NewRPCError(codes.WorkspaceExternalServiceError, "get serving task detail failed")
+	}
+
+	// 9.解析各种url
+	// 9.1 用户使用的url：从endpoint_url": "https://dev.bjuci.com.cn/apps/jupyter/019dd1e5-734d-7bc7-a47b-94a5b154ec4a/"
+	// 解析出 host
+	externalURL := detailResp.GetRuntimeInstance().GetEndpointUrl()
+	parsedExternalURL, err := url.Parse(externalURL)
+	if err != nil {
+		return nil, errors.NewRPCError(codes.WorkspaceInvalidParams, "invalid external URL format")
+	}
+	host := parsedExternalURL.Scheme + "://" + parsedExternalURL.Host
+
+	// 9.2 获取base_url（从InternalEndpoints中提取service字段）
+	internalEndpoints := detailResp.GetRuntimeInstance().GetInternalEndpoints()
+	if internalEndpoints == nil {
+		return nil, errors.NewRPCError(codes.WorkspaceInvalidParams, "internal endpoints is empty")
+	}
+	// 从 structpb.Struct 中提取 service 字段
+	serviceField := internalEndpoints.GetFields()["service"]
+	if serviceField == nil || serviceField.GetStringValue() == "" {
+		return nil, errors.NewRPCError(codes.WorkspaceInvalidParams, "service endpoint is empty")
+	}
+	baseURL := serviceField.GetStringValue()
+
+	// 10. 构造登录URL并获取cookie
+	loginURL := baseURL + workspaceutil.JupyterLabLoginURI + workspaceID.String()
+	cookie, err := h.getCookieFromLoginURL(ctx, loginURL, host)
+	if err != nil {
+		logger.Errorf("[workspace-service] get cookie from login URL failed: %v", err)
+		return nil, errors.NewRPCError(codes.WorkspaceExternalServiceError, "get cookie from login URL failed")
+	}
+
+	// 11. 构造返回
+	redirectURL := externalURL + workspaceutil.JupyterLabSuffix
+	logger.Infof("[workspace-service] web login workspace success: %s", workspaceID.String())
+	return &pb.LoginWorkspaceResponse{
+		RedirectUrl: redirectURL,
+		Cookie:      cookie,
 	}, nil
 }
 

@@ -129,6 +129,18 @@ func (m *MockWorkspaceServiceRepo) GetStats(
 	return args.Get(0).(*api.WorkspaceStats), args.Error(1)
 }
 
+func (m *MockWorkspaceServiceRepo) GetWorkspaceLiteByTaskID(
+	ctx context.Context,
+	tx *gorm.DB,
+	taskID types.UUID,
+) (*entity.WorkspaceJobsEntity, error) {
+	args := m.Called(ctx, tx, taskID)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).(*entity.WorkspaceJobsEntity), args.Error(1)
+}
+
 func TestWorkspaceJobsManager_GetWorkspaceDetail(t *testing.T) {
 	mockWorkspaceRepo := new(MockWorkspaceServiceRepo)
 
@@ -547,6 +559,44 @@ func TestWorkspaceJobsManager_GetStats(t *testing.T) {
 	assert.Error(t, err)
 	assert.True(t, errors.Is(err, api.ErrInternal))
 	assert.Nil(t, stats)
+
+	mockWorkspaceRepo.AssertExpectations(t)
+}
+
+func TestWorkspaceJobsManager_GetWorkspaceLiteByTaskID(t *testing.T) {
+	mockWorkspaceRepo := new(MockWorkspaceServiceRepo)
+
+	manager := &WorkspaceManager{
+		workspaceRepo: mockWorkspaceRepo,
+		db:            nil,
+	}
+
+	taskID := types.NewUUID()
+	workspaceID := types.NewUUID()
+	expectedWorkspace := &entity.WorkspaceJobsEntity{
+		WorkspaceID:   workspaceID,
+		ServingTaskID: taskID,
+		UserID:        1,
+		Status:        1,
+		Version:       1,
+	}
+
+	// 成功获取任务轻量详情
+	mockWorkspaceRepo.On("GetWorkspaceLiteByTaskID", mock.Anything, mock.Anything, taskID).Return(expectedWorkspace, nil).Once()
+
+	workspace, err := manager.GetWorkspaceLiteByTaskID(context.Background(), taskID)
+	assert.NoError(t, err)
+	assert.Equal(t, expectedWorkspace, workspace)
+	assert.Equal(t, workspaceID, workspace.WorkspaceID)
+	assert.Equal(t, taskID, workspace.ServingTaskID)
+
+	// 任务不存在的情况
+	mockWorkspaceRepo.On("GetWorkspaceLiteByTaskID", mock.Anything, mock.Anything, taskID).Return(nil, gorm.ErrRecordNotFound).Once()
+
+	workspace, err = manager.GetWorkspaceLiteByTaskID(context.Background(), taskID)
+	assert.Error(t, err)
+	assert.True(t, errors.Is(err, api.ErrNotFound))
+	assert.Nil(t, workspace)
 
 	mockWorkspaceRepo.AssertExpectations(t)
 }

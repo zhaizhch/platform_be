@@ -86,4 +86,8 @@ type WorkspaceServiceRepoInterface interface {
 
 	// GetStats 统计开发环境任务数量，按运行状态分类
 	GetStats(ctx context.Context, tx *gorm.DB, param *api.WorkspaceServiceQueryParams) (*api.WorkspaceStats, error)
+
+	// GetWorkspaceLiteByTaskID 根据任务 ID 获取任务的轻量级详情，只包含少量必要信息。
+	GetWorkspaceLiteByTaskID(ctx context.Context, tx *gorm.DB,
+		taskID types.UUID) (*entity.WorkspaceJobsEntity, error)
 }
