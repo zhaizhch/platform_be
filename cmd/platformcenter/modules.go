@@ -114,20 +114,20 @@ func BuildServices(platformServer server.PlatformServer, args *config.Arguments)
 		return nil, errors.NewRPCError(codes.CreateServiceError, "failed to create label manager service")
 	}
 
-	// 容错模块（zzc/fault-rest-scaffold 分支脚手架）：暴露 /api/v2/faulttolerance/* RESTful 路由。
-	// labelChecker 传 nil 走 permissive 默认实现（脚手架/本地冒烟）；
-	// 生产接入 jobmanager gRPC 的 NewGRPCNodeLabelChecker 由后续 PR 补齐。
-	// TODO(zzc): 后续 PR 把基于 jobmanager gRPC 的 NodeLabelChecker + 真实 repo 接上来。
+	// 容错模块：经 gRPC（ReportNodeFault）接收节点故障，并提供故障记录查询等能力。
+	// 所有 K8s 交互统一走 jobmanager 的内部 gRPC 服务（LabelNodeUnavailable/CheckNodeLabel/
+	// ForceDeletePod/ListFaultTolerancePodsOnNode），平台中心侧不再持有 kube client。
 	faultToleranceService, err := ftsvc.NewFaultToleranceService(
 		platformServer.GetComponents().GetDB(),
-		0, // default sweeper interval (1m)
+		args.InternalJobManagerEndpoint,
+		args.FakeK8SClient,
 	)
 	if err != nil {
 		zap.S().Errorf("failed to create fault tolerance service: %v", err)
-		return nil, errors.NewRPCError(codes.CreateServiceError, "failed to create fault tolerance service")
+		return nil, errors.NewRPCError(codes.CreateServiceError, err.Error())
 	}
-	// sweeper 作为后台 Runner 挂到 platformServer 生命周期下，随进程一起优雅退出。
-	platformServer.AddRunner(faultToleranceService.SweeperRunner())
+	// 异步容错引擎：定期从 DB 拉取未完成记录入队并处理。
+	platformServer.AddRunner(faultToleranceService.EngineRunner())
 
 	services := []server.PlatformService{
 		quotaManagerService,

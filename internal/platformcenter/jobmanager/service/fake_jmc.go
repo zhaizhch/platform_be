@@ -18,7 +18,7 @@ func (f *fakeJMCService) UpdateJobForTest(
 	_ *jobmanager.UpdateJobForTestRequest,
 	_ ...grpc.CallOption,
 ) (*emptypb.Empty, error) {
-	panic("unimplemented")
+	return &emptypb.Empty{}, nil
 }
 
 // GetPodLog implements jobmanager.JobManagerServiceClient.
@@ -27,7 +27,7 @@ func (f *fakeJMCService) GetPodLog(
 	_ *jobmanager.GetPodLogRequest,
 	_ ...grpc.CallOption,
 ) (*jobmanager.GetPodLogResponse, error) {
-	return nil, nil
+	return &jobmanager.GetPodLogResponse{Logs: ""}, nil
 }
 
 // DeleteJob implements jobmanager.JobManagerServiceClient.
@@ -36,7 +36,7 @@ func (f *fakeJMCService) DeleteJob(
 	_ *internalpb.DeleteJobRequest,
 	_ ...grpc.CallOption,
 ) (*emptypb.Empty, error) {
-	return nil, nil
+	return &emptypb.Empty{}, nil
 }
 
 // StopJob implements jobmanager.JobManagerServiceClient.
@@ -45,7 +45,7 @@ func (f *fakeJMCService) StopJob(
 	_ *internalpb.StopJobRequest,
 	_ ...grpc.CallOption,
 ) (*emptypb.Empty, error) {
-	return nil, nil
+	return &emptypb.Empty{}, nil
 }
 
 // CreateJob implements jobmanager.JobManagerServiceClient.
@@ -65,7 +65,7 @@ func (f *fakeJMCService) ScaleJob(
 	_ *jobmanager.ScaleJobRequest,
 	_ ...grpc.CallOption,
 ) (*emptypb.Empty, error) {
-	return nil, nil
+	return &emptypb.Empty{}, nil
 }
 
 // LabelNodeUnavailable implements jobmanager.JobManagerServiceClient.
@@ -105,3 +105,8 @@ func (f *fakeJMCService) ListFaultTolerancePodsOnNode(
 }
 
 var _ internalpb.JobManagerServiceClient = new(fakeJMCService)
+
+// NewFakeInternalJobManagerClient returns a client that satisfies internal JobManager gRPC without dialing JM/K8s.
+func NewFakeInternalJobManagerClient() internalpb.JobManagerServiceClient {
+	return &fakeJMCService{}
+}

@@ -127,16 +127,7 @@ sequenceDiagram
 
 ### 3.2 接口负载 (API Payload)
 
-对应 Platform-BE 暴露的配置实体内需要扩展：
-
-```go
-// 自动容错相关配置
-// 遵循 Google 编程规范，增加注释
-type FaultToleranceConfig struct {
-    // 是否启用自动容错特权
-    EnableAutoFaultTolerance bool  `json:"enable_auto_fault_tolerance"`
-}
-```
+自动容错开关不再由 job-manager 维护，改由负载侧模块统一管理与下发。
 
 ## 4. 监控告警 gRPC + grpc-gateway（RESTful）交互接口契约设计
 

@@ -264,6 +264,11 @@ func (j *JobManagerService) ForceDeletePod(
 }
 
 // ListFaultTolerancePodsOnNode implements jobmanager.JobManagerServiceServer.
+//
+// 供 fault-tolerance 引擎在节点故障恢复流程中使用：
+//   - 仅返回该节点上启用了 EnableAutoFaultTolerance=true 的平台 AI Pod；
+//   - req.OnlyGpu=true 时进一步过滤：只返回至少申请了一种加速器资源的 Pod，
+//     用于 GPU 类故障场景避免误伤 CPU 类负载。
 func (j *JobManagerService) ListFaultTolerancePodsOnNode(
 	ctx context.Context,
 	req *internalpb.ListFaultTolerancePodsOnNodeRequest,

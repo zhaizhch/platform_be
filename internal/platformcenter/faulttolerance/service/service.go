@@ -1,20 +1,23 @@
-// Package service 容错模块对外 gRPC 服务。
-//
-// zzc/fault-rest-scaffold 分支脚手架：
-//   - 通过 grpc-gateway 暴露 /api/v2/faulttolerance/* RESTful 路由；
-//   - 所有 RPC 仅打印入参日志 + 返回占位响应；
-//   - 主逻辑以 TODO(zzc) 标注，真实防抖 / 标签校验 / 持久化随后续 PR 接入。
+// Package service implements the platformcenter fault tolerance gRPC service and async engine.
 package service
 
 import (
 	"context"
-	"time"
+	"fmt"
 
+	"gitlab.bjuci.io/platform-be/internal/common/codes"
+	commonerrors "gitlab.bjuci.io/platform-be/internal/common/errors"
+	"gitlab.bjuci.io/platform-be/internal/common/grpcdial"
+	"gitlab.bjuci.io/platform-be/internal/common/interceptor/timeout"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/faulttolerance/model"
+	ftmanager "gitlab.bjuci.io/platform-be/internal/platformcenter/faulttolerance/manager"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/faulttolerance/repo"
+	ftrunner "gitlab.bjuci.io/platform-be/internal/platformcenter/faulttolerance/runner"
+	jmsvc "gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/service"
+	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
+	jmpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/jobmanager"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/faulttolerance"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -22,27 +25,60 @@ import (
 	"gorm.io/gorm"
 )
 
-// FaultToleranceService 自动容错模块的 gRPC 服务。
-// labelChecker 为 nil 时退化为 permissive 实现，sweeper 由 platformServer 统一调度。
+// FaultToleranceService 容错模块对外 gRPC 服务。
+//
+// 职责：
+//  1. 通过 gRPC 接收监控系统推送的节点级故障事件（ReportNodeFault），上游已去重，每条请求均落库。
+//  2. 提供故障记录查询接口（ListNodeFaultRecords，可经 grpc-gateway 暴露 REST）供审计/运维大盘使用。
 type FaultToleranceService struct {
 	server.PlatformServiceBase
 	pb.UnimplementedFaultToleranceServiceServer
 
-	repo    repo.NodeFaultRepoInterface
-	sweeper *sweeper
+	mgr      *ftmanager.Manager
+	jmClient jmpb.JobManagerServiceClient
+	engine   *ftrunner.Engine
 }
 
-// NewFaultToleranceService 构造服务实例。db 可为 nil，脚手架场景下 repo 仅打日志。
-// sweeperInterval=0 时走 defaultSweeperInterval (1min)。
+// NewFaultToleranceService 构造 FaultToleranceService。
+//
+// jobManagerEndpoint 为 jobmanager 内部 gRPC 地址，在此函数内完成拨号；失败则返回错误。
+// fakeK8sClient 为 true 时不拨号，使用与 platformcenter jobmanager 模块一致的内存 mock（localfvt）。
 func NewFaultToleranceService(
 	db *gorm.DB,
-	sweeperInterval time.Duration,
+	jobManagerEndpoint string,
+	fakeK8sClient bool,
 ) (*FaultToleranceService, error) {
-	r := repo.NewNodeFaultRepo(db)
-	return &FaultToleranceService{
-		sweeper: newSweeper(r, defaultDebounceWindow, sweeperInterval),
-		repo:    r,
-	}, nil
+	if db == nil {
+		return nil, fmt.Errorf("faulttolerance service: db is nil")
+	}
+	var jmConn *grpc.ClientConn
+	var jmClient jmpb.JobManagerServiceClient
+	if fakeK8sClient {
+		jmClient = jmsvc.NewFakeInternalJobManagerClient()
+	} else {
+		if jobManagerEndpoint == "" {
+			return nil, fmt.Errorf("faulttolerance service: jobManagerEndpoint is empty")
+		}
+		var err error
+		jmConn, err = grpc.NewClient(
+			jobManagerEndpoint,
+			grpcdial.Options(grpcdial.SetOptionParams(timeout.InfinityTimeout))...,
+		)
+		if err != nil {
+			return nil, fmt.Errorf("faulttolerance service: dial jobmanager: %w", err)
+		}
+		jmClient = jmpb.NewJobManagerServiceClient(jmConn)
+	}
+	mgr := ftmanager.NewManager(repo.NewNodeFaultRepo(db), jmClient)
+	s := &FaultToleranceService{
+		mgr:      mgr,
+		jmClient: jmClient,
+	}
+	s.engine = ftrunner.NewEngine(mgr)
+	if jmConn != nil {
+		s.AddDownwardClientConn("jobmanager", jmConn)
+	}
+	return s, nil
 }
 
 // ==============================
@@ -50,40 +86,38 @@ func NewFaultToleranceService(
 // ==============================
 
 // ServiceName 返回服务名（用于日志/metrics 识别）。
-func (s *FaultToleranceService) ServiceName() string { return "FaultToleranceService" }
+func (s *FaultToleranceService) ServiceName() string {
+	return "FaultToleranceService"
+}
 
-// AttachToServer 将 gRPC handler 挂到 platformServer 的 grpc.Server 上。
+// AttachToServer 向 gRPC 服务器注册该 service。
 func (s *FaultToleranceService) AttachToServer(grpcSrv *grpc.Server) {
 	pb.RegisterFaultToleranceServiceServer(grpcSrv, s)
 }
 
-// GetServiceHandlerRegisterFn 返回 grpc-gateway 注册函数，用于暴露 RESTful。
+// GetServiceHandlerRegisterFn 返回 grpc-gateway 的注册函数，用于暴露 RESTful。
 func (s *FaultToleranceService) GetServiceHandlerRegisterFn() server.ServiceHandlerRegisterFn {
 	return pb.RegisterFaultToleranceServiceHandler
 }
 
-// CollectMetrics 脚手架阶段暂不暴露自定义 metrics。
+// CollectMetrics 当前无自定义 metrics。
 func (s *FaultToleranceService) CollectMetrics() []prometheus.Collector {
 	return []prometheus.Collector{}
 }
 
-// SweeperRunner 供 platformServer.AddRunner 调度内置 sweeper。
-func (s *FaultToleranceService) SweeperRunner() server.Runner { return s.sweeper }
+// EngineRunner 暴露内部异步容错引擎作为 server.Runner，供 platformServer.AddRunner 挂载。
+func (s *FaultToleranceService) EngineRunner() server.Runner {
+	return s.engine
+}
 
 // ==============================
 // RPC: ReportNodeFault
 // ==============================
 
-// ReportNodeFault 监控告警系统推送节点故障事件的入口。
-//
-// 脚手架阶段：仅打印入参 + 返回 success=true 占位 record_id，不做防抖 / 持久化。
-// TODO(zzc): 依次接入
-//  1. 基础字段校验 (node_name / fault_type / fault_level)；
-//  2. labelChecker.HasFaultLabel，命中则 debounce 拒绝；
-//  3. repo.CheckAndCreateRecord，DB 事务层兜底的防抖；
-//  4. 出参带 Success=false + Message 的拒绝分支。
+// ReportNodeFault 监控告警系统推送节点故障事件的入口（协议层校验后落库，不做去重）。
 func (s *FaultToleranceService) ReportNodeFault(
-	ctx context.Context, req *pb.NodeFaultRequest,
+	ctx context.Context,
+	req *pb.NodeFaultRequest,
 ) (*pb.NodeFaultResponse, error) {
 	_, _, _, traceID := types.GetHeaderInfo(req.GetHeader())
 	ctx = trace.SetTraceInfo(ctx, traceID, 0)
@@ -95,68 +129,71 @@ func (s *FaultToleranceService) ReportNodeFault(
 		"fault_level", req.GetFaultLevel().String(),
 		"alert_timestamp", req.GetTimestamp(),
 		"pods_name", req.GetPodsName(),
-		"detail_len", len(req.GetDetailMessage()),
+		"detail_message", req.GetDetailMessage(),
 	)
 
-	recordID := types.NewUUID().String()
-	logger.Infow("faulttolerance.ReportNodeFault accepted (scaffold)", "record_id", recordID)
-	return &pb.NodeFaultResponse{Success: true, RecordId: recordID}, nil
-}
+	faultType := ftmanager.ProtoFaultTypeToModel(req.GetFaultType())
+	faultLevel := ftmanager.ProtoFaultLevelToModel(req.GetFaultLevel())
 
-// ==============================
-// RPC: MarkFaultRecordCompleted
-// ==============================
-
-// MarkFaultRecordCompleted 运维平台显式将故障记录归档为 COMPLETED。
-//
-// TODO(zzc): 依次接入
-//  1. record_id UUID 合法性校验；
-//  2. repo.GetByID + 幂等 already_completed 分支；
-//  3. labelChecker.HasFaultLabel + FAILED_PRECONDITION；
-//  4. repo.MarkCompletedByID 并发写入兼容 affected==0 幂等。
-func (s *FaultToleranceService) MarkFaultRecordCompleted(
-	ctx context.Context, req *pb.MarkFaultRecordCompletedRequest,
-) (*pb.MarkFaultRecordCompletedResponse, error) {
-	userID, _, _, traceID := types.GetHeaderInfo(req.GetHeader())
-	ctx = trace.SetTraceInfo(ctx, traceID, userID)
-	logger := trace.GetLogger(ctx)
-
-	logger.Infow("faulttolerance.MarkFaultRecordCompleted received",
-		"record_id", req.GetRecordId(), "comment", req.GetComment(), "user_id", userID)
-
-	return &pb.MarkFaultRecordCompletedResponse{Success: true, AlreadyCompleted: false}, nil
+	record, err := s.mgr.ReportNodeFault(
+		ctx,
+		req.GetNodeName(),
+		faultType,
+		faultLevel,
+		req.GetTimestamp(),
+		req.GetDetailMessage(),
+	)
+	if err != nil {
+		logger.Errorf("ReportNodeFault: failed, node=%s: %v", req.GetNodeName(), err)
+		return nil, commonerrors.NewRPCErrorf(codes.UnknownInternalError, "report node fault failed")
+	}
+	if record == nil {
+		logger.Errorf("ReportNodeFault: unexpected empty record, node=%s", req.GetNodeName())
+		return nil, commonerrors.NewRPCErrorf(codes.UnknownInternalError, "report node fault failed")
+	}
+	logger.Infof("ReportNodeFault: new record persisted, id=%s, node=%s, faultType=%s",
+		record.ID.String(), req.GetNodeName(), req.GetFaultType().String())
+	return &pb.NodeFaultResponse{
+		Success:  true,
+		RecordId: record.ID.String(),
+	}, nil
 }
 
 // ==============================
 // RPC: ListNodeFaultRecords
 // ==============================
 
-// ListNodeFaultRecords 按筛选条件 + 分页查询故障记录，供运维大盘 / 审计使用。
-//
-// TODO(zzc): 依次接入
-//  1. 完整 buildListParams（fault_type / fault_level / statuses / 时间窗口）；
-//  2. repo.ListRecords + 分页；
-//  3. modelRecordToProto 投影。
+// ListNodeFaultRecords 按 (node_name, fault_type, status, 时间区间...) 条件分页查询故障记录。
 func (s *FaultToleranceService) ListNodeFaultRecords(
-	ctx context.Context, req *pb.ListNodeFaultRecordsRequest,
+	ctx context.Context,
+	req *pb.ListNodeFaultRecordsRequest,
 ) (*pb.ListNodeFaultRecordsResponse, error) {
 	userID, _, _, traceID := types.GetHeaderInfo(req.GetHeader())
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 	logger := trace.GetLogger(ctx)
 
-	logger.Infow("faulttolerance.ListNodeFaultRecords received",
-		"node_name", req.GetNodeName(),
-		"page", req.GetPaging().GetPage(),
-		"page_size", req.GetPaging().GetPageSize(),
-		"fault_type", req.GetFaultType().String(),
-		"fault_level", req.GetFaultLevel().String(),
-		"status_count", len(req.GetStatus()),
-		"created_at_start", req.GetCreatedAtStart(),
-		"created_at_end", req.GetCreatedAtEnd(),
-	)
+	params, err := ftmanager.BuildListParams(req)
+	if err != nil {
+		return nil, err
+	}
 
-	// 预留空查询，避免 repo 返回 nil 时后续代码取长报 panic。
-	_ = s.repo
-	_ = model.FaultTypeUnspecified
-	return &pb.ListNodeFaultRecordsResponse{Records: nil}, nil
+	records, total, err := s.mgr.ListNodeFaultRecords(ctx, params)
+	if err != nil {
+		logger.Errorf("ListNodeFaultRecords: query failed: %v", err)
+		return nil, commonerrors.NewRPCErrorf(codes.ListFaultRecordsFailed, "list fault records failed")
+	}
+
+	items := make([]*pb.NodeFaultRecordItem, 0, len(records))
+	for i := range records {
+		items = append(items, ftmanager.ModelRecordToProto(&records[i]))
+	}
+
+	return &pb.ListNodeFaultRecordsResponse{
+		Paging: &pbcommon.PagingInfo{
+			Page:     params.Page,
+			PageSize: params.PageSize,
+			Total:    total,
+		},
+		Records: items,
+	}, nil
 }
