@@ -6,6 +6,7 @@ package aipilot.v2.platformcenter.workspacemanager;
 import "validate/validate.proto";
 import "google/api/annotations.proto";
 import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
 
 import "aipilot/v2/common/header.proto";
 import "aipilot/v2/common/paging.proto";
@@ -38,20 +39,14 @@ message WorkspaceConfig {
   // 模型配置
   repeated aipilot.v2.common.ResourceIdentifier model_config = 8;
 
-  // 网络配置
-  google.protobuf.Struct network_config = 9;
+  // servicePort 端口
+  int32 service_port = 9 [(validate.rules).int32 = {gte: 1, lte: 65535}];
 
   // 存储配置
   WorkspaceStorageConfig storage_config = 10;
 
-  // 扩展配置（自动停止、监控告警等）
-  WorkspaceExtraConfig extra_config = 11;
-
   // TTL时长（小时）
-  int32 ttl_hours = 12 [(validate.rules).int32 = {gte: 1, lte: 720}];
-
-  // servicePort 端口
-  int32 service_port = 13 [(validate.rules).int32 = {gte: 1, lte: 65535}];
+  int32 ttl_hours = 11 [(validate.rules).int32 = {gte: 1, lte: 720}];
 }
 
 // CreateWorkspaceRequest 创建开发环境请求
@@ -95,36 +90,15 @@ message WorkspaceRuntimeConfig {
 
   // 优先级
   string priority = 3 [(validate.rules).string = {in: ["high", "medium", "low"], ignore_empty: true}];
-
-  // Post 启动命令
-  string post_commands = 4 [(validate.rules).string = {max_len: 2048, ignore_empty: true}];
-
-  // 是否保存输出
-  bool save_output = 5;
-
-  // 其他自定义参数，以 map 形式存储
-  google.protobuf.Struct extra_params = 6;
 }
 
 // WorkspaceStorageConfig 存储配置
 message WorkspaceStorageConfig {
   // 持久化存储配置
   string work_directory = 1 [(validate.rules).string = {max_len: 1024}];
-}
 
-// WorkspaceExtraConfig 扩展配置
-message WorkspaceExtraConfig {
-  // 是否启用自动停止
-  bool auto_stop_enabled = 1;
-
-  // 空闲超时时间（分钟）
-  int32 idle_timeout_minutes = 2 [(validate.rules).int32 = {gte: 0}];
-
-  // 最大运行时长（小时）
-  int32 max_runtime_hours = 3 [(validate.rules).int32 = {gte: 1}];
-
-  // 其他自定义参数
-  google.protobuf.Struct extra_params = 4;
+  // servicePort 端口
+  bool enable_personal_storage = 2;
 }
 
 // QueryWorkspaceRequest 查询开发环境请求
@@ -171,6 +145,15 @@ message BatchWorkspaceResponse {
   repeated string failed_workspace_ids = 2;
 }
 
+// WebLoginWorkspaceResponse Web登录开发环境响应
+message LoginWorkspaceResponse {
+  // 跳转URL
+  string redirect_url = 1;
+
+  // Cookie字符串
+  string cookie = 2;
+}
+
 // GetWorkspaceDetailResponse 获取开发环境详情响应
 message GetWorkspaceDetailResponse {
   // 开发环境ID
@@ -189,10 +172,10 @@ message WorkspaceDetail {
   int64 id = 1;
 
   // 创建时间
-  string created_at = 2;
+  google.protobuf.Timestamp created_at = 2;
 
   // 更新时间
-  string updated_at = 3;
+  google.protobuf.Timestamp updated_at = 3;
 
   // 开发环境唯一标识
   string workspace_id = 4;
@@ -201,10 +184,10 @@ message WorkspaceDetail {
   string serving_task_id = 5;
 
   // 启动时间
-  string start_time = 6;
+  google.protobuf.Timestamp start_time = 6;
 
   // 结束时间
-  string end_time = 7;
+  google.protobuf.Timestamp end_time = 7;
 
   // TTL时长（小时）
   int32 ttl_hours = 8;
@@ -254,8 +237,8 @@ message WorkspaceDetail {
   // 存储配置
   WorkspaceStorageConfig storage_config = 23;
 
-  // 扩展配置
-  WorkspaceExtraConfig extra_config = 24;
+  // 状态消息
+  string msg = 24;
 
   // 开发环境状态
   string status = 25;
@@ -263,14 +246,11 @@ message WorkspaceDetail {
   // 端口号
   string service_port = 26;
 
-  // 运行结果
-  google.protobuf.Struct run_result = 27;
+  // 队列名称
+  string queue_name = 27;
 
-  // 状态消息
-  string msg = 28;
-
-  // 版本号
-  int32 version = 29;
+  // job id
+  string job_id = 28;
 }
 
 // ListWorkspacesRequest 获取开发环境列表请求
@@ -324,10 +304,10 @@ message WorkspaceListItem {
   int64 id = 1;
 
   // 创建时间
-  string created_at = 2;
+  google.protobuf.Timestamp created_at = 2;
 
   // 启动时间
-  string start_time = 3;
+  google.protobuf.Timestamp start_time = 3;
 
   // 镜像名称
   string image_name = 4;
@@ -402,20 +382,20 @@ message GetWorkspaceStatsRequest {
 // GetWorkspaceStatsResponse 获取开发环境统计信息响应
 message GetWorkspaceStatsResponse {
   // 总计
-  int64 total = 1;
+  optional int64 total = 1;
 
   // 运行中（status == Running）
-  int64 running = 2;
+  optional int64 running = 2;
 
   // 等待中（status == Pending）
-  int64 pending = 3;
+  optional int64 pending = 3;
 
   // 初始化（status == Init）
-  int64 init = 4;
+  optional int64 init = 4;
 
   // 已停止（status == Stopped）
-  int64 stopped = 5;
+  optional int64 stopped = 5;
 
   // 其他状态（除上述4种状态外的所有状态）
-  int64 other = 6;
+  optional int64 other = 6;
 }

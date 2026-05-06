@@ -35,14 +35,9 @@ CREATE TABLE IF NOT EXISTS workspace_jobs (
     network_config JSONB,                      -- 网络配置：端口映射、域名等
     storage_config JSONB,                      -- 存储配置：持久化存储、临时存储等
     extra_config JSONB,                        -- 扩展配置：自动停止、监控告警等
-    
-    -- 连接信息（不同类型环境的访问方式）
-    access_info JSONB,                         -- 访问信息：URL、SSH 连接串、端口等
-    credentials JSONB,                         -- 凭证信息：token、密码（加密存储）
-    
+
     -- 作业状态
     status SMALLINT NOT NULL DEFAULT 0,        -- 开发环境生命周期状态：pending, running, succeeded, failed 等
-    deploy_status SMALLINT NOT NULL DEFAULT 0, -- 部署状态：deploying, deployed, scaling 等
 
     -- 运行结果与输出
     run_result JSONB,                          -- 执行结果：输出链接、日志链接、统计信息等
@@ -59,7 +54,6 @@ CREATE INDEX IF NOT EXISTS idx_workspace_jobs_project_id ON workspace_jobs(proje
 CREATE INDEX IF NOT EXISTS idx_workspace_jobs_user_id ON workspace_jobs(user_id) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_workspace_jobs_status ON workspace_jobs(status) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_workspace_jobs_env_type ON workspace_jobs(env_type) WHERE deleted_at IS NULL;
-CREATE INDEX IF NOT EXISTS idx_workspace_jobs_deploy_status ON workspace_jobs(deploy_status) WHERE deleted_at IS NULL;
 
 -- 组合索引（优化常见查询场景）
 CREATE INDEX IF NOT EXISTS idx_workspace_jobs_project_user_name ON workspace_jobs(project_id, user_id, workspace_name) WHERE deleted_at IS NULL;

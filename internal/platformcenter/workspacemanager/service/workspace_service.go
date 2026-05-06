@@ -3,10 +3,15 @@ package service
 
 import (
 	"context"
+	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/components"
+	"gitlab.bjuci.io/platform-be/internal/common/config"
+	mqutil "gitlab.bjuci.io/platform-be/internal/common/mq"
+	"gitlab.bjuci.io/platform-be/internal/common/offlinejob/mq"
 	"gitlab.bjuci.io/platform-be/internal/common/runtime"
 	"gitlab.bjuci.io/platform-be/internal/common/server"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 	traininternalapi "gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/workspacemanager/handler"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/workspacemanager/manager"
@@ -28,6 +33,9 @@ type WorkspaceService struct {
 
 	workspaceMgr     manager.WorkspaceManagerInterface
 	workspaceHandler *handler.WorkspaceHandler
+	msgManager       *manager.MsgManager
+	mqConsumer       *mq.Consumer
+	serviceName      string
 }
 
 // NewWorkspaceService 创建 WorkspaceService 实例
@@ -38,6 +46,7 @@ func NewWorkspaceService(comp components.PlatformComponents,
 	// 从components中获取gorm.DB实例并初始化manager
 	db := comp.GetDB()
 	workspaceMgr := manager.NewWorkspaceManager(db)
+	msgManager := manager.NewMsgManager(workspaceMgr)
 
 	// 初始化workspaceHandler
 	workspaceHandler, err := handler.NewWorkspaceHandler(workspaceMgr, db, grpcClients, factory)
@@ -48,12 +57,54 @@ func NewWorkspaceService(comp components.PlatformComponents,
 	service := &WorkspaceService{
 		workspaceMgr:     workspaceMgr,
 		workspaceHandler: workspaceHandler,
+		msgManager:       msgManager,
+		serviceName:      serviceName,
+	}
+
+	// 启动MQ消费者（如果MQ组件可用）
+	if comp.GetMQ() != nil {
+		mqConf := config.GetConfig().RabbitMQ
+		// 启动一个goroutine来异步启动MQ消费者
+		go func() {
+			// 持续重试直到连接成功
+			var consumer *mq.Consumer
+			var err error
+			retryInterval := time.Duration(mqConf.RetryTimes) * time.Second
+
+			for {
+				consumer, err = mq.RegisterTrainTaskConsumer(types.WorkspaceQueueName,
+					comp.GetMQ(), service, mqutil.RoutingKeyServingManagerStateEventWorkspace)
+				if err == nil {
+					break
+				}
+				zap.S().Errorf("Failed to start MQ consumer for workspace tasks: "+
+					"%v. Retrying in %v...", err, retryInterval)
+				time.Sleep(retryInterval)
+			}
+
+			service.mqConsumer = consumer
+			zap.S().Infof("Successfully started MQ consumer for workspace tasks on queue: %s", types.WorkspaceQueueName)
+		}()
 	}
 
 	// log点
 	zap.S().Info("WorkspaceService initialization completed")
 
 	return service, nil
+}
+
+// HandleJobManagerMessage 实现TaskMsgHandler接口，处理MQ消息
+func (s *WorkspaceService) HandleJobManagerMessage(ctx context.Context, msg []byte) error {
+	// 委托给msgManager处理具体逻辑
+	return s.msgManager.HandleJobManagerMessage(ctx, msg)
+}
+
+// Stop 停止服务，包括停止MQ消费者
+func (s *WorkspaceService) Stop() error {
+	if s.mqConsumer != nil {
+		return s.mqConsumer.Stop()
+	}
+	return nil
 }
 
 // CreateWorkspace 创建开发环境
@@ -304,6 +355,32 @@ func (s *WorkspaceService) GetWorkspaceStats(
 	req *pb.GetWorkspaceStatsRequest,
 ) (*pb.GetWorkspaceStatsResponse, error) {
 	return s.workspaceHandler.GetWorkspaceStats(ctx, req)
+}
+
+// LoginWorkspace Web登录开发环境
+//
+// @Summary		Web登录开发环境
+// @Description	获取Web登录开发环境的跳转URL和Cookie（仅限本人/本项目及工程，管理员不能操作）
+// @Tags		开发环境管理
+// @Accept		json
+// @Produce		proto
+//
+// @Param		workspace_id	path	string	true	"开发环境ID"
+//
+// @Success		200		{object}	pb.WebLoginWorkspaceResponse	"成功返回跳转URL和Cookie"
+// @Failure		400		{object}	commonpb.ErrorResponse			"请求参数错误"
+// @Failure		401		{object}	commonpb.ErrorResponse			"未授权访问"
+// @Failure		403		{object}	commonpb.ErrorResponse			"权限不足（管理员不能操作）"
+// @Failure		404		{object}	commonpb.ErrorResponse			"开发环境不存在"
+// @Failure		409		{object}	commonpb.ErrorResponse			"状态冲突（只有RUNNING可登录）"
+// @Failure		500		{object}	commonpb.ErrorResponse			"内部服务器错误"
+//
+// @Router			/api/v2/workspaces/login/{workspace_id} [post]
+func (s *WorkspaceService) LoginWorkspace(
+	ctx context.Context,
+	req *pb.QueryWorkspaceRequest,
+) (*pb.LoginWorkspaceResponse, error) {
+	return s.workspaceHandler.LoginWorkspace(ctx, req)
 }
 
 // AttachToServer binds the WorkspaceService to the given gRPC server.

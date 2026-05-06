@@ -36,10 +36,7 @@ type WorkspaceJobsEntity struct {
 	NetworkConfig  WorkspaceNetworkConfig    `gorm:"column:network_config;type:jsonb"`  // 网络配置
 	StorageConfig  WorkspaceStorageConfig    `gorm:"column:storage_config;type:jsonb"`  // 存储配置
 	ExtraConfig    datatypes.JSON            `gorm:"column:extra_config"`               // 扩展配置
-	AccessInfo     AccessInfo                `gorm:"column:access_info;type:jsonb"`     // 访问信息
-	Credentials    datatypes.JSON            `gorm:"column:credentials"`                // 凭证信息
 	Status         int32                     `gorm:"column:status;default:0"`           // 开发环境生命周期状态
-	DeployStatus   int32                     `gorm:"column:deploy_status;default:0"`    // 部署状态
 	RunResult      RunResult                 `gorm:"column:run_result;type:jsonb"`      // 运行结果
 	Msg            string                    `gorm:"column:msg"`                        // 结果消息
 	Version        int32                     `gorm:"column:version;default:1"`          // 版本号
@@ -94,11 +91,13 @@ func (c *ComputingQuotaItemWrapper) Scan(value interface{}) error {
 type WorkspaceStorageConfig struct {
 	// 工作目录
 	WorkDirectory string `json:"work_directory,omitempty"`
+	// 是否启用个人存储
+	EnablePersonalStorage bool `json:"enable_personal_storage,omitempty"`
 }
 
-// Value 实现 driver.Valuer 接口，用于将 WorkspaceStorageConfig 序列化为 JSON 存储到数据库
+// Value 实现 driver.Valuer 接口,用于将 WorkspaceStorageConfig 序列化为 JSON 存储到数据库
 func (d *WorkspaceStorageConfig) Value() (driver.Value, error) {
-	if d.WorkDirectory == "" {
+	if d.WorkDirectory == "" && !d.EnablePersonalStorage {
 		return nil, nil
 	}
 	return json.Marshal(d)

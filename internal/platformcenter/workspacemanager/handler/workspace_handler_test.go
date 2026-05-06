@@ -134,6 +134,17 @@ func (m *MockWorkspaceManager) GetStats(
 	return args.Get(0).(*commonApi.WorkspaceStats), args.Error(1)
 }
 
+func (m *MockWorkspaceManager) GetWorkspaceLiteByTaskID(
+	ctx context.Context,
+	taskID types.UUID,
+) (*entity.WorkspaceJobsEntity, error) {
+	args := m.Called(ctx, taskID)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).(*entity.WorkspaceJobsEntity), args.Error(1)
+}
+
 func TestNewWorkspaceHandler(t *testing.T) {
 	mockWorkspaceMgr := new(MockWorkspaceManager)
 
@@ -317,8 +328,6 @@ func TestWorkspaceHandler_BuildWorkspaceEntityFromRequest(t *testing.T) {
 					"ENV1": "value1",
 					"ENV2": "value2",
 				},
-				PostCommands: "command1 && command2",
-				SaveOutput:   true,
 			},
 			ResourceConfig: &pb.WorkspaceResourceConfig{
 				ResourceGroups: &pbcommon.ComputingQuotaItem{
@@ -373,8 +382,6 @@ func TestWorkspaceHandler_BuildWorkspaceEntityFromRequest(t *testing.T) {
 	assert.Equal(t, "high", request.RuntimeConfig.Priority)
 	assert.Equal(t, "value1", request.RuntimeConfig.Envs["ENV1"])
 	assert.Equal(t, "value2", request.RuntimeConfig.Envs["ENV2"])
-	assert.Equal(t, "command1 && command2", request.RuntimeConfig.PostCommands)
-	assert.True(t, request.RuntimeConfig.SaveOutput)
 
 	// 验证资源配置
 	assert.NotNil(t, request.ResourceConfig)
@@ -509,6 +516,9 @@ func TestBuildTaskRequest(t *testing.T) {
 					Priority: "high",
 				},
 			},
+			StorageConfig: &pb.WorkspaceStorageConfig{
+				WorkDirectory: "/workspace/app",
+			},
 		},
 	}
 
@@ -557,7 +567,16 @@ func TestBuildTaskRequest(t *testing.T) {
 	entrypoint := taskRequest.ServingConfig.CustomBackend.GetEntrypoint()
 	assert.NotNil(t, entrypoint)
 	assert.Equal(t, []string{"tini"}, entrypoint.Command)
-	assert.Equal(t, []string{"-g", "--", "start.sh", "start-notebook.py"}, entrypoint.Args)
+	// 验证启动参数包含 bash -c 和完整的 Jupyter 启动命令
+	assert.Equal(t, 5, len(entrypoint.Args))
+	assert.Equal(t, "-g", entrypoint.Args[0])
+	assert.Equal(t, "--", entrypoint.Args[1])
+	assert.Equal(t, "bash", entrypoint.Args[2])
+	assert.Equal(t, "-c", entrypoint.Args[3])
+	assert.Contains(t, entrypoint.Args[4], "start.sh start-notebook.py")
+	assert.Contains(t, entrypoint.Args[4], `--ServerApp.base_url=\"${AIPILOT_APP_HTTP_PATH_PREFIX}\"`)
+	assert.Contains(t, entrypoint.Args[4], "--ServerApp.root_dir='/workspace/app'")
+	assert.Contains(t, entrypoint.Args[4], "--allow-root")
 
 	// 验证 ShareDevMounts
 	assert.Equal(t, 1, len(taskRequest.ServingConfig.CustomBackend.ShareDevMounts))
@@ -688,6 +707,9 @@ func TestBuildCustomBackendConfig(t *testing.T) {
 		},
 		Config: &pb.WorkspaceConfig{
 			ServicePort: 7777,
+			StorageConfig: &pb.WorkspaceStorageConfig{
+				WorkDirectory: "/workspace/app",
+			},
 		},
 	}
 
@@ -713,7 +735,16 @@ func TestBuildCustomBackendConfig(t *testing.T) {
 	entrypoint := customBackend.GetEntrypoint()
 	assert.NotNil(t, entrypoint)
 	assert.Equal(t, []string{"tini"}, entrypoint.Command)
-	assert.Equal(t, []string{"-g", "--", "start.sh", "start-notebook.py"}, entrypoint.Args)
+	// 验证启动参数包含 bash -c 和完整的 Jupyter 启动命令
+	assert.Equal(t, 5, len(entrypoint.Args))
+	assert.Equal(t, "-g", entrypoint.Args[0])
+	assert.Equal(t, "--", entrypoint.Args[1])
+	assert.Equal(t, "bash", entrypoint.Args[2])
+	assert.Equal(t, "-c", entrypoint.Args[3])
+	assert.Contains(t, entrypoint.Args[4], "start.sh start-notebook.py")
+	assert.Contains(t, entrypoint.Args[4], `--ServerApp.base_url=\"${AIPILOT_APP_HTTP_PATH_PREFIX}\"`)
+	assert.Contains(t, entrypoint.Args[4], "--ServerApp.root_dir='/workspace/app'")
+	assert.Contains(t, entrypoint.Args[4], "--allow-root")
 
 	// 验证 ShareDevMounts
 	assert.Equal(t, 1, len(customBackend.ShareDevMounts))
@@ -1217,17 +1248,17 @@ func TestValidateAndCollectServingTasks_Success(t *testing.T) {
 		workspaceID1: {
 			WorkspaceID:   workspaceID1,
 			ServingTaskID: servingTaskID1,
-			DeployStatus:  int32(types.Running), // RUNNING状态可以停止
+			Status:        int32(types.Running), // RUNNING状态可以停止
 		},
 		workspaceID2: {
 			WorkspaceID:   workspaceID2,
 			ServingTaskID: servingTaskID2,
-			DeployStatus:  int32(types.Pending), // PENDING状态可以停止
+			Status:        int32(types.Pending), // PENDING状态可以停止
 		},
 		workspaceID3: {
 			WorkspaceID:   workspaceID3,
 			ServingTaskID: servingTaskID3,
-			DeployStatus:  int32(types.Stopping), // STOPPING状态可以停止
+			Status:        int32(types.Stopping), // STOPPING状态可以停止
 		},
 	}
 
@@ -1272,7 +1303,7 @@ func TestValidateAndCollectServingTasks_WorkspaceNotFound(t *testing.T) {
 		workspaceID1: {
 			WorkspaceID:   workspaceID1,
 			ServingTaskID: servingTaskID1,
-			DeployStatus:  int32(types.Running),
+			Status:        int32(types.Running),
 		},
 		// workspaceID2 和 workspaceID3 不在map中
 	}
@@ -1307,17 +1338,17 @@ func TestValidateAndCollectServingTasks_InvalidStatus(t *testing.T) {
 		workspaceID1: {
 			WorkspaceID:   workspaceID1,
 			ServingTaskID: servingTaskID1,
-			DeployStatus:  int32(types.Init), // INIT状态不能停止
+			Status:        int32(types.Init), // INIT状态不能停止
 		},
 		workspaceID2: {
 			WorkspaceID:   workspaceID2,
 			ServingTaskID: servingTaskID2,
-			DeployStatus:  int32(types.Stopped), // STOPPED状态不能停止
+			Status:        int32(types.Stopped), // STOPPED状态不能停止
 		},
 		workspaceID3: {
 			WorkspaceID:   workspaceID3,
 			ServingTaskID: servingTaskID3,
-			DeployStatus:  int32(types.Failed), // FAILED状态不能停止
+			Status:        int32(types.Failed), // FAILED状态不能停止
 		},
 	}
 
@@ -1349,18 +1380,18 @@ func TestValidateAndCollectServingTasks_MixedScenarios(t *testing.T) {
 		workspaceID1: {
 			WorkspaceID:   workspaceID1,
 			ServingTaskID: servingTaskID1,
-			DeployStatus:  int32(types.Running),
+			Status:        int32(types.Running),
 		},
 		// workspaceID2 不在map中
 		workspaceID3: {
 			WorkspaceID:   workspaceID3,
 			ServingTaskID: types.NewUUID(),
-			DeployStatus:  int32(types.Stopping), // Stopping状态不能停止
+			Status:        int32(types.Stopping), // Stopping状态不能停止
 		},
 		workspaceID4: {
 			WorkspaceID:   workspaceID4,
 			ServingTaskID: servingTaskID4,
-			DeployStatus:  int32(types.Pending),
+			Status:        int32(types.Pending),
 		},
 	}
 
@@ -1439,13 +1470,11 @@ func TestPrepareWorkspacesForUpdate_AllSuccess(t *testing.T) {
 		workspaceID1: {
 			WorkspaceID:   workspaceID1,
 			ServingTaskID: types.MustParseUUID(servingTaskID1),
-			DeployStatus:  int32(types.Running),
 			Status:        int32(types.Available),
 		},
 		workspaceID2: {
 			WorkspaceID:   workspaceID2,
 			ServingTaskID: types.MustParseUUID(servingTaskID2),
-			DeployStatus:  int32(types.Running),
 			Status:        int32(types.Available),
 		},
 	}
@@ -1460,8 +1489,7 @@ func TestPrepareWorkspacesForUpdate_AllSuccess(t *testing.T) {
 
 	// 验证状态已更新
 	for _, ws := range workspacesToUpdate {
-		assert.Equal(t, int32(types.Stopping), ws.DeployStatus, "DeployStatus应该为Stopping")
-		assert.Equal(t, int32(types.Unavailable), ws.Status, "Status应该为Unavailable")
+		assert.Equal(t, int32(types.Stopping), ws.Status, "Status应该为Stopping")
 	}
 }
 
@@ -1489,17 +1517,17 @@ func TestPrepareWorkspacesForUpdate_PartialSuccess(t *testing.T) {
 		workspaceID1: {
 			WorkspaceID:   workspaceID1,
 			ServingTaskID: types.MustParseUUID(servingTaskID1),
-			DeployStatus:  int32(types.Running),
+			Status:        int32(types.Running),
 		},
 		workspaceID2: {
 			WorkspaceID:   workspaceID2,
 			ServingTaskID: types.MustParseUUID(servingTaskID2),
-			DeployStatus:  int32(types.Running),
+			Status:        int32(types.Running),
 		},
 		workspaceID3: {
 			WorkspaceID:   workspaceID3,
 			ServingTaskID: types.MustParseUUID(servingTaskID3),
-			DeployStatus:  int32(types.Running),
+			Status:        int32(types.Running),
 		},
 	}
 
@@ -1517,8 +1545,7 @@ func TestPrepareWorkspacesForUpdate_PartialSuccess(t *testing.T) {
 	if len(workspacesToUpdate) > 0 {
 		ws := workspacesToUpdate[0]
 		assert.Equal(t, workspaceID1, ws.WorkspaceID)
-		assert.Equal(t, int32(types.Stopping), ws.DeployStatus)
-		assert.Equal(t, int32(types.Unavailable), ws.Status)
+		assert.Equal(t, int32(types.Stopping), ws.Status)
 	}
 }
 
@@ -1543,12 +1570,12 @@ func TestPrepareWorkspacesForUpdate_AllFailed(t *testing.T) {
 		workspaceID1: {
 			WorkspaceID:   workspaceID1,
 			ServingTaskID: types.MustParseUUID(servingTaskID1),
-			DeployStatus:  int32(types.Running),
+			Status:        int32(types.Running),
 		},
 		workspaceID2: {
 			WorkspaceID:   workspaceID2,
 			ServingTaskID: types.MustParseUUID(servingTaskID2),
-			DeployStatus:  int32(types.Running),
+			Status:        int32(types.Running),
 		},
 	}
 
@@ -1582,7 +1609,7 @@ func TestPrepareWorkspacesForUpdate_WorkspaceNotInMap(t *testing.T) {
 		workspaceID1: {
 			WorkspaceID:   workspaceID1,
 			ServingTaskID: types.MustParseUUID(servingTaskID1),
-			DeployStatus:  int32(types.Running),
+			Status:        int32(types.Running),
 		},
 		// workspaceID2 不在map中
 	}

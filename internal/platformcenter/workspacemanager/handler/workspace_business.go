@@ -3,6 +3,9 @@ package handler
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/url"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -27,6 +30,7 @@ import (
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/workspacemanager"
 
 	"go.uber.org/zap"
+	"google.golang.org/protobuf/types/known/timestamppb"
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
 )
@@ -179,16 +183,15 @@ func (h *WorkspaceHandler) buildWorkspaceEntityFromRequest(
 
 	// 构建运行时配置
 	runtimeConfig := entity.WorkspaceRuntimeConfig{
-		Envs:         globalConfig.GetRuntimeConfig().GetEnvs(),
-		QueueID:      types.MustParseUUIDContainEmptyStr(globalConfig.GetRuntimeConfig().GetQueueId()),
-		Priority:     globalConfig.GetRuntimeConfig().GetPriority(),
-		PostCommands: globalConfig.GetRuntimeConfig().GetPostCommands(),
-		SaveOutput:   globalConfig.GetRuntimeConfig().GetSaveOutput(),
+		Envs:     globalConfig.GetRuntimeConfig().GetEnvs(),
+		QueueID:  types.MustParseUUIDContainEmptyStr(globalConfig.GetRuntimeConfig().GetQueueId()),
+		Priority: globalConfig.GetRuntimeConfig().GetPriority(),
 	}
 
 	// 构建存储配置
 	storageConfig := entity.WorkspaceStorageConfig{
-		WorkDirectory: globalConfig.GetStorageConfig().GetWorkDirectory(),
+		WorkDirectory:         globalConfig.GetStorageConfig().GetWorkDirectory(),
+		EnablePersonalStorage: globalConfig.GetStorageConfig().GetEnablePersonalStorage(),
 	}
 
 	// 构建网络配置
@@ -219,7 +222,6 @@ func (h *WorkspaceHandler) buildWorkspaceEntityFromRequest(
 		RunResult:     runResult,
 		TTLHours:      globalConfig.GetTtlHours(),
 		Status:        int32(types.Init), // 初始状态为Init
-		DeployStatus:  0,                 // 初始部署状态
 		Version:       1,
 	}
 
@@ -232,6 +234,7 @@ func (h *WorkspaceHandler) buildWorkspaceEntityFromUpdateRequest(
 	req *pb.UpdateWorkspaceRequest,
 	workspaceID types.UUID,
 	userID int64,
+	originalEntity *entity.WorkspaceJobsEntity,
 ) *entity.WorkspaceJobsEntity {
 	// 将 UpdateWorkspaceRequest 转换为 CreateWorkspaceRequest 格式
 	createReq := &pb.CreateWorkspaceRequest{
@@ -241,10 +244,12 @@ func (h *WorkspaceHandler) buildWorkspaceEntityFromUpdateRequest(
 
 	// 复用 buildWorkspaceEntityFromRequest 方法
 	updateEntity := h.buildWorkspaceEntityFromRequest(createReq, workspaceID, userID)
-	updateEntity.StartTime = nil
-	updateEntity.EndTime = nil
-	updateEntity.RunResult = entity.RunResult{}
-	updateEntity.Msg = ""
+
+	// 保留原实体的关键字段，避免生成新的 ID 或重置版本号
+	updateEntity.ServingTaskID = originalEntity.ServingTaskID
+	updateEntity.Version = originalEntity.Version
+
+	updateEntity = updateWorkspaceToStart(updateEntity)
 
 	return updateEntity
 }
@@ -421,7 +426,10 @@ func buildCustomBackendConfig(
 		CommandMode: &pbserving.CustomBackendConfig_Entrypoint{
 			Entrypoint: &pbserving.Entrypoint{
 				Command: []string{workspaceutil.EntrypointCommand},
-				Args:    workspaceutil.EntrypointArgs,
+				Args: workspaceutil.BuildEntrypointArgs(
+					workloadID.String(),
+					req.GetConfig().GetStorageConfig().GetWorkDirectory(),
+				),
 			},
 		},
 		ShareDevMounts: []*pbserving.ShareDevMount{
@@ -570,11 +578,20 @@ func validateServingTaskExists(workspaceEntity *entity.WorkspaceJobsEntity) erro
 
 // updateWorkspaceStatus 更新workspace状态
 func updateWorkspaceStatus(workspaceEntity *entity.WorkspaceJobsEntity,
-	deployStatus int32, status int32,
+	status int32,
 ) *entity.WorkspaceJobsEntity {
-	workspaceEntity.DeployStatus = deployStatus
 	workspaceEntity.Status = status
 	workspaceEntity.UpdatedAt = time.Now()
+
+	return workspaceEntity
+}
+
+// updateWorkspaceToStart 清空workspace的运行结果
+func updateWorkspaceToStart(workspaceEntity *entity.WorkspaceJobsEntity) *entity.WorkspaceJobsEntity {
+	workspaceEntity.StartTime = nil
+	workspaceEntity.EndTime = nil
+	workspaceEntity.RunResult = entity.RunResult{}
+	workspaceEntity.Msg = ""
 
 	return workspaceEntity
 }
@@ -597,65 +614,86 @@ func updateWorkspaceStatusByResponse(workspaceEntity *entity.WorkspaceJobsEntity
 	return workspaceEntity
 }
 
-// clearWorkspaceJobID 清除workspace ExtraConfig中的job_id
-func clearWorkspaceExtraConfig(workspaceEntity *entity.WorkspaceJobsEntity) *entity.WorkspaceJobsEntity {
-	workspaceEntity.ExtraConfig = nil
-
-	return workspaceEntity
-}
-
 // validateDeleteWorkspaceStatus 验证workspace是否可以被删除
 // 只有INIT/STOPPED/FAILED状态的workspace才能被删除
 func validateDeleteWorkspaceStatus(workspaceEntity *entity.WorkspaceJobsEntity) error {
-	deployStatus := types.State(workspaceEntity.DeployStatus)
-	switch deployStatus {
+	status := types.State(workspaceEntity.Status)
+	switch status {
 	case types.Init, types.Stopped, types.Failed:
 		return nil
 	default:
 		return errors.NewRPCErrorf(
 			codes.WorkspaceOperateStatusConflict,
 			"[workspace-service] workspace is in a state that is not allowed to delete, current status: %s",
-			types.StatusToString(deployStatus))
+			types.StatusToString(status))
 	}
 }
 
 // validateUpdateWorkspaceStatus 验证workspace是否可以被编辑
 // 只有INIT/STOPPED/FAILED状态的workspace才能被编辑
 func validateUpdateWorkspaceStatus(workspaceEntity *entity.WorkspaceJobsEntity) error {
-	deployStatus := types.State(workspaceEntity.DeployStatus)
-	switch deployStatus {
+	status := types.State(workspaceEntity.Status)
+	switch status {
 	case types.Init, types.Stopped, types.Failed:
 		return nil
 	default:
 		return errors.NewRPCErrorf(
 			codes.WorkspaceOperateStatusConflict,
 			"[workspace-service] workspace is in a state that is not allowed to update, current status: %s",
-			types.StatusToString(deployStatus))
+			types.StatusToString(status))
 	}
 }
 
 // validateExtendWorkspaceStatus 验证workspace是否可以被续期
 // 仅RUNNING状态都可以进行续期
 func validateExtendWorkspaceStatus(workspaceEntity *entity.WorkspaceJobsEntity) error {
-	deployStatus := types.State(workspaceEntity.DeployStatus)
-	switch deployStatus {
+	status := types.State(workspaceEntity.Status)
+	switch status {
 	case types.Running:
 		return nil
 	default:
 		return errors.NewRPCErrorf(
 			codes.WorkspaceOperateStatusConflict,
 			"[workspace-service] workspace is in a state that is not allowed to extend, current status: %s",
-			types.StatusToString(deployStatus))
+			types.StatusToString(status))
+	}
+}
+
+// validateStartWorkspaceStatus 验证workspace是否可以被启动
+func validateStartWorkspaceStatus(workspaceEntity *entity.WorkspaceJobsEntity) error {
+	status := types.State(workspaceEntity.Status)
+	switch status {
+	case types.Init, types.Stopped, types.Failed:
+		return nil
+	default:
+		return errors.NewRPCErrorf(
+			codes.WorkspaceOperateStatusConflict,
+			"[workspace-service] workspace is in a state that is not allowed to start, current status: %s",
+			types.StatusToString(status))
+	}
+}
+
+// validateStopWorkspaceStatus 验证workspace是否可以被t停止
+func validateStopWorkspaceStatus(workspaceEntity *entity.WorkspaceJobsEntity) error {
+	status := types.State(workspaceEntity.Status)
+	switch status {
+	case types.Stopping, types.Running, types.Pending:
+		return nil
+	default:
+		return errors.NewRPCErrorf(
+			codes.WorkspaceOperateStatusConflict,
+			"[workspace-service] workspace is in a state that is not allowed to start, current status: %s",
+			types.StatusToString(status))
 	}
 }
 
 // validateBatchStopWorkspaceStatus 验证workspace是否可以被批量停止
 // 只有PENDING/RUNNING/STOPPING状态的workspace才能被批量停止
 func validateBatchStopWorkspaceStatus(workspaceEntity *entity.WorkspaceJobsEntity) bool {
-	deployStatus := types.State(workspaceEntity.DeployStatus)
+	status := types.State(workspaceEntity.Status)
 
-	return deployStatus == types.Pending || deployStatus == types.Running ||
-		deployStatus == types.Stopping
+	return status == types.Pending || status == types.Running ||
+		status == types.Stopping
 }
 
 // batchStopValidationResult 批量停止验证结果
@@ -690,7 +728,7 @@ func validateAndCollectServingTasks(
 		// 验证workspace状态（只有PENDING/RUNNING/STOPPING可以停止）
 		if !validateBatchStopWorkspaceStatus(workspaceEntity) {
 			logger.Warnf("[workspace-service] workspace status not allowed to stop: %s, status: %s",
-				workspaceID.String(), types.StatusToString(types.State(workspaceEntity.DeployStatus)))
+				workspaceID.String(), types.StatusToString(types.State(workspaceEntity.Status)))
 			result.failedIDs = append(result.failedIDs, workspaceID.String())
 			continue
 		}
@@ -738,8 +776,7 @@ func prepareWorkspacesForUpdate(
 		if successServingTaskIDs[servingTaskID] {
 			// 这个 serving task 成功停止，需要更新对应的 workspace
 			if workspaceEntity, ok := workspaceMap[workspaceID]; ok {
-				workspaceEntity = updateWorkspaceStatus(workspaceEntity,
-					int32(types.Stopping), int32(types.Unavailable))
+				workspaceEntity = updateWorkspaceStatus(workspaceEntity, int32(types.Stopping))
 				workspacesToUpdate = append(workspacesToUpdate, workspaceEntity)
 			}
 		} else {
@@ -829,8 +866,9 @@ func BuildListWorkspacesParams(
 	if len(req.Status) > 0 {
 		states := make([]int, 0, len(req.Status))
 		for _, status := range req.Status {
-			if state, err := strconv.Atoi(status); err == nil {
-				states = append(states, state)
+			// 将状态字符串转换为State枚举值
+			if state := types.ParseState(status); state != 0 {
+				states = append(states, int(state))
 			}
 		}
 		params.BaseQueryParams.States = states
@@ -860,7 +898,7 @@ func ConvertToPBWorkspaceList(
 	// 简单字段映射
 	listItem := &pb.WorkspaceListItem{
 		Id:             workspaceEntity.ID,
-		CreatedAt:      workspaceEntity.CreatedAt.String(),
+		CreatedAt:      timestamppb.New(workspaceEntity.CreatedAt),
 		UserId:         workspaceEntity.UserID,
 		ProjectId:      workspaceEntity.ProjectID.String(),
 		OrganizationId: workspaceEntity.OrganizationID.String(),
@@ -882,7 +920,7 @@ func ConvertToPBWorkspaceList(
 
 	// 处理启动时间
 	if workspaceEntity.StartTime != nil {
-		listItem.StartTime = workspaceEntity.StartTime.String()
+		listItem.StartTime = timestamppb.New(*workspaceEntity.StartTime)
 	}
 
 	// 处理镜像信息
@@ -987,8 +1025,8 @@ func ConvertToPBWorkspaceDetail(
 	// 构建基础字段
 	workspaceDetail := &pb.WorkspaceDetail{
 		Id:             workspaceEntity.ID,
-		CreatedAt:      workspaceEntity.CreatedAt.String(),
-		UpdatedAt:      workspaceEntity.UpdatedAt.String(),
+		CreatedAt:      timestamppb.New(workspaceEntity.CreatedAt),
+		UpdatedAt:      timestamppb.New(workspaceEntity.UpdatedAt),
 		WorkspaceId:    workspaceEntity.WorkspaceID.String(),
 		ServingTaskId:  workspaceEntity.ServingTaskID.String(),
 		UserId:         workspaceEntity.UserID,
@@ -1000,17 +1038,16 @@ func ConvertToPBWorkspaceDetail(
 		TtlHours:       workspaceEntity.TTLHours,
 		Status:         types.StatusToString(types.State(workspaceEntity.Status)),
 		Msg:            workspaceEntity.Msg,
-		Version:        workspaceEntity.Version,
 	}
 
 	// 处理启动时间
 	if workspaceEntity.StartTime != nil {
-		workspaceDetail.StartTime = workspaceEntity.StartTime.String()
+		workspaceDetail.StartTime = timestamppb.New(*workspaceEntity.StartTime)
 	}
 
 	// 处理结束时间
 	if workspaceEntity.EndTime != nil {
-		workspaceDetail.EndTime = workspaceEntity.EndTime.String()
+		workspaceDetail.EndTime = timestamppb.New(*workspaceEntity.EndTime)
 	}
 
 	// 处理运行时配置
@@ -1035,9 +1072,6 @@ func ConvertToPBWorkspaceDetail(
 	// 处理存储配置
 	workspaceDetail.StorageConfig = convertStorageConfigToPB(workspaceEntity.StorageConfig)
 
-	// 处理扩展配置
-	workspaceDetail.ExtraConfig = convertExtraConfigToPB(workspaceEntity.ExtraConfig, workspaceutil.ExtraConfigJobID)
-
 	// 处理服务端口
 	workspaceDetail.ServicePort = strconv.Itoa(int(workspaceEntity.NetworkConfig.ServicePort))
 
@@ -1061,26 +1095,21 @@ func ConvertToPBWorkspaceDetail(
 		})
 	}
 
+	// 添加可能存在的job_id,在extra_config中
+	workspaceDetail.JobId = extractJobIDFromExtraConfig(workspaceEntity.ExtraConfig, workspaceutil.ExtraConfigJobID)
+
 	return workspaceDetail, workspaceEntity.UserID, queryArray
 }
 
 // convertRuntimeConfigToPB 转换运行时配置
 func convertRuntimeConfigToPB(runtimeConfig entity.WorkspaceRuntimeConfig) *pb.WorkspaceRuntimeConfig {
 	result := &pb.WorkspaceRuntimeConfig{
-		Envs:         runtimeConfig.Envs,
-		Priority:     runtimeConfig.Priority,
-		PostCommands: runtimeConfig.PostCommands,
-		SaveOutput:   runtimeConfig.SaveOutput,
+		Envs:     runtimeConfig.Envs,
+		Priority: runtimeConfig.Priority,
 	}
 
 	if runtimeConfig.QueueID.String() != "" {
 		result.QueueId = runtimeConfig.QueueID.String()
-	}
-
-	if runtimeConfig.ExtraParams != nil {
-		// 需要将 map[string]interface{} 转换为 google.protobuf.Struct
-		// 这里简化处理，实际可能需要更复杂的转换逻辑
-		result.ExtraParams = nil
 	}
 
 	return result
@@ -1120,7 +1149,8 @@ func convertStorageConfigToPB(storageConfig entity.WorkspaceStorageConfig) *pb.W
 	}
 
 	return &pb.WorkspaceStorageConfig{
-		WorkDirectory: storageConfig.WorkDirectory,
+		WorkDirectory:         storageConfig.WorkDirectory,
+		EnablePersonalStorage: storageConfig.EnablePersonalStorage,
 	}
 }
 
@@ -1138,30 +1168,6 @@ func parseExtraConfig(extraConfig datatypes.JSON) (map[string]interface{}, error
 	return configMap, nil
 }
 
-// convertExtraConfigToPB 转换扩展配置
-func convertExtraConfigToPB(extraConfig datatypes.JSON, key string) *pb.WorkspaceExtraConfig {
-	configMap, err := parseExtraConfig(extraConfig)
-	if err != nil || configMap == nil {
-		return nil
-	}
-
-	// 如果不存在指定的 key，返回 nil
-	if _, exists := configMap[key]; !exists {
-		return nil
-	}
-
-	// 构建 WorkspaceExtraConfig
-	result := &pb.WorkspaceExtraConfig{}
-
-	// 将原始的 configMap 转换为 extra_params
-	if len(configMap) > 0 {
-		// 这里简化处理，将所有内容放入 extra_params
-		result.ExtraParams = nil
-	}
-
-	return result
-}
-
 // extractJobIDFromExtraConfig 从 ExtraConfig 中提取指定 key 的值
 func extractJobIDFromExtraConfig(extraConfig datatypes.JSON, key string) string {
 	configMap, err := parseExtraConfig(extraConfig)
@@ -1177,4 +1183,112 @@ func extractJobIDFromExtraConfig(extraConfig datatypes.JSON, key string) string 
 	}
 
 	return ""
+}
+
+// validateWebLoginWorkspaceStatus 验证workspace是否可以被Web登录
+// 只有RUNNING状态的workspace才能被Web登录
+func validateWebLoginWorkspaceStatus(workspaceEntity *entity.WorkspaceJobsEntity) error {
+	status := types.State(workspaceEntity.Status)
+	switch status {
+	case types.Running:
+		return nil
+	default:
+		return errors.NewRPCErrorf(
+			codes.WorkspaceOperateStatusConflict,
+			"[workspace-service] workspace is in a state that is not allowed to web login, current status: %s",
+			types.StatusToString(status))
+	}
+}
+
+// getCookieFromLoginURL 从登录URL获取cookie
+func (h *WorkspaceHandler) getCookieFromLoginURL(ctx context.Context,
+	loginURL string,
+	host string,
+) (string, error) {
+	logger := trace.GetLogger(ctx)
+
+	// 检查并添加协议前缀（如果没有的话）
+	if !strings.HasPrefix(loginURL, "http://") && !strings.HasPrefix(loginURL, "https://") {
+		loginURL = "http://" + loginURL
+	}
+	logger.Infof("[workspace-service] requesting login URL: %s", loginURL)
+
+	// 执行请求，带重试机制
+	const maxRetries = 3
+	var lastErr error
+	for i := 0; i < maxRetries; i++ {
+		cookie, err := h.doGetCookieRequest(ctx, loginURL, host)
+		if err == nil {
+			return cookie, nil
+		}
+		lastErr = err
+
+		// 如果不是最后一次尝试，等待后重试（指数退避）
+		if i < maxRetries-1 {
+			retryDelay := time.Duration(1<<uint(i)) * time.Second // 1s, 2s, 4s...
+			logger.Infof("[workspace-service] retrying in %v...", retryDelay)
+			select {
+			case <-ctx.Done():
+				return "", fmt.Errorf("context cancelled during retry: %w", ctx.Err())
+			case <-time.After(retryDelay):
+				// 继续重试
+			}
+		}
+	}
+
+	return "", fmt.Errorf("failed to get resp after %d attempts: %w", maxRetries, lastErr)
+}
+
+// doGetCookieRequest 执行单次HTTP请求获取cookie
+func (h *WorkspaceHandler) doGetCookieRequest(ctx context.Context,
+	loginURL, host string,
+) (string, error) {
+	logger := trace.GetLogger(ctx)
+
+	// 创建HTTP请求
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, loginURL, http.NoBody)
+	if err != nil {
+		return "", fmt.Errorf("failed to create HTTP request: %w", err)
+	}
+
+	// 设置Host头（从 externalURL 解析出的 host，如 https://dev.bjuci.com.cn）
+	if host != "" {
+		// 从 host URL 中提取 hostname（去掉协议）
+		parsedHost, parseErr := url.Parse(host)
+		if parseErr == nil && parsedHost.Host != "" {
+			req.Host = parsedHost.Host
+		}
+	}
+
+	// 执行请求
+	client := &http.Client{
+		Timeout: 30 * time.Second,
+		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+			// 不自动跟随重定向，我们需要获取重定向响应中的Set-Cookie头
+			return http.ErrUseLastResponse
+		},
+	}
+
+	resp, err := client.Do(req)
+	if err != nil {
+		logger.Warnf("[workspace-service] failed to execute HTTP request: %v", err)
+		return "", fmt.Errorf("failed to execute HTTP request: %w", err)
+	}
+	defer func() {
+		if err := resp.Body.Close(); err != nil {
+			logger.Warnf("[workspace-service] failed to close response body: %v", err)
+		}
+	}()
+
+	// 获取所有Set-Cookie头（可能有多个cookie）
+	setCookieHeaders := resp.Header.Values("Set-Cookie")
+	if len(setCookieHeaders) == 0 {
+		logger.Warnf("[workspace-service] no Set-Cookie header in response from: %s", loginURL)
+		return "", nil
+	}
+
+	// 将所有cookie用分号+空格连接
+	resultCookie := strings.Join(setCookieHeaders, "; ")
+
+	return resultCookie, nil
 }

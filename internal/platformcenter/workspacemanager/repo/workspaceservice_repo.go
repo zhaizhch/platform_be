@@ -11,6 +11,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/workspacemanager/api/entity"
 
 	"go.uber.org/zap"
+	"gorm.io/datatypes"
 	"gorm.io/gorm"
 )
 
@@ -183,16 +184,6 @@ func (r *WorkspaceServiceRepo) addConfigFieldsToUpdate(
 		updates["extra_config"] = workspace.ExtraConfig
 	}
 
-	// 检查 AccessInfo 字段是否为非零值
-	if !isAccessInfoZero(&workspace.AccessInfo) {
-		updates["access_info"] = workspace.AccessInfo
-	}
-
-	// 检查 Credentials 字段是否为非零值
-	if !isJSONZero(workspace.Credentials) {
-		updates["credentials"] = workspace.Credentials
-	}
-
 	// 检查 RunResult 字段是否为非零值
 	if !isRunResultZero(&workspace.RunResult) {
 		updates["run_result"] = workspace.RunResult
@@ -226,23 +217,13 @@ func isJSONZero(jsonData interface{}) bool {
 	}
 	// 对于 datatypes.JSON 类型，检查是否为空或 null
 	switch v := jsonData.(type) {
+	case datatypes.JSON:
+		return len(v) == 0 || string(v) == "null"
 	case []byte:
 		return len(v) == 0 || string(v) == "null"
 	default:
 		return false
 	}
-}
-
-// isAccessInfoZero 检查 AccessInfo 是否为零值
-func isAccessInfoZero(ai *entity.AccessInfo) bool {
-	return ai.URL == "" &&
-		ai.SSHConnectionString == "" &&
-		ai.SSHHost == "" &&
-		ai.SSHPort == 0 &&
-		ai.SSHUser == "" &&
-		ai.Protocol == "" &&
-		ai.Port == 0 &&
-		len(ai.ExtraInfo) == 0
 }
 
 // isRunResultZero 检查 RunResult 是否为零值
@@ -260,9 +241,6 @@ func (r *WorkspaceServiceRepo) addStatusFieldsToUpdate(
 ) {
 	if workspace.Status != 0 {
 		updates["status"] = workspace.Status
-	}
-	if workspace.DeployStatus != 0 {
-		updates["deploy_status"] = workspace.DeployStatus
 	}
 	if workspace.Msg != "" {
 		updates["msg"] = workspace.Msg
@@ -299,7 +277,7 @@ func (r *WorkspaceServiceRepo) GetLite(
 		Where("workspace_id = ?", workspaceID).
 		Where("deleted_at IS NULL").
 		Select("workspace_id, serving_task_id, user_id, project_id, organization_id, status," +
-			" deploy_status, version, env_type").
+			" version, env_type").
 		First(&workspace).Error; err != nil {
 		return nil, err
 	}
@@ -316,7 +294,7 @@ func (r *WorkspaceServiceRepo) BatchGetLite(
 	if err := tx.WithContext(ctx).Model(&entity.WorkspaceJobsEntity{}).
 		Where("workspace_id IN ?", ids).
 		Where("deleted_at IS NULL").
-		Select("workspace_id, serving_task_id, user_id, status, deploy_status, project_id, organization_id, version, " +
+		Select("workspace_id, serving_task_id, user_id, status, project_id, organization_id, version, " +
 			"env_type").
 		Find(&workspaces).Error; err != nil {
 		return nil, err
@@ -497,10 +475,7 @@ func (r *WorkspaceServiceRepo) BatchUpdateStatus(
 		Where("workspace_id IN ? AND version IN ?", workspaceIDs, oldVersions).
 		Where("deleted_at IS NULL").
 		Updates(map[string]interface{}{
-			"status": gorm.Expr("CASE workspace_id " + r.buildCaseWhenStatement(workspaces, "status") + " END"),
-			"deploy_status": gorm.Expr(
-				"CASE workspace_id " + r.buildCaseWhenStatement(workspaces, "deploy_status") + " END",
-			),
+			"status":     gorm.Expr("CASE workspace_id " + r.buildCaseWhenStatement(workspaces, "status") + " END"),
 			"version":    gorm.Expr("CASE workspace_id " + r.buildCaseWhenStatement(workspaces, "version") + " END"),
 			"updated_at": time.Now(),
 		})
@@ -545,8 +520,6 @@ func (r *WorkspaceServiceRepo) buildCaseWhenStatement(workspaces []*entity.Works
 		switch field {
 		case "status":
 			caseWhen += fmt.Sprintf("WHEN '%s' THEN %d ", ws.WorkspaceID.String(), ws.Status)
-		case "deploy_status":
-			caseWhen += fmt.Sprintf("WHEN '%s' THEN %d ", ws.WorkspaceID.String(), ws.DeployStatus)
 		case "version":
 			caseWhen += fmt.Sprintf("WHEN '%s' THEN %d ", ws.WorkspaceID.String(), ws.Version)
 		}
@@ -657,4 +630,22 @@ func (r *WorkspaceServiceRepo) GetStats(
 		Stopped: stoppedCount,
 		Other:   otherCount,
 	}, nil
+}
+
+// GetWorkspaceLiteByTaskID 根据任务ID获取开发环境任务轻量级详情
+func (r *WorkspaceServiceRepo) GetWorkspaceLiteByTaskID(
+	ctx context.Context,
+	tx *gorm.DB,
+	servingTaskID types.UUID,
+) (*entity.WorkspaceJobsEntity, error) {
+	var workspace entity.WorkspaceJobsEntity
+	if err := tx.WithContext(ctx).Model(&entity.WorkspaceJobsEntity{}).
+		Where("serving_task_id = ?", servingTaskID).
+		Where("deleted_at IS NULL").
+		Select("workspace_id, serving_task_id, user_id, project_id, organization_id, status," +
+			" version, env_type").
+		First(&workspace).Error; err != nil {
+		return nil, err
+	}
+	return &workspace, nil
 }
