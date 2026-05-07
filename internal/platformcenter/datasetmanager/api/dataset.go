@@ -13,23 +13,23 @@ import (
 type Dataset struct {
 	types.BaseModel
 
-	Name            string                `json:"name"              gorm:"not null;size:255"`
-	CreatorID       int64                 `json:"creator_id"        gorm:"not null"`
-	ClusterID       types.UUID            `json:"cluster_id"        gorm:"type:uuid"`
-	OrganizationID  types.UUID            `json:"organization_id"   gorm:"type:uuid"`
-	ProjectID       types.UUID            `json:"project_id"        gorm:"type:uuid"`
-	OwnerID         int64                 `json:"owner_id"          gorm:"not null"`
-	OwnerType       types.OwnerType       `json:"owner_type"        gorm:"not null"` // 1 个人 2 项目共享 3 组织共享 4 平台共享
-	Description     *string               `json:"description"       gorm:"type:text"`
-	Category        types.DatasetCategory `json:"category"          gorm:"not null;size:255"`
-	Format          types.DatasetFormat   `json:"format"            gorm:"not null;size:255"`
-	Purpose         types.DatasetPurpose  `json:"purpose"           gorm:"not null;size:50"`
-	Tags            datatypes.JSON        `json:"tags"              gorm:"type:jsonb"`
-	Status          types.DatasetState    `json:"status"            gorm:"not null;size:50"`
-	AvailableAt     *time.Time            `json:"available_at"      gorm:"type:timestamp with time zone"`
-	SourceName      string                `json:"source_name"       gorm:"not null;size:255"`
-	ExtraInfo       datatypes.JSON        `json:"extra_info"        gorm:"type:jsonb"`
-	IsForAnnotation bool                  `json:"is_for_annotation" gorm:"not null;default:false"` // 是否用于标注
+	Name            string                      `json:"name"              gorm:"not null;size:255"`
+	CreatorID       int64                       `json:"creator_id"        gorm:"not null"`
+	ClusterID       types.UUID                  `json:"cluster_id"        gorm:"type:uuid"`
+	OrganizationID  types.UUID                  `json:"organization_id"   gorm:"type:uuid"`
+	ProjectID       types.UUID                  `json:"project_id"        gorm:"type:uuid"`
+	OwnerID         int64                       `json:"owner_id"          gorm:"not null"`
+	OwnerType       types.OwnerType             `json:"owner_type"        gorm:"not null"` // 1 个人 2 项目共享 3 组织共享 4 平台共享
+	Description     *string                     `json:"description"       gorm:"type:text"`
+	Category        types.DatasetCategory       `json:"category"          gorm:"not null;size:255"`
+	Format          types.DatasetFormat         `json:"format"            gorm:"not null;size:255"`
+	Purpose         types.DatasetPurpose        `json:"purpose"           gorm:"not null;size:50"`
+	Tags            datatypes.JSONSlice[string] `json:"tags"              gorm:"type:jsonb"` // 标签列表，JSONB数组格式存储
+	Status          types.DatasetState          `json:"status"            gorm:"not null;size:50"`
+	AvailableAt     *time.Time                  `json:"available_at"      gorm:"type:timestamp with time zone"`
+	SourceName      string                      `json:"source_name"       gorm:"not null;size:255"`
+	ExtraInfo       datatypes.JSON              `json:"extra_info"        gorm:"type:jsonb"`
+	IsForAnnotation bool                        `json:"is_for_annotation" gorm:"not null;default:false"` // 是否用于标注
 }
 
 // TableName returns the table name for Dataset model

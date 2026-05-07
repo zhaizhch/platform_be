@@ -107,7 +107,7 @@ func BuildServices(platformServer server.PlatformServer, args *config.Arguments)
 	}
 
 	labelManagerService, err := labelsvc.NewLabelManagerService(
-		args.LabelManagerEndpoint, platformServer.GetComponents(),
+		args.LabelManagerEndpoint, platformServer.GetComponents(), args.ServicePort,
 	)
 	if err != nil {
 		zap.S().Errorf("failed to create label manager service: %v", err)

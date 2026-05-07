@@ -36,6 +36,32 @@ const (
 	LabelTaskStatusFailed LabelTaskStatus = 8
 )
 
+// String returns the string representation of LabelTaskStatus.
+func (s LabelTaskStatus) String() string {
+	switch s {
+	case LabelTaskStatusInit:
+		return "INIT"
+	case LabelTaskStatusPending:
+		return "PENDING"
+	case LabelTaskStatusDeploying:
+		return "DEPLOYING"
+	case LabelTaskStatusImporting:
+		return "IMPORTING"
+	case LabelTaskStatusAvailable:
+		return "AVAILABLE"
+	case LabelTaskStatusUnavailable:
+		return "UNAVAILABLE"
+	case LabelTaskStatusStopping:
+		return "STOPPING"
+	case LabelTaskStatusStopped:
+		return "STOPPED"
+	case LabelTaskStatusFailed:
+		return "FAILED"
+	default:
+		return fmt.Sprintf("UNKNOWN(%d)", s)
+	}
+}
+
 // CreateLabelTaskAuthContext holds the extracted authentication context for creating label tasks.
 // This is used by the service layer to perform permission validation.
 type CreateLabelTaskAuthContext struct {
@@ -227,15 +253,42 @@ type LabelTaskQueryParams struct {
 	types.Paging
 
 	// Filter by project
-	ProjectID      types.UUID
+	ProjectIDs     []types.UUID
 	OrganizationID types.UUID
 
 	// Optional filters
 	DatasetID        types.UUID
 	DatasetVersionID types.UUID
-	QueueID          types.UUID
+	QueueNames       []string
+	Priorities       []string // Priority filter list (e.g. ["low", "medium", "high"])
 	UserID           int64
 	Name             string   // fuzzy match
 	LabelModes       []string // e.g. ["manual", "ocr"]
 	Statuses         []LabelTaskStatus
+}
+
+// ParseLabelTaskStatus converts status string to LabelTaskStatus.
+func ParseLabelTaskStatus(status string) LabelTaskStatus {
+	switch status {
+	case "INIT":
+		return LabelTaskStatusInit
+	case "PENDING":
+		return LabelTaskStatusPending
+	case "DEPLOYING":
+		return LabelTaskStatusDeploying
+	case "IMPORTING":
+		return LabelTaskStatusImporting
+	case "AVAILABLE":
+		return LabelTaskStatusAvailable
+	case "UNAVAILABLE":
+		return LabelTaskStatusUnavailable
+	case "STOPPING":
+		return LabelTaskStatusStopping
+	case "STOPPED":
+		return LabelTaskStatusStopped
+	case "FAILED":
+		return LabelTaskStatusFailed
+	default:
+		return LabelTaskStatusInit
+	}
 }

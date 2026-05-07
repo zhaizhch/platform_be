@@ -14,6 +14,7 @@ type DatasetFilter struct {
 	Category   []string          `json:"category"`
 	Format     []string          `json:"format"`
 	Purpose    []string          `json:"purpose"`
+	Tags       []string          `json:"tags"` // 标签值列表，支持模糊匹配（多个值之间是交集/AND关系）
 	Available  *bool             `json:"available"`
 	Ownerships []types.OwnerType `json:"ownerships"`
 

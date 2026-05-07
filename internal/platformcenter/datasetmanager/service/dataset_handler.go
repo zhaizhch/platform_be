@@ -199,7 +199,7 @@ func (s *DatasetManagerService) applyScopeAndTypeFilters(
 	return nil
 }
 
-// applyBasicFilters applies name, category, format and purpose filters
+// applyBasicFilters applies name, category, format, purpose and tags filters
 func (s *DatasetManagerService) applyBasicFilters(
 	filter *datasetapi.DatasetFilter,
 	request *pb.ListDatasetsRequest,
@@ -234,6 +234,11 @@ func (s *DatasetManagerService) applyBasicFilters(
 			purposes[i] = string(convertPurposeFromPB(purpose))
 		}
 		filter.Purpose = purposes
+	}
+
+	// Tags
+	if len(request.Tags) > 0 {
+		filter.Tags = request.Tags
 	}
 }
 
@@ -392,11 +397,7 @@ func (s *DatasetManagerService) GetDataset(ctx context.Context, request *pb.GetD
 	}
 
 	// Convert business layer result to protobuf response
-	response, err := convertDatasetResultToProto(result, includeVersions)
-	if err != nil {
-		logger.Errorf("Failed to convert dataset result to proto: %v", err)
-		return nil, commonerrors.NewRPCErrorf(codes.UnknownInternalError, "failed to convert dataset result: %v", err)
-	}
+	response := convertDatasetResultToProto(result, includeVersions)
 	return response, nil
 }
 

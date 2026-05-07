@@ -48,7 +48,7 @@ class TestPreprocessManager:
                 "format": "ALPACA_FT",
                 "purpose": "ANNOTATED",
                 "supports_fine_tuning": True,
-                "tags": {"environment": "test", "project": "dataset_test"},
+                "tags": ["environment:test", "project:dataset_test"],
             },
             "version": {
                 "name": "v1.0",
@@ -347,7 +347,7 @@ class TestPreprocessManager:
                 "format": "ALPACA_FT",
                 "purpose": "ANNOTATED",
                 "supports_fine_tuning": True,
-                "tags": {"environment": "test", "project": "dataset_test"},
+                "tags": ["environment:test", "project:dataset_test"],
             },
             "version": {
                 "name": "v1.0",
@@ -467,7 +467,7 @@ class TestPreprocessManager:
                 "category": "CAT_OTHERS",
                 "format": "FMT_OTHERS",
                 "purpose": "ANNOTATED",
-                "tags": {"environment": "test", "project": "dataset_test"},
+                "tags": ["environment:test", "project:dataset_test"],
             },
             "version": {
                 "name": "v1.0",
@@ -611,7 +611,7 @@ class TestPreprocessManager:
                 'SFT',
                 'ALPACA_FT',
                 'ANNOTATED',
-                '{{"environment": "test", "project": "failover_test"}}'::jsonb
+                '["environment:test", "project:failover_test"]'::jsonb
             )
         """, False)
 
@@ -741,7 +741,7 @@ class TestPreprocessManager:
                 'SFT',
                 'ALPACA_FT',
                 'ANNOTATED',
-                '{{"environment": "test", "project": "failover_test"}}'::jsonb
+                '["environment:test", "project:failover_test"]'::jsonb
             )
         """, False)
 
