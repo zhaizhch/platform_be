@@ -462,6 +462,9 @@ type AvailableModelItem struct {
 	OwnerID        *int64                   `json:"owner_id,omitempty"`
 	Builtin        bool                     `json:"builtin"`
 	Revisions      []*AvailableRevisionItem `json:"revisions"`
+	Category       types.ModelCategory      `json:"category"` // 模型分类
+	Type           ModelType                `json:"type"`     // 模型类型
+	Usages         []Usage                  `json:"usages"`   // 模型用途（空表示未设置）
 }
 
 // ListAvailableModelsResponse 查询可用模型列表响应

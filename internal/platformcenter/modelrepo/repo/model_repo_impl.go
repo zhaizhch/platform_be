@@ -826,6 +826,9 @@ func (r *modelRepoImpl) ListModels(
 		query = query.Select(
 			"id",
 			"name",
+			"category",
+			"type",
+			"usages",
 			"owner_type",
 			"organization_id",
 			"project_id",

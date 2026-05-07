@@ -516,6 +516,9 @@ func ConvertAPIAvailableModelItemToPB(item *api.AvailableModelItem) *pb.Availabl
 		Ownertype: convertAPIOwnerTypeToPB(item.OwnerType),
 		Builtin:   item.Builtin,
 		Revisions: pbRevs,
+		Category:  pb.ModelCategory(pb.ModelCategory_value[string(item.Category)]),
+		Type:      convertAPIModelTypeToPB(item.Type),
+		Usages:    usagesToStringSlice(item.Usages),
 	}
 
 	if item.OrganizationID != nil {
