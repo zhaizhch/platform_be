@@ -2023,24 +2023,36 @@ func addNodeAffinity(ctx *ServingContext, podSpec *k8score.PodSpec, role string)
 	return nil
 }
 
-// getMachineModel 根据role获取机型名称
+// machineModelForNodeAffinity 用于节点亲和的机型：有加速卡时与 AcceleratorMachineModel 一致认为；
+// 纯 CPU（含 APP CPU）时 ResourcePerNode.MachineModel 仍有值，需用 MachineModel() 兜底。
+func machineModelForNodeAffinity(r *api.InstanceResourceDemand) string {
+	if r == nil {
+		return ""
+	}
+	if m := r.AcceleratorMachineModel(); m != "" {
+		return m
+	}
+	return r.MachineModel()
+}
+
+// getMachineModel 根据 role 获取机型名称（单实例 / PD 的 prefill、decode；多节点 Ray 的 head、worker 共用 Resource）
 func getMachineModel(ctx *ServingContext, role string) string {
 	if ctx.Task == nil || ctx.Task.Resources == nil {
 		return ""
 	}
 
-	// 单实例模式
+	// 单实例模式（含多节点 Ray：role 为 head/worker 时亦走此 Resource）
 	if ctx.Task.Resources.Resource != nil {
-		return ctx.Task.Resources.Resource.AcceleratorMachineModel()
+		return machineModelForNodeAffinity(ctx.Task.Resources.Resource)
 	}
 
 	// PD分离模式
 	if ctx.Task.Resources.Roleset != nil {
 		if role == "prefill" && ctx.Task.Resources.Roleset.Prefill != nil {
-			return ctx.Task.Resources.Roleset.Prefill.AcceleratorMachineModel()
+			return machineModelForNodeAffinity(ctx.Task.Resources.Roleset.Prefill)
 		}
 		if role == "decode" && ctx.Task.Resources.Roleset.Decoder != nil {
-			return ctx.Task.Resources.Roleset.Decoder.AcceleratorMachineModel()
+			return machineModelForNodeAffinity(ctx.Task.Resources.Roleset.Decoder)
 		}
 	}
 
