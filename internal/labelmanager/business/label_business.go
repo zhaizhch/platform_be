@@ -171,7 +171,7 @@ func (m *LabelTaskManager) buildServingTaskRequest(
 			},
 		},
 		ServingConfig: &pbserving.ServingConfig{
-			RuntimeName:   getRuntimeNameByArch(arch),
+			RuntimeName:   labelconfig.GetLabelStudioRuntimeName(arch),
 			UserEnvs:      nil, // Environment variables are defined in runtime definition,
 			DatasetRefs:   datasetRefs,
 			CustomBackend: customBackend,
@@ -273,36 +273,31 @@ func (m *LabelTaskManager) getArchByMachineModel(
 	// Get arch from the first matching item
 	item := physicalResp.Items[0]
 	if item.ResourceDetail == nil {
-		logger.Warnf(
-			"[labelmanager] physical machine %s has no resource detail, defaulting to %s",
+		logger.Errorf(
+			"[labelmanager] physical machine %s has no resource detail, cannot be used for any workload",
 			machineModel,
-			types.ArchAMD64,
 		)
-		return types.ArchAMD64, nil
+		return "", fmt.Errorf(
+			"machine model %s has no resource detail and cannot be used for any workload",
+			machineModel,
+		)
 	}
 
 	arch := item.ResourceDetail.GetArch()
 	if arch == "" {
+		// Fallback to InferCenter default arch configuration
+		cfg := config.GetConfig()
+		defaultArch := util.FirstNonEmpty("", cfg.InferCenter.Runtime.DefaultArch, types.ArchAMD64)
 		logger.Warnf(
-			"[labelmanager] physical machine %s has empty arch, defaulting to %s",
+			"[labelmanager] physical machine %s has empty arch, using default arch from config: %s",
 			machineModel,
-			types.ArchAMD64,
+			defaultArch,
 		)
-		return types.ArchAMD64, nil
+		return defaultArch, nil
 	}
 
 	logger.Debugf("[labelmanager] resolved arch=%s for machine model=%s in queue=%s", arch, machineModel, queueID)
 	return arch, nil
-}
-
-// getRuntimeNameByArch returns the appropriate Label Studio runtime name based on architecture.
-func getRuntimeNameByArch(arch string) string {
-	switch arch {
-	case types.ArchARM64:
-		return labelconfig.GetLabelStudioARM64RuntimeName()
-	default:
-		return labelconfig.GetLabelStudioAMD64RuntimeName()
-	}
 }
 
 // saveLabelTaskToDB saves the label task record to database.

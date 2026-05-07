@@ -70,3 +70,12 @@ const (
 	// LabelStudioDataPath Label Studio 数据挂载路径，容器内（中间图片、导出文件等）
 	LabelStudioDataPath = "label_studio_data"
 )
+
+// Architecture normalization constants.
+const (
+	// ArchAMD64 represents the normalized amd64 architecture key.
+	ArchAMD64 = "amd64"
+
+	// ArchARM64 represents the normalized arm64 architecture key.
+	ArchARM64 = "arm64"
+)
