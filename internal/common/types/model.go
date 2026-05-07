@@ -158,6 +158,101 @@ const (
 	UsageOther Usage = "other"
 )
 
+// modelCategoryDisplayZH 模型分类中文展示名
+var modelCategoryDisplayZH = map[ModelCategory]string{
+	ModelCategoryNLP:        "自然语言模型",
+	ModelCategoryMultimodal: "多模态模型",
+	ModelCategoryCV:         "视觉模型",
+	ModelCategoryAudio:      "音频模型",
+	ModelCategoryOther:      "其他",
+}
+
+// modelTypeDisplayZH 模型类型中文展示名
+var modelTypeDisplayZH = map[ModelType]string{
+	ModelTypeUnspecified:         "未指定的模型类型",
+	ModelTypeLLM:                 "大语言模型",
+	ModelTypeEmbedding:           "嵌入模型",
+	ModelTypeRerank:              "重排模型",
+	ModelTypeNLPOther:            "其他自然语言模型",
+	ModelTypeMLLM:                "多模态大模型",
+	ModelTypeMultimodalOther:     "多模态其他类型模型",
+	ModelTypeImageGeneration:     "图像生成模型",
+	ModelTypeImageDetection:      "图像检测模型",
+	ModelTypeImageClassification: "图像分类模型",
+	ModelTypeVideoGeneration:     "视频生成模型",
+	ModelTypeVideoDetection:      "视频检测模型",
+	ModelTypeVideoClassification: "视频分类模型",
+	ModelTypeCVOther:             "其他视觉模型",
+	ModelTypeTTS:                 "文本转语音模型",
+	ModelTypeTextToAudio:         "文本转音频模型",
+	ModelTypeASR:                 "自动语音识别模型",
+	ModelTypeAudioToAudio:        "音频转音频模型",
+	ModelTypeAudioClassification: "音频分类模型",
+	ModelTypeVAD:                 "语音活动检测模型",
+	ModelTypeAudioOther:          "其他音频模型",
+	ModelTypeMachineLearning:     "传统机器学习模型",
+	ModelTypeOtherOther:          "其他模型",
+}
+
+// usageDisplayZH 模型用途中文展示名
+var usageDisplayZH = map[Usage]string{
+	UsageUnspecified:                "未指定的模型用途",
+	UsageTextGeneration:             "文本生成",
+	UsageFeatureExtraction:          "特征抽取",
+	UsageTextRanking:                "文本排序",
+	UsageImageTextToText:            "图文到文本",
+	UsageTextToImage:                "文本生成图片",
+	UsageImageToImage:               "图片生成图片",
+	UsageObjectDetection:            "目标检测",
+	UsageImageClassification:        "图片分类",
+	UsageTextToVideo:                "文本生成视频",
+	UsageImageToVideo:               "图片生成视频",
+	UsageVideoClassification:        "视频分类",
+	UsageTextClassification:         "文本分类",
+	UsageTokenClassification:        "词元分类",
+	UsageTranslation:                "翻译",
+	UsageSummarization:              "摘要",
+	UsageQuestionAnswering:          "问答",
+	UsageTableQuestionAnswering:     "表格问答",
+	UsageZeroShotClassification:     "零样本分类",
+	UsageFillMask:                   "填空",
+	UsageSentenceSimilarity:         "句子相似度",
+	UsageTextToSpeech:               "文本转语音",
+	UsageTextToAudio:                "文本转音频",
+	UsageAutomaticSpeechRecognition: "自动语音识别",
+	UsageAudioToAudio:               "音频转音频",
+	UsageAudioClassification:        "音频分类",
+	UsageVoiceActivityDetection:     "语音活动检测",
+	UsageTraditionalClassification:  "传统分类",
+	UsageTraditionalClustering:      "传统聚类",
+	UsageTraditionalRegression:      "传统回归",
+	UsageOther:                      "其他用途",
+}
+
+// ModelCategoryDisplayZH 返回模型分类的中文展示名；未知枚举返回空字符串。
+func ModelCategoryDisplayZH(c ModelCategory) string {
+	if s, ok := modelCategoryDisplayZH[c]; ok {
+		return s
+	}
+	return ""
+}
+
+// ModelTypeDisplayZH 返回模型类型的中文展示名；未知枚举返回空字符串。
+func ModelTypeDisplayZH(t ModelType) string {
+	if s, ok := modelTypeDisplayZH[t]; ok {
+		return s
+	}
+	return ""
+}
+
+// UsageDisplayZH 返回模型用途的中文展示名；未知枚举返回空字符串。
+func UsageDisplayZH(u Usage) string {
+	if s, ok := usageDisplayZH[u]; ok {
+		return s
+	}
+	return ""
+}
+
 // ModelState 模型状态枚举
 type ModelState string
 

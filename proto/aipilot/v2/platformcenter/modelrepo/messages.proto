@@ -24,11 +24,17 @@ message ModelTaxonomyType {
   ModelType type = 1 [(validate.rules).enum = {defined_only: true}];
   // canonical usage 字符串（kebab-case），例如 "text-generation"
   repeated string usages = 2 [(validate.rules).repeated = {max_items: 200, items: {string: {min_len: 1, max_len: 64}}}];
+  // 与 type 同级：模型类型中文名（服务端由枚举注释映射填充）
+  string type_zh = 3 [(validate.rules).string = {ignore_empty: true, max_len: 128}];
+  // 与 usages 一一对应的中文名（顺序与 usages 相同）
+  repeated string usages_zh = 4 [(validate.rules).repeated = {max_items: 200, items: {string: {max_len: 128}}}];
 }
 
 message ModelTaxonomyCategory {
   ModelCategory category = 1 [(validate.rules).enum = {defined_only: true}];
   repeated ModelTaxonomyType types = 2 [(validate.rules).repeated = {max_items: 100}];
+  // 与 category 同级：模型分类中文名
+  string category_zh = 3 [(validate.rules).string = {ignore_empty: true, max_len: 128}];
 }
 
 message GetModelTaxonomyResponse {

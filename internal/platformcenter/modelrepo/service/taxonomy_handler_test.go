@@ -46,9 +46,12 @@ func TestGetModelTaxonomy_StableAndNonEmpty(t *testing.T) {
 			if ty.GetType() != pb.ModelType_LLM {
 				continue
 			}
-			for _, u := range ty.Usages {
+			for i, u := range ty.Usages {
+				require.Equal(t, types.UsageDisplayZH(types.Usage(u)), ty.UsagesZh[i])
 				if u == string(types.UsageTextGeneration) {
 					found = true
+					require.NotEmpty(t, ty.GetTypeZh())
+					require.NotEmpty(t, c.GetCategoryZh())
 					break
 				}
 			}

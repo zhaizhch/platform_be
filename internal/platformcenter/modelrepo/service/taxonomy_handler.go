@@ -37,17 +37,22 @@ func (s *ModelRepoService) GetModelTaxonomy(
 		pbTypes := make([]*pb.ModelTaxonomyType, 0, len(c.Types))
 		for _, t := range c.Types {
 			usages := make([]string, 0, len(t.Usages))
+			usagesZh := make([]string, 0, len(t.Usages))
 			for _, u := range t.Usages {
 				usages = append(usages, string(u))
+				usagesZh = append(usagesZh, types.UsageDisplayZH(u))
 			}
 			pbTypes = append(pbTypes, &pb.ModelTaxonomyType{
-				Type:   convertAPIModelTypeToPB(t.Type),
-				Usages: usages,
+				Type:     convertAPIModelTypeToPB(t.Type),
+				Usages:   usages,
+				TypeZh:   types.ModelTypeDisplayZH(t.Type),
+				UsagesZh: usagesZh,
 			})
 		}
 		categories = append(categories, &pb.ModelTaxonomyCategory{
-			Category: pb.ModelCategory(pb.ModelCategory_value[string(c.Category)]),
-			Types:    pbTypes,
+			Category:   pb.ModelCategory(pb.ModelCategory_value[string(c.Category)]),
+			Types:      pbTypes,
+			CategoryZh: types.ModelCategoryDisplayZH(c.Category),
 		})
 	}
 
