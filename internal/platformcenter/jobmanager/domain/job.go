@@ -236,6 +236,14 @@ func (job *Job) Scalable() bool {
 	return false
 }
 
+// CanComplete 任务是否可以完成
+func (job *Job) CanComplete() bool {
+	return job.Metadata.WorkloadType == WorkloadTypeTraining ||
+		job.Metadata.WorkloadType == WorkloadTypeTrainingFT ||
+		job.Metadata.WorkloadType == WorkloadTypeDsPreprocess ||
+		job.Metadata.WorkloadType == WorkloadTypeBatchInfer
+}
+
 func (job *Job) latestOp() *JobOperation {
 	if job.Status.LatestOp == nil {
 		return &JobOperation{Spec: OperationSpec{Type: OperationTypeEmpty}}

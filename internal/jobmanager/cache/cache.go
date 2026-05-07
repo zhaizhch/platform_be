@@ -66,6 +66,8 @@ func GetSortedJobs() []*domain.Job {
 
 // GetJob 从缓存中获取job
 func GetJob(id types.UUID) *domain.Job {
+	globalJobCache.Lock.Lock()
+	defer globalJobCache.Lock.Unlock()
 	return globalJobCache.Jobs[id]
 }
 
