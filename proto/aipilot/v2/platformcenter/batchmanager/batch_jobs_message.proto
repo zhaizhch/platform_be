@@ -248,6 +248,9 @@ message BatchJobListResponse {
 
   // 批处理结果保存地址
   string location = 19;
+
+  // 是否开启自动容错（与 runtime_config 中一致，便于列表展示）
+  bool enable_auto_fault_tolerance = 20;
 }
 
 // DealBatchJobRequest 通过ID删除/取消单个批处理任务请求
@@ -299,4 +302,7 @@ message RuntimeConfig {
 
   // 其他自定义参数,以map形式存储
   google.protobuf.Struct extra_params = 5;
+
+  // 是否开启自动容错（默认 false）；为 true 时在 Pod 模板写入容错引擎识别用 label
+  bool enable_auto_fault_tolerance = 6;
 }

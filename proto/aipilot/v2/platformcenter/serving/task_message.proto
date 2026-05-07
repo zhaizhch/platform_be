@@ -109,6 +109,9 @@ message ServingTaskInfo {
   string endpoint_url = 24;    // 推理服务的实际访问端点URL
   // 任务类型+子类型（范围编码: 0=兼容, 100=LLM推理, 300=App, 301=Agent, 302=MCPServer）
   int32 task_type = 25;
+
+  // 是否开启自动容错（由 serving_config JSON 派生，便于列表展示）
+  bool enable_auto_fault_tolerance = 26;
 }
 
 // ModelInfo 模型信息定义
@@ -194,6 +197,9 @@ message ServingConfig {
 
     // APP 挂载的数据集版本引用（id + revision 与 ModelInfo 同形；容器内固定挂载到 /workspace/datasets/<revision>/）
     repeated DatasetVersionRef dataset_refs = 7 [(validate.rules).repeated = {max_items: 16}];
+
+    // 是否开启自动容错（默认 false）；持久化于 infer_serving.serving_config JSON
+    bool enable_auto_fault_tolerance = 8;
 }
 
 // CustomBackendConfig 自定义后端扩展配置

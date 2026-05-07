@@ -305,6 +305,7 @@ func handleRuntimeConfigField(entity *entity.BatchJobsEntity, detail *pb.Runtime
 	detail.Priority = entity.RuntimeConfig.Priority
 	detail.Envs = entity.RuntimeConfig.Envs
 	detail.IsExpertMode = entity.RuntimeConfig.ExpertMode
+	detail.EnableAutoFaultTolerance = entity.RuntimeConfig.EnableAutoFaultTolerance
 	// 处理extraParams
 	handleHyperExtraParams(entity, detail)
 }
@@ -369,20 +370,21 @@ func (h *BatchHandler) convertToPBBatchJobList(
 	}
 
 	return &pb.BatchJobListResponse{
-		CreatedAt:      job.CreatedAt.String(),
-		UpdatedAt:      job.UpdatedAt.String(),
-		StartTime:      startTime,
-		EndTime:        endTime,
-		UserId:         job.UserID,
-		JobId:          job.JobID.String(),
-		ProjectId:      job.ProjectID.String(),
-		OrganizationId: job.OrganizationID.String(),
-		JobName:        job.JobName,
-		JobType:        job.JobType,
-		Status:         types.StatusToString(types.State(job.Status)),
-		QueueId:        job.RuntimeConfig.QueueID.String(),
-		Priority:       job.RuntimeConfig.Priority,
-		Location:       job.RunResult.Location,
+		CreatedAt:                job.CreatedAt.String(),
+		UpdatedAt:                job.UpdatedAt.String(),
+		StartTime:                startTime,
+		EndTime:                  endTime,
+		UserId:                   job.UserID,
+		JobId:                    job.JobID.String(),
+		ProjectId:                job.ProjectID.String(),
+		OrganizationId:           job.OrganizationID.String(),
+		JobName:                  job.JobName,
+		JobType:                  job.JobType,
+		Status:                   types.StatusToString(types.State(job.Status)),
+		QueueId:                  job.RuntimeConfig.QueueID.String(),
+		Priority:                 job.RuntimeConfig.Priority,
+		Location:                 job.RunResult.Location,
+		EnableAutoFaultTolerance: job.RuntimeConfig.EnableAutoFaultTolerance,
 		DatasetsConfig: func() []*pbcommon.ResourceIdentifier {
 			if len(job.DatasetsConfig) > 0 {
 				datasets := make([]*pbcommon.ResourceIdentifier, 0, len(job.DatasetsConfig))
@@ -594,14 +596,15 @@ func buildEntityFromRequest(req *pb.CreateBatchJobRequest, jobID types.UUID) *en
 	// 处理RuntimeConfig字段
 	if req.GetRuntimeConfig() != nil {
 		result.RuntimeConfig = entity.BatchRuntimeConfig{
-			Envs:          req.GetRuntimeConfig().GetEnvs(),
-			QueueID:       types.MustParseUUIDContainEmptyStr(req.GetRuntimeConfig().GetQueueId()),
-			Priority:      req.GetRuntimeConfig().GetPriority(),
-			ExpertMode:    req.GetIsExpertMode(),
-			InputDataType: req.GetInputDataType(),
-			SystemPrompt:  req.GetSystemPrompt(),
-			UserPrompt:    req.GetUserPrompt(),
-			ExtraParams:   req.GetRuntimeConfig().GetExtraParams().AsMap(),
+			Envs:                     req.GetRuntimeConfig().GetEnvs(),
+			QueueID:                  types.MustParseUUIDContainEmptyStr(req.GetRuntimeConfig().GetQueueId()),
+			Priority:                 req.GetRuntimeConfig().GetPriority(),
+			ExpertMode:               req.GetIsExpertMode(),
+			InputDataType:            req.GetInputDataType(),
+			SystemPrompt:             req.GetSystemPrompt(),
+			UserPrompt:               req.GetUserPrompt(),
+			ExtraParams:              req.GetRuntimeConfig().GetExtraParams().AsMap(),
+			EnableAutoFaultTolerance: req.GetRuntimeConfig().GetEnableAutoFaultTolerance(),
 		}
 	}
 

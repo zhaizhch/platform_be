@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"gitlab.bjuci.io/platform-be/internal/common/config"
+	"gitlab.bjuci.io/platform-be/internal/common/faulttolerance"
 	"gitlab.bjuci.io/platform-be/internal/common/offlinejob/crd"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
@@ -16,6 +17,7 @@ import (
 
 	kubeflowv1 "github.com/kubeflow/training-operator/pkg/apis/kubeflow.org/v1"
 	"go.uber.org/zap"
+	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/yaml"
 )
 
@@ -63,6 +65,15 @@ func buildMasterReplicaSpec(job *kubeflowv1.PyTorchJob, req *pb.CreateFinetunesT
 			&job.Spec.PyTorchReplicaSpecs[kubeflowv1.PyTorchJobReplicaTypeMaster].
 				Template.Spec.Containers[0].SecurityContext)
 	}
+
+	masterTpl := &job.Spec.PyTorchReplicaSpecs[kubeflowv1.PyTorchJobReplicaTypeMaster].Template
+	if masterTpl.Spec.Affinity == nil {
+		masterTpl.Spec.Affinity = &corev1.Affinity{}
+	}
+	// TODO: 需要根据机器模型判断是否需要添加GPU不可用反亲和性
+	// faulttolerance.MergeUnavailableLabelHardAffinity(masterTpl.Spec.Affinity,
+	// 	types.PodSpecRequestsAccelerator(&masterTpl.Spec))
+	faulttolerance.ApplyEnableAutoFaultToleranceLabel(masterTpl, trainDetail.RuntimeConfig.EnableAutoFaultTolerance)
 
 	// 添加PriorityClassName
 	crd.BuildPriorityClassName(req.GetRuntimeConfig().GetPriority(),
@@ -116,6 +127,15 @@ func buildWorkerReplicaSpec(job *kubeflowv1.PyTorchJob, req *pb.CreateFinetunesT
 			&job.Spec.PyTorchReplicaSpecs[kubeflowv1.PyTorchJobReplicaTypeWorker].
 				Template.Spec.Containers[0].SecurityContext)
 	}
+
+	workerTpl := &job.Spec.PyTorchReplicaSpecs[kubeflowv1.PyTorchJobReplicaTypeWorker].Template
+	if workerTpl.Spec.Affinity == nil {
+		workerTpl.Spec.Affinity = &corev1.Affinity{}
+	}
+	// TODO: 需要根据机器模型判断是否需要添加GPU不可用反亲和性
+	// faulttolerance.MergeUnavailableLabelHardAffinity(workerTpl.Spec.Affinity,
+	// 	types.PodSpecRequestsAccelerator(&workerTpl.Spec))
+	faulttolerance.ApplyEnableAutoFaultToleranceLabel(workerTpl, trainDetail.RuntimeConfig.EnableAutoFaultTolerance)
 
 	// 添加PriorityClassName
 	crd.BuildPriorityClassName(req.GetRuntimeConfig().GetPriority(),

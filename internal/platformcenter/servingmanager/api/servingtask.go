@@ -38,6 +38,17 @@ func (s *ServingTaskPO) TableName() string {
 	return "infer_serving"
 }
 
+// EnableAutoFaultToleranceEffective 自动容错开关：优先 serving_config JSON，否则使用列表查询派生列。
+func (s *ServingTaskPO) EnableAutoFaultToleranceEffective() bool {
+	if s == nil {
+		return false
+	}
+	if s.ServingConfig != nil {
+		return s.ServingConfig.EnableAutoFaultTolerance
+	}
+	return s.EnableAutoFaultTolerance
+}
+
 // String returns a readable string representation of ServingTaskPO, excluding nil and zero values
 func (s *ServingTaskPO) String() string {
 	if s == nil {
@@ -145,30 +156,33 @@ type InternalEndpoints struct {
 	Service string `json:"service,omitempty"`
 }
 
-// ServingTaskInfo 推理服务任务的基本对象（用于列表查询）
+// ServingTaskInfo 推理服务任务的基本对象（用于列表查询；GORM 列与 JSON 字段见各 tag）
 type ServingTaskInfo struct {
-	types.BaseModel // 基础模型，包含ID、创建/更新时间等
+	types.BaseModel
 
-	Name            string     `gorm:"column:name"                  json:"name"`                 // 服务名称，显示给用户
-	Version         string     `gorm:"column:version"               json:"version"`              // 服务版本号，如"v1"
-	OrganizationID  types.UUID `gorm:"column:organization_id"       json:"organization_id"`      // 组织ID
-	ProjectID       types.UUID `gorm:"column:project_id"            json:"project_id"`           // 项目ID
-	CreatorID       int64      `gorm:"column:creator_id"            json:"creator_id"`           // 创建者用户ID
-	State           int32      `gorm:"column:state"                 json:"state"`                // 服务状态
-	JobID           types.UUID `gorm:"column:job_id"                json:"job_id"`               // 关联的Job ID
-	DesiredReplicas int32      `gorm:"column:desired_replicas"      json:"desired_replicas"`     // 期望副本数
-	StartedAt       time.Time  `gorm:"column:started_at"            json:"started_at"`           // 服务启动时间
-	StoppedAt       time.Time  `gorm:"column:stopped_at"            json:"stopped_at"`           // 服务停止时间
-	DeployMode      int32      `gorm:"column:deploy_mode"           json:"deploy_mode"`          // 部署模式（硬件拓扑）
-	TaskType        int32      `gorm:"column:task_type"             json:"task_type"`            // 任务类型+子类型（范围编码: 100=LLM推理, 300=App, 301=Agent, 302=MCP）
-	ModelInfo       *ModelInfo `gorm:"column:model_info;type:jsonb" json:"model_info,omitempty"` // 模型信息（JSON 格式）
-	OngoingStatus   int32      `gorm:"column:ongoing_status"        json:"ongoing_status"`       // 操作中状态
-	// 下面字段为查询的冗余字段，查询时填充
-	QueueID      types.UUID `gorm:"-"                            json:"queue_id"`      // 队列ID（从resources JSON中提取，查询时填充）
-	QueueName    string     `gorm:"-"                            json:"queue_name"`    // 队列名字（从resources JSON中提取，查询时填充）
-	Priority     string     `gorm:"-"                            json:"priority"`      // 任务优先级（从resources JSON中提取，查询时填充）
-	HealthStatus int32      `gorm:"-"                            json:"health_status"` // 健康状态（从infer_serving_instances表关联查询获取）
-	EndpointURL  string     `gorm:"-"                            json:"endpoint_url"`  // 推理服务的实际访问端点URL（从infer_serving_instances表关联查询获取）
+	Name            string     `gorm:"column:name"                           json:"name"`
+	Version         string     `gorm:"column:version"                        json:"version"`
+	OrganizationID  types.UUID `gorm:"column:organization_id"                json:"organization_id"`
+	ProjectID       types.UUID `gorm:"column:project_id"                     json:"project_id"`
+	CreatorID       int64      `gorm:"column:creator_id"                     json:"creator_id"`
+	State           int32      `gorm:"column:state"                          json:"state"`
+	JobID           types.UUID `gorm:"column:job_id"                         json:"job_id"`
+	DesiredReplicas int32      `gorm:"column:desired_replicas"               json:"desired_replicas"`
+	StartedAt       time.Time  `gorm:"column:started_at"                     json:"started_at"`
+	StoppedAt       time.Time  `gorm:"column:stopped_at"                     json:"stopped_at"`
+	DeployMode      int32      `gorm:"column:deploy_mode"                    json:"deploy_mode"`
+	TaskType        int32      `gorm:"column:task_type"                      json:"task_type"`
+	// EnableAutoFaultTolerance 列表查询由 SQL 从 serving_config 派生；详情以 ServingConfig 为准（见 ServingTaskPO.EnableAutoFaultToleranceEffective）
+	EnableAutoFaultTolerance bool       `gorm:"->;column:enable_auto_fault_tolerance" json:"enable_auto_fault_tolerance"`
+	ModelInfo                *ModelInfo `gorm:"column:model_info;type:jsonb"          json:"model_info,omitempty"`
+	OngoingStatus            int32      `gorm:"column:ongoing_status"                 json:"ongoing_status"`
+
+	// 查询时填充的冗余字段
+	QueueID      types.UUID `gorm:"-" json:"queue_id"`
+	QueueName    string     `gorm:"-" json:"queue_name"`
+	Priority     string     `gorm:"-" json:"priority"`
+	HealthStatus int32      `gorm:"-" json:"health_status"`
+	EndpointURL  string     `gorm:"-" json:"endpoint_url"`
 }
 
 // ModelInfo 模型信息定义
@@ -427,6 +441,9 @@ type ServingConfig struct {
 
 	// === APP：数据集版本引用（容器内固定挂载 /workspace/datasets/<revision>/）===
 	DatasetRefs []DatasetVersionRef `json:"dataset_refs,omitempty"`
+
+	// EnableAutoFaultTolerance 是否开启自动容错（存于 infer_serving.serving_config JSON）
+	EnableAutoFaultTolerance bool `json:"enable_auto_fault_tolerance,omitempty"`
 }
 
 // DatasetVersionRef 数据集版本引用，字段语义与 ModelInfo 的 id/revision 一致。

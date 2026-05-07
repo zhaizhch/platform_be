@@ -44,6 +44,9 @@ const (
 	// When set to "true" on Pod templates, the fault-tolerance engine may execute active intervention.
 	EnableAutoFaultToleranceLabel = JobHeadLabel + "enable-auto-fault-tolerance"
 
+	// NodeFaultLabelValueTrue is the value of the node fault label
+	NodeFaultLabelValueTrue = "true"
+
 	nodeLabel = "machine" + BJUCILabelPostfix
 	// MachineModelLabel is machine model label
 	MachineModelLabel = nodeLabel + "model"

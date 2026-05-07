@@ -9,6 +9,7 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/env"
+	"gitlab.bjuci.io/platform-be/internal/common/faulttolerance"
 	"gitlab.bjuci.io/platform-be/internal/common/hierarchy"
 	"gitlab.bjuci.io/platform-be/internal/common/runtime"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
@@ -101,8 +102,8 @@ func BuildPreprocessK8sJob(
 		}
 	}
 
-	// 设置Affinity
-	addNodeAffinity(&job, machineModel)
+	// 设置Affinity（预处理任务不支持自动容错，固定为 false）
+	addNodeAffinity(&job, machineModel, false)
 
 	// 配置Volumes和Mounts
 	if err := configureJobVolumes(ctx, &job, jobCtx); err != nil {
@@ -216,34 +217,49 @@ func configureJobVolumes(ctx context.Context, job *batchv1.Job, jobCtx *Preproce
 }
 
 // addNodeAffinity 添加节点硬亲和性到Job规格
-func addNodeAffinity(job *batchv1.Job, machineModel string) {
+// 当 Common.NodeAffinity 启用且存在机型或配置中的静态标签时，设置 requiredDuringSchedulingIgnoredDuringExecution。
+//
+// 函数结束前始终合并 node/gpu 不可用标签硬亲和（faulttolerance.MergeUnavailableLabelHardAffinity；GPU 由 types.PodSpecRequestsAccelerator 根据 Pod 资源判定），
+// 并根据 enableAutoFaultTolerance 设置或清除自动容错 label。
+func addNodeAffinity(job *batchv1.Job, machineModel string, enableAutoFaultTolerance bool) {
 	cfg := config.GetConfig()
-	if cfg == nil || !cfg.Common.NodeAffinity.Enabled {
-		return
-	}
-
-	labels := make(map[string]string)
-	if cfg.Common.NodeAffinity.Labels != nil {
-		for k, v := range cfg.Common.NodeAffinity.Labels {
-			labels[k] = v
+	if cfg != nil && cfg.Common.NodeAffinity.Enabled {
+		labels := cloneStringMap(cfg.Common.NodeAffinity.Labels)
+		if machineModel != "" {
+			labels[types.MachineModelLabel] = machineModel
 		}
+		setBatchJobRequiredNodeAffinity(job, labels)
 	}
 
-	if machineModel != "" {
-		labels[types.MachineModelLabel] = machineModel
+	tpl := &job.Spec.Template
+	if tpl.Spec.Affinity == nil {
+		tpl.Spec.Affinity = &corev1.Affinity{}
 	}
+	// 业务保证数据预处理任务都是非GPU任务，所以GPU为false
+	faulttolerance.MergeUnavailableLabelHardAffinity(tpl.Spec.Affinity,
+		false)
+	faulttolerance.ApplyEnableAutoFaultToleranceLabel(&job.Spec.Template, enableAutoFaultTolerance)
+}
 
+func cloneStringMap(src map[string]string) map[string]string {
+	out := make(map[string]string)
+	for k, v := range src {
+		out[k] = v
+	}
+	return out
+}
+
+func setBatchJobRequiredNodeAffinity(job *batchv1.Job, labels map[string]string) {
 	if len(labels) == 0 {
 		return
 	}
-
-	if job.Spec.Template.Spec.Affinity == nil {
-		job.Spec.Template.Spec.Affinity = &corev1.Affinity{}
+	tpl := &job.Spec.Template
+	if tpl.Spec.Affinity == nil {
+		tpl.Spec.Affinity = &corev1.Affinity{}
 	}
-	if job.Spec.Template.Spec.Affinity.NodeAffinity == nil {
-		job.Spec.Template.Spec.Affinity.NodeAffinity = &corev1.NodeAffinity{}
+	if tpl.Spec.Affinity.NodeAffinity == nil {
+		tpl.Spec.Affinity.NodeAffinity = &corev1.NodeAffinity{}
 	}
-
 	matchExpressions := make([]corev1.NodeSelectorRequirement, 0, len(labels))
 	for key, value := range labels {
 		matchExpressions = append(matchExpressions, corev1.NodeSelectorRequirement{
@@ -252,12 +268,9 @@ func addNodeAffinity(job *batchv1.Job, machineModel string) {
 			Values:   []string{value},
 		})
 	}
-
-	job.Spec.Template.Spec.Affinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution = &corev1.NodeSelector{
+	tpl.Spec.Affinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution = &corev1.NodeSelector{
 		NodeSelectorTerms: []corev1.NodeSelectorTerm{
-			{
-				MatchExpressions: matchExpressions,
-			},
+			{MatchExpressions: matchExpressions},
 		},
 	}
 }

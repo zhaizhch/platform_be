@@ -46,6 +46,8 @@ func BuildServingConfig(config *pb.ServingConfig) *ServingConfig {
 		})
 	}
 
+	servingConfig.EnableAutoFaultTolerance = config.GetEnableAutoFaultTolerance()
+
 	return servingConfig
 }
 
@@ -280,6 +282,79 @@ func (r *ServingResourceDemand) setRolesetMode(info *pb.ServingResourceDemand) {
 	}
 }
 
+// customBackendConfigToProto 将域模型中的自定义后端配置转为 proto；无配置时返回 nil。
+func (sc *ServingConfig) customBackendConfigToProto(taskType ServingTaskType) *pb.CustomBackendConfig {
+	if sc.CustomBackend == nil {
+		return nil
+	}
+	cb := sc.CustomBackend
+	cbConfig := &pb.CustomBackendConfig{
+		RuntimeImage:             cb.RuntimeImage,
+		Protocol:                 cb.Protocol,
+		InferPath:                cb.InferPath,
+		ExtraInferPaths:          cb.ExtraInferPaths,
+		ServicePort:              cb.ServicePort,
+		ReadinessPath:            cb.ReadinessPath,
+		StartupTimeoutSec:        cb.StartupTimeoutSec,
+		MetricsPort:              cb.MetricsPort,
+		MetricsPath:              cb.MetricsPath,
+		Annotations:              cb.Annotations,
+		ConfigFileContent:        cb.ConfigFileContent,
+		ConfigMountPath:          cb.ConfigMountPath,
+		AuthMode:                 cb.AuthMode,
+		AuthBypassPathPrefixes:   cb.AuthBypassPathPrefixes,
+		AppHostname:              cb.AppHostname,
+		EphemeralStorageLimitGib: cb.EphemeralStorageLimitGiB,
+		HasUi:                    cb.HasUI,
+		RunAsRoot:                cb.RunAsRoot,
+	}
+	if cb.GatewayStripPrefix != nil {
+		v := *cb.GatewayStripPrefix
+		cbConfig.GatewayStripPrefix = &v
+	}
+	switch {
+	case cb.BindAppDedicatedHostname != nil:
+		v := *cb.BindAppDedicatedHostname
+		cbConfig.BindAppDedicatedHostname = &v
+	case taskType.IsApp():
+		t := false
+		cbConfig.BindAppDedicatedHostname = &t
+	}
+	if cb.ExposeMetrics != nil {
+		v := *cb.ExposeMetrics
+		cbConfig.ExposeMetrics = &v
+	}
+	for i := range cb.ExtraServicePorts {
+		ep := cb.ExtraServicePorts[i]
+		cbConfig.ExtraServicePorts = append(cbConfig.ExtraServicePorts, &pb.ExtraPort{
+			Name:     ep.Name,
+			Port:     ep.Port,
+			Protocol: ep.Protocol,
+		})
+	}
+	for i := range cb.ShareDevMounts {
+		sm := cb.ShareDevMounts[i]
+		cbConfig.ShareDevMounts = append(cbConfig.ShareDevMounts, &pb.ShareDevMount{
+			Scope:     sm.Scope,
+			SubPath:   sm.SubPath,
+			MountPath: sm.MountPath,
+		})
+	}
+	if cb.UserCommand != "" {
+		cbConfig.CommandMode = &pb.CustomBackendConfig_UserCommand{
+			UserCommand: cb.UserCommand,
+		}
+	} else if cb.Entrypoint != nil {
+		cbConfig.CommandMode = &pb.CustomBackendConfig_Entrypoint{
+			Entrypoint: &pb.Entrypoint{
+				Command: cb.Entrypoint.Command,
+				Args:    cb.Entrypoint.Args,
+			},
+		}
+	}
+	return cbConfig
+}
+
 // ToDTO convert ServingConfig object to proto object.
 // taskType 用于 APP 场景下补全 bind_app_dedicated_hostname（库内为 nil 时对外为 false）；非 APP 不传该字段。
 func (sc *ServingConfig) ToDTO(taskType ServingTaskType) *pb.ServingConfig {
@@ -289,74 +364,7 @@ func (sc *ServingConfig) ToDTO(taskType ServingTaskType) *pb.ServingConfig {
 		UserEnvs:         sc.UserEnvs,
 	}
 
-	// 处理自定义后端配置
-	if sc.CustomBackend != nil {
-		cbConfig := &pb.CustomBackendConfig{
-			RuntimeImage:             sc.CustomBackend.RuntimeImage,
-			Protocol:                 sc.CustomBackend.Protocol,
-			InferPath:                sc.CustomBackend.InferPath,
-			ExtraInferPaths:          sc.CustomBackend.ExtraInferPaths,
-			ServicePort:              sc.CustomBackend.ServicePort,
-			ReadinessPath:            sc.CustomBackend.ReadinessPath,
-			StartupTimeoutSec:        sc.CustomBackend.StartupTimeoutSec,
-			MetricsPort:              sc.CustomBackend.MetricsPort,
-			MetricsPath:              sc.CustomBackend.MetricsPath,
-			Annotations:              sc.CustomBackend.Annotations,
-			ConfigFileContent:        sc.CustomBackend.ConfigFileContent,
-			ConfigMountPath:          sc.CustomBackend.ConfigMountPath,
-			AuthMode:                 sc.CustomBackend.AuthMode,
-			AuthBypassPathPrefixes:   sc.CustomBackend.AuthBypassPathPrefixes,
-			AppHostname:              sc.CustomBackend.AppHostname,
-			EphemeralStorageLimitGib: sc.CustomBackend.EphemeralStorageLimitGiB,
-			HasUi:                    sc.CustomBackend.HasUI,
-			RunAsRoot:                sc.CustomBackend.RunAsRoot,
-		}
-		if sc.CustomBackend.GatewayStripPrefix != nil {
-			v := *sc.CustomBackend.GatewayStripPrefix
-			cbConfig.GatewayStripPrefix = &v
-		}
-		switch {
-		case sc.CustomBackend.BindAppDedicatedHostname != nil:
-			v := *sc.CustomBackend.BindAppDedicatedHostname
-			cbConfig.BindAppDedicatedHostname = &v
-		case taskType.IsApp():
-			t := false
-			cbConfig.BindAppDedicatedHostname = &t
-		}
-		if sc.CustomBackend.ExposeMetrics != nil {
-			v := *sc.CustomBackend.ExposeMetrics
-			cbConfig.ExposeMetrics = &v
-		}
-		for i := range sc.CustomBackend.ExtraServicePorts {
-			ep := sc.CustomBackend.ExtraServicePorts[i]
-			cbConfig.ExtraServicePorts = append(cbConfig.ExtraServicePorts, &pb.ExtraPort{
-				Name:     ep.Name,
-				Port:     ep.Port,
-				Protocol: ep.Protocol,
-			})
-		}
-		for i := range sc.CustomBackend.ShareDevMounts {
-			sm := sc.CustomBackend.ShareDevMounts[i]
-			cbConfig.ShareDevMounts = append(cbConfig.ShareDevMounts, &pb.ShareDevMount{
-				Scope:     sm.Scope,
-				SubPath:   sm.SubPath,
-				MountPath: sm.MountPath,
-			})
-		}
-		if sc.CustomBackend.UserCommand != "" {
-			cbConfig.CommandMode = &pb.CustomBackendConfig_UserCommand{
-				UserCommand: sc.CustomBackend.UserCommand,
-			}
-		} else if sc.CustomBackend.Entrypoint != nil {
-			cbConfig.CommandMode = &pb.CustomBackendConfig_Entrypoint{
-				Entrypoint: &pb.Entrypoint{
-					Command: sc.CustomBackend.Entrypoint.Command,
-					Args:    sc.CustomBackend.Entrypoint.Args,
-				},
-			}
-		}
-		info.CustomBackend = cbConfig
-	}
+	info.CustomBackend = sc.customBackendConfigToProto(taskType)
 
 	// 处理 runtime_params
 	if len(sc.RuntimeParams) > 0 {
@@ -384,6 +392,8 @@ func (sc *ServingConfig) ToDTO(taskType ServingTaskType) *pb.ServingConfig {
 			Revision: dr.Revision.String(),
 		})
 	}
+
+	info.EnableAutoFaultTolerance = sc.EnableAutoFaultTolerance
 
 	return info
 }
@@ -496,6 +506,7 @@ func (s *ServingTaskPO) ToDTO() *pb.ServingTask {
 	if taskInfo == nil {
 		return nil
 	}
+	taskInfo.EnableAutoFaultTolerance = s.EnableAutoFaultToleranceEffective()
 
 	task := &pb.ServingTask{
 		Task:        taskInfo,

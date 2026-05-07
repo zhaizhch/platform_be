@@ -183,9 +183,10 @@ func (h *WorkspaceHandler) buildWorkspaceEntityFromRequest(
 
 	// 构建运行时配置
 	runtimeConfig := entity.WorkspaceRuntimeConfig{
-		Envs:     globalConfig.GetRuntimeConfig().GetEnvs(),
-		QueueID:  types.MustParseUUIDContainEmptyStr(globalConfig.GetRuntimeConfig().GetQueueId()),
-		Priority: globalConfig.GetRuntimeConfig().GetPriority(),
+		Envs:                     globalConfig.GetRuntimeConfig().GetEnvs(),
+		QueueID:                  types.MustParseUUIDContainEmptyStr(globalConfig.GetRuntimeConfig().GetQueueId()),
+		Priority:                 globalConfig.GetRuntimeConfig().GetPriority(),
+		EnableAutoFaultTolerance: globalConfig.GetRuntimeConfig().GetEnableAutoFaultTolerance(),
 	}
 
 	// 构建存储配置
@@ -387,13 +388,19 @@ func buildServingConfig(
 	// 构建自定义后端配置
 	customBackend := buildCustomBackendConfig(config.GetImageConfig(), req, workspaceID)
 
+	ft := false
+	if runtimeConfig != nil {
+		ft = runtimeConfig.GetEnableAutoFaultTolerance()
+	}
+
 	// 构建 ServingConfig
 	servingConfig := &pbserving.ServingConfig{
-		RuntimeName:      workspaceutil.ServingRuntimeName,
-		RuntimeFramework: "",
-		UserEnvs:         userEnvs,
-		DatasetRefs:      datasetRefs,
-		CustomBackend:    customBackend,
+		RuntimeName:              workspaceutil.ServingRuntimeName,
+		RuntimeFramework:         "",
+		UserEnvs:                 userEnvs,
+		DatasetRefs:              datasetRefs,
+		CustomBackend:            customBackend,
+		EnableAutoFaultTolerance: ft,
 	}
 
 	return servingConfig
@@ -897,17 +904,18 @@ func ConvertToPBWorkspaceList(
 
 	// 简单字段映射
 	listItem := &pb.WorkspaceListItem{
-		Id:             workspaceEntity.ID,
-		CreatedAt:      timestamppb.New(workspaceEntity.CreatedAt),
-		UserId:         workspaceEntity.UserID,
-		ProjectId:      workspaceEntity.ProjectID.String(),
-		OrganizationId: workspaceEntity.OrganizationID.String(),
-		WorkspaceId:    workspaceEntity.WorkspaceID.String(),
-		Name:           workspaceEntity.WorkspaceName,
-		EnvType:        workspaceEntity.EnvType,
-		Status:         types.StatusToString(types.State(workspaceEntity.Status)),
-		TtlHours:       workspaceEntity.TTLHours,
-		Msg:            workspaceEntity.Msg,
+		Id:                       workspaceEntity.ID,
+		CreatedAt:                timestamppb.New(workspaceEntity.CreatedAt),
+		UserId:                   workspaceEntity.UserID,
+		ProjectId:                workspaceEntity.ProjectID.String(),
+		OrganizationId:           workspaceEntity.OrganizationID.String(),
+		WorkspaceId:              workspaceEntity.WorkspaceID.String(),
+		Name:                     workspaceEntity.WorkspaceName,
+		EnvType:                  workspaceEntity.EnvType,
+		Status:                   types.StatusToString(types.State(workspaceEntity.Status)),
+		TtlHours:                 workspaceEntity.TTLHours,
+		Msg:                      workspaceEntity.Msg,
+		EnableAutoFaultTolerance: workspaceEntity.RuntimeConfig.EnableAutoFaultTolerance,
 	}
 
 	// 添加可能存在的serving_task_id
@@ -1051,7 +1059,7 @@ func ConvertToPBWorkspaceDetail(
 	}
 
 	// 处理运行时配置
-	workspaceDetail.RuntimeConfig = convertRuntimeConfigToPB(workspaceEntity.RuntimeConfig)
+	workspaceDetail.RuntimeConfig = convertRuntimeConfigToPB(&workspaceEntity.RuntimeConfig)
 
 	// 处理资源配置
 	if workspaceEntity.ResourceConfig.ComputingQuotaItem != nil {
@@ -1102,10 +1110,14 @@ func ConvertToPBWorkspaceDetail(
 }
 
 // convertRuntimeConfigToPB 转换运行时配置
-func convertRuntimeConfigToPB(runtimeConfig entity.WorkspaceRuntimeConfig) *pb.WorkspaceRuntimeConfig {
+func convertRuntimeConfigToPB(runtimeConfig *entity.WorkspaceRuntimeConfig) *pb.WorkspaceRuntimeConfig {
+	if runtimeConfig == nil {
+		return &pb.WorkspaceRuntimeConfig{}
+	}
 	result := &pb.WorkspaceRuntimeConfig{
-		Envs:     runtimeConfig.Envs,
-		Priority: runtimeConfig.Priority,
+		Envs:                     runtimeConfig.Envs,
+		Priority:                 runtimeConfig.Priority,
+		EnableAutoFaultTolerance: runtimeConfig.EnableAutoFaultTolerance,
 	}
 
 	if runtimeConfig.QueueID.String() != "" {

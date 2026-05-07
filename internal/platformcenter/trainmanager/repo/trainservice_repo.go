@@ -158,7 +158,7 @@ func (r *TrainServiceRepo) addConfigFieldsToUpdate(updates map[string]interface{
 	}
 
 	// 检查RuntimeConfig字段是否为非零值
-	if !isTrainingRuntimeConfigZero(task.RuntimeConfig) {
+	if !isTrainingRuntimeConfigZero(&task.RuntimeConfig) {
 		updates["runtime_config"] = task.RuntimeConfig
 	}
 
@@ -193,12 +193,17 @@ func isTrainCodeConfigZero(tcc api.TrainCodeConfig) bool {
 }
 
 // isTrainingRuntimeConfigZero 检查TrainingRuntimeConfig是否为零值
-func isTrainingRuntimeConfigZero(trc entity.TrainingRuntimeConfig) bool {
+func isTrainingRuntimeConfigZero(trc *entity.TrainingRuntimeConfig) bool {
+	if trc == nil {
+		return true
+	}
 	return len(trc.Envs) == 0 &&
 		trc.QueueID.String() == "" &&
 		trc.Priority == "" &&
 		trc.Strategy == "" &&
-		len(trc.ResourceGroups) == 0
+		len(trc.ResourceGroups) == 0 &&
+		trc.Image == nil &&
+		!trc.EnableAutoFaultTolerance
 }
 
 // isSchedulingConfigZero 检查SchedulingConfig是否为零值
@@ -273,7 +278,7 @@ func (r *TrainServiceRepo) GetLite(
 	if err := tx.WithContext(ctx).Model(&entity.TrainDetailEntity{}).
 		Where("train_id = ?", trainID).
 		Where("deleted_at IS NULL").
-		Select("train_id, user_id, project_id, organization_id, train_status, version").
+		Select("train_id, user_id, project_id, organization_id, train_status, version, runtime_config").
 		First(&task).Error; err != nil {
 		return nil, err
 	}
@@ -290,11 +295,10 @@ func (r *TrainServiceRepo) BatchGetLite(
 	if err := tx.WithContext(ctx).Model(&entity.TrainDetailEntity{}).
 		Where("train_id IN ?", ids).
 		Where("deleted_at IS NULL").
-		Select("train_id, user_id, train_status, project_id, organization_id, version").
+		Select("train_id, user_id, train_status, project_id, organization_id, version, runtime_config").
 		Find(&tasks).Error; err != nil {
 		return nil, err
 	}
-
 	return tasks, nil
 }
 

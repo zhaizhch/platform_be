@@ -12,6 +12,7 @@ import (
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/dataplane"
+	"gitlab.bjuci.io/platform-be/internal/common/faulttolerance"
 	"gitlab.bjuci.io/platform-be/internal/common/hierarchy"
 	"gitlab.bjuci.io/platform-be/internal/common/runtime"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -1954,44 +1955,24 @@ func addRuntimeResources(ctx *ServingContext, c *k8score.Container, role string)
 	return nil
 }
 
-// addNodeAffinity 添加节点硬亲和性到Pod规格
-// 如果配置启用，则添加requiredDuringSchedulingIgnoredDuringExecution规则
-// 限制Pod必须调度到带有指定标签的节点上
-// 如果启用了node affinity，会自动添加machine.bjuci.io/model标签，值为机型名称
-func addNodeAffinity(ctx *ServingContext, podSpec *k8score.PodSpec, role string) error {
-	if podSpec == nil {
-		return fmt.Errorf("pod spec is nil")
-	}
-
-	// 检查配置是否存在且启用
+// applyServingConfiguredNodeAffinity 在配置启用时写入机型/静态标签类的 required 节点亲和。
+func applyServingConfiguredNodeAffinity(ctx *ServingContext, podSpec *k8score.PodSpec, role string) {
 	if ctx.CommonCfg == nil || !ctx.CommonCfg.NodeAffinity.Enabled {
-		return nil
+		return
 	}
-
-	// 收集所有需要添加的标签
 	labels := make(map[string]string)
-
-	// 1. 先添加配置中的标签（如果配置文件中提供了labels字段）
-	// 注意：如果配置文件中没有提供labels字段，Labels可能为nil，这是安全的
 	if ctx.CommonCfg.NodeAffinity.Labels != nil {
 		for key, value := range ctx.CommonCfg.NodeAffinity.Labels {
 			labels[key] = value
 		}
 	}
-
-	// 2. 自动添加machine.bjuci.io/model标签（如果启用了node affinity且机型名称存在）
-	// 即使配置文件中没有提供labels，只要机型名称存在，也会添加此标签
 	machineModel := getMachineModel(ctx, role)
 	if machineModel != "" {
 		labels[types.MachineModelLabel] = machineModel
 	}
-
-	// 如果没有标签（既没有配置标签，也没有机型名称），则不添加亲和性
 	if len(labels) == 0 {
-		return nil
+		return
 	}
-
-	// 构建节点选择器要求
 	matchExpressions := make([]k8score.NodeSelectorRequirement, 0, len(labels))
 	for key, value := range labels {
 		matchExpressions = append(matchExpressions, k8score.NodeSelectorRequirement{
@@ -2000,26 +1981,40 @@ func addNodeAffinity(ctx *ServingContext, podSpec *k8score.PodSpec, role string)
 			Values:   []string{value},
 		})
 	}
-
-	// 如果podSpec.Affinity为nil，需要初始化
 	if podSpec.Affinity == nil {
 		podSpec.Affinity = &k8score.Affinity{}
 	}
-
-	// 如果NodeAffinity为nil，需要初始化
 	if podSpec.Affinity.NodeAffinity == nil {
 		podSpec.Affinity.NodeAffinity = &k8score.NodeAffinity{}
 	}
-
-	// 添加硬亲和性规则（requiredDuringSchedulingIgnoredDuringExecution）
 	podSpec.Affinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution = &k8score.NodeSelector{
 		NodeSelectorTerms: []k8score.NodeSelectorTerm{
-			{
-				MatchExpressions: matchExpressions,
-			},
+			{MatchExpressions: matchExpressions},
 		},
 	}
+}
 
+// addNodeAffinity 添加节点硬亲和性到 Pod 模板
+// 如果配置启用，则添加requiredDuringSchedulingIgnoredDuringExecution规则
+// 限制Pod必须调度到带有指定标签的节点上
+// 如果启用了node affinity，会自动添加machine.bjuci.io/model标签，值为机型名称
+//
+// 无论是否写入上述机型类硬亲和，均在末尾合并 node/gpu 不可用标签硬亲和（faulttolerance.MergeUnavailableLabelHardAffinity）；
+// GPU 与否由 ServingContext.RequestsAccelerator(role) 判定；并根据任务上的 EnableAutoFaultTolerance 设置或清除自动容错 label。
+func addNodeAffinity(ctx *ServingContext, template *k8score.PodTemplateSpec, role string) error {
+	if template == nil {
+		return fmt.Errorf("pod template is nil")
+	}
+	podSpec := &template.Spec
+
+	applyServingConfiguredNodeAffinity(ctx, podSpec, role)
+
+	if podSpec.Affinity == nil {
+		podSpec.Affinity = &k8score.Affinity{}
+	}
+	faulttolerance.MergeUnavailableLabelHardAffinity(podSpec.Affinity, ctx.RequestsAccelerator(role))
+	enableFT := ctx.Task != nil && ctx.Task.EnableAutoFaultToleranceEffective()
+	faulttolerance.ApplyEnableAutoFaultToleranceLabel(template, enableFT)
 	return nil
 }
 

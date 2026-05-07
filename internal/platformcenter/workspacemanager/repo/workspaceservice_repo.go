@@ -160,7 +160,7 @@ func (r *WorkspaceServiceRepo) addConfigFieldsToUpdate(
 	}
 
 	// 检查 RuntimeConfig 字段是否为非零值
-	if !isWorkspaceRuntimeConfigZero(workspace.RuntimeConfig) {
+	if !isWorkspaceRuntimeConfigZero(&workspace.RuntimeConfig) {
 		updates["runtime_config"] = workspace.RuntimeConfig
 	}
 
@@ -191,13 +191,17 @@ func (r *WorkspaceServiceRepo) addConfigFieldsToUpdate(
 }
 
 // isWorkspaceRuntimeConfigZero 检查 WorkspaceRuntimeConfig 是否为零值
-func isWorkspaceRuntimeConfigZero(wrc entity.WorkspaceRuntimeConfig) bool {
+func isWorkspaceRuntimeConfigZero(wrc *entity.WorkspaceRuntimeConfig) bool {
+	if wrc == nil {
+		return true
+	}
 	return len(wrc.Envs) == 0 &&
 		wrc.QueueID.String() == "" &&
 		wrc.Priority == "" &&
 		wrc.PostCommands == "" &&
 		!wrc.SaveOutput &&
-		len(wrc.ExtraParams) == 0
+		len(wrc.ExtraParams) == 0 &&
+		!wrc.EnableAutoFaultTolerance
 }
 
 // isWorkspaceStorageConfigZero 检查 WorkspaceStorageConfig 是否为零值
@@ -277,7 +281,7 @@ func (r *WorkspaceServiceRepo) GetLite(
 		Where("workspace_id = ?", workspaceID).
 		Where("deleted_at IS NULL").
 		Select("workspace_id, serving_task_id, user_id, project_id, organization_id, status," +
-			" version, env_type").
+			" version, env_type, runtime_config").
 		First(&workspace).Error; err != nil {
 		return nil, err
 	}
@@ -295,7 +299,7 @@ func (r *WorkspaceServiceRepo) BatchGetLite(
 		Where("workspace_id IN ?", ids).
 		Where("deleted_at IS NULL").
 		Select("workspace_id, serving_task_id, user_id, status, project_id, organization_id, version, " +
-			"env_type").
+			"env_type, runtime_config").
 		Find(&workspaces).Error; err != nil {
 		return nil, err
 	}

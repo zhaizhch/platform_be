@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS workspace_jobs (
     env_type VARCHAR(64) NOT NULL,             -- 开发环境类型：jupyter, ssh, vscode 等
     
     -- 资源配置（使用 JSONB 保持灵活性）
-    runtime_config JSONB NOT NULL,             -- 运行时配置：环境变量、启动命令、端口等
+    runtime_config JSONB NOT NULL,             -- 运行时配置：环境变量、启动命令、端口等（含 enable_auto_fault_tolerance）
     resource_config JSONB NOT NULL,            -- 资源配置：CPU、内存、GPU、存储等
     image_config JSONB NOT NULL,               -- 镜像配置：基础镜像、自定义镜像等
     datasets_config JSONB,                     -- 数据集配置：挂载的数据集

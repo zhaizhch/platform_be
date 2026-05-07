@@ -61,11 +61,13 @@ type BatchRuntimeConfig struct {
 	UserPrompt string `json:"user_prompt"`
 	// 其他自定义参数,以map形式存储
 	ExtraParams map[string]interface{} `json:"extra_params,omitempty"`
+	// EnableAutoFaultTolerance 是否开启自动容错
+	EnableAutoFaultTolerance bool `json:"enable_auto_fault_tolerance,omitempty"`
 }
 
 // Value 实现 driver.Valuer 接口，用于将 BatchRuntimeConfig 序列化为 JSON 存储到数据库
 func (b *BatchRuntimeConfig) Value() (driver.Value, error) {
-	if len(b.Envs) == 0 && b.QueueID.String() == "" && b.Priority == "" {
+	if len(b.Envs) == 0 && b.QueueID.String() == "" && b.Priority == "" && !b.EnableAutoFaultTolerance {
 		return nil, nil
 	}
 	return json.Marshal(b)

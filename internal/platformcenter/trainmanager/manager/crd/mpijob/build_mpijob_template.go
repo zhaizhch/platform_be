@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"gitlab.bjuci.io/platform-be/internal/common/config"
+	"gitlab.bjuci.io/platform-be/internal/common/faulttolerance"
 	"gitlab.bjuci.io/platform-be/internal/common/offlinejob/crd"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/trainutils"
@@ -90,6 +91,14 @@ func buildReplicaSpec(
 		buildSecurityContext(&templateSpec.Template.Spec.Containers[0].SecurityContext)
 	}
 
+	// TODO: 需要根据机器模型判断是否需要添加GPU不可用反亲和性
+	// tpl := &templateSpec.Template
+	// if tpl.Spec.Affinity == nil {
+	// 	tpl.Spec.Affinity = &corev1.Affinity{}
+	// }
+	// faulttolerance.MergeUnavailableLabelHardAffinity(tpl.Spec.Affinity,
+	// 	types.PodSpecRequestsAccelerator(&tpl.Spec))
+
 	// 添加PriorityClassName
 	crd.BuildPriorityClassName(req.GetRuntimeConfig().GetPriority(), &templateSpec.Template.Spec)
 
@@ -103,6 +112,11 @@ func buildReplicaSpec(
 	// 如果代码来源为网盘 则挂载网盘
 	crd.AddCloudStorageCR(&templateSpec.Template,
 		req.GetTrainCode().GetCodeSource(), trainDetail.TrainID.String())
+
+	faulttolerance.ApplyEnableAutoFaultToleranceLabel(
+		&templateSpec.Template,
+		trainDetail.RuntimeConfig.EnableAutoFaultTolerance,
+	)
 
 	// 清理worker角色的环境变量 使用Launcher
 	if role == string(kubeflowv1.MPIJobReplicaTypeWorker) {
