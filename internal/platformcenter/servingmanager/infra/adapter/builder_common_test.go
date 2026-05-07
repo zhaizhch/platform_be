@@ -2572,6 +2572,7 @@ func TestApplyCustomBackendSecurityContext(t *testing.T) {
 		assert.False(t, *sc.AllowPrivilegeEscalation)
 		require.NotNil(t, sc.Capabilities)
 		assert.Equal(t, []k8score.Capability{k8score.Capability("ALL")}, sc.Capabilities.Drop)
+		assert.Equal(t, []k8score.Capability{k8score.Capability("DAC_OVERRIDE")}, sc.Capabilities.Add)
 		require.NotNil(t, sc.SeccompProfile)
 		assert.Equal(t, k8score.SeccompProfileTypeRuntimeDefault, sc.SeccompProfile.Type)
 		require.NotNil(t, sc.RunAsGroup)

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 
 	commonapi "gitlab.bjuci.io/platform-be/internal/api"
@@ -850,10 +851,14 @@ func applyRunAsRootContainerSecurity(c *k8score.Container, cb *api.CustomBackend
 	if sc.SeccompProfile == nil {
 		sc.SeccompProfile = &k8score.SeccompProfile{Type: k8score.SeccompProfileTypeRuntimeDefault}
 	}
+	dacOverride := k8score.Capability("DAC_OVERRIDE")
 	if sc.Capabilities == nil {
 		sc.Capabilities = &k8score.Capabilities{
 			Drop: []k8score.Capability{k8score.Capability("ALL")},
+			Add:  []k8score.Capability{dacOverride},
 		}
+	} else if !slices.Contains(sc.Capabilities.Add, dacOverride) {
+		sc.Capabilities.Add = append(sc.Capabilities.Add, dacOverride)
 	}
 
 	rootUID := int64(0)
@@ -866,7 +871,7 @@ func applyRunAsRootContainerSecurity(c *k8score.Container, cb *api.CustomBackend
 // Pod fsGroupChangePolicy 由 application/default 模板固定为 OnRootMismatch，不在代码或 common 配置中覆盖。
 // - common.sharefs_group：只要 CommonCfg 非空，即同时写入容器 runAsGroup 与 Pod FSGroup（与是否 run_as_root 无关，含 0）。
 // - custom_backend.run_as_root：额外写入 UID 0，并强制 privileged=false、allowPrivilegeEscalation=false、
-// capabilities drop ALL、RuntimeDefault seccomp。
+// capabilities drop ALL、add DAC_OVERRIDE、RuntimeDefault seccomp。
 func applyCustomBackendSecurityContext(ctx *ServingContext, pod *k8score.PodSpec) {
 	if ctx == nil || ctx.Task == nil || pod == nil {
 		return
