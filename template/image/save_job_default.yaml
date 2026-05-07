@@ -19,7 +19,7 @@ spec:
         image: "{{ .UtilsImage }}"
         imagePullPolicy: Always
         args:
-        - "{{ .SourceID }}"
+        - "{{ .ContainerID }}"
         - "{{ .TargetImage }}"
         {{- if .ExcludePathsArg }}
         - "{{ .ExcludePathsArg }}"
