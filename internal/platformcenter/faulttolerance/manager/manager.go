@@ -93,29 +93,6 @@ func (m *Manager) ProcessFaultRecord(ctx context.Context, recordID string) error
 		return nil
 	}
 
-	labelKey := model.FaultTypeToNodeLabel(record.FaultType)
-	labelVal := model.FaultTypeToNodeLabelValue(record.FaultType)
-	if labelKey == "" || labelVal == "" {
-		_, _ = m.repo.UpdateByID(ctx, record.ID, map[string]interface{}{
-			"status":    model.FaultRecordStatusFailed,
-			"error_msg": "unsupported fault_type for node labeling",
-		}, nil)
-		return nil
-	}
-
-	if _, err := m.jmClient.LabelNodeUnavailable(ctx, &jmpb.LabelNodeUnavailableRequest{
-		Header:     grpcheader.InternalRequestHeader(true),
-		NodeName:   record.NodeName,
-		LabelKey:   labelKey,
-		LabelValue: labelVal,
-	}); err != nil {
-		_, _ = m.repo.UpdateByID(ctx, record.ID, map[string]interface{}{
-			"status":    model.FaultRecordStatusFailed,
-			"error_msg": fmt.Sprintf("label node failed: %v", err),
-		}, nil)
-		return fmt.Errorf("label node: %w", err)
-	}
-
 	onlyGPU := model.FaultTypeOnlyGPU(record.FaultType)
 	podResp, err := m.jmClient.ListFaultTolerancePodsOnNode(ctx, &jmpb.ListFaultTolerancePodsOnNodeRequest{
 		Header:   grpcheader.InternalRequestHeader(true),
