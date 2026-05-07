@@ -10,6 +10,7 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/config"
+	"gitlab.bjuci.io/platform-be/internal/common/faulttolerance"
 	"gitlab.bjuci.io/platform-be/internal/common/hierarchy"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/common/util"
@@ -169,38 +170,78 @@ func buildGPUResources(
 }
 
 // BuildAffinity 构建亲和性
-// TODO 需要按机型标签进行约束
-func BuildAffinity(affinity **corev1.Affinity, taskID string) error {
+// 包含Pod亲和性（多节点训练时将同一任务的Pod调度到同一主机）和节点亲和性（基于机型标签和故障节点排除）
+func BuildAffinity(podTemplateSpec *corev1.PodTemplateSpec,
+	taskID, machineModel string,
+	isGPUWorkload, enableAutoFaultTolerance bool,
+) error {
 	// 检查 taskID 是否为空
 	if taskID == "" {
-		zap.S().Error("[Kubeflow Template] train is nil")
-		return fmt.Errorf("trainDetail is nil")
+		zap.S().Error("[Kubeflow Template] taskID is empty")
+		return fmt.Errorf("taskID is empty")
 	}
 
-	// 亲和性设置
-	*affinity = &corev1.Affinity{
-		PodAffinity: &corev1.PodAffinity{
-			PreferredDuringSchedulingIgnoredDuringExecution: []corev1.WeightedPodAffinityTerm{
-				{
-					Weight: 100,
-					PodAffinityTerm: corev1.PodAffinityTerm{
-						LabelSelector: &metav1.LabelSelector{
-							MatchExpressions: []metav1.LabelSelectorRequirement{
-								{
-									Key:      "aipilot.bjuci.io/id",
-									Operator: metav1.LabelSelectorOpIn,
-									Values:   []string{taskID},
-								},
-							},
-						},
-						TopologyKey: "kubernetes.io/hostname",
-					},
-				},
-			},
-		},
+	// 初始化 Affinity
+	if podTemplateSpec.Spec.Affinity == nil {
+		podTemplateSpec.Spec.Affinity = &corev1.Affinity{}
 	}
+
+	// 1. 设置节点亲和性：基于配置和机型标签
+	addNodeAffinity(podTemplateSpec.Spec.Affinity, machineModel)
+
+	// 2. 合并故障节点排除规则
+	faulttolerance.MergeUnavailableLabelHardAffinity(podTemplateSpec.Spec.Affinity, isGPUWorkload)
+
+	// 3. 设置自动容错标签
+	faulttolerance.ApplyEnableAutoFaultToleranceLabel(podTemplateSpec, enableAutoFaultTolerance)
 
 	return nil
+}
+
+// addNodeAffinity 添加节点硬亲和性
+// 当 Common.NodeAffinity 启用且存在机型或配置中的静态标签时，设置 requiredDuringSchedulingIgnoredDuringExecution
+func addNodeAffinity(affinity *corev1.Affinity, machineModel string) {
+	cfg := config.GetConfig()
+	if cfg == nil || !cfg.Common.NodeAffinity.Enabled {
+		return
+	}
+
+	labels := cloneStringMap(cfg.Common.NodeAffinity.Labels)
+	if machineModel != "" {
+		labels[types.MachineModelLabel] = machineModel
+	}
+
+	if len(labels) == 0 {
+		return
+	}
+
+	if affinity.NodeAffinity == nil {
+		affinity.NodeAffinity = &corev1.NodeAffinity{}
+	}
+
+	matchExpressions := make([]corev1.NodeSelectorRequirement, 0, len(labels))
+	for key, value := range labels {
+		matchExpressions = append(matchExpressions, corev1.NodeSelectorRequirement{
+			Key:      key,
+			Operator: corev1.NodeSelectorOpIn,
+			Values:   []string{value},
+		})
+	}
+
+	affinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution = &corev1.NodeSelector{
+		NodeSelectorTerms: []corev1.NodeSelectorTerm{
+			{MatchExpressions: matchExpressions},
+		},
+	}
+}
+
+// cloneStringMap 克隆字符串映射
+func cloneStringMap(src map[string]string) map[string]string {
+	out := make(map[string]string)
+	for k, v := range src {
+		out[k] = v
+	}
+	return out
 }
 
 // BuildSecurityContext 构建安全上下文

@@ -16,7 +16,6 @@ import (
 
 	kubeflowv1 "github.com/kubeflow/training-operator/pkg/apis/kubeflow.org/v1"
 	"go.uber.org/zap"
-	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/yaml"
 )
 
@@ -77,12 +76,6 @@ func BuildOfflineInferPyTorchJobTemplate(req *pb.CreateBatchJobRequest,
 	// 6.3 挂载网盘
 	workerTpl := &job.Spec.PyTorchReplicaSpecs[kubeflowv1.PyTorchJobReplicaTypeWorker].Template
 	crd.AddCloudStorageCR(workerTpl, req.GetTrainCodeConfig().GetCodeSource(), batchJob.JobID.String())
-	if workerTpl.Spec.Affinity == nil {
-		workerTpl.Spec.Affinity = &corev1.Affinity{}
-	}
-	// TODO: 需要根据机器模型判断是否需要添加GPU不可用反亲和性
-	// faulttolerance.MergeUnavailableLabelHardAffinity(workerTpl.Spec.Affinity,
-	// 	types.PodSpecRequestsAccelerator(&workerTpl.Spec))
 	faulttolerance.ApplyEnableAutoFaultToleranceLabel(workerTpl, batchJob.RuntimeConfig.EnableAutoFaultTolerance)
 
 	return &job, nil
@@ -162,6 +155,19 @@ func buildReplicaSpec(
 	); err != nil {
 		zap.S().Errorf("[Kubeflow Template] Failed to set %s resources: %v", role, err)
 		return fmt.Errorf("failed to set %s resources: %w", role, err)
+	}
+
+	// 设置节点亲和性：基于机型标签和故障节点排除
+	machineModelStr := ""
+	if machineModel != nil && machineModel.GetResourceDetail() != nil &&
+		machineModel.GetResourceDetail().GetResourceSpec() != nil {
+		machineModelStr = machineModel.GetResourceDetail().GetResourceSpec().GetMachineModel()
+	}
+	isGPUWorkload := req.GetResourceConfig()[role].GetComputingResourceSpec().GetAcceleratorCount() > 0
+	if err := crd.BuildAffinity(&templateSpec.Template, batchJob.JobID.String(),
+		machineModelStr, isGPUWorkload, batchJob.RuntimeConfig.EnableAutoFaultTolerance); err != nil {
+		zap.S().Errorf("[Kubeflow Template] Failed to set %s affinity: %v", role, err)
+		return fmt.Errorf("failed to set %s affinity: %w", role, err)
 	}
 
 	// 添加PriorityClassName

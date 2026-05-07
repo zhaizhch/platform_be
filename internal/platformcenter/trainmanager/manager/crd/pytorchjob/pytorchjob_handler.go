@@ -125,8 +125,11 @@ func buildEnv(
 }
 
 // buildAffinity 构建亲和性
-func buildAffinity(affinity **corev1.Affinity, trainDetail *entity.TrainDetailEntity) error {
-	return crdCommnon.BuildAffinity(affinity, trainDetail.TrainID.String())
+func buildAffinity(podTemplateSpec *corev1.PodTemplateSpec, trainDetail *entity.TrainDetailEntity,
+	machineModel string, isGPUWorkload bool,
+) error {
+	return crdCommnon.BuildAffinity(podTemplateSpec, trainDetail.TrainID.String(), machineModel, isGPUWorkload,
+		trainDetail.RuntimeConfig.EnableAutoFaultTolerance)
 }
 
 // buildSecurityContext 构建安全上下文
