@@ -98,3 +98,56 @@ WHERE format = 'PRE_TRAINING'
 
 COMMIT;
 
+-- ========================================
+-- Dataset Tags Migration: map<string, string> -> repeated string
+-- Description: Convert tags from JSONB object to JSONB string array
+-- Format: {"key1": "value1", "key2": "value2"} -> ["value1", "value2"]
+-- ========================================
+
+BEGIN;
+
+-- ========================================
+-- Step 1: Migrate existing tags data
+-- ========================================
+-- Convert JSONB object to string array format
+-- Example: {"env": "prod", "domain": "nlp"} -> ["prod", "nlp"]
+
+UPDATE dataset 
+SET tags = (
+  SELECT COALESCE(
+    -- If tags is a valid object, convert it to array
+    CASE 
+      WHEN jsonb_typeof(tags) = 'object' AND tags != '{}'::jsonb THEN
+        (SELECT jsonb_agg(value ORDER BY key)
+         FROM jsonb_each_text(tags))
+      ELSE tags
+    END,
+    -- Default to empty array if null or invalid
+    '[]'::jsonb
+  )
+),
+updated_at = CURRENT_TIMESTAMP
+WHERE tags IS NOT NULL 
+  AND deleted_at IS NULL;
+
+-- Set NULL tags to empty array
+UPDATE dataset 
+SET tags = '[]'::jsonb,
+    updated_at = CURRENT_TIMESTAMP
+WHERE tags IS NULL 
+  AND deleted_at IS NULL;
+
+-- ========================================
+-- Step 2: Add GIN index for tags array queries
+-- ========================================
+-- Create GIN index for efficient array containment queries
+CREATE INDEX IF NOT EXISTS idx_dataset_tags_gin ON dataset USING GIN (tags);
+
+COMMENT ON INDEX idx_dataset_tags_gin IS 'GIN index for dataset tags array containment queries';
+
+-- ========================================
+-- Step 3: Update comment for tags column
+-- ========================================
+COMMENT ON COLUMN dataset.tags IS '数据集标签列表，JSONB数组格式存储';
+
+COMMIT;

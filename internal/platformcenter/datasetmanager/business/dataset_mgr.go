@@ -5,7 +5,6 @@ package business
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -32,6 +31,7 @@ import (
 	qmpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
 	"github.com/samber/lo"
+	"gorm.io/datatypes"
 	"gorm.io/gorm"
 )
 
@@ -682,10 +682,10 @@ func (dm *datasetManager) ListDatasets(
 
 // convertDatasetToDatasetListItem converts an api.Dataset to a DatasetListItem
 func convertDatasetToDatasetListItem(dataset *api.Dataset) DatasetListItem {
-	// Convert tags from JSON to map
-	tags := make(map[string]string)
-	if len(dataset.Tags) > 0 {
-		_ = json.Unmarshal(dataset.Tags, &tags)
+	// Tags is already datatypes.JSONSlice[string], direct conversion to []string
+	tags := []string(dataset.Tags)
+	if tags == nil {
+		tags = make([]string, 0)
 	}
 
 	item := DatasetListItem{
@@ -707,7 +707,7 @@ func convertDatasetToDatasetListItem(dataset *api.Dataset) DatasetListItem {
 		Ownership:        int32(dataset.OwnerType),
 		SourceName:       dataset.SourceName,
 		Description:      util.DerefString(dataset.Description),
-		Tags:             tags,
+		Tags:             tags,                    // Direct conversion from JSONSlice[string] to []string
 		IsForAnnotation:  dataset.IsForAnnotation, // 添加是否用于标注字段
 	}
 
@@ -919,13 +919,8 @@ func (dm *datasetManager) UpdateDataset(
 		dataset.Description = updateInfo.Description
 	}
 
-	// update the tags
-	// Convert map[string]string to JSON
-	tagsJSON, err := json.Marshal(updateInfo.Tags)
-	if err != nil {
-		return NewErrInternal(fmt.Errorf("failed to marshal tags: %w", err))
-	}
-	dataset.Tags = tagsJSON
+	// Update tags (direct assignment, JSONSlice[string] handles serialization)
+	dataset.Tags = datatypes.JSONSlice[string](updateInfo.Tags)
 
 	// Save updated dataset
 	if err := dm.datasetRepo.Update(ctx, dm.db, dataset); err != nil {

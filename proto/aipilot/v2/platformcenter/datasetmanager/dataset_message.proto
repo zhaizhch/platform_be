@@ -53,7 +53,7 @@ message DatasetInfo {
   DatasetCategory category = 4 [(validate.rules).enum = { defined_only: true, not_in: [0] }]; // 数据集分类
   DatasetFormat format = 5 [(validate.rules).enum = { defined_only: true, not_in: [0] }]; // 数据集格式 
   DatasetPurpose purpose = 6 [(validate.rules).enum = { defined_only: true, in: [1, 2, 3, 4, 5, 6] }]; // 数据集用途：原始数据(1)、清洗后(2)、标注(3)、特征(4)、增强(5)、推理(6)
-  map<string, string> tags = 7 [(validate.rules).map = { keys:   { string: { max_len: 32 } }, values: { string: { max_len: 64 } }}]; // 标签，可选
+  repeated string tags = 7 [(validate.rules).repeated = {max_items: 20, items: {string: {max_len: 100}}}]; // 标签列表，可选，最多20个，每个最大100字符
   bool is_for_annotation = 8; // 是否用于标注
   bool supports_fine_tuning = 9; // 是否支持精调
 }
@@ -109,6 +109,7 @@ message ListDatasetsRequest {
   optional ListTypeFilter list_type = 17 [(validate.rules).enum = {defined_only: true, not_in: [0]}]; // 列表类型，工作台还是资产中心，管理员模式不需要
   optional TabTypeFilter tab_type = 18 [(validate.rules).enum = {defined_only: true, not_in: [0]}]; // 用户查看的tab类型，共享还是个人tab页，管理员模式不需要
   repeated DatasetPurpose purpose = 19; // 数据集用途
+  repeated string tags = 20; // 标签值列表（模糊匹配，多个值之间是交集/AND关系）
 }
 
 // 列出数据集响应
@@ -144,7 +145,7 @@ message DatasetListItem{
   bool available = 16; // 是否可用
   string source_name = 17; // 源名称
   string description = 18; // 数据集描述
-  map<string, string> tags = 19; // 数据集标签
+  repeated string tags = 19 [(validate.rules).repeated = {max_items: 20, items: {string: {max_len: 100}}}]; // 数据集标签列表，最多20个，每个最大100字符
   bool is_for_annotation = 20; // 是否用于标注
 }
 
@@ -220,8 +221,7 @@ message UpdateDatasetRequest {
   string dataset_id = 11 [(validate.rules).string = {uuid: true}]; // 数据集ID
   string name = 12[(validate.rules).string = {pattern: "^[\\p{Han}A-Za-z0-9._-]+$", ignore_empty: true, min_len: 1,max_len: 100}];  // 数据集名称
   optional string description = 13 [(validate.rules).string = {max_len: 1000}]; // 数据集描述
-  // 用户自定义标签：key、value 均为 string
-  map<string, string> tags = 14 [(validate.rules).map = { keys:   { string: { max_len: 32 } }, values: { string: { max_len: 64 } }}];
+  repeated string tags = 14 [(validate.rules).repeated = {max_items: 20, items: {string: {max_len: 100}}}]; // 用户自定义标签列表，最多20个，每个最大100字符
 }
 
 // 删除数据集请求
@@ -453,8 +453,7 @@ message ShareVersionRequest {
     // 新版本信息（可重新命名版本）
     string version_name = 17 [(validate.rules).string = {ignore_empty: true, pattern: "^[A-Za-z0-9.]+$",min_len: 1,max_len: 100}]; // 新版本名称
     optional string version_description = 18 [(validate.rules).string = { max_len: 1000 }]; // 新版本描述，不填则使用原版本描述
-    map<string, string> tags = 19 [(validate.rules).map = {keys:   { string: { max_len:
-        32 } }, values: { string: { max_len: 64 } }}]; // 标签，可选
+    repeated string tags = 19 [(validate.rules).repeated = {max_items: 20, items: {string: {max_len: 100}}}]; // 标签列表，可选，最多20个，每个最大100字符
 }
 
 // 版本分享响应

@@ -44,7 +44,7 @@ class TestDatasetManager:
                 "supports_fine_tuning": True,
                 "purpose": "ANNOTATED",
                 "is_for_annotation":True,
-                "tags": {"environment": "test", "project": "dataset_test"},
+                "tags": ["environment:test", "project:dataset_test"],
             },
             "version": {
                 "name": "v1.0",
@@ -98,7 +98,7 @@ class TestDatasetManager:
                 "category": "CAT_OTHERS",
                 "format": "FMT_OTHERS",
                 "purpose": "ANNOTATED",
-                "tags": {"environment": "test", "project": "dataset_test"},
+                "tags": ["environment:test", "project:dataset_test"],
             },
             "version": {
                 "name": "v1.0",
@@ -137,7 +137,7 @@ class TestDatasetManager:
                 "format": "ALPACA_PT",
                 "purpose": "ANNOTATED",
                 "supports_fine_tuning": True,
-                "tags": {"environment": "test", "project": "dataset_test"},
+                "tags": ["environment: test", "project:dataset_test"],
             },
             "version": {
                 "name": "v1.0",
@@ -352,7 +352,7 @@ class TestDatasetManager:
                 "format": "ALPACA_FT",
                 "purpose": "ANNOTATED",
                 "supports_fine_tuning": True,
-                "tags": {"environment": "test", "project": "dataset_test"},
+                "tags": ["environment:test", "project:dataset_test"],
             },
             "version": {
                 "name": "v.2",
@@ -638,10 +638,12 @@ class TestDatasetManager:
         assert get_res_body.dataset_item.format == "ALPACA_FT"
         assert get_res_body.dataset_item.purpose == "ANNOTATED"
         # Check if tags is a namespace object with expected attributes
-        assert hasattr(get_res_body.dataset_item.tags, "environment")
-        assert hasattr(get_res_body.dataset_item.tags, "project")
-        assert get_res_body.dataset_item.tags.environment == "test"
-        assert get_res_body.dataset_item.tags.project == "dataset_test"
+        # assert hasattr(get_res_body.dataset_item.tags, "environment")
+        # assert hasattr(get_res_body.dataset_item.tags, "project")
+        # assert get_res_body.dataset_item.tags.environment == "test"
+        # assert get_res_body.dataset_item.tags.project == "dataset_test"
+        assert "environment:test" in get_res_body.dataset_item.tags
+        assert "project:dataset_test" in get_res_body.dataset_item.tags
         assert get_res_body.dataset_item.source_name == "test_source"
         assert get_res_body.dataset_item.description == "This is a test dataset"
         print(f"获取数据集成功: {get_res_body}")
@@ -723,7 +725,7 @@ class TestDatasetManager:
                 "format": "ALPACA_FT",
                 "purpose": "ANNOTATED",
                 "supports_fine_tuning": True,
-                "tags": {"environment": "test", "project": "dataset_test_9"},
+                "tags": ["environment:test", "project:dataset_test_9"],
             },
             "version": {
                 "name": "v1.0",
@@ -774,7 +776,7 @@ class TestDatasetManager:
                 "format": "ALPACA_FT",
                 "purpose": "RAW",
                 "supports_fine_tuning": True,
-                "tags": {"environment": "test", "project": "dataset_test"},
+                "tags": ["environment:test", "project:dataset_test"],
             },
             "version": {
                 "name": "v1.0",
@@ -801,7 +803,7 @@ class TestDatasetManager:
                 "format": "SHAREGPT_FT",
                 "purpose": "RAW",
                 "supports_fine_tuning": True,
-                "tags": {"environment": "test", "project": "dataset_test"},
+                "tags": ["environment:test", "project:dataset_test"],
             },
             "version": {
                 "name": "v1.0",
@@ -843,7 +845,7 @@ class TestDatasetManager:
                 "format": "ALPACA_FT",
                 "purpose": "CLEANED",
                 "supports_fine_tuning": True,
-                "tags": {"environment": "test", "project": "dataset_test"},
+                "tags": ["environment:test", "project:dataset_tests"],
             },
             "version": {
                 "name": "v1.0",
@@ -866,6 +868,15 @@ class TestDatasetManager:
         assert status == 200
         print(f"筛选数据集purpose为CLEANED的数据集成功: {res_body}")
         assert len(res_body.dataset_items) == 1
+
+        # 根据tag筛选数据集
+        status, _, res_body = client.get(
+            f"/api/v2/datasets?list_type=2&tab_type=2&tags=project:dataset_tests", headers=headers
+        )
+        print(f"根据tag筛选数据集成功: {res_body}")
+        assert status == 200
+        assert len(res_body.dataset_items) == 1
+        
 
     @pytest.mark.smoke
     def test_update_delete_add_dataset(self, ctx, platform_auth_headers):
@@ -904,7 +915,7 @@ class TestDatasetManager:
                 "format": "ALPACA_FT",
                 "purpose": "INFERENCE",
                 "supports_fine_tuning": True,
-                "tags": {"environment": "test", "project": "update_test"},
+                "tags": ["environment:test", "project:update_test"],
             },
             "version": {
                 "name": "v1.0",
@@ -929,11 +940,11 @@ class TestDatasetManager:
             "dataset_id": dataset_id,
             "name": "UpdatedTestDataset",
             "description": "This is an updated test dataset",
-            "tags": {
-                "environment": "test",
-                "project": "update_test",
-                "updated": "true",
-            },
+            "tags": [
+                "environment:test",
+                "project:update_test",
+                "updated:true",
+            ],
         }
 
         # 更新数据集
@@ -959,7 +970,8 @@ class TestDatasetManager:
         assert (
             get_res_body.dataset_item.description == "This is an updated test dataset"
         )
-        assert get_res_body.dataset_item.tags.environment == "test"
+        # assert get_res_body.dataset_item.tags.environment == "test"
+        assert "environment:test" in get_res_body.dataset_item.tags
         print(f"验证更新后的数据集信息成功: {get_res_body}")
 
         # 准备更新数据集的请求
@@ -1093,7 +1105,7 @@ class TestDatasetManager:
                 "format": "ALPACA_FT",
                 "purpose": "ANNOTATED",
                 "supports_fine_tuning": True,
-                "tags": {"environment": "test", "project": "delete_temp_files_test"},
+                "tags": ["environment:test", "project:delete_temp_files_test"],
             },
             "version": {
                 "name": "v1.0",
@@ -1186,11 +1198,11 @@ class TestDatasetManager:
                     "format": "ALPACA_FT",
                     "purpose": "ANNOTATED",
                     "supports_fine_tuning": True,
-                    "tags": {
-                        "environment": "test",
-                        "project": "list_test",
-                        "index": str(i),
-                    },
+                    "tags": [
+                        "environment:test",
+                        "project:list_test",
+                        "index:"+str(i),
+                    ],
                 },
                 "version": {
                     "name": f"v1.{i}",
@@ -1352,7 +1364,7 @@ class TestDatasetManager:
                 "format": "ALPACA_FT",
                 "supports_fine_tuning": True,
                 "purpose": "ANNOTATED",
-                "tags": {"environment": "test", "project": "share_version_test"},
+                "tags": ["environment:test", "project:share_version_test"],
             },
             "version": {
                 "name": "v2.0",
@@ -1384,7 +1396,7 @@ class TestDatasetManager:
             "description": "Dataset shared to project",
             "version_name": "sharedv1.0",
             "version_description": "Shared version description",
-            "tags": {"shared_by": "testuser-8", "purpose": "collaboration"},
+            "tags": ["shared_by:testuser-8", "purpose:collaboration"],
         }
 
         share_project_status, _, share_project_res_body = client.post(
@@ -1416,8 +1428,10 @@ class TestDatasetManager:
         assert get_shared_dataset_status == 200
         print(f"验证分享成功的数据集详情成功: {get_shared_dataset_res_body}")
         assert get_shared_dataset_res_body.dataset_item.tags is not None
-        assert get_shared_dataset_res_body.dataset_item.tags.shared_by == "testuser-8"
-        assert get_shared_dataset_res_body.dataset_item.tags.purpose == "collaboration"
+        # assert get_shared_dataset_res_body.dataset_item.tags.shared_by == "testuser-8"
+        # assert get_shared_dataset_res_body.dataset_item.tags.purpose == "collaboration"
+        assert "shared_by:testuser-8" in get_shared_dataset_res_body.dataset_item.tags
+        assert "purpose:collaboration" in get_shared_dataset_res_body.dataset_item.tags
 
         # 尝试批量删除分享出去的数据集版本，应该失败
         batch_delete_request = {
@@ -1631,7 +1645,7 @@ class TestDatasetManager:
                 "format": "ALPACA_FT",
                 "supports_fine_tuning": True,
                 "purpose": "ANNOTATED",
-                "tags": {"environment": "test", "project": "upload_version_test"},
+                "tags": ["environment:test", "project:upload_version_test"],
             },
             "version": {
                 "name": "v2.0",
@@ -1711,7 +1725,7 @@ class TestDatasetManager:
                 "format": "ALPACA_FT",
                 "supports_fine_tuning": True,
                 "purpose": "ANNOTATED",
-                "tags": {"environment": "test", "project": "share_version_test"},
+                "tags": ["environment:test", "project:share_version_test"],
             },
             "version": {
                 "name": "v2.0",
@@ -1822,7 +1836,7 @@ class TestDatasetManager:
                 "format": "ALPACA_FT",
                 "supports_fine_tuning": True,
                 "purpose": "ANNOTATED",
-                "tags": {"environment": "test", "project": "list_versions_test"},
+                "tags": ["environment:test", "project:list_versions_test"],
             },
             "version": {
                 "name": "v1.0",
@@ -1992,7 +2006,7 @@ class TestDatasetManager:
                 "format": "ALPACA_FT",
                 "supports_fine_tuning": True,
                 "purpose": "ANNOTATED",
-                "tags": {"environment": "test", "project": "complete_version_test"},
+                "tags": ["environment:test", "project:complete_version_test"],
             },
             "version": {
                 "name": "v2.0",
@@ -2226,7 +2240,7 @@ class TestDatasetManager:
                 "format": "ALPACA_FT",
                 "supports_fine_tuning": True,
                 "purpose": "ANNOTATED",
-                "tags": {"environment": "test", "project": "callback_test"},
+                "tags": ["environment:test", "project:callback_test"],
             },
             "version": {
                 "name": "v1.0",
@@ -2314,7 +2328,7 @@ class TestDatasetManager:
                 "format": "ALPACA_FT",
                 "supports_fine_tuning": True,
                 "purpose": "ANNOTATED",
-                "tags": {"environment": "test", "project": "manual_upload_test"},
+                "tags": ["environment:test", "project:manual_upload_test"],
             },
             "version": {
                 "name": "v1.0",
@@ -2418,7 +2432,7 @@ class TestDatasetManager:
                 "format": "ALPACA_FT",
                 "supports_fine_tuning": True,
                 "purpose": "ANNOTATED",
-                "tags": {"environment": "test", "project": "quota_test"},
+                "tags": ["environment:test", "project:quota_test"],
             },
             "version": {
                 "name": "v1.0",
@@ -2634,7 +2648,7 @@ class TestDatasetManager:
                     "format": "ALPACA_FT",
                     "purpose": "ANNOTATED",
                     "supports_fine_tuning": True,
-                    "tags": {"batch_index": str(i)},
+                    "tags": ["batch_index:"+ str(i)],
                 },
                 "version": {
                     "name": f"v{i}.0",
@@ -3251,7 +3265,7 @@ class TestDatasetManager:
                 "format": "ALPACA_FT",
                 "purpose": "ANNOTATED",
                 "supports_fine_tuning": True,
-                "tags": {"environment": "test"},
+                "tags": ["environment:test"],
             },
             "version": {
                 "name": "v1.0",
@@ -3416,7 +3430,7 @@ class TestDatasetManager:
                 "format": "ALPACA_FT",
                 "purpose": "ANNOTATED",
                 "supports_fine_tuning": True,
-                "tags": {"environment": "test", "project": "dataset_test"},
+                "tags": ["environment:test", "project:dataset_test"],
             },
             "version": {
                 "name": "v1.0_bugfix",
@@ -3459,7 +3473,7 @@ class TestDatasetManager:
                 "format": "ALPACA_FT",
                 "purpose": "ANNOTATED",
                 "supports_fine_tuning": True,
-                "tags": {"environment": "test", "project": "dataset_test"},
+                "tags": ["environment:test", "project:dataset_test"],
             },
             "version": {
                 "name": "v1_saveas",
@@ -3522,7 +3536,7 @@ class TestDatasetManager:
                 "format": "ALPACA_FT",
                 "purpose": "ANNOTATED",
                 "supports_fine_tuning": True,
-                "tags": {"environment": "test", "project": "dataset_test"},
+                "tags": ["environment:test", "project:dataset_test"],
             },
             "version": {
                 "name": "v1_temp",

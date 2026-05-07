@@ -1,7 +1,6 @@
 package service
 
 import (
-	"encoding/json"
 	"fmt"
 	"time"
 
@@ -189,13 +188,9 @@ func convertDatasetModel(request *pb.CreateDatasetRequest) (*api.Dataset, error)
 		dataset.Description = &desc
 	}
 
-	// Convert tags if provided
+	// Convert tags if provided (convert []string to datatypes.JSONSlice[string])
 	if len(request.Dataset.Tags) > 0 {
-		tagsBytes, err := json.Marshal(request.Dataset.Tags)
-		if err != nil {
-			return nil, fmt.Errorf("failed to marshal tags: %w", err)
-		}
-		dataset.Tags = tagsBytes
+		dataset.Tags = datatypes.JSONSlice[string](request.Dataset.Tags)
 	}
 
 	return dataset, nil
@@ -344,11 +339,13 @@ func setHeaderInfo(entity *api.Dataset, request *pb.CreateDatasetRequest) error 
 }
 
 // convertDatasetResultToProto converts a DatasetDetailResult to a protobuf Dataset response
-func convertDatasetResultToProto(result *business.DatasetDetailResult, includeVersions bool) (*pb.Dataset, error) {
-	tags := make(map[string]string)
-	if len(result.Dataset.Tags) > 0 {
-		_ = json.Unmarshal(result.Dataset.Tags, &tags)
+func convertDatasetResultToProto(result *business.DatasetDetailResult, includeVersions bool) *pb.Dataset {
+	// Convert tags from datatypes.JSONSlice[string] to []string
+	tags := []string(result.Dataset.Tags)
+	if tags == nil {
+		tags = make([]string, 0)
 	}
+
 	response := &pb.Dataset{
 		DatasetItem: &pb.DatasetListItem{
 			Id:              result.Dataset.ID.String(),
@@ -363,7 +360,7 @@ func convertDatasetResultToProto(result *business.DatasetDetailResult, includeVe
 			Format:          convertDatasetFormatToProto(result.Dataset.Format),
 			Purpose:         convertPurposeToProto(result.Dataset.Purpose),
 			SourceName:      result.Dataset.SourceName,
-			Tags:            tags,
+			Tags:            tags,                           // Direct conversion from JSONSlice[string] to []string
 			IsForAnnotation: result.Dataset.IsForAnnotation, // 添加是否用于标注字段
 		},
 	}
@@ -376,19 +373,6 @@ func convertDatasetResultToProto(result *business.DatasetDetailResult, includeVe
 	// Add available at if it exists
 	if result.Dataset.AvailableAt != nil {
 		response.DatasetItem.AvailableAt = result.Dataset.AvailableAt.Format(time.RFC3339)
-	}
-
-	// Convert tags if they exist
-	if len(result.Dataset.Tags) > 0 && string(result.Dataset.Tags) != "null" {
-		tags := make(map[string]string)
-		if err := json.Unmarshal(result.Dataset.Tags, &tags); err != nil {
-			return nil, fmt.Errorf(
-				"failed to unmarshal dataset tags for dataset %s: %w",
-				result.Dataset.ID.String(),
-				err,
-			)
-		}
-		response.DatasetItem.Tags = tags
 	}
 
 	// Add versions if requested and available
@@ -415,7 +399,7 @@ func convertDatasetResultToProto(result *business.DatasetDetailResult, includeVe
 		}
 	}
 
-	return response, nil
+	return response
 }
 
 // versionStatusToProtoMap provides mapping from types.DatasetVersionState to pb.DatasetVersionStatus

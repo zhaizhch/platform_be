@@ -27,6 +27,7 @@ import (
 	pbtm "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/ticketmanager"
 	pbqm "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
 
+	"gorm.io/datatypes"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -2056,7 +2057,7 @@ func (vm *versionManager) createSharedDataset(
 		Format:         originalDataset.Format,
 		Purpose:        originalDataset.Purpose,
 		SourceName:     originalDataset.SourceName,
-		Tags:           options.Tags,
+		Tags:           datatypes.JSONSlice[string](options.Tags), // Convert []string to JSONSlice[string]
 	}
 
 	// Set organization and project IDs based on scope type

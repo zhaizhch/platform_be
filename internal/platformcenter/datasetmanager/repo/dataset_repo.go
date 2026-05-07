@@ -4,6 +4,7 @@ package repo
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -468,6 +469,18 @@ func (r *DatasetRepository) applyAdditionalFilters(query *gorm.DB, params *api.D
 	// Apply purpose filter if provided
 	if len(params.Purpose) > 0 {
 		query = query.Where("purpose IN ?", params.Purpose)
+	}
+
+	// Apply tags filter if provided (using JSONB array containment with AND logic)
+	if len(params.Tags) > 0 {
+		for _, tag := range params.Tags {
+			// Use json.Marshal to safely build JSONB array, avoiding SQL injection
+			jsonbArray, err := json.Marshal([]string{tag})
+			if err != nil {
+				continue // Skip invalid tags
+			}
+			query = query.Where("tags @> ?", string(jsonbArray))
+		}
 	}
 
 	// Apply availability filter if provided

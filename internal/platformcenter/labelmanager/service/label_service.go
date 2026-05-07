@@ -8,6 +8,8 @@ package service
 
 import (
 	"context"
+	"fmt"
+	"strconv"
 
 	"gitlab.bjuci.io/platform-be/internal/api" // global api package
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
@@ -20,12 +22,18 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/auth"
 	labelmanagerapi "gitlab.bjuci.io/platform-be/internal/platformcenter/labelmanager/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/labelmanager/business"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/labelmanager/repo"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pblmc "gitlab.bjuci.io/platform-be/proto/aipilot/v2/labelmanager"
+	pbdataset "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/labelmanager"
 
 	"github.com/prometheus/client_golang/prometheus"
+	"github.com/samber/lo"
+	"go.uber.org/zap"
 	"google.golang.org/grpc"
+	"gorm.io/gorm"
 )
 
 // LabelManagerService is the APIServer-side gRPC service implementation for label task management.
@@ -39,14 +47,20 @@ type LabelManagerService struct {
 
 	// components provides access to shared platform components like DB.
 	components components.PlatformComponents
+	// business handles read operations locally
+	business business.LabelTaskBusiness
+
+	db            *gorm.DB
+	datasetClient pbdataset.DatasetManagerServiceClient
 }
 
 // NewLabelManagerService creates a new LabelManagerService.
 // lmcEndpoint is the gRPC address of the Label Manager Controller.
-// The components parameter is reserved for future use (e.g. DB access for read RPCs).
+// port is the platformcenter service port for internal gRPC connections.
 func NewLabelManagerService(
 	lmcEndpoint string,
 	comps components.PlatformComponents,
+	port int,
 ) (server.PlatformServiceWithGateway, error) {
 	conn, err := grpc.NewClient(
 		lmcEndpoint,
@@ -56,11 +70,32 @@ func NewLabelManagerService(
 		return nil, err
 	}
 
+	// Initialize business layer
+	db := comps.GetDB()
+	labelTaskRepo := repo.NewLabelTaskRepo()
+
+	// Create dataset manager client using self connection (same as ticketmanager pattern)
+	commonEndpoint := "localhost:" + strconv.Itoa(port)
+	commonConn, err := grpc.NewClient(
+		commonEndpoint,
+		grpcdial.Options(grpcdial.SetOptionParams(timeout.InfinityTimeout))...,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create common gRPC connection: %w", err)
+	}
+	datasetClient := pbdataset.NewDatasetManagerServiceClient(commonConn)
+
+	businessLayer := business.NewLabelTaskBusiness(db, labelTaskRepo, datasetClient)
+
 	svc := &LabelManagerService{
-		lmcClient:  pblmc.NewLMCServiceClient(conn),
-		components: comps,
+		lmcClient:     pblmc.NewLMCServiceClient(conn),
+		components:    comps,
+		business:      businessLayer,
+		db:            db,
+		datasetClient: datasetClient,
 	}
 	svc.AddDownwardClientConn("label-manager-controller", conn)
+	svc.AddDownwardClientConn("dataset-manager", commonConn)
 	return svc, nil
 }
 
@@ -85,22 +120,257 @@ func (s *LabelManagerService) GetServiceHandlerRegisterFn() server.ServiceHandle
 }
 
 // --- Read RPCs ---
-// TODO: implement read logic (auth header validation, query DB via business layer)
 
 // GetLabelTask returns the detail of a single label task.
 func (s *LabelManagerService) GetLabelTask(
-	_ context.Context,
-	_ *pb.QueryLabelTaskRequest,
+	ctx context.Context,
+	req *pb.QueryLabelTaskRequest,
 ) (*pb.GetLabelTaskDetailResponse, error) {
-	return &pb.GetLabelTaskDetailResponse{}, nil
+	userID, _, projectID, traceID := types.GetHeaderInfo(req.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	// Check request
+	if req == nil || req.LabelTaskId == "" {
+		logger.Error("invalid request")
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid request")
+	}
+
+	// Validate header
+	if err := types.ValidateHeader(req.Header, true, true, false, true); err != nil {
+		return nil, err
+	}
+
+	mgmtMode := false
+	permissionCode := api.PermissionViewProjectMeta
+	if req.Header.Context != nil {
+		mgmtMode = req.Header.Context.InManagementMode
+	}
+
+	if mgmtMode {
+		permissionCode = api.PermissionViewUserTask
+	}
+	allowManage, err := auth.CheckPreprocessPermission(ctx, s.db, userID, projectID, mgmtMode, permissionCode, false)
+	if err != nil {
+		logger.Errorf("check auth failed: %v", err)
+		return nil, errors.NewRPCErrorf(codes.LabelTaskExternalServiceError, "auth service occurs error")
+	}
+	if !allowManage {
+		logger.Errorf("check auth failed: %v", err)
+		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "permission denied")
+	}
+
+	// Parse UUID
+	taskID, err := types.ParseUUID(req.GetLabelTaskId())
+	if err != nil {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid label task id")
+	}
+
+	// Call business layer
+	response, err := s.business.GetLabelTask(ctx, taskID)
+	if err != nil {
+		logger.Error(err)
+		return nil, errors.NewRPCErrorf(codes.GetLabelTaskFailed, "failed to get label task: %v", err)
+	}
+
+	return response, nil
 }
 
 // ListLabelTasks returns a paginated list of label tasks.
 func (s *LabelManagerService) ListLabelTasks(
-	_ context.Context,
-	_ *pb.ListLabelTasksRequest,
+	ctx context.Context,
+	req *pb.ListLabelTasksRequest,
 ) (*pb.ListLabelTasksResponse, error) {
-	return &pb.ListLabelTasksResponse{}, nil
+	userID, _, projectID, traceID := types.GetHeaderInfo(req.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	if req == nil {
+		logger.Error("invalid request")
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid request")
+	}
+
+	projectIDs, err := s.checkUserProjectPermissions(ctx, req.Header, userID, projectID, logger)
+	if err != nil {
+		return nil, err
+	}
+
+	params, err := s.buildListLabelTaskParams(ctx, req, projectIDs)
+	if err != nil {
+		logger.Errorf("failed to build list label task params: %v", err)
+		return nil, err
+	}
+
+	// Call business layer
+	response, err := s.business.ListLabelTasks(ctx, params)
+	if err != nil {
+		logger.Error(err)
+		return nil, errors.NewRPCErrorf(codes.ListLabelTasksFailed, "failed to list label tasks: %v", err)
+	}
+
+	return response, nil
+}
+
+// checkUserProjectPermissions checks user permissions for label task operations
+// Returns the list of project IDs the user has access to and any error encountered
+func (s *LabelManagerService) checkUserProjectPermissions(
+	ctx context.Context,
+	header *pbcommon.Header,
+	userID int64,
+	projectID types.UUID,
+	logger *zap.SugaredLogger,
+) ([]types.UUID, error) {
+	// 1. Determine management mode and permission code
+	mgmtMode := false
+	permissionCode := api.PermissionViewProjectMeta
+	if header.Context != nil {
+		mgmtMode = header.Context.InManagementMode
+	}
+
+	if mgmtMode {
+		permissionCode = api.PermissionViewUserTask
+	}
+
+	// 2. Get user's accessible projects
+	projectIDs, err := auth.GetUserVisibleProjects(ctx, s.db, userID, permissionCode, mgmtMode)
+	if err != nil {
+		logger.Errorf("failed to get user projects: %v", err)
+		return nil, errors.NewRPCErrorf(codes.PermissionDenied, "failed to retrieve user projects")
+	}
+	logger.Infof("User has access to %d projects", len(projectIDs))
+
+	// 3. If a specific projectID is provided,
+	// check if user has access to this project
+	if !projectID.IsEmpty() {
+		hasAccess := false
+		for _, id := range projectIDs {
+			if id == projectID {
+				hasAccess = true
+				break
+			}
+		}
+		if !hasAccess {
+			logger.Errorf("User does not have access to project %s", projectID.String())
+			return nil, errors.NewRPCErrorf(codes.PermissionDenied, "insufficient permissions to view project")
+		}
+	}
+
+	return projectIDs, nil
+}
+
+func (s *LabelManagerService) buildListLabelTaskParams(
+	ctx context.Context,
+	req *pb.ListLabelTasksRequest,
+	projectIDs []types.UUID,
+) (*labelmanagerapi.LabelTaskQueryParams, error) {
+	userID, orgID, projectID, traceID := types.GetHeaderInfo(req.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+
+	// Convert string status to LabelTaskStatus values
+	statusValues := make([]labelmanagerapi.LabelTaskStatus, 0, len(req.Status))
+	for _, statusStr := range req.Status {
+		// Convert string to LabelTaskStatus enum
+		statusValues = append(statusValues, labelmanagerapi.ParseLabelTaskStatus(statusStr))
+	}
+
+	params := &labelmanagerapi.LabelTaskQueryParams{
+		OrganizationID: orgID,
+		Statuses:       statusValues,
+		Paging:         types.NewPagingFromRequest(req.Paging),
+	}
+
+	inManagementMode := false
+	if req.Header.Context != nil {
+		inManagementMode = req.Header.Context.InManagementMode
+	}
+	if !inManagementMode {
+		params.UserID = userID
+	}
+
+	// Apply filters
+	if req.DatasetId != "" {
+		datasetID, err := types.ParseUUID(req.DatasetId)
+		if err == nil {
+			params.DatasetID = datasetID
+		}
+	}
+	if req.DatasetVersionId != "" {
+		versionID, err := types.ParseUUID(req.DatasetVersionId)
+		if err == nil {
+			params.DatasetVersionID = versionID
+		}
+	}
+	if len(req.QueueName) > 0 {
+		params.QueueNames = req.QueueName
+	}
+	if len(req.Priority) > 0 {
+		params.Priorities = req.Priority
+	}
+	if req.Name != "" {
+		params.Name = req.Name
+	}
+	if len(req.LabelMode) > 0 {
+		params.LabelModes = req.LabelMode
+	}
+
+	// 如果header没有组织、项目id，说明是平台范围，
+	// 如果header有组织、没有项目，说明是组织范围，
+	// 如果header有项目，说明是项目范围
+	orgID, projectID, err := types.ExtractOrgAndProjectIDs(req.Header)
+	if err != nil {
+		return nil, err
+	}
+
+	if !projectID.IsEmpty() {
+		// 如果header有项目，只过滤项目
+		params.ProjectIDs = append(params.ProjectIDs, projectID)
+	} else if !orgID.IsEmpty() {
+		// 如果header没有项目但有组织，获取组织下的所有项目，并与用户有权限访问的项目取交集
+		intersection, err := s.getAccessibleProjectsInOrg(ctx, orgID, projectIDs)
+		if err != nil {
+			return nil, err
+		}
+
+		params.OrganizationID = orgID
+		params.ProjectIDs = intersection
+	} else {
+		// header 没有提供组织和项目，默认展示用户可以访问的所有项目
+		params.ProjectIDs = projectIDs
+	}
+
+	return params, nil
+}
+
+// getAccessibleProjectsInOrg gets the intersection of projects in an organization and user's accessible projects
+// Returns the list of project IDs that the user can access within the specified organization
+func (s *LabelManagerService) getAccessibleProjectsInOrg(
+	ctx context.Context,
+	orgID types.UUID,
+	userAccessibleProjects []types.UUID,
+) ([]types.UUID, error) {
+	logger := trace.GetLogger(ctx)
+
+	// Get all projects in the organization
+	orgProjectIDs, err := auth.GetProjectIDsByOrganization(ctx, s.db, orgID)
+	if err != nil {
+		logger.Errorf("failed to get projects for organization %s: %v", orgID.String(), err)
+		return nil, errors.NewRPCErrorf(
+			codes.LabelTaskExternalServiceError,
+			"failed to get projects for organization",
+		)
+	}
+	logger.Debugf("Found %d projects in organization %s", len(orgProjectIDs), orgID.String())
+
+	// Calculate intersection: organization projects ∩ user accessible projects
+	intersection := lo.Intersect(orgProjectIDs, userAccessibleProjects)
+	logger.Infof(
+		"User has access to %d projects in organization %s, IDs: %v",
+		len(intersection),
+		orgID.String(),
+		intersection,
+	)
+
+	return intersection, nil
 }
 
 // AuthLabelStudio returns the LabelStudio authentication credentials for a task.

@@ -7,7 +7,6 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/api"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
-	"gorm.io/datatypes"
 	"gorm.io/gorm"
 )
 
@@ -37,7 +36,7 @@ type ShareVersionOptions struct {
 	Description        *string         `json:"description"`
 	VersionName        string          `json:"version_name"`
 	VersionDescription *string         `json:"version_description"`
-	Tags               datatypes.JSON  `json:"tags"`
+	Tags               []string        `json:"tags"` // 标签列表
 }
 
 // DatasetDetail 数据集详细信息
@@ -45,32 +44,32 @@ type DatasetDetail struct {
 	DatasetItem  *DatasetListItem          `json:"dataset_item"`
 	SourceName   string                    `json:"source_name"`
 	Description  *string                   `json:"description"`
-	Tags         datatypes.JSON            `json:"tags"`
+	Tags         []string                  `json:"tags"`
 	VersionItems []*DatasetVersionListItem `json:"version_items"`
 }
 
 // DatasetListItem 数据集基本信息
 type DatasetListItem struct {
-	ID               types.UUID        `json:"id"`
-	Name             string            `json:"name"`
-	CreatorID        int64             `json:"creator_id"`
-	CreatorName      string            `json:"creator_name"`
-	OrganizationID   types.UUID        `json:"organization_id"`
-	OrganizationName string            `json:"organization_name"`
-	ProjectID        types.UUID        `json:"project_id"`
-	ProjectName      string            `json:"project_name"`
-	Ownership        int32             `json:"ownership"`
-	Category         string            `json:"category"`
-	Format           string            `json:"format"`
-	Purpose          string            `json:"purpose"`
-	CreatedAt        string            `json:"created_at"`
-	UpdatedAt        string            `json:"updated_at"`
-	AvailableAt      string            `json:"available_at"`
-	Available        bool              `json:"available"`
-	SourceName       string            `json:"source_name"`
-	Description      string            `json:"description"`
-	Tags             map[string]string `json:"tags"`
-	IsForAnnotation  bool              `json:"is_for_annotation"` // 是否用于标注
+	ID               types.UUID `json:"id"`
+	Name             string     `json:"name"`
+	CreatorID        int64      `json:"creator_id"`
+	CreatorName      string     `json:"creator_name"`
+	OrganizationID   types.UUID `json:"organization_id"`
+	OrganizationName string     `json:"organization_name"`
+	ProjectID        types.UUID `json:"project_id"`
+	ProjectName      string     `json:"project_name"`
+	Ownership        int32      `json:"ownership"`
+	Category         string     `json:"category"`
+	Format           string     `json:"format"`
+	Purpose          string     `json:"purpose"`
+	CreatedAt        string     `json:"created_at"`
+	UpdatedAt        string     `json:"updated_at"`
+	AvailableAt      string     `json:"available_at"`
+	Available        bool       `json:"available"`
+	SourceName       string     `json:"source_name"`
+	Description      string     `json:"description"`
+	Tags             []string   `json:"tags"`
+	IsForAnnotation  bool       `json:"is_for_annotation"` // 是否用于标注
 }
 
 // DatasetDetailResult 数据集详情结果
@@ -96,9 +95,9 @@ type DatasetVersionListItem struct {
 
 // DatasetUpdateInfo 数据集更新信息
 type DatasetUpdateInfo struct {
-	Name        string            `json:"name"`
-	Description *string           `json:"description"`
-	Tags        map[string]string `json:"tags"`
+	Name        string   `json:"name"`
+	Description *string  `json:"description"`
+	Tags        []string `json:"tags"`
 }
 
 // JobCreationResult 预处理任务创建结果

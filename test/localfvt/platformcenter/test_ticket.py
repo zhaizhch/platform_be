@@ -272,7 +272,7 @@ class TestTicketManagerCreate:
                 "format": "ALPACA_FT",
                 "purpose": "ANNOTATED",
                 "supports_fine_tuning": True,
-                "tags": {"environment": "test", "project": "dataset_test"},
+                "tags": ["environment:test", "project:dataset_test"],
             },
             "version": {
                 "name": "v1.0_bugfix",
@@ -931,7 +931,7 @@ class TestTicketManagerUpdate:
                 "format": "ALPACA_FT",
                 "purpose": "ANNOTATED",
                 "supports_fine_tuning": True,
-                "tags": {"environment": "test", "project": "manual_upload_test"},
+                "tags": ["environment:test", "project:manual_upload_test"],
             },
             "version": {
                 "name": "v1.0",
@@ -980,7 +980,7 @@ class TestTicketManagerUpdate:
                 "format": "ALPACA_FT",
                 "purpose": "ANNOTATED",
                 "supports_fine_tuning": True,
-                "tags": {"environment": "test", "project": "manual_upload_test"},
+                "tags": ["environment:test", "project:manual_upload_test"],
             },
             "version": {
                 "name": "v2.0",
@@ -1482,7 +1482,7 @@ class TestTicketManagerStats:
                 "format": "ALPACA_FT",
                 "purpose": "ANNOTATED",
                 "supports_fine_tuning": True,
-                "tags": {"environment": "test", "project": "dataset_test"},
+                "tags": ["environment:test", "project:dataset_test"],
             },
             "version": {
                 "name": "v1.0_bugfix",
