@@ -5,6 +5,7 @@ import (
 	"reflect"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/jobmanager/controller/operations"
 	"gitlab.bjuci.io/platform-be/internal/jobmanager/resource"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/domain"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/repo"
@@ -95,6 +96,20 @@ func (p *PodEventPostHandler) postHandleEventPodUpdated(event *ResourceEvent) {
 	if err != nil {
 		zap.S().Errorf("postHandleEventPodUpdated.UpdatePod %s failed: %v", pod, err)
 		return
+	}
+
+	// try trigger job-running
+	op := event.Job.Status.LatestOp
+	if pod.Status.State == domain.PodStateAvailable {
+		if event.Job.CanComplete() {
+			// 若start操作还在执行中
+			if op != nil && op.Spec.Type == domain.OperationTypeStart &&
+				op.Status.Phase == domain.OperationPhaseReceived {
+				op.Status.Started = true
+				operations.Handle(op)
+				zap.S().Infof("postHandleEventPodUpdated.Started %s", op)
+			}
+		}
 	}
 
 	zap.S().Infof("postHandleEventPodUpdated %s ok: %s", pod, k8sNewStatus)
