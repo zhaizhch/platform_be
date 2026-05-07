@@ -12,6 +12,11 @@ import (
 
 type fakeJMCService struct{}
 
+// GetPodEvents implements [jobmanager.JobManagerServiceClient].
+func (f *fakeJMCService) GetPodEvents(_ context.Context, _ *jobmanager.GetPodEventsRequest, _ ...grpc.CallOption) (*jobmanager.GetPodEventsResponse, error) {
+	return &jobmanager.GetPodEventsResponse{}, nil
+}
+
 // UpdateJobForTest implements jobmanager.JobManagerServiceClient.
 func (f *fakeJMCService) UpdateJobForTest(
 	_ context.Context,

@@ -18,6 +18,11 @@ type FakeJobManager struct {
 	*mock.Mock
 }
 
+// GetPodEvents implements [jobmanager.JobManagerServiceClient].
+func (f *FakeJobManager) GetPodEvents(_ context.Context, _ *pbjob.GetPodEventsRequest, _ ...grpc.CallOption) (*pbjob.GetPodEventsResponse, error) {
+	panic("unimplemented")
+}
+
 // ListJobsWithAuth implements jobmanager.JobManagerServiceClient.
 func (f *FakeJobManager) ListJobsWithAuth(_ context.Context,
 	_ *pbjob.ListJobsWithAuthRequest,

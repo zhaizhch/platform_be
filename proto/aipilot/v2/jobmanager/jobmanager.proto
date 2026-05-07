@@ -23,6 +23,8 @@ service JobManagerService {
   rpc DeleteJob(DeleteJobRequest) returns (google.protobuf.Empty);
   // GetPodLog 获取Pod日志
   rpc GetPodLog(aipilot.v2.platformcenter.jobmanager.GetPodLogRequest) returns (aipilot.v2.platformcenter.jobmanager.GetPodLogResponse);
+  // GetPodEvents 获取Pod事件列表
+  rpc GetPodEvents(aipilot.v2.platformcenter.jobmanager.GetPodEventsRequest) returns (aipilot.v2.platformcenter.jobmanager.GetPodEventsResponse);
   // UpdateJobForTest 更新任务的状态，发送任务事件mq，仅用于负责服务的localfvt测试
   rpc UpdateJobForTest(aipilot.v2.platformcenter.jobmanager.UpdateJobForTestRequest) returns (google.protobuf.Empty);
 
