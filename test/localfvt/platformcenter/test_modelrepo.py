@@ -1481,6 +1481,181 @@ class TestModelRepo:
 
     @pytest.mark.smoke
     @pytest.mark.regression
+    def test_recommendation_new_apis(self, ctx):
+        """测试新增推荐接口：列表查询与角标批量查询"""
+        try:
+            print("Starting recommendation new APIs test...")
+
+            # 启动 PlatformCenter
+            print("Getting PlatformCenter server...")
+            platform_server = ctx.grpc_server("PlatformCenter")
+            print(f"Platform server: {platform_server}")
+            print("Starting PlatformCenter service...")
+            platform_server.start(timeout=60)
+            print("PlatformCenter service started successfully")
+
+            # 等待 PlatformCenter 完全启动
+            import time
+            print("Waiting for PlatformCenter to be fully ready...")
+            time.sleep(2)
+
+            # 启动 QuotaManager
+            print("Starting QuotaManager service...")
+            quota_server = ctx.grpc_server("QuotaManagerServer")
+            quota_server.start(timeout=60)
+            print("QuotaManager service started successfully")
+
+            print("Getting HTTP client...")
+            client = platform_server.client(endpoint="restful")
+            print(f"HTTP client: {client}")
+
+            # admin 头（management mode）用于 mode=all
+            basic_auth_header = header.get_basic_auth_header("admin", "admin")
+            management_header = header.get_request_header(
+                organization=None,
+                project=None,
+                in_management_mode=True
+            )
+            full_admin_header = {**basic_auth_header, **management_header}
+
+            # 先确保目标模型处于推荐池（便于后续稳定断言）
+            model_id = "5d6367c2-17a8-4d2a-b9ce-dd070229e442"
+            set_recommend_body = {"recommend_score": 100, "slogan": "fvt-recommendation"}
+            status, _, body = client.put(
+                f"/api/v2/models/{model_id}/recommend",
+                body=set_recommend_body,
+                headers=full_admin_header
+            )
+            print(f"Set recommend status: {status}, body={body}")
+            assert status in [200, 201, 204], (
+                f"Expected 200/201/204 when setting recommend_score, got {status}, body={body}"
+            )
+
+            # 场景1：查询 top 推荐列表
+            status, _, body = client.get(
+                "/api/v2/models/recommended?mode=top",
+                headers=full_admin_header
+            )
+            print(f"List top recommended status: {status}")
+            assert status == 200, f"Expected 200 for top recommended list, got {status}, body={body}"
+            assert hasattr(body, "items"), f"Expected items in top response, body={body}"
+            assert len(body.items) > 0, "Top recommended list should not be empty"
+
+            top_ids = []
+            for item in body.items[:3]:
+                if hasattr(item, "model") and item.model is not None and hasattr(item.model, "id"):
+                    top_ids.append(str(item.model.id))
+            assert len(top_ids) > 0, f"Expected at least one model id in top list, body={body}"
+
+            # 场景2：查询 all 推荐列表（管理员 + 管理模式）
+            status, _, all_body = client.get(
+                "/api/v2/models/recommended?mode=all&paging.page=1&paging.page_size=5",
+                headers=full_admin_header
+            )
+            print(f"List all recommended status: {status}")
+            assert status == 200, f"Expected 200 for all recommended list, got {status}, body={all_body}"
+            assert hasattr(all_body, "items"), f"Expected items in all response, body={all_body}"
+            assert hasattr(all_body, "paging"), f"Expected paging in mode=all response, body={all_body}"
+            if hasattr(all_body.paging, "page_size") and all_body.paging.page_size is not None:
+                page_size = int(str(all_body.paging.page_size))
+                assert page_size == 5, f"Expected page_size=5, got {page_size}"
+
+            # 场景3：批量查询推荐角标
+            request_body = {
+                "type": "model",
+                "ids": top_ids,
+            }
+            status, _, flag_body = client.post(
+                "/api/v2/models:batchGetRecommendFlags",
+                body=request_body,
+                headers=full_admin_header
+            )
+            print(f"Batch get recommend flags status: {status}, body={flag_body}")
+            assert status == 200, f"Expected 200 for batch get recommend flags, got {status}, body={flag_body}"
+            assert hasattr(flag_body, "items"), f"Expected items in flags response, body={flag_body}"
+            assert len(flag_body.items) == len(top_ids), (
+                f"Expected {len(top_ids)} flag items, got {len(flag_body.items)}"
+            )
+
+            flagged_ids = set()
+            has_top_or_general = False
+            for item in flag_body.items:
+                if not hasattr(item, "id"):
+                    continue
+                item_id = str(item.id)
+                flagged_ids.add(item_id)
+                if bool(getattr(item, "is_top", False)) or bool(getattr(item, "is_general", False)):
+                    has_top_or_general = True
+
+            assert set(top_ids).issubset(flagged_ids), (
+                f"Expected all top ids in flags response. top_ids={top_ids}, flagged_ids={list(flagged_ids)}"
+            )
+            assert has_top_or_general, f"Expected at least one recommended flag true, body={flag_body}"
+
+            print("✓ Recommendation new APIs test passed")
+
+        except Exception as e:
+            print(f"Recommendation new APIs test failed with exception: {e}")
+            traceback.print_exc()
+            raise
+
+    @pytest.mark.smoke
+    @pytest.mark.regression
+    def test_list_recommended_models_all_non_admin_denied(self, ctx, platform_auth_headers):
+        """测试非管理员访问 mode=all 推荐列表会被拒绝"""
+        try:
+            print("Starting non-admin access test for mode=all recommended list...")
+
+            # 启动 PlatformCenter
+            print("Getting PlatformCenter server...")
+            platform_server = ctx.grpc_server("PlatformCenter")
+            print(f"Platform server: {platform_server}")
+            print("Starting PlatformCenter service...")
+            platform_server.start(timeout=60)
+            print("PlatformCenter service started successfully")
+
+            # 等待 PlatformCenter 完全启动
+            import time
+            print("Waiting for PlatformCenter to be fully ready...")
+            time.sleep(2)
+
+            # 启动 QuotaManager
+            print("Starting QuotaManager service...")
+            quota_server = ctx.grpc_server("QuotaManagerServer")
+            quota_server.start(timeout=60)
+            print("QuotaManager service started successfully")
+
+            print("Getting HTTP client...")
+            client = platform_server.client(endpoint="restful")
+            print(f"HTTP client: {client}")
+
+            # 普通用户 + 管理模式，仍不具备平台管理员权限
+            user_auth_header = platform_auth_headers["testuser-1"]
+            management_header = header.get_request_header(
+                organization=None,
+                project=None,
+                in_management_mode=True
+            )
+            full_header = {**user_auth_header, **management_header}
+
+            status, _, body = client.get(
+                "/api/v2/models/recommended?mode=all&paging.page=1&paging.page_size=5",
+                headers=full_header
+            )
+            print(f"Status: {status}, body={body}")
+            assert status == 403, (
+                f"Expected 403 for non-admin mode=all recommended list, got {status}, body={body}"
+            )
+
+            print("✓ Non-admin mode=all recommended list access correctly denied")
+
+        except Exception as e:
+            print(f"Non-admin mode=all test failed with exception: {e}")
+            traceback.print_exc()
+            raise
+
+    @pytest.mark.smoke
+    @pytest.mark.regression
     def test_share_model_revision_with_owner_type_validation(self, ctx):
         """测试分享模型版本功能，并验证ownerType设置正确"""
         platform_server = None
