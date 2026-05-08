@@ -6,7 +6,7 @@
 -- Insert built-in model data into models table
 INSERT INTO models (
     id, name, category, type, usages, language, creator_id,
-    builtin, recommended, cluster_id, organization_id, project_id, owner_id, owner_type,
+    builtin, recommend_score, cluster_id, organization_id, project_id, owner_id, owner_type,
     frameworks, description, readme, state,
     source_website, source_model_id, 
     specs, extra_info, tags
@@ -23,7 +23,7 @@ INSERT INTO models (
     1,                                                   -- creator_id
     
     true,                                                -- builtin
-    true,                                                -- recommended
+    320,                                                 -- recommend_score (首推)
     '00000000-0000-0000-0000-000000000001'::UUID,        -- cluster_id
     NULL,                                                -- organization_id
     NULL,                                                -- project_id
@@ -61,7 +61,7 @@ INSERT INTO models (
     1,                                                   -- creator_id
     
     true,                                                -- builtin
-    true,                                                -- recommended
+    310,                                                 -- recommend_score (首推)
     '00000000-0000-0000-0000-000000000001'::UUID,        -- cluster_id
     NULL,                                                -- organization_id
     NULL,                                                -- project_id
@@ -100,7 +100,7 @@ INSERT INTO models (
     1,                                                   -- creator_id
     
     true,                                                -- builtin
-    true,                                                -- recommended
+    300,                                                 -- recommend_score (首推)
     '00000000-0000-0000-0000-000000000001'::UUID,        -- cluster_id
     NULL,                                                -- organization_id
     NULL,                                                -- project_id
@@ -139,7 +139,7 @@ INSERT INTO models (
     1,                                                   -- creator_id
     
     true,                                                -- builtin
-    true,                                                -- recommended
+    100,                                                 -- recommend_score
     '00000000-0000-0000-0000-000000000001'::UUID,        -- cluster_id
     NULL,                                                -- organization_id
     NULL,                                                -- project_id
@@ -179,7 +179,7 @@ INSERT INTO models (
     1,                                                   -- creator_id
     
     true,                                                -- builtin
-    true,                                                -- recommended
+    100,                                                 -- recommend_score
     '00000000-0000-0000-0000-000000000001'::UUID,        -- cluster_id
     NULL,                                                -- organization_id
     NULL,                                                -- project_id
@@ -219,7 +219,7 @@ INSERT INTO models (
     1,                                                   -- creator_id
     
     true,                                                -- builtin
-    true,                                                -- recommended
+    100,                                                 -- recommend_score
     '00000000-0000-0000-0000-000000000001'::UUID,        -- cluster_id
     NULL,                                                -- organization_id
     NULL,                                                -- project_id
@@ -255,7 +255,7 @@ INSERT INTO models (
     1,                                                   -- creator_id
     
     true,                                                -- builtin
-    true,                                                -- recommended
+    100,                                                 -- recommend_score
     '00000000-0000-0000-0000-000000000001'::UUID,        -- cluster_id
     NULL,                                                -- organization_id
     NULL,                                                -- project_id
@@ -283,3 +283,19 @@ INSERT INTO models (
     '[]'::JSONB                                          -- tags
 )
 ON CONFLICT (id) DO NOTHING;
+
+-- 内置模型推荐运营记录（得分在 models.recommend_score）
+INSERT INTO recommendations (id, recommend_type, entity_id, slogan, image_id, operator, recommended_at)
+SELECT gen_random_uuid(),
+       'model',
+       m.id,
+       NULL,
+       NULL,
+       COALESCE(m.creator_id, 1),
+       NOW()
+FROM models m
+WHERE m.recommend_score <> 0
+  AND m.owner_type = 4
+  AND m.organization_id IS NULL
+  AND m.project_id IS NULL
+ON CONFLICT (recommend_type, entity_id) DO NOTHING;

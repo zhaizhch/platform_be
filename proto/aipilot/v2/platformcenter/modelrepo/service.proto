@@ -137,6 +137,21 @@ service ModelService {
       get: "/api/v2/models/taxonomy"
     };
   }
+
+  // 推荐模型列表（top：首推卡；general：广场；all：运营全量可推荐模型）
+  rpc ListRecommendedModels(ListRecommendedModelsRequest) returns (ListRecommendedModelsResponse) {
+    option (google.api.http) = {
+      get: "/api/v2/models/recommended"
+    };
+  }
+
+  // 批量查询模型是否在首推 / 一般推荐集合（用于 ListModels 角标）
+  rpc BatchGetModelRecommendFlags(BatchGetModelRecommendFlagsRequest) returns (BatchGetModelRecommendFlagsResponse) {
+    option (google.api.http) = {
+      post: "/api/v2/models:batchGetRecommendFlags"
+      body: "*"
+    };
+  }
   
   // 批量删除模型版本
   rpc BatchDeleteModelRevisions(BatchDeleteModelRevisionsRequest) returns (BatchDeleteModelRevisionsResponse) {

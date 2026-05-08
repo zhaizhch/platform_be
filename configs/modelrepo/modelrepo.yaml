@@ -20,3 +20,7 @@ modelrepo:
   # 若 model 创建时间在该宽限期内，则跳过“无 revision”检查
   model_no_revision_grace_period: 5m
 
+  # 首推 / 一般推荐列表截取条数（未配置或 <=0 时回退代码默认 3 / 30）
+  top_recommend_model_limit: 3
+  recommend_model_limit: 30
+
