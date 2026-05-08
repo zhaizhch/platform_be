@@ -9,6 +9,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // DeleteRecommendationsForModel 删除模型对应的 recommendations 行。
@@ -35,39 +36,58 @@ func (r *modelRepoImpl) UpsertModelRecommendation(
 	if db == nil {
 		db = r.db
 	}
+	// SELECT ... FOR UPDATE 处理“已有记录”的并发更新冲突；
+	// ON CONFLICT 处理“无记录时并发插入”的冲突。
 	var existing domain.RecommendationEntity
 	err := db.WithContext(ctx).
+		Clauses(clause.Locking{Strength: "UPDATE"}).
 		Where("recommend_type = ? AND entity_id = ?", rec.RecommendType, rec.EntityID).
 		First(&existing).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		if rec.ID == (types.UUID{}) {
-			rec.ID = types.NewUUID()
+	if err == nil {
+		updates := map[string]interface{}{
+			"slogan":         rec.Slogan,
+			"image_id":       rec.ImageID,
+			"operator":       rec.Operator,
+			"recommended_at": rec.RecommendedAt,
 		}
-		return db.WithContext(ctx).Create(rec).Error
+		return db.WithContext(ctx).Model(&existing).Updates(updates).Error
 	}
-	if err != nil {
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return err
 	}
-	updates := map[string]interface{}{
-		"slogan":         rec.Slogan,
-		"image_id":       rec.ImageID,
-		"operator":       rec.Operator,
-		"recommended_at": rec.RecommendedAt,
+	if rec.ID == (types.UUID{}) {
+		rec.ID = types.NewUUID()
 	}
-	return db.WithContext(ctx).Model(&existing).Updates(updates).Error
+	return db.WithContext(ctx).Clauses(clause.OnConflict{
+		Columns: []clause.Column{
+			{Name: "recommend_type"},
+			{Name: "entity_id"},
+		},
+		DoUpdates: clause.AssignmentColumns([]string{
+			"slogan",
+			"image_id",
+			"operator",
+			"recommended_at",
+		}),
+	}).Create(rec).Error
 }
 
-// CountPlatformModelsWithRecommendScore 平台共享模型中 recommend_score!=0 的数量。
-func (r *modelRepoImpl) CountPlatformModelsWithRecommendScore(
+// HasAtLeastPlatformModelsWithRecommendScore 判断平台共享模型中 recommend_score!=0 的数量是否达到阈值。
+func (r *modelRepoImpl) HasAtLeastPlatformModelsWithRecommendScore(
 	ctx context.Context,
 	tx *gorm.DB,
 	excludeID *types.UUID,
-) (int64, error) {
+	minRequired int,
+) (bool, error) {
+	if minRequired <= 0 {
+		return true, nil
+	}
 	db := tx
 	if db == nil {
 		db = r.db
 	}
 	q := db.WithContext(ctx).Model(&domain.ModelEntity{}).
+		Select("id").
 		Where("deleted_at IS NULL").
 		Where("owner_type = ?", int32(types.OwnerTypePlatform)).
 		Where("organization_id IS NULL").
@@ -76,11 +96,11 @@ func (r *modelRepoImpl) CountPlatformModelsWithRecommendScore(
 	if excludeID != nil {
 		q = q.Where("id <> ?", excludeID)
 	}
-	var n int64
-	if err := q.Count(&n).Error; err != nil {
-		return 0, err
+	var ids []types.UUID
+	if err := q.Limit(minRequired).Pluck("id", &ids).Error; err != nil {
+		return false, err
 	}
-	return n, nil
+	return len(ids) >= minRequired, nil
 }
 
 func (r *modelRepoImpl) listPlatformRecommendedModelIDs(
@@ -251,19 +271,7 @@ func (r *modelRepoImpl) PlatformTopRecommendModelIDSet(
 	tx *gorm.DB,
 	topK int,
 ) (map[string]struct{}, error) {
-	db := tx
-	if db == nil {
-		db = r.db
-	}
-	ids, err := r.listPlatformRecommendedModelIDs(ctx, db, true, topK, 0, true)
-	if err != nil {
-		return nil, err
-	}
-	m := make(map[string]struct{}, len(ids))
-	for _, id := range ids {
-		m[id.String()] = struct{}{}
-	}
-	return m, nil
+	return r.platformRecommendModelIDSet(ctx, tx, true, topK)
 }
 
 // PlatformGeneralRecommendModelIDSet 一般推荐 TopN id 集合。
@@ -272,11 +280,20 @@ func (r *modelRepoImpl) PlatformGeneralRecommendModelIDSet(
 	tx *gorm.DB,
 	topN int,
 ) (map[string]struct{}, error) {
+	return r.platformRecommendModelIDSet(ctx, tx, false, topN)
+}
+
+func (r *modelRepoImpl) platformRecommendModelIDSet(
+	ctx context.Context,
+	tx *gorm.DB,
+	withRecTieBreak bool,
+	limit int,
+) (map[string]struct{}, error) {
 	db := tx
 	if db == nil {
 		db = r.db
 	}
-	ids, err := r.listPlatformRecommendedModelIDs(ctx, db, false, topN, 0, true)
+	ids, err := r.listPlatformRecommendedModelIDs(ctx, db, withRecTieBreak, limit, 0, true)
 	if err != nil {
 		return nil, err
 	}

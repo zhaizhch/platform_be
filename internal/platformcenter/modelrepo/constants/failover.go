@@ -17,8 +17,9 @@ const (
 	defaultImportCommittingStuckTimeout = 10 * time.Minute
 	defaultModelNoRevisionGracePeriod   = 5 * time.Minute
 
-	defaultTopRecommendModelLimit = 3
-	defaultRecommendModelLimit    = 30
+	defaultTopRecommendModelLimit           = 3
+	defaultRecommendModelLimit              = 30
+	defaultMinPlatformRecommendedModelLimit = 1
 )
 
 // getConfig 安全获取全局配置（可能为 nil）
@@ -119,4 +120,13 @@ func RecommendModelLimit() int {
 		return cfg.ModelRepo.RecommendModelLimit
 	}
 	return defaultRecommendModelLimit
+}
+
+// MinPlatformRecommendedModelLimit 取消推荐/删除推荐模型时要求至少保留的推荐模型数
+func MinPlatformRecommendedModelLimit() int {
+	cfg := getConfig()
+	if cfg != nil && cfg.ModelRepo.MinPlatformRecommendedModelLimit > 0 {
+		return cfg.ModelRepo.MinPlatformRecommendedModelLimit
+	}
+	return defaultMinPlatformRecommendedModelLimit
 }

@@ -282,8 +282,13 @@ type ModelRepo interface {
 	// UpsertModelRecommendation 按 (recommend_type, entity_id) 插入或更新推荐运营记录
 	UpsertModelRecommendation(ctx context.Context, tx *gorm.DB, rec *domain.RecommendationEntity) error
 
-	// CountPlatformModelsWithRecommendScore 统计平台共享且 recommend_score!=0 的模型数（可排除某一 id）
-	CountPlatformModelsWithRecommendScore(ctx context.Context, tx *gorm.DB, excludeID *types.UUID) (int64, error)
+	// HasAtLeastPlatformModelsWithRecommendScore 判断平台共享且 recommend_score!=0 的模型数是否达到阈值（可排除某一 id）
+	HasAtLeastPlatformModelsWithRecommendScore(
+		ctx context.Context,
+		tx *gorm.DB,
+		excludeID *types.UUID,
+		minRequired int,
+	) (bool, error)
 
 	// ListPlatformRecommendedModels 平台共享模型的推荐列表（见设计 ListRecommendedModels）
 	ListPlatformRecommendedModels(

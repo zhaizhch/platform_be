@@ -1039,18 +1039,20 @@ func (b *modelBusiness) deleteModelInTransaction(
 	if existingEntity.OwnerType == int32(types.OwnerTypePlatform) &&
 		existingEntity.OrganizationID == nil && existingEntity.ProjectID == nil &&
 		existingEntity.RecommendScore != 0 {
-		others, cntErr := b.modelRepo.CountPlatformModelsWithRecommendScore(ctx, tx, &uuid)
+		minRequired := constants.MinPlatformRecommendedModelLimit()
+		hasEnough, cntErr := b.modelRepo.HasAtLeastPlatformModelsWithRecommendScore(ctx, tx, &uuid, minRequired)
 		if cntErr != nil {
 			return commonerrors.NewRPCErrorf(
 				codes.ModelRepoFailOnDBOperations,
-				"failed to count recommended models: %v",
+				"failed to check recommended models threshold: %v",
 				cntErr,
 			)
 		}
-		if others == 0 {
+		if !hasEnough {
 			return commonerrors.NewRPCErrorf(
 				codes.ModelRepoTopRecommendGuardConflict,
-				"cannot delete model: at least one top-recommended platform model must remain",
+				"cannot delete model: at least %d top-recommended platform models must remain",
+				minRequired,
 			)
 		}
 	}
@@ -1942,6 +1944,16 @@ func (b *modelBusiness) SetModelRecommend(ctx context.Context, req *api.SetModel
 		return commonerrors.NewRPCErrorf(codes.InvalidArguments, "invalid model id: %v", parseErr)
 	}
 
+	// 仅在设置推荐时解析 image_id，避免在事务中做字符串处理和 UUID 解析
+	var imgUUID *types.UUID
+	if req.RecommendScore > 0 && req.ImageID != nil && strings.TrimSpace(*req.ImageID) != "" {
+		parsed, perr := types.ParseUUID(strings.TrimSpace(*req.ImageID))
+		if perr != nil {
+			return commonerrors.NewRPCErrorf(codes.InvalidArguments, "invalid image_id: %v", perr)
+		}
+		imgUUID = &parsed
+	}
+
 	// 在事务中执行所有更新操作，确保原子性
 	txErr := b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// 获取现有模型
@@ -2004,18 +2016,20 @@ func (b *modelBusiness) SetModelRecommend(ctx context.Context, req *api.SetModel
 
 		// 首推下限：取消推荐时不得清空最后一个平台推荐模型
 		if req.RecommendScore == 0 && existingEntity.RecommendScore != 0 {
-			others, cntErr := b.modelRepo.CountPlatformModelsWithRecommendScore(ctx, tx, &uuid)
+			minRequired := constants.MinPlatformRecommendedModelLimit()
+			hasEnough, cntErr := b.modelRepo.HasAtLeastPlatformModelsWithRecommendScore(ctx, tx, &uuid, minRequired)
 			if cntErr != nil {
 				return commonerrors.NewRPCErrorf(
 					codes.ModelRepoFailOnDBOperations,
-					"failed to count recommended models: %v",
+					"failed to check recommended models threshold: %v",
 					cntErr,
 				)
 			}
-			if others == 0 {
+			if !hasEnough {
 				return commonerrors.NewRPCErrorf(
 					codes.ModelRepoTopRecommendGuardConflict,
-					"cannot clear recommendation: at least one top-recommended platform model must remain",
+					"cannot clear recommendation: at least %d top-recommended platform models must remain",
+					minRequired,
 				)
 			}
 		}
@@ -2037,14 +2051,6 @@ func (b *modelBusiness) SetModelRecommend(ctx context.Context, req *api.SetModel
 				if s != "" {
 					sloganPtr = &s
 				}
-			}
-			var imgUUID *types.UUID
-			if req.ImageID != nil && strings.TrimSpace(*req.ImageID) != "" {
-				parsed, perr := types.ParseUUID(strings.TrimSpace(*req.ImageID))
-				if perr != nil {
-					return commonerrors.NewRPCErrorf(codes.InvalidArguments, "invalid image_id: %v", perr)
-				}
-				imgUUID = &parsed
 			}
 			now := time.Now().UTC()
 			rec := &domain.RecommendationEntity{

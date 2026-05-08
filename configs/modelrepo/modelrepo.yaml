@@ -24,3 +24,6 @@ modelrepo:
   top_recommend_model_limit: 3
   recommend_model_limit: 30
 
+  # 取消推荐/删除推荐模型时，平台最少保留的推荐模型数（未配置或 <=0 时回退默认 1）
+  min_platform_recommended_model_limit: 1
+
