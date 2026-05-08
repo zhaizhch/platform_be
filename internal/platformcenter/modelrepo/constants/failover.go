@@ -16,6 +16,9 @@ const (
 	defaultAllocatingStuckTimeout       = 5 * time.Minute
 	defaultImportCommittingStuckTimeout = 10 * time.Minute
 	defaultModelNoRevisionGracePeriod   = 5 * time.Minute
+
+	defaultTopRecommendModelLimit = 3
+	defaultRecommendModelLimit    = 30
 )
 
 // getConfig 安全获取全局配置（可能为 nil）
@@ -98,4 +101,22 @@ func ModelNoRevisionGracePeriod() time.Duration {
 		return cfg.ModelRepo.ModelNoRevisionGracePeriod
 	}
 	return defaultModelNoRevisionGracePeriod
+}
+
+// TopRecommendModelLimit 首推列表截取条数（topK）
+func TopRecommendModelLimit() int {
+	cfg := getConfig()
+	if cfg != nil && cfg.ModelRepo.TopRecommendModelLimit > 0 {
+		return cfg.ModelRepo.TopRecommendModelLimit
+	}
+	return defaultTopRecommendModelLimit
+}
+
+// RecommendModelLimit 一般推荐列表截取条数（topN）
+func RecommendModelLimit() int {
+	cfg := getConfig()
+	if cfg != nil && cfg.ModelRepo.RecommendModelLimit > 0 {
+		return cfg.ModelRepo.RecommendModelLimit
+	}
+	return defaultRecommendModelLimit
 }

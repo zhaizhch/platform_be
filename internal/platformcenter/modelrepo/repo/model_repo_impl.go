@@ -266,6 +266,10 @@ func (r *modelRepoImpl) DeleteModel(ctx context.Context, tx *gorm.DB, id *types.
 		db = r.db
 	}
 
+	if err := r.DeleteRecommendationsForModel(ctx, db, *id); err != nil {
+		return fmt.Errorf("failed to delete model recommendations: %w", err)
+	}
+
 	// 执行数据库删除操作
 	if err := db.WithContext(ctx).Where("id = ?", id).Delete(&domain.ModelEntity{}).Error; err != nil {
 		return fmt.Errorf("failed to delete model: %w", err)
@@ -337,7 +341,14 @@ func (r *modelRepoImpl) applySingleCondition(
 	case "builtin":
 		return query.Where("builtin = ?", value)
 	case "recommended":
-		return query.Where("recommended = ?", value)
+		b, ok := value.(bool)
+		if !ok {
+			return query
+		}
+		if b {
+			return query.Where("recommend_score <> 0")
+		}
+		return query.Where("recommend_score = 0")
 	case "available":
 		return r.applyAvailableCondition(query, value)
 	case "cluster_id":
@@ -815,7 +826,7 @@ func (r *modelRepoImpl) ListModels(
 			"creator_id",
 			"owner_type",
 			"builtin",
-			"recommended",
+			"recommend_score",
 			"state",
 			"created_at",
 			"updated_at",

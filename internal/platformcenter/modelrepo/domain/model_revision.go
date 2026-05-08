@@ -47,8 +47,8 @@ type ModelEntity struct {
 	OwnerType int32  `json:"owner_type" gorm:"not null"` // 拥有者类型，必填
 
 	// 系统属性字段
-	Builtin     bool `json:"builtin"     gorm:"default:false"` // 是否内置模型，默认false
-	Recommended bool `json:"recommended" gorm:"default:false"` // 是否推荐模型，默认false
+	Builtin        bool  `json:"builtin"         gorm:"default:false"`                             // 是否内置模型，默认false
+	RecommendScore int32 `json:"recommend_score" gorm:"column:recommend_score;not null;default:0"` // 0=未推荐，非0=推荐得分
 
 	// 归属关系字段
 	ClusterID      *types.UUID `json:"cluster_id"      gorm:"type:uuid"` // 所属集群ID，可选

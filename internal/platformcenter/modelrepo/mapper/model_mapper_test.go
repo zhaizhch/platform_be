@@ -274,10 +274,10 @@ func TestModelMapper_CreateRequestToEntity(t *testing.T) {
 
 func TestModelMapper_UpdateRequestToEntity(t *testing.T) {
 	existingEntity := &domain.ModelEntity{
-		Name:        "old-name",
-		Usages:      domain.UsagesJSONB{"old-usage"},
-		Builtin:     false,
-		Recommended: false,
+		Name:           "old-name",
+		Usages:         domain.UsagesJSONB{"old-usage"},
+		Builtin:        false,
+		RecommendScore: 0,
 	}
 
 	updateReq := &api.UpdateModelRequest{
@@ -300,7 +300,7 @@ func TestModelMapper_UpdateRequestToEntity(t *testing.T) {
 	assert.Equal(t, "new description", *existingEntity.Description)
 	// Verify that fields not in update request remain unchanged
 	assert.Equal(t, false, existingEntity.Builtin)
-	assert.Equal(t, false, existingEntity.Recommended)
+	assert.Equal(t, int32(0), existingEntity.RecommendScore)
 }
 
 // TestModelMapper_ToEntityList tests the batch conversion from API Model list to Domain ModelEntity list

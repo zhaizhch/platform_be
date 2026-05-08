@@ -23,7 +23,7 @@ func TestBatchGetUserModelsInProjects(t *testing.T) {
 	}
 
 	// 创建测试表
-	err = db.AutoMigrate(&domain.ModelEntity{})
+	err = db.AutoMigrate(&domain.ModelEntity{}, &domain.RecommendationEntity{})
 	if err != nil {
 		t.Fatalf("Failed to migrate database: %v", err)
 	}
@@ -151,7 +151,7 @@ func TestBatchGetModelsInProjects(t *testing.T) {
 	}
 
 	// 创建测试表
-	err = db.AutoMigrate(&domain.ModelEntity{})
+	err = db.AutoMigrate(&domain.ModelEntity{}, &domain.RecommendationEntity{})
 	if err != nil {
 		t.Fatalf("Failed to migrate database: %v", err)
 	}
@@ -254,7 +254,7 @@ func TestBatchGetUserModelsInOrgs(t *testing.T) {
 	}
 
 	// 创建测试表
-	err = db.AutoMigrate(&domain.ModelEntity{})
+	err = db.AutoMigrate(&domain.ModelEntity{}, &domain.RecommendationEntity{})
 	if err != nil {
 		t.Fatalf("Failed to migrate database: %v", err)
 	}
@@ -383,7 +383,7 @@ func TestBatchGetModelsInOrgs(t *testing.T) {
 	}
 
 	// 创建测试表
-	err = db.AutoMigrate(&domain.ModelEntity{})
+	err = db.AutoMigrate(&domain.ModelEntity{}, &domain.RecommendationEntity{})
 	if err != nil {
 		t.Fatalf("Failed to migrate database: %v", err)
 	}
@@ -487,7 +487,7 @@ func TestBatchGetUserAllModels(t *testing.T) {
 	}
 
 	// 创建测试表
-	err = db.AutoMigrate(&domain.ModelEntity{})
+	err = db.AutoMigrate(&domain.ModelEntity{}, &domain.RecommendationEntity{})
 	if err != nil {
 		t.Fatalf("Failed to migrate database: %v", err)
 	}
@@ -605,7 +605,7 @@ func TestBatchGetFunctionsWithEmptyInputs(t *testing.T) {
 	}
 
 	// 创建测试表
-	err = db.AutoMigrate(&domain.ModelEntity{})
+	err = db.AutoMigrate(&domain.ModelEntity{}, &domain.RecommendationEntity{})
 	if err != nil {
 		t.Fatalf("Failed to migrate database: %v", err)
 	}
@@ -662,7 +662,7 @@ func TestListModels(t *testing.T) {
 	}
 
 	// 创建测试表
-	err = db.AutoMigrate(&domain.ModelEntity{})
+	err = db.AutoMigrate(&domain.ModelEntity{}, &domain.RecommendationEntity{})
 	if err != nil {
 		t.Fatalf("Failed to migrate database: %v", err)
 	}
@@ -693,7 +693,7 @@ func TestListModels(t *testing.T) {
 			State:          "AVAILABLE",
 			Readme:         "Test LLM model 1",
 			Builtin:        false,
-			Recommended:    true,
+			RecommendScore: 100,
 		},
 		{
 			Name:           "embedding-model-1",
@@ -709,7 +709,7 @@ func TestListModels(t *testing.T) {
 			State:          "AVAILABLE",
 			Readme:         "Test embedding model 1",
 			Builtin:        true,
-			Recommended:    false,
+			RecommendScore: 0,
 		},
 		{
 			Name:           "llm-model-2",
@@ -725,7 +725,7 @@ func TestListModels(t *testing.T) {
 			State:          "IMPORTING",
 			Readme:         "Test LLM model 2",
 			Builtin:        false,
-			Recommended:    false,
+			RecommendScore: 0,
 		},
 		{
 			Name:           "platform-model-1",
@@ -741,7 +741,7 @@ func TestListModels(t *testing.T) {
 			State:          "AVAILABLE",
 			Readme:         "Test platform model 1",
 			Builtin:        true,
-			Recommended:    true,
+			RecommendScore: 100,
 		},
 		{
 			Name:           "org-model-1",
@@ -757,7 +757,7 @@ func TestListModels(t *testing.T) {
 			State:          "AVAILABLE",
 			Readme:         "Test organization model 1",
 			Builtin:        false,
-			Recommended:    false,
+			RecommendScore: 0,
 		},
 	}
 
@@ -934,7 +934,7 @@ func TestListModels(t *testing.T) {
 
 		// 验证所有返回的模型都是推荐模型
 		for _, model := range models {
-			if !model.Recommended {
+			if model.RecommendScore == 0 {
 				t.Errorf("Expected recommended model, got non-recommended")
 			}
 		}
@@ -1163,7 +1163,7 @@ func TestListModels(t *testing.T) {
 			if model.State != "AVAILABLE" {
 				t.Errorf("Expected AVAILABLE state, got %s", model.State)
 			}
-			if !model.Recommended {
+			if model.RecommendScore == 0 {
 				t.Errorf("Expected recommended model, got non-recommended")
 			}
 		}

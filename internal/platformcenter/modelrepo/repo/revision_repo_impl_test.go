@@ -207,7 +207,7 @@ func TestBatchPreCheckRevisionInfoShareSourceName(t *testing.T) {
 	}
 
 	// 创建所需表
-	if err := db.AutoMigrate(&domain.ModelEntity{}, &domain.ModelRevisionEntity{}, &domain.ModelRevisionSourceEntity{}); err != nil {
+	if err := db.AutoMigrate(&domain.ModelEntity{}, &domain.RecommendationEntity{}, &domain.ModelRevisionEntity{}, &domain.ModelRevisionSourceEntity{}); err != nil {
 		t.Fatalf("Failed to migrate database: %v", err)
 	}
 
@@ -340,7 +340,7 @@ func TestBatchPreCheckRevisionInfoSaveAsSourceName(t *testing.T) {
 	}
 
 	// 创建所需表
-	if err := db.AutoMigrate(&domain.ModelEntity{}, &domain.ModelRevisionEntity{}, &domain.ModelRevisionSourceEntity{}); err != nil {
+	if err := db.AutoMigrate(&domain.ModelEntity{}, &domain.RecommendationEntity{}, &domain.ModelRevisionEntity{}, &domain.ModelRevisionSourceEntity{}); err != nil {
 		t.Fatalf("Failed to migrate database: %v", err)
 	}
 
@@ -454,7 +454,7 @@ func TestBatchPreCheckRevisionInfoSaveAsSourceNameFallback(t *testing.T) {
 	}
 
 	// 创建所需表
-	if err := db.AutoMigrate(&domain.ModelEntity{}, &domain.ModelRevisionEntity{}, &domain.ModelRevisionSourceEntity{}); err != nil {
+	if err := db.AutoMigrate(&domain.ModelEntity{}, &domain.RecommendationEntity{}, &domain.ModelRevisionEntity{}, &domain.ModelRevisionSourceEntity{}); err != nil {
 		t.Fatalf("Failed to migrate database: %v", err)
 	}
 
@@ -606,7 +606,7 @@ func TestBatchListModelRevisions(t *testing.T) {
 	require.NoError(t, err)
 
 	// 创建所需表
-	if err := db.AutoMigrate(&domain.ModelEntity{}, &domain.ModelRevisionEntity{}); err != nil {
+	if err := db.AutoMigrate(&domain.ModelEntity{}, &domain.RecommendationEntity{}, &domain.ModelRevisionEntity{}); err != nil {
 		t.Fatalf("Failed to migrate database: %v", err)
 	}
 
