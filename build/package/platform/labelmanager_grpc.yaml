@@ -28,6 +28,7 @@ commands:
       config-path: configs/**/[^.]*.yaml
       center-endpoint: ${PlatformCenter:exposes.grpc}
       infer-center-endpoint: ${InferCenter:exposes.grpc}
+      storage-manager-endpoint: ${QuotaManagerServer:exposes.grpc}
 
 localfvt:
   scope: case
@@ -40,6 +41,8 @@ localfvt:
       target: commands.start.flags.center-endpoint
     - action: local-endpoint
       target: commands.start.flags.infer-center-endpoint
+    - action: local-endpoint
+      target: commands.start.flags.storage-manager-endpoint
     - action: append-kv-pairs
       target: commands.start.flags
       values:

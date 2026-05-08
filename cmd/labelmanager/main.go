@@ -17,15 +17,16 @@ import (
 )
 
 type arguments struct {
-	Name                string
-	BindingHost         string
-	ServicePort         int
-	MonitorPort         int
-	ConfigPath          string
-	LogLevel            int
-	CenterEndpoint      string
-	InferCenterEndpoint string
-	QMEndpoint          string
+	Name                   string
+	BindingHost            string
+	ServicePort            int
+	MonitorPort            int
+	ConfigPath             string
+	LogLevel               int
+	CenterEndpoint         string
+	InferCenterEndpoint    string
+	QMEndpoint             string
+	StorageManagerEndpoint string
 }
 
 func parseArguments() (args arguments) {
@@ -38,6 +39,7 @@ func parseArguments() (args arguments) {
 	flag.StringVar(&args.CenterEndpoint, "center-endpoint", "", "gRPC endpoint of Platform Center.")
 	flag.StringVar(&args.InferCenterEndpoint, "infer-center-endpoint", "", "gRPC endpoint of Infer Center.")
 	flag.StringVar(&args.QMEndpoint, "qm-endpoint", "", "gRPC endpoint of Quota Manager.")
+	flag.StringVar(&args.StorageManagerEndpoint, "storage-manager-endpoint", "", "gRPC endpoint of Storage Manager.")
 	flag.Parse()
 	return args
 }
@@ -84,7 +86,7 @@ func main() {
 		srv.GetComponents(),
 		args.InferCenterEndpoint,
 		platformConn,
-		"", // Reserved for future use (was qmEndpoint)
+		args.StorageManagerEndpoint,
 	)
 	if err != nil {
 		zap.S().Panicf("failed to create LMC service: %v", err)

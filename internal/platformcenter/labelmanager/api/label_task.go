@@ -34,6 +34,8 @@ const (
 	LabelTaskStatusStopped LabelTaskStatus = 7
 	// LabelTaskStatusFailed indicates the task has failed unrecoverably.
 	LabelTaskStatusFailed LabelTaskStatus = 8
+	// LabelTaskStatusDeleting indicates the task is being deleted (transitional state).
+	LabelTaskStatusDeleting LabelTaskStatus = 9
 )
 
 // String returns the string representation of LabelTaskStatus.
@@ -71,6 +73,36 @@ type CreateLabelTaskAuthContext struct {
 	QueueID  types.UUID
 	MgmtMode bool
 	Priority string // Queue priority level for permission check
+}
+
+// DeleteLabelTaskAuthContext holds the extracted authentication context for deleting label tasks.
+// This is used by the service layer to perform permission validation.
+type DeleteLabelTaskAuthContext struct {
+	Header   *pbcommon.Header // Original request header for permission checks
+	UserID   int64
+	ProjID   types.UUID
+	TaskID   types.UUID
+	MgmtMode bool
+}
+
+// StartLabelTaskAuthContext holds the extracted authentication context for starting label tasks.
+// This is used by the service layer to perform permission validation.
+type StartLabelTaskAuthContext struct {
+	Header   *pbcommon.Header // Original request header for permission checks
+	UserID   int64
+	ProjID   types.UUID
+	TaskID   types.UUID
+	MgmtMode bool
+}
+
+// StopLabelTaskAuthContext holds the extracted authentication context for stopping label tasks.
+// This is used by the service layer to perform permission validation.
+type StopLabelTaskAuthContext struct {
+	Header   *pbcommon.Header // Original request header for permission checks
+	UserID   int64
+	ProjID   types.UUID
+	TaskID   types.UUID
+	MgmtMode bool
 }
 
 // LabelMode defines the annotation mode for a label task.
@@ -134,6 +166,18 @@ type LabelTaskPO struct {
 	// Timestamps
 	StartedAt *time.Time `gorm:"column:started_at" json:"started_at,omitempty"`
 	StoppedAt *time.Time `gorm:"column:stopped_at" json:"stopped_at,omitempty"`
+}
+
+// LabelTaskBasicInfo contains only essential fields for validation and state checks.
+// This is used to avoid loading the entire task record when only basic info is needed.
+type LabelTaskBasicInfo struct {
+	ID             types.UUID      `gorm:"column:id"`
+	Status         LabelTaskStatus `gorm:"column:status"`
+	UserID         int64           `gorm:"column:user_id"`
+	ProjectID      types.UUID      `gorm:"column:project_id"`
+	OrganizationID types.UUID      `gorm:"column:organization_id"`
+	ServingTaskID  types.UUID      `gorm:"column:serving_task_id"`
+	Revision       int32           `gorm:"column:revision"`
 }
 
 // TableName returns the database table name.

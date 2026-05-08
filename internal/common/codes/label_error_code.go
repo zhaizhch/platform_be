@@ -106,4 +106,11 @@ var (
 		"LabelTaskExternalServiceError",
 		codes.Internal,
 		http.StatusInternalServerError)
+
+	// LabelTaskDBInternalError means database internal error during label task operation
+	LabelTaskDBInternalError = Factory.RegisterCode(
+		"140015",
+		"LabelTaskDBInternalError",
+		codes.Internal,
+		http.StatusInternalServerError)
 )

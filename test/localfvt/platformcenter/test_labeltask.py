@@ -23,10 +23,13 @@ class TestLabelTaskManager:
         quotamanager = ctx.grpc_server("QuotaManagerServer")
         quotamanager.start()
 
+        jobmanager = ctx.grpc_server("JobManagerServer")
+        jobmanager.start()
+
         labelmanager = ctx.grpc_server("LabelManagerServer")
         labelmanager.start()
 
-        wait_for_services(platformcenter, labelmanager, infercenter, quotamanager)
+        wait_for_services(platformcenter, labelmanager, infercenter, quotamanager, jobmanager)
 
         client = platformcenter.client(endpoint="restful")
 
@@ -110,6 +113,91 @@ class TestLabelTaskManager:
         
         print(f"创建标注任务成功: {res_body}")
 
+        # 测试正常启动标注任务（INIT状态）
+        start_url = f"/api/v2/datasets/labeltasks/{task_id}/start"
+        status, _, res_body = client.post(start_url, body={}, headers=headers)
+        print(f"启动标注任务响应状态码: {status}")
+        print(f"启动标注任务响应体: {res_body}")
+        assert status in [200]
+
+        # 测试启动不存在的标注任务
+        non_existent_id = str(uuid.uuid4())
+        start_url_non_existent = f"/api/v2/datasets/labeltasks/{non_existent_id}/start"
+        status, _, res_body = client.post(start_url_non_existent, body={}, headers=headers)
+        print(f"启动不存在的标注任务响应状态码: {status}")
+        print(f"启动不存在的标注任务响应体: {res_body}")
+        assert status == 404
+
+        # 测试正常停止标注任务
+        stop_url = f"/api/v2/datasets/labeltasks/{task_id}/stop"
+        status, _, res_body = client.post(stop_url, body={}, headers=headers)
+        print(f"停止标注任务响应状态码: {status}")
+        print(f"停止标注任务响应体: {res_body}")
+        assert status == 200
+
+        # 测试停止不存在的标注任务
+        non_existent_id = str(uuid.uuid4())
+        stop_url_non_existent = f"/api/v2/datasets/labeltasks/{non_existent_id}/stop"
+        status, _, res_body = client.post(stop_url_non_existent, body={}, headers=headers)
+        print(f"停止不存在的标注任务响应状态码: {status}")
+        print(f"停止不存在的标注任务响应体: {res_body}")
+        assert status == 404
+
+
+        # 测试正常删除标注任务
+        delete_url = f"/api/v2/datasets/labeltasks/{task_id}"
+        status, _, res_body = client.delete(delete_url, body={}, headers=headers)
+        print(f"删除标注任务响应状态码: {status}")
+        print(f"删除标注任务响应体: {res_body}")
+        # PENDIGN状态应该不允许删除
+        assert status == 409
+
+        # 测试删除不存在的标注任务
+        non_existent_id = str(uuid.uuid4())
+        delete_url_non_existent = f"/api/v2/datasets/labeltasks/{non_existent_id}"
+        status, _, res_body = client.delete(delete_url_non_existent, body={}, headers=headers)
+        print(f"删除不存在的标注任务响应状态码: {status}")
+        print(f"删除不存在的标注任务响应体: {res_body}")
+        assert status == 404
+
+        # 测试不同用户不能删除其他用户的label task
+        # 创建一个新的label task
+        task_name2 = f"fvt-label-task-delete-2-{uuid.uuid4().hex[:8]}"
+        create_body2 = create_body.copy()
+        create_body2["name"] = task_name2
+        status, _, res_body = client.post(
+            "/api/v2/datasets/labeltasks",
+            body=create_body2,
+            headers=headers,
+        )
+        assert status == 200
+        task_id2 = res_body.id
+        print(f"创建的第二个标注任务ID: {task_id2}")
+
+        # 测试正常删除标注任务
+        delete_url = f"/api/v2/datasets/labeltasks/{task_id2}"
+        status, _, res_body = client.delete(delete_url, body={}, headers=headers)
+        print(f"删除标注任务响应状态码: {status}")
+        print(f"删除标注任务响应体: {res_body}")
+        # PENDIGN状态应该不允许删除
+        assert status == 200
+
+        # 使用不同用户尝试删除（testuser-4）
+        auth_headers_other = platform_auth_headers["testuser-4"]
+        headers_other = {
+            **auth_headers_other,
+            "Content-Type": "application/json",
+            "Organization-ID": ORG_ID,
+            "Project-ID": PROJECT_ID,
+        }
+
+        delete_url_other = f"/api/v2/datasets/labeltasks/{task_id2}"
+        status, _, res_body = client.delete(delete_url_other, body={}, headers=headers_other)
+        print(f"其他用户删除标注任务响应状态码: {status}")
+        print(f"其他用户删除标注任务响应体: {res_body}")
+        # 不同用户不能删除，应该返回 403 或 404
+        assert status in [403, 404]
+
         """查询标注任务列表 - 验证 ListLabelTasks 接口"""
         status, _, res_body = client.get(
             "/api/v2/datasets/labeltasks",
@@ -178,7 +266,7 @@ class TestLabelTaskManager:
         )
         assert status == 200, f"查询标注任务列表失败，HTTP status={status}, body={res_body}"
         print(f"查询标注任务列表成功，返回数量: {res_body}")
-        assert len(res_body.list) == 2, f"返回的任务数量不是2个: {res_body}"
+        assert len(res_body.list) == 3, f"返回的任务数量不是3个: {res_body}"
 
 
         # 普通用户创建数据集的标注任务
@@ -283,7 +371,7 @@ class TestLabelTaskManager:
         )
         assert status == 200, f"查询标注任务列表失败，HTTP status={status}, body={res_body}"
         print(f"查询标注任务列表成功，返回数量: {res_body}")
-        assert len(res_body.list) == 3, f"返回的任务数量不是3个: {res_body}"
+        assert len(res_body.list) == 4, f"返回的任务数量不是4个: {res_body}"
         print(f"验证返回的任务数量是3个: {res_body}")
 
         # 查询标注类型为ocr且优先级为low的标注任务
