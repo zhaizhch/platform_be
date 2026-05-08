@@ -6,7 +6,6 @@ import (
 	"fmt"
 
 	"gitlab.bjuci.io/platform-be/internal/common/config"
-	"gitlab.bjuci.io/platform-be/internal/common/faulttolerance"
 	"gitlab.bjuci.io/platform-be/internal/common/offlinejob/crd"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
 	crdinternal "gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/manager/crd"
@@ -60,7 +59,16 @@ func buildReplicaSpec(
 	}
 
 	if nodeTotal > 1 {
-		if err := buildAffinity(&templateSpec.Template.Spec.Affinity, trainDetail); err != nil {
+		// 判断是否为GPU工作负载
+		isGPUWorkload := req.GetRuntimeConfig().GetResourceGroups()[role].GetComputingResourceSpec().
+			GetAcceleratorCount() >
+			0
+		machineModelStr := ""
+		if machineModel != nil && machineModel.GetResourceDetail() != nil &&
+			machineModel.GetResourceDetail().GetResourceSpec() != nil {
+			machineModelStr = machineModel.GetResourceDetail().GetResourceSpec().GetMachineModel()
+		}
+		if err := buildAffinity(&templateSpec.Template, trainDetail, machineModelStr, isGPUWorkload); err != nil {
 			zap.S().Errorf("[Kubeflow Template] Failed to set %s affinity: %v", role, err)
 			return fmt.Errorf("failed to set %s affinity: %w", role, err)
 		}
@@ -88,11 +96,6 @@ func buildReplicaSpec(
 	// 如果代码来源为网盘 则挂载网盘
 	crd.AddCloudStorageCR(&templateSpec.Template,
 		req.GetTrainCode().GetCodeSource(), trainDetail.TrainID.String())
-
-	faulttolerance.ApplyEnableAutoFaultToleranceLabel(
-		&templateSpec.Template,
-		trainDetail.RuntimeConfig.EnableAutoFaultTolerance,
-	)
 
 	return nil
 }
