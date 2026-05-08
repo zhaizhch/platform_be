@@ -5006,9 +5006,11 @@ WHERE id = '{shared_revision_id}';
 
         验证点：
         - 接口可正常响应并返回分页结构
-        - 返回的 models 元素结构简洁（id/name/ownertype/builtin/revisions）
+        - 返回的 models 元素包含 taxonomy：category / type / usages（与 models 表一致）
+        - 结构简洁（id/name/ownertype/builtin/revisions + taxonomy）
         - revisions 仅包含 id/name
-        - 至少对前几个结果校验：GetModel(include_revisions=true) 下模型与版本状态均为 AVAILABLE
+        - 至少对前几个结果校验：GetModel(include_revisions=true) 下模型与版本状态均为 AVAILABLE，
+          且列表中的 category/type/usages 与 GetModel 详情一致
         """
         try:
             print("Starting ListAvailableModels API test...")
@@ -5049,6 +5051,13 @@ WHERE id = '{shared_revision_id}';
                 assert isinstance(m.revisions, list)
                 assert len(m.revisions) > 0, "available model should have at least one available revision"
 
+                assert hasattr(m, "category"), "missing category on available model"
+                assert hasattr(m, "type"), "missing type on available model"
+                assert hasattr(m, "usages"), "missing usages on available model"
+                assert isinstance(m.usages, list), "usages should be a list"
+                assert m.category, "category should be non-empty"
+                assert m.type, "type should be non-empty"
+
                 for r in m.revisions[:3]:
                     assert hasattr(r, 'id') and r.id, "missing revision id"
                     assert hasattr(r, 'name'), "missing revision name"
@@ -5068,6 +5077,20 @@ WHERE id = '{shared_revision_id}';
                 model_state = getattr(detail.model, 'state', None)
                 assert model_state is not None
                 assert model_state.replace("MODEL_", "").replace("REVISION_", "") == "AVAILABLE"
+
+                dmod = detail.model
+                # restful 客户端为 json→SimpleNamespace，与 GetModel 同源 JSON，枚举形式一致，直接比即可
+                assert m.category == dmod.category, (
+                    f"category mismatch: available list={m.category!r} get_model={dmod.category!r}"
+                )
+                assert m.type == dmod.type, (
+                    f"type mismatch: available list={m.type!r} get_model={dmod.type!r}"
+                )
+                list_usages = list(getattr(m, "usages", []) or [])
+                det_usages = list(getattr(dmod, "usages", []) or [])
+                assert sorted(list_usages) == sorted(det_usages), (
+                    f"usages mismatch: available list={list_usages!r} get_model={det_usages!r}"
+                )
 
                 # 列表返回的 revisions 都应在 detail 中存在且状态为 AVAILABLE
                 detail_revs = getattr(detail.model, 'revisions', []) or []

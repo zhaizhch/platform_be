@@ -2343,6 +2343,8 @@ func (b *modelBusiness) ListAvailableModels(
 			projectID = &s
 		}
 
+		cat, mdlType, usages := b.modelMapper.TaxonomyToAPI(e)
+
 		items = append(items, &api.AvailableModelItem{
 			ID:             e.ID.String(),
 			Name:           e.Name,
@@ -2352,6 +2354,9 @@ func (b *modelBusiness) ListAvailableModels(
 			OwnerID:        e.OwnerID,
 			Builtin:        e.Builtin,
 			Revisions:      revs,
+			Category:       cat,
+			Type:           mdlType,
+			Usages:         usages,
 		})
 	}
 

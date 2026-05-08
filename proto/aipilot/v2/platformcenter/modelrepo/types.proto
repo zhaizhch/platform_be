@@ -239,6 +239,10 @@ message AvailableModelItem {
   optional int64 owner_id = 6 [(validate.rules).int64.gt = 0]; // 用户ID（如果有）
   bool builtin = 7; // 是否内置
   repeated AvailableRevisionItem revisions = 8 [(google.api.field_behavior) = OUTPUT_ONLY]; // 可用版本列表
+
+  ModelCategory category = 9 [(google.api.field_behavior) = OUTPUT_ONLY]; // 模型分类
+  ModelType type = 10 [(google.api.field_behavior) = OUTPUT_ONLY]; // 模型类型
+  repeated string usages = 11 [(validate.rules).repeated = {max_items: 20, items: {string: {min_len: 1, max_len: 64}}}]; // 模型用途（canonical kebab-case）
 }
 
 // 模型版本源信息

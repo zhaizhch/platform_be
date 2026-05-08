@@ -385,6 +385,14 @@ func (m *ModelMapper) ToAPIListItem(
 	}, nil
 }
 
+// TaxonomyToAPI maps model taxonomy fields from Domain entity to API types (e.g. AvailableModelItem).
+func (m *ModelMapper) TaxonomyToAPI(entity *domain.ModelEntity) (types.ModelCategory, api.ModelType, []api.Usage) {
+	if entity == nil {
+		return "", "", nil
+	}
+	return types.ModelCategory(entity.Category), api.ModelType(entity.Type), domainUsagesToAPI(entity.Usages)
+}
+
 // ToAPIListItems converts Domain layer ModelEntity list to lightweight API list item list.
 func (m *ModelMapper) ToAPIListItems(
 	ctx context.Context,
