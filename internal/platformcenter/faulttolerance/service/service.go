@@ -69,7 +69,8 @@ func NewFaultToleranceService(
 		}
 		jmClient = jmpb.NewJobManagerServiceClient(jmConn)
 	}
-	mgr := ftmanager.NewManager(repo.NewNodeFaultRepo(db), jmClient)
+	actionRepo := repo.NewFaultToleranceActionRepo(db)
+	mgr := ftmanager.NewManager(repo.NewNodeFaultRepo(db), actionRepo, jmClient)
 	s := &FaultToleranceService{
 		mgr:      mgr,
 		jmClient: jmClient,
@@ -125,21 +126,19 @@ func (s *FaultToleranceService) ReportNodeFault(
 
 	logger.Infow("faulttolerance.ReportNodeFault received",
 		"node_name", req.GetNodeName(),
-		"fault_type", req.GetFaultType().String(),
-		"fault_level", req.GetFaultLevel().String(),
+		"fault_type", req.GetFaultType(),
+		"fault_level", req.GetFaultLevel(),
+		"remediation_scope", req.GetRemediationScope().String(),
 		"alert_timestamp", req.GetTimestamp(),
-		"pods_name", req.GetPodsName(),
 		"detail_message", req.GetDetailMessage(),
 	)
-
-	faultType := ftmanager.ProtoFaultTypeToModel(req.GetFaultType())
-	faultLevel := ftmanager.ProtoFaultLevelToModel(req.GetFaultLevel())
 
 	record, err := s.mgr.ReportNodeFault(
 		ctx,
 		req.GetNodeName(),
-		faultType,
-		faultLevel,
+		req.GetFaultType(),
+		req.GetFaultLevel(),
+		ftmanager.ProtoRemediationScopeToModel(req.GetRemediationScope()),
 		req.GetTimestamp(),
 		req.GetDetailMessage(),
 	)
@@ -152,7 +151,7 @@ func (s *FaultToleranceService) ReportNodeFault(
 		return nil, commonerrors.NewRPCErrorf(codes.UnknownInternalError, "report node fault failed")
 	}
 	logger.Infof("ReportNodeFault: new record persisted, id=%s, node=%s, faultType=%s",
-		record.ID.String(), req.GetNodeName(), req.GetFaultType().String())
+		record.ID.String(), req.GetNodeName(), req.GetFaultType())
 	return &pb.NodeFaultResponse{
 		Success:  true,
 		RecordId: record.ID.String(),
@@ -195,5 +194,41 @@ func (s *FaultToleranceService) ListNodeFaultRecords(
 			Total:    total,
 		},
 		Records: items,
+	}, nil
+}
+
+// ==============================
+// RPC: ListJobFaultToleranceActions
+// ==============================
+
+func (s *FaultToleranceService) ListJobFaultToleranceActions(
+	ctx context.Context,
+	req *pb.ListJobFaultToleranceActionsRequest,
+) (*pb.ListJobFaultToleranceActionsResponse, error) {
+	// TODO： 权限校验
+	userID, _, _, traceID := types.GetHeaderInfo(req.GetHeader())
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	logger := trace.GetLogger(ctx)
+
+	params, err := ftmanager.BuildListJobActionsParams(req)
+	if err != nil {
+		return nil, err
+	}
+	actions, total, err := s.mgr.ListJobFaultToleranceActions(ctx, params)
+	if err != nil {
+		logger.Errorf("ListJobFaultToleranceActions: query failed: %v", err)
+		return nil, commonerrors.NewRPCErrorf(codes.ListFaultRecordsFailed, "list job fault tolerance actions failed")
+	}
+	items := make([]*pb.JobFaultToleranceActionItem, 0, len(actions))
+	for i := range actions {
+		items = append(items, ftmanager.ModelActionToProto(&actions[i]))
+	}
+	return &pb.ListJobFaultToleranceActionsResponse{
+		Paging: &pbcommon.PagingInfo{
+			Page:     params.Page,
+			PageSize: params.PageSize,
+			Total:    total,
+		},
+		Actions: items,
 	}, nil
 }

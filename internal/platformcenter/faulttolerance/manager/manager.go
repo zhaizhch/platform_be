@@ -14,32 +14,39 @@ import (
 
 // Manager coordinates fault record persistence and jobmanager interactions.
 type Manager struct {
-	repo     repo.NodeFaultRepoInterface
-	jmClient jmpb.JobManagerServiceClient
+	repo       repo.NodeFaultRepoInterface
+	actionRepo repo.FaultToleranceActionRepoInterface
+	jmClient   jmpb.JobManagerServiceClient
 }
 
 // NewManager constructs a Manager.
-func NewManager(r repo.NodeFaultRepoInterface, jm jmpb.JobManagerServiceClient) *Manager {
-	return &Manager{repo: r, jmClient: jm}
+func NewManager(
+	r repo.NodeFaultRepoInterface,
+	ar repo.FaultToleranceActionRepoInterface,
+	jm jmpb.JobManagerServiceClient,
+) *Manager {
+	return &Manager{repo: r, actionRepo: ar, jmClient: jm}
 }
 
 // ReportNodeFault 持久化一条新故障事件（调用方已保证上游去重）。
 func (m *Manager) ReportNodeFault(
 	ctx context.Context,
 	nodeName string,
-	faultType model.FaultType,
-	faultLevel model.FaultLevel,
+	faultType string,
+	faultLevel string,
+	remediationScope string,
 	alertTimestamp int64,
 	detail string,
 ) (*model.NodeFaultRecord, error) {
 	record := &model.NodeFaultRecord{
-		BaseModel:      types.NewBaseModel(types.NewUUID()),
-		NodeName:       nodeName,
-		FaultType:      faultType,
-		FaultLevel:     faultLevel,
-		AlertTimestamp: alertTimestamp,
-		DetailMessage:  detail,
-		Status:         model.FaultRecordStatusPending,
+		BaseModel:        types.NewBaseModel(types.NewUUID()),
+		NodeName:         nodeName,
+		FaultType:        faultType,
+		FaultLevel:       faultLevel,
+		RemediationScope: remediationScope,
+		AlertTimestamp:   alertTimestamp,
+		DetailMessage:    detail,
+		Status:           model.FaultRecordStatusPending,
 	}
 	if err := m.repo.CreateRecord(ctx, record); err != nil {
 		return nil, err
@@ -55,7 +62,15 @@ func (m *Manager) ListNodeFaultRecords(
 	return m.repo.Query(ctx, params)
 }
 
-// ListUnfinishedFaultRecords returns pending/failed records for the async engine.
+func (m *Manager) ListJobFaultToleranceActions(
+	ctx context.Context,
+	params *repo.FaultToleranceActionQueryParams,
+) ([]model.FaultToleranceAction, int64, error) {
+	return m.actionRepo.List(ctx, params)
+}
+
+// ListUnfinishedFaultRecords returns PENDING records for the async engine.
+// 仅扫描 PENDING；SUCCESS/FAILED（含手工落库或其它路径）不会在轮询中重试 JobManager 流水线。
 func (m *Manager) ListUnfinishedFaultRecords(ctx context.Context, limit int) ([]model.NodeFaultRecord, error) {
 	if limit <= 0 {
 		limit = 200
@@ -63,7 +78,6 @@ func (m *Manager) ListUnfinishedFaultRecords(ctx context.Context, limit int) ([]
 	records, _, err := m.repo.Query(ctx, &repo.QueryParams{
 		Statuses: []model.FaultRecordStatus{
 			model.FaultRecordStatusPending,
-			model.FaultRecordStatusFailed,
 		},
 		OrderBy: repo.QueryOrderByCreatedAtAsc,
 		Limit:   limit,
@@ -71,7 +85,20 @@ func (m *Manager) ListUnfinishedFaultRecords(ctx context.Context, limit int) ([]
 	return records, err
 }
 
+func (m *Manager) persistRecordRetryHint(ctx context.Context, id types.UUID, msg string) error {
+	_, err := m.repo.UpdateByID(ctx, id, map[string]interface{}{
+		"error_msg": msg,
+	}, nil)
+	if err != nil {
+		return WrapRetryable(fmt.Errorf("persist record retry hint: %w", err))
+	}
+	return nil
+}
+
 // ProcessFaultRecord executes the fault tolerance remediation pipeline for one record id string.
+//
+// 流水线包含 JobManager / K8s 调用，不能与数据库长事务绑定；此处按顺序提交多次 INSERT/UPDATE。
+// JobManager 的 gRPC 错误一律按可重试处理（记录保持 PENDING，写 error_msg 提示），由引擎限速重试。
 func (m *Manager) ProcessFaultRecord(ctx context.Context, recordID string) error {
 	id, err := types.ParseUUID(recordID)
 	if err != nil {
@@ -83,56 +110,78 @@ func (m *Manager) ProcessFaultRecord(ctx context.Context, recordID string) error
 		Limit: 1,
 	})
 	if err != nil {
-		return fmt.Errorf("get record: %w", err)
+		return WrapRetryable(fmt.Errorf("get record: %w", err))
 	}
 	if len(records) == 0 {
 		return fmt.Errorf("get record: record %s not found", id.String())
 	}
 	record := &records[0]
-	if record.Status == model.FaultRecordStatusSuccess {
-		return nil
-	}
 
-	onlyGPU := model.FaultTypeOnlyGPU(record.FaultType)
+	onlyGPU := model.RemediationScopeTargetsGPUOnly(record.RemediationScope)
 	podResp, err := m.jmClient.ListFaultTolerancePodsOnNode(ctx, &jmpb.ListFaultTolerancePodsOnNodeRequest{
 		Header:   grpcheader.InternalRequestHeader(true),
 		NodeName: record.NodeName,
 		OnlyGpu:  onlyGPU,
 	})
 	if err != nil {
-		_, _ = m.repo.UpdateByID(ctx, record.ID, map[string]interface{}{
-			"status":    model.FaultRecordStatusFailed,
-			"error_msg": fmt.Sprintf("list pods failed: %v", err),
-		}, nil)
-		return fmt.Errorf("list pods: %w", err)
+		msg := fmt.Sprintf("list pods on node %q failed: %v", record.NodeName, err)
+		if err2 := m.persistRecordRetryHint(ctx, record.ID, msg); err2 != nil {
+			return err2
+		}
+		return WrapRetryable(fmt.Errorf("list pods: %w", err))
 	}
 
-	targets := make(model.AffectedTargets, 0, len(podResp.GetPods()))
 	for _, p := range podResp.GetPods() {
 		jobID := podLabel(p.GetLabels(), types.JobIDLabel)
-		targets = append(targets, model.AffectedTargetItem{
-			Namespace:    p.GetNamespace(),
-			PodName:      p.GetName(),
-			WorkloadType: podLabel(p.GetLabels(), types.JobTypeLabel),
-			JobID:        jobID,
-		})
-	}
-	_, _ = m.repo.UpdateByID(ctx, record.ID, map[string]interface{}{
-		"affected_targets": targets,
-	}, nil)
+		ns, podName := p.GetNamespace(), p.GetName()
 
-	for _, p := range podResp.GetPods() {
+		// 如果是重试的话，这里可能已经在数据库中存在了
+		existing, err := m.actionRepo.FindLatestByRecordAndPod(ctx, record.ID, podName)
+		if err != nil {
+			return WrapRetryable(fmt.Errorf("lookup fault tolerance action for pod %s/%s: %w", ns, podName, err))
+		}
+
+		var act *model.FaultToleranceAction
+		if existing == nil {
+			act = &model.FaultToleranceAction{
+				BaseModel:    types.NewBaseModel(types.NewUUID()),
+				RecordID:     record.ID,
+				JobID:        jobID,
+				WorkloadType: podLabel(p.GetLabels(), types.JobTypeLabel),
+				NodeName:     record.NodeName,
+				PodName:      podName,
+				Status:       model.FaultToleranceActionStatusProcessing,
+			}
+			if err := m.actionRepo.Create(ctx, act); err != nil {
+				return WrapRetryable(fmt.Errorf("create fault tolerance action for pod %s/%s: %w", ns, podName, err))
+			}
+		}
+
 		if _, err := m.jmClient.ForceDeletePod(ctx, &jmpb.ForceDeletePodRequest{
 			Header:             grpcheader.InternalRequestHeader(true),
-			Namespace:          p.GetNamespace(),
-			PodName:            p.GetName(),
+			Namespace:          ns,
+			PodName:            podName,
 			GracePeriodSeconds: 0,
 		}); err != nil {
-			_, _ = m.repo.UpdateByID(ctx, record.ID, map[string]interface{}{
-				"status":    model.FaultRecordStatusFailed,
-				"error_msg": fmt.Sprintf("force delete pod %s/%s failed: %v", p.GetNamespace(), p.GetName(), err),
-			}, nil)
-			return fmt.Errorf("force delete pod %s/%s: %w", p.GetNamespace(), p.GetName(), err)
+			actMsg := fmt.Sprintf("force delete pod %s/%s failed: %v", ns, podName, err)
+			if _, upErr := m.actionRepo.UpdateByID(ctx, act.ID, map[string]interface{}{
+				"error_msg": actMsg,
+			}); upErr != nil {
+				return WrapRetryable(fmt.Errorf("mark action failed after force-delete error: %w", upErr))
+			}
+
+			recMsg := fmt.Sprintf("force delete pod %s/%s failed: %v", ns, podName, err)
+			if err2 := m.persistRecordRetryHint(ctx, record.ID, recMsg); err2 != nil {
+				return err2
+			}
+			return WrapRetryable(fmt.Errorf("force delete pod %s/%s: %w", ns, podName, err))
+		}
+
+		if _, err := m.actionRepo.UpdateByID(ctx, act.ID, map[string]interface{}{
+			"status":    model.FaultToleranceActionStatusCompleted,
+			"error_msg": "",
+		}); err != nil {
+			return WrapRetryable(fmt.Errorf("mark action success for pod %s/%s: %w", ns, podName, err))
 		}
 	}
 
@@ -140,7 +189,7 @@ func (m *Manager) ProcessFaultRecord(ctx context.Context, recordID string) error
 		"status":    model.FaultRecordStatusSuccess,
 		"error_msg": "",
 	}, nil); err != nil {
-		return fmt.Errorf("update status success: %w", err)
+		return WrapRetryable(fmt.Errorf("update record success: %w", err))
 	}
 	return nil
 }

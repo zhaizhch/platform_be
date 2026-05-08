@@ -123,8 +123,13 @@ func (e *Engine) processNext(ctx context.Context) bool {
 	defer e.done(item)
 
 	if err := e.handle(ctx, item); err != nil {
-		zap.S().Warnf("faulttolerance engine: handle record=%s failed: %v", item, err)
-		e.queue.AddRateLimited(item)
+		if ftmanager.ProcessingShouldRetry(err) {
+			zap.S().Warnf("faulttolerance engine: handle record=%s failed (retryable): %v", item, err)
+			e.queue.AddRateLimited(item)
+		} else {
+			zap.S().Errorf("faulttolerance engine: handle record=%s failed (terminal): %v", item, err)
+			e.queue.Forget(item)
+		}
 		return true
 	}
 

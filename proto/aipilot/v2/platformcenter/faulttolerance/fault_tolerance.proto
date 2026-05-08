@@ -34,35 +34,18 @@ service FaultToleranceService {
             get: "/api/v2/faulttolerance/records"
         };
     }
+
+    // ListJobFaultToleranceActions 查询某个 job 的容错动作明细（分页）。
+    rpc ListJobFaultToleranceActions(ListJobFaultToleranceActionsRequest) returns (ListJobFaultToleranceActionsResponse) {
+        option (google.api.http) = {
+            get: "/api/v2/faulttolerance/jobs/{job_id}/actions"
+        };
+    }
 }
 
 // ==============================
 // 枚举类型
 // ==============================
-
-// FaultLevel 故障严重等级
-enum FaultLevel {
-    FAULT_LEVEL_UNSPECIFIED = 0;
-    // 告警级别，暂不需要剔除替换节点，仅记录审计日志
-    FAULT_LEVEL_WARNING = 1;
-    // 致命阻塞级别，必须立即干预作业，执行 Pod Force Delete
-    FAULT_LEVEL_FATAL = 2;
-}
-
-// FaultType 故障种类
-//
-// GPU 类故障 (GPU_XID_ERROR / GPU_ECC_ERROR) 只驱逐 GPU 任务 Pod，
-// 节点其它 CPU 类工作负载保留；
-// 整机类故障 (NODE_DOWN) 驱逐节点上所有启用容错的 AI Pod。
-enum FaultType {
-    FAULT_TYPE_UNSPECIFIED = 0;
-    // GPU XID/XIL 隔离保护错误，通常表示 GPU 核心异常
-    GPU_XID_ERROR = 1;
-    // GPU ECC 显存严重报错，通常表示显存硬件损坏
-    GPU_ECC_ERROR = 2;
-    // 机器网络/系统服务失联，K8s Node 不可达
-    NODE_DOWN = 3;
-}
 
 // FaultRecordStatus 与后端 model.FaultRecordStatus 一一对应。
 // 注：DB 以 VARCHAR 存储，此枚举仅作 proto 层传输，服务端会做字符串互转。
@@ -71,6 +54,15 @@ enum FaultRecordStatus {
     FAULT_RECORD_STATUS_PENDING = 1;    // 异步恢复流水线尚未结束
     FAULT_RECORD_STATUS_SUCCESS = 2;    // 流水线执行成功
     FAULT_RECORD_STATUS_FAILED = 3;     // 流水线失败
+}
+
+// FaultRemediationScope 容错处置范围：须由上报方显式填写；服务端不因 fault_type 推断 GPU/整机语义。
+enum FaultRemediationScope {
+    FAULT_REMEDIATION_SCOPE_UNSPECIFIED = 0;
+    // 仅影响 GPU（accelerator）类 workload Pod，保留节点上其它 CPU workload
+    FAULT_REMEDIATION_SCOPE_GPU_ONLY = 1;
+    // 整机/节点维度，按节点容错策略影响节点上的 AI Pod（与旧 NODE_DOWN 类驱逐范围一致）
+    FAULT_REMEDIATION_SCOPE_NODE_WIDE = 2;
 }
 
 // ==============================
@@ -82,16 +74,16 @@ message NodeFaultRequest {
     aipilot.v2.common.Header header = 1;
     // node_name: K8s 集群中该 Node 的对象名称（即 metadata.name），为必填字段
     string node_name = 11 [(validate.rules).string.min_len = 1];
-    // fault_type: 本次故障的类型，对应 FaultType 枚举（不得为 0 / UNSPECIFIED）
-    FaultType fault_type = 12 [(validate.rules).enum = {defined_only: true, not_in: [0]}];
-    // fault_level: 本次故障的严重等级，对应 FaultLevel 枚举（不得为 0 / UNSPECIFIED）
-    FaultLevel fault_level = 13 [(validate.rules).enum = {defined_only: true, not_in: [0]}];
+    // fault_type: 本次故障的类型（字符串）
+    string fault_type = 12 [(validate.rules).string.min_len = 1];
+    // fault_level: 本次故障的严重等级（字符串）
+    string fault_level = 13 [(validate.rules).string.min_len = 1];
     // timestamp: 纳秒级故障发生时间戳（由监控侧填入，用于幂等校验）
     int64 timestamp = 14 [(validate.rules).int64.gt = 0];
     // detail_message: 原始告警日志片段或错误堆栈，便于后续审计排查
     string detail_message = 15;
-    // pods_name: 监控侧已感知到的受影响 Pod 名称列表（可选辅助信息）
-    repeated string pods_name = 16;
+    // remediation_scope: GPU 类还是整机类处置范围（不得为 UNSPECIFIED）
+    FaultRemediationScope remediation_scope = 16 [(validate.rules).enum = {defined_only: true, not_in: [0]}];
 }
 
 // NodeFaultResponse 节点异常处理结果回复
@@ -106,18 +98,19 @@ message NodeFaultResponse {
     string record_id = 3;
 }
 
-// NodeFaultRecordItem 故障记录在列表接口中的投影。
 message NodeFaultRecordItem {
     string id = 1;
     string node_name = 2;
-    FaultType fault_type = 3;
-    FaultLevel fault_level = 4;
+    string fault_type = 3;
+    string fault_level = 4;
     int64 alert_timestamp = 5;
     string detail_message = 6;
     FaultRecordStatus status = 7;
     string error_msg = 8;
     string created_at = 9;    // RFC3339 字符串
     string updated_at = 10;   // RFC3339 字符串
+    reserved 11;              // 曾用于 affected_targets，已移除
+    FaultRemediationScope remediation_scope = 12;
 }
 
 // ListNodeFaultRecordsRequest 查询故障记录请求
@@ -126,10 +119,10 @@ message ListNodeFaultRecordsRequest {
     aipilot.v2.common.PagingRequest paging = 2;
 
     // 所有过滤条件均可选，未设置（optional 未传）表示不参与筛选。
-    // fault_type / fault_level 若设置则不得为 0（UNSPECIFIED）；status 列表中亦不得出现 0。
+    // fault_type / fault_level 若设置则不得为空字符串；status 列表中亦不得出现 0。
     string node_name = 11;
-    optional FaultType fault_type = 12 [(validate.rules).enum = {defined_only: true, not_in: [0]}];
-    optional FaultLevel fault_level = 13 [(validate.rules).enum = {defined_only: true, not_in: [0]}];
+    optional string fault_type = 12 [(validate.rules).string.min_len = 1];
+    optional string fault_level = 13 [(validate.rules).string.min_len = 1];
     repeated FaultRecordStatus status = 14 [(validate.rules).repeated.items.enum = {defined_only: true, not_in: [0]}];
     // created_at 过滤区间（RFC3339 / YYYY-MM-DDTHH:MM:SSZ），为空表示不限。
     string created_at_start = 15;
@@ -140,4 +133,53 @@ message ListNodeFaultRecordsRequest {
 message ListNodeFaultRecordsResponse {
     aipilot.v2.common.PagingInfo paging = 1;
     repeated NodeFaultRecordItem records = 2;
+}
+
+enum FaultToleranceActionStatus {
+    FAULT_TOLERANCE_ACTION_STATUS_UNSPECIFIED = 0;
+    // PROCESSING：强删尚未写入终态（进行中）。
+    FAULT_TOLERANCE_ACTION_STATUS_PROCESSING = 1;
+    // COMPLETED：已结束本次尝试；error_msg 为空表示强删成功，非空表示失败原因。
+    FAULT_TOLERANCE_ACTION_STATUS_COMPLETED = 2;
+}
+
+// JobFaultToleranceActionItem job 容错动作明细项。
+message JobFaultToleranceActionItem {
+    string id = 1;
+    string record_id = 2;
+    string job_id = 3;
+    string workload_type = 4;
+    string node_name = 5;
+    string pod_name = 7;
+    FaultToleranceActionStatus status = 9;
+    string error_msg = 10;
+    string created_at = 11; // RFC3339
+    string updated_at = 12; // RFC3339
+    // 以下字段来自关联的 node_fault_records，与 NodeFaultRecordItem 中同名语义一致。
+    string fault_type = 13;
+    string fault_level = 14;
+    string detail_message = 15;
+    FaultRemediationScope remediation_scope = 16;
+    // alert_timestamp：关联 node_fault_records.alert_timestamp，监控侧上报的故障发生时间（纳秒 Unix 时间戳），与 NodeFaultRecordItem.alert_timestamp 语义一致。
+    int64 alert_timestamp = 17;
+}
+
+message ListJobFaultToleranceActionsRequest {
+    aipilot.v2.common.Header header = 1;
+    aipilot.v2.common.PagingRequest paging = 2;
+
+    string job_id = 11 [(validate.rules).string.min_len = 1];
+    string node_name = 12;
+    repeated FaultToleranceActionStatus status = 13 [(validate.rules).repeated.items.enum = {defined_only: true}];
+    // 按关联 node_fault_records.alert_timestamp（监控上报的纳秒 Unix 时间戳）闭区间筛选；0 表示该端不限。
+    int64 alert_timestamp_start = 14;
+    int64 alert_timestamp_end = 15;
+    // 可选：按关联 node_fault_records 的 fault_type / fault_level 筛选（传了则不得为空串）。
+    optional string fault_type = 16 [(validate.rules).string.min_len = 1];
+    optional string fault_level = 17 [(validate.rules).string.min_len = 1];
+}
+
+message ListJobFaultToleranceActionsResponse {
+    aipilot.v2.common.PagingInfo paging = 1;
+    repeated JobFaultToleranceActionItem actions = 2;
 }

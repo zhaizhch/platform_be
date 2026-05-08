@@ -30,10 +30,12 @@ const (
 type QueryParams struct {
 	// ID 按主键过滤；非 nil 时会追加 WHERE id = ?
 	ID *types.UUID
+	// IDs 按主键批量过滤；非空时追加 WHERE id IN (?...)；与 ID 可同时生效（AND）。
+	IDs []types.UUID
 
 	NodeName   string
-	FaultType  *model.FaultType
-	FaultLevel *model.FaultLevel
+	FaultType  *string
+	FaultLevel *string
 	Statuses   []model.FaultRecordStatus
 
 	// CreatedAtStart 过滤创建时间起点（闭区间），零值表示不限
@@ -108,6 +110,9 @@ func (r *NodeFaultRepo) applyQueryFilters(query *gorm.DB, q *QueryParams) *gorm.
 	}
 	if q.ID != nil {
 		query = query.Where("id = ?", *q.ID)
+	}
+	if len(q.IDs) > 0 {
+		query = query.Where("id IN ?", q.IDs)
 	}
 	if q.NodeName != "" {
 		query = query.Where("node_name = ?", q.NodeName)

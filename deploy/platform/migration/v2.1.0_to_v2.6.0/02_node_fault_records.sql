@@ -1,4 +1,4 @@
--- 新增节点故障处理记录表（平台容错）
+-- 节点故障处理记录（平台容错）
 -- 对应模型：internal/platformcenter/faulttolerance/model.NodeFaultRecord
 CREATE TABLE IF NOT EXISTS node_fault_records (
     id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -7,12 +7,12 @@ CREATE TABLE IF NOT EXISTS node_fault_records (
     deleted_at       TIMESTAMPTZ,
 
     node_name        VARCHAR(255) NOT NULL,
-    fault_type       SMALLINT NOT NULL,
-    fault_level      SMALLINT NOT NULL,
+    fault_type       VARCHAR(255) NOT NULL,
+    fault_level      VARCHAR(255) NOT NULL,
+    remediation_scope VARCHAR(32) NOT NULL,
     alert_timestamp  BIGINT NOT NULL,
     detail_message   TEXT,
     status           VARCHAR(32) NOT NULL DEFAULT 'PENDING',
-    affected_targets JSONB,
     error_msg        TEXT
 );
 

@@ -10,20 +10,87 @@ import (
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/faulttolerance"
 )
 
+func ProtoActionStatusToModel(v pb.FaultToleranceActionStatus) model.FaultToleranceActionStatus {
+	switch v {
+	case pb.FaultToleranceActionStatus_FAULT_TOLERANCE_ACTION_STATUS_PROCESSING:
+		return model.FaultToleranceActionStatusProcessing
+	case pb.FaultToleranceActionStatus_FAULT_TOLERANCE_ACTION_STATUS_COMPLETED:
+		return model.FaultToleranceActionStatusCompleted
+	default:
+		return ""
+	}
+}
+
+func ModelActionStatusToProto(v model.FaultToleranceActionStatus) pb.FaultToleranceActionStatus {
+	switch v {
+	case model.FaultToleranceActionStatusProcessing:
+		return pb.FaultToleranceActionStatus_FAULT_TOLERANCE_ACTION_STATUS_PROCESSING
+	case model.FaultToleranceActionStatusCompleted:
+		return pb.FaultToleranceActionStatus_FAULT_TOLERANCE_ACTION_STATUS_COMPLETED
+	default:
+		return pb.FaultToleranceActionStatus_FAULT_TOLERANCE_ACTION_STATUS_UNSPECIFIED
+	}
+}
+
+func BuildListJobActionsParams(req *pb.ListJobFaultToleranceActionsRequest) (*repo.FaultToleranceActionQueryParams, error) {
+	params := &repo.FaultToleranceActionQueryParams{
+		WithTotal:               true,
+		WithFaultRecordSnapshot: true,
+	}
+	params.JobID = req.GetJobId()
+	params.NodeName = req.GetNodeName()
+
+	for _, st := range req.GetStatus() {
+		params.Statuses = append(params.Statuses, ProtoActionStatusToModel(st))
+	}
+
+	params.FaultType = req.FaultType
+	params.FaultLevel = req.FaultLevel
+
+	if v := req.GetAlertTimestampStart(); v != 0 {
+		params.AlertTimestampStart = v
+	}
+	if v := req.GetAlertTimestampEnd(); v != 0 {
+		params.AlertTimestampEnd = v
+	}
+	if p := req.GetPaging(); p != nil {
+		params.Page = p.GetPage()
+		params.PageSize = p.GetPageSize()
+	}
+	return params, nil
+}
+
+func ModelActionToProto(a *model.FaultToleranceAction) *pb.JobFaultToleranceActionItem {
+	if a == nil {
+		return nil
+	}
+	return &pb.JobFaultToleranceActionItem{
+		Id:               a.ID.String(),
+		RecordId:         a.RecordID.String(),
+		JobId:            a.JobID,
+		WorkloadType:     a.WorkloadType,
+		NodeName:         a.NodeName,
+		PodName:          a.PodName,
+		Status:           ModelActionStatusToProto(a.Status),
+		ErrorMsg:         a.ErrorMsg,
+		CreatedAt:        a.CreatedAt.UTC().Format(time.RFC3339),
+		UpdatedAt:        a.UpdatedAt.UTC().Format(time.RFC3339),
+		FaultType:        a.RecordFaultType,
+		FaultLevel:       a.RecordFaultLevel,
+		DetailMessage:    a.RecordDetailMessage,
+		RemediationScope: ModelRemediationScopeToProto(a.RecordRemediationScope),
+		AlertTimestamp:   a.RecordAlertTimestamp,
+	}
+}
+
 // BuildListParams maps list RPC request to repo query params.
 func BuildListParams(req *pb.ListNodeFaultRecordsRequest) (*repo.QueryParams, error) {
 	params := &repo.QueryParams{WithTotal: true}
 
 	params.NodeName = req.GetNodeName()
 
-	if req.FaultType != nil {
-		v := ProtoFaultTypeToModel(*req.FaultType)
-		params.FaultType = &v
-	}
-	if req.FaultLevel != nil {
-		v := ProtoFaultLevelToModel(*req.FaultLevel)
-		params.FaultLevel = &v
-	}
+	params.FaultType = req.FaultType
+	params.FaultLevel = req.FaultLevel
 
 	for _, st := range req.GetStatus() {
 		params.Statuses = append(params.Statuses, ProtoStatusToModel(st))
@@ -53,71 +120,44 @@ func BuildListParams(req *pb.ListNodeFaultRecordsRequest) (*repo.QueryParams, er
 	return params, nil
 }
 
+// ProtoRemediationScopeToModel maps proto enum to DB / model string.
+func ProtoRemediationScopeToModel(v pb.FaultRemediationScope) string {
+	switch v {
+	case pb.FaultRemediationScope_FAULT_REMEDIATION_SCOPE_GPU_ONLY:
+		return model.RemediationScopeGPUOnly
+	case pb.FaultRemediationScope_FAULT_REMEDIATION_SCOPE_NODE_WIDE:
+		return model.RemediationScopeNodeWide
+	default:
+		return ""
+	}
+}
+
+// ModelRemediationScopeToProto maps stored string to proto enum.
+func ModelRemediationScopeToProto(s string) pb.FaultRemediationScope {
+	switch s {
+	case model.RemediationScopeGPUOnly:
+		return pb.FaultRemediationScope_FAULT_REMEDIATION_SCOPE_GPU_ONLY
+	case model.RemediationScopeNodeWide:
+		return pb.FaultRemediationScope_FAULT_REMEDIATION_SCOPE_NODE_WIDE
+	default:
+		return pb.FaultRemediationScope_FAULT_REMEDIATION_SCOPE_UNSPECIFIED
+	}
+}
+
 // ModelRecordToProto maps a domain record to proto list item.
 func ModelRecordToProto(r *model.NodeFaultRecord) *pb.NodeFaultRecordItem {
 	return &pb.NodeFaultRecordItem{
-		Id:             r.ID.String(),
-		NodeName:       r.NodeName,
-		FaultType:      ModelFaultTypeToProto(r.FaultType),
-		FaultLevel:     ModelFaultLevelToProto(r.FaultLevel),
-		AlertTimestamp: r.AlertTimestamp,
-		DetailMessage:  r.DetailMessage,
-		Status:         ModelStatusToProto(r.Status),
-		ErrorMsg:       r.ErrorMsg,
-		CreatedAt:      r.CreatedAt.UTC().Format(time.RFC3339),
-		UpdatedAt:      r.UpdatedAt.UTC().Format(time.RFC3339),
-	}
-}
-
-// ProtoFaultTypeToModel converts proto fault type to domain enum.
-func ProtoFaultTypeToModel(v pb.FaultType) model.FaultType {
-	switch v {
-	case pb.FaultType_GPU_XID_ERROR:
-		return model.FaultTypeGPUXIDError
-	case pb.FaultType_GPU_ECC_ERROR:
-		return model.FaultTypeGPUECCError
-	case pb.FaultType_NODE_DOWN:
-		return model.FaultTypeNodeDown
-	default:
-		return model.FaultTypeUnspecified
-	}
-}
-
-// ModelFaultTypeToProto converts domain fault type to proto enum.
-func ModelFaultTypeToProto(v model.FaultType) pb.FaultType {
-	switch v {
-	case model.FaultTypeGPUXIDError:
-		return pb.FaultType_GPU_XID_ERROR
-	case model.FaultTypeGPUECCError:
-		return pb.FaultType_GPU_ECC_ERROR
-	case model.FaultTypeNodeDown:
-		return pb.FaultType_NODE_DOWN
-	default:
-		return pb.FaultType_FAULT_TYPE_UNSPECIFIED
-	}
-}
-
-// ProtoFaultLevelToModel converts proto fault level to domain enum.
-func ProtoFaultLevelToModel(v pb.FaultLevel) model.FaultLevel {
-	switch v {
-	case pb.FaultLevel_FAULT_LEVEL_WARNING:
-		return model.FaultLevelWarning
-	case pb.FaultLevel_FAULT_LEVEL_FATAL:
-		return model.FaultLevelFatal
-	default:
-		return model.FaultLevelUnspecified
-	}
-}
-
-// ModelFaultLevelToProto converts domain fault level to proto enum.
-func ModelFaultLevelToProto(v model.FaultLevel) pb.FaultLevel {
-	switch v {
-	case model.FaultLevelWarning:
-		return pb.FaultLevel_FAULT_LEVEL_WARNING
-	case model.FaultLevelFatal:
-		return pb.FaultLevel_FAULT_LEVEL_FATAL
-	default:
-		return pb.FaultLevel_FAULT_LEVEL_UNSPECIFIED
+		Id:               r.ID.String(),
+		NodeName:         r.NodeName,
+		FaultType:        r.FaultType,
+		FaultLevel:       r.FaultLevel,
+		AlertTimestamp:   r.AlertTimestamp,
+		DetailMessage:    r.DetailMessage,
+		Status:           ModelStatusToProto(r.Status),
+		ErrorMsg:         r.ErrorMsg,
+		CreatedAt:        r.CreatedAt.UTC().Format(time.RFC3339),
+		UpdatedAt:        r.UpdatedAt.UTC().Format(time.RFC3339),
+		RemediationScope: ModelRemediationScopeToProto(r.RemediationScope),
 	}
 }
 
