@@ -6,28 +6,9 @@ package config
 
 import (
 	"gitlab.bjuci.io/platform-be/internal/common/config"
+	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/labelmanager/api"
 )
-
-// GetLabelStudioAMD64RuntimeName returns the runtime name for Label Studio on x86_64 architecture.
-// Falls back to empty string if not configured.
-func GetLabelStudioAMD64RuntimeName() string {
-	cfg := config.GetConfig()
-	if cfg == nil || cfg.LabelManager.Runtime.LabelStudio.AMD64 == "" {
-		return api.RuntimeNameLabelStudioAMD64
-	}
-	return cfg.LabelManager.Runtime.LabelStudio.AMD64
-}
-
-// GetLabelStudioARM64RuntimeName returns the runtime name for Label Studio on aarch64 architecture.
-// Falls back to empty string if not configured.
-func GetLabelStudioARM64RuntimeName() string {
-	cfg := config.GetConfig()
-	if cfg == nil || cfg.LabelManager.Runtime.LabelStudio.ARM64 == "" {
-		return api.RuntimeNameLabelStudioARM64
-	}
-	return cfg.LabelManager.Runtime.LabelStudio.ARM64
-}
 
 // GetServicePort returns the main service port for Label Studio UI.
 // Falls back to api.CustomBackendServicePort if not configured.
@@ -87,4 +68,27 @@ func GetDataPath() string {
 		return api.LabelStudioDataPath
 	}
 	return cfg.LabelManager.Paths.Data
+}
+
+// GetLabelStudioRuntimeName returns the runtime name for Label Studio based on normalized architecture.
+// Normalizes the arch string and looks up the configured runtime name.
+// Falls back to API constants if not configured.
+func GetLabelStudioRuntimeName(arch string) string {
+	cfg := config.GetConfig()
+
+	// Normalize architecture
+	normalizedArch := util.NormalizeArch(arch)
+
+	// Dictionary lookup
+	runtimeMap := map[string]string{
+		api.ArchAMD64: cfg.LabelManager.Runtime.LabelStudio.AMD64,
+		api.ArchARM64: cfg.LabelManager.Runtime.LabelStudio.ARM64,
+	}
+
+	// Return configured value
+	if runtimeName, exists := runtimeMap[normalizedArch]; exists && runtimeName != "" {
+		return runtimeName
+	}
+
+	return api.RuntimeNameLabelStudioAMD64
 }

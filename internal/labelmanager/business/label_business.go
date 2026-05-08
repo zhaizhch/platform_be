@@ -214,7 +214,7 @@ func (m *LabelTaskManager) buildServingTaskRequest(
 			},
 		},
 		ServingConfig: &pbserving.ServingConfig{
-			RuntimeName:   getRuntimeNameByArch(arch),
+			RuntimeName:   labelconfig.GetLabelStudioRuntimeName(arch),
 			UserEnvs:      nil, // Environment variables are defined in runtime definition,
 			DatasetRefs:   datasetRefs,
 			CustomBackend: customBackend,
@@ -323,28 +323,31 @@ func (m *LabelTaskManager) getArchByMachineModel(
 	// Get arch from the first matching item
 	item := physicalResp.Items[0]
 	if item.ResourceDetail == nil {
-		logger.Warnf("[labelmanager] physical machine %s has no resource detail, defaulting to x86_64", machineModel)
-		return "x86_64", nil
+		logger.Errorf(
+			"[labelmanager] physical machine %s has no resource detail, cannot be used for any workload",
+			machineModel,
+		)
+		return "", fmt.Errorf(
+			"machine model %s has no resource detail and cannot be used for any workload",
+			machineModel,
+		)
 	}
 
 	arch := item.ResourceDetail.GetArch()
 	if arch == "" {
-		logger.Warnf("[labelmanager] physical machine %s has empty arch, defaulting to x86_64", machineModel)
-		return "x86_64", nil
+		// Fallback to InferCenter default arch configuration
+		cfg := config.GetConfig()
+		defaultArch := util.FirstNonEmpty("", cfg.InferCenter.Runtime.DefaultArch, types.ArchAMD64)
+		logger.Warnf(
+			"[labelmanager] physical machine %s has empty arch, using default arch from config: %s",
+			machineModel,
+			defaultArch,
+		)
+		return defaultArch, nil
 	}
 
 	logger.Debugf("[labelmanager] resolved arch=%s for machine model=%s in queue=%s", arch, machineModel, queueID)
 	return arch, nil
-}
-
-// getRuntimeNameByArch returns the appropriate Label Studio runtime name based on architecture.
-func getRuntimeNameByArch(arch string) string {
-	switch arch {
-	case "aarch64":
-		return labelconfig.GetLabelStudioARM64RuntimeName()
-	default:
-		return labelconfig.GetLabelStudioAMD64RuntimeName()
-	}
 }
 
 // saveLabelTaskToDB saves the label task record to database.
@@ -358,7 +361,7 @@ func (m *LabelTaskManager) saveLabelTaskToDB(
 
 	// 1. Build LabelTaskPO entity
 	userID, orgID, projID, _ := types.GetHeaderInfo(req.GetHeader())
-	config := req.GetConfig()
+	taskConfig := req.GetConfig()
 
 	task := &labelapi.LabelTaskPO{
 		BaseModel: types.BaseModel{
@@ -369,7 +372,7 @@ func (m *LabelTaskManager) saveLabelTaskToDB(
 		ServingTaskID:    servingTaskID,
 		Name:             req.GetName(),
 		Description:      req.GetDescription(),
-		LabelMode:        config.GetLabelMode(),
+		LabelMode:        taskConfig.GetLabelMode(),
 		Status:           int32(types.Init),
 		LabelServiceConfig: labelapi.LabelServiceConfig{
 			LSInternalID: 0,
@@ -377,28 +380,28 @@ func (m *LabelTaskManager) saveLabelTaskToDB(
 			LSPassword:   "",
 			LSApiKey:     "",
 			PreImportingInference: &labelapi.InferenceConfig{
-				URL:    config.GetPreImportingInference().GetUrl(),
-				APIKey: config.GetPreImportingInference().GetApiKey(),
+				URL:    taskConfig.GetPreImportingInference().GetUrl(),
+				APIKey: taskConfig.GetPreImportingInference().GetApiKey(),
 			},
 			OnlineInference: &labelapi.InferenceConfig{
-				URL:    config.GetOnlineInference().GetUrl(),
-				APIKey: config.GetOnlineInference().GetApiKey(),
+				URL:    taskConfig.GetOnlineInference().GetUrl(),
+				APIKey: taskConfig.GetOnlineInference().GetApiKey(),
 			},
 		},
 		ComputeQuota: labelapi.ComputeQuotaConfig{
-			MachineModel:     config.GetComputeQuotaConfig().GetComputingResourceSpec().GetMachineModel(),
-			AcceleratorCount: config.GetComputeQuotaConfig().GetComputingResourceSpec().GetAcceleratorCount(),
-			CPUCores:         config.GetComputeQuotaConfig().GetComputingResourceSpec().GetCpuCores(),
-			HostMemMiB:       config.GetComputeQuotaConfig().GetComputingResourceSpec().GetHostMemMib(),
-			Replica:          config.GetComputeQuotaConfig().GetReplica(),
-			Priority:         config.GetComputeQuotaConfig().GetPriority(),
+			MachineModel:     taskConfig.GetComputeQuotaConfig().GetComputingResourceSpec().GetMachineModel(),
+			AcceleratorCount: taskConfig.GetComputeQuotaConfig().GetComputingResourceSpec().GetAcceleratorCount(),
+			CPUCores:         taskConfig.GetComputeQuotaConfig().GetComputingResourceSpec().GetCpuCores(),
+			HostMemMiB:       taskConfig.GetComputeQuotaConfig().GetComputingResourceSpec().GetHostMemMib(),
+			Replica:          taskConfig.GetComputeQuotaConfig().GetReplica(),
+			Priority:         taskConfig.GetComputeQuotaConfig().GetPriority(),
 		},
 		TotalDataCount:   0,
 		LabeledDataCount: 0,
 		UserID:           userID,
 		ProjectID:        projID,
 		OrganizationID:   orgID,
-		QueueID:          types.MustParseUUID(config.GetQueueId()),
+		QueueID:          types.MustParseUUID(taskConfig.GetQueueId()),
 		Revision:         1,
 	}
 

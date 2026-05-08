@@ -24,6 +24,11 @@ var SupportedJobGroupVersionResource = []schema.GroupVersionResource{
 }
 
 const (
+	// ArchAMD64 represents x86_64/amd64 architecture
+	ArchAMD64 = "x86_64"
+	// ArchARM64 represents aarch64/arm64 architecture
+	ArchARM64 = "aarch64"
+
 	// BJUCILabelPostfix is general BJUCI label postfix
 	BJUCILabelPostfix string = ".bjuci.io/"
 	// JobHeadLabel is job label head
