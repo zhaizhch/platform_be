@@ -25,4 +25,10 @@ const (
 	PMDeleteMemberInOrgUnit = 11
 	// ImageMQRetryType for image-related MQ notifications
 	ImageMQRetryType = 12
+	// LabelTaskDeleteRetryType for label task deletion
+	LabelTaskDeleteRetryType = 13
+	// LabelTaskStopRetryType for label task stopping
+	LabelTaskStopRetryType = 14
+	// LabelTaskRollbackRetryType for label task rollback (stop serving task on DB update failure)
+	LabelTaskRollbackRetryType = 15
 )

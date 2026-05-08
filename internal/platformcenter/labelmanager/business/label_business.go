@@ -1,14 +1,16 @@
-// Package business implements the read-side business logic for the LabelManager API-Server.
-// It is responsible for querying label task data and is only used by the APIServer (multi-pod).
-// Write operations are NOT handled here; they are forwarded to the Controller via gRPC.
+// Package business implements the business logic helpers for label task operations.
+// This includes permission checking, validation, and other shared utilities.
 package business
 
 import (
 	"context"
+	stderrors "errors"
 	"fmt"
 	"math"
 	"time"
 
+	"gitlab.bjuci.io/platform-be/internal/common/codes"
+	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/common/util"
@@ -20,6 +22,7 @@ import (
 	pbdataset "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/labelmanager"
 
+	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
 
@@ -585,4 +588,55 @@ func safeInt32Conversion(value int) (int32, error) {
 		return 0, fmt.Errorf("value %d is out of int32 range", value)
 	}
 	return int32(value), nil
+}
+
+// HeaderAndPermissionCheckResult 请求头部和权限检查结果
+type HeaderAndPermissionCheckResult struct {
+	Context     context.Context
+	Logger      *zap.SugaredLogger
+	UserID      int64
+	TraceID     string
+	AllowManage bool
+}
+
+// ValidateLabelTaskOwnershipAndProject validates task ownership and project affiliation.
+// If allowManage is true, admin users can skip ownership validation.
+func ValidateLabelTaskOwnershipAndProject(
+	ctx context.Context,
+	taskRepo repo.LabelTaskRepoInterface,
+	db *gorm.DB,
+	taskID types.UUID,
+	userID int64,
+	projectID types.UUID,
+	allowManage bool,
+) (*labelapi.LabelTaskPO, error) {
+	// 1. Get task basic info from repo layer (only queries required fields)
+	task, err := taskRepo.GetTaskBasicInfo(ctx, db, taskID)
+	if err != nil {
+		// Check if it's a not found error from repo layer
+		if stderrors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, errors.NewRPCErrorf(codes.LabelTaskNotFound, "label task %s not found", taskID)
+		}
+		return nil, err
+	}
+
+	// 2. Admin can skip ownership validation
+	if !allowManage {
+		// Validate task belongs to current project
+		if task.ProjectID != projectID {
+			return nil, errors.NewRPCErrorf(
+				codes.LabelTaskStateConflict,
+				"label task does not belong to current project")
+		}
+
+		// Validate task was created by current user
+		if task.UserID != userID {
+			return nil, errors.NewRPCErrorf(
+				codes.PermissionDenied,
+				"label task owner mismatch: current user %d, task owner %d",
+				userID, task.UserID)
+		}
+	}
+
+	return task, nil
 }

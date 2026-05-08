@@ -24,6 +24,10 @@ type LabelTaskRepoInterface interface {
 	// Get retrieves a label task by its ID.
 	Get(ctx context.Context, db *gorm.DB, id types.UUID) (*labelapi.LabelTaskPO, error)
 
+	// GetTaskBasicInfo retrieves only essential fields for validation.
+	// Returns *LabelTaskPO but only populates basic fields needed for state checks.
+	GetTaskBasicInfo(ctx context.Context, db *gorm.DB, id types.UUID) (*labelapi.LabelTaskPO, error)
+
 	// List queries label tasks with filter conditions and pagination.
 	List(
 		ctx context.Context,

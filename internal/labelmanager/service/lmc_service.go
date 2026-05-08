@@ -17,6 +17,7 @@ import (
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/labelmanager"
 	pbquota "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/quotamanager"
 	pbserving "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/serving"
+	pbstorage "gitlab.bjuci.io/platform-be/proto/aipilot/v2/storagemanager"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"google.golang.org/grpc"
@@ -38,7 +39,7 @@ func NewLMCService(
 	comp components.PlatformComponents,
 	infercenterEndpoint string,
 	platformConn *grpc.ClientConn,
-	_ string, // Reserved for future use (was qmEndpoint)
+	storageManagerEndpoint string,
 ) (server.PlatformService, error) {
 	if comp.GetDB() == nil {
 		return nil, fmt.Errorf("DB instance is nil")
@@ -61,7 +62,23 @@ func NewLMCService(
 	}
 	quotaClient := pbquota.NewQuotaManagerServiceClient(platformConn)
 
-	mgr := business.NewLabelTaskManager(comp.GetDB(), servingClient, quotaClient)
+	// Create gRPC connection to StorageManager
+	storageConn, err := grpc.NewClient(
+		storageManagerEndpoint,
+		grpcdial.Options(grpcdial.SetOptionParams(timeout.InfinityTimeout))...,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("failed to connect to storagemanager: %w", err)
+	}
+	storageClient := pbstorage.NewStorageManagerServiceClient(storageConn)
+
+	mgr := business.NewLabelTaskManager(
+		comp.GetDB(),
+		servingClient,
+		quotaClient,
+		storageClient,
+		&comp.GetConfig().Common,
+	)
 
 	svc := &LMCService{
 		mgr:           mgr,
@@ -70,6 +87,7 @@ func NewLMCService(
 	}
 	svc.AddDownwardClientConn("infercenter", servingConn)
 	svc.AddDownwardClientConn("quotamanager", platformConn)
+	svc.AddDownwardClientConn("storagemanager", storageConn)
 	return svc, nil
 }
 

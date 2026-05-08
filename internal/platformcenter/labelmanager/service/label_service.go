@@ -22,8 +22,8 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/datasetmanager/infra/client/auth"
 	labelmanagerapi "gitlab.bjuci.io/platform-be/internal/platformcenter/labelmanager/api"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/labelmanager/business"
-	"gitlab.bjuci.io/platform-be/internal/platformcenter/labelmanager/repo"
+	labelbusiness "gitlab.bjuci.io/platform-be/internal/platformcenter/labelmanager/business"
+	repox "gitlab.bjuci.io/platform-be/internal/platformcenter/labelmanager/repo"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pblmc "gitlab.bjuci.io/platform-be/proto/aipilot/v2/labelmanager"
 	pbdataset "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
@@ -48,10 +48,14 @@ type LabelManagerService struct {
 	// components provides access to shared platform components like DB.
 	components components.PlatformComponents
 	// business handles read operations locally
-	business business.LabelTaskBusiness
+	business labelbusiness.LabelTaskBusiness
 
-	db            *gorm.DB
 	datasetClient pbdataset.DatasetManagerServiceClient
+	// db provides read access for permission checking.
+	db *gorm.DB
+
+	// taskRepo provides read access for task validation before forwarding write RPCs.
+	taskRepo repox.LabelTaskRepoInterface
 }
 
 // NewLabelManagerService creates a new LabelManagerService.
@@ -72,7 +76,7 @@ func NewLabelManagerService(
 
 	// Initialize business layer
 	db := comps.GetDB()
-	labelTaskRepo := repo.NewLabelTaskRepo()
+	labelTaskRepo := repox.NewLabelTaskRepo()
 
 	// Create dataset manager client using self connection (same as ticketmanager pattern)
 	commonEndpoint := "localhost:" + strconv.Itoa(port)
@@ -85,7 +89,7 @@ func NewLabelManagerService(
 	}
 	datasetClient := pbdataset.NewDatasetManagerServiceClient(commonConn)
 
-	businessLayer := business.NewLabelTaskBusiness(db, labelTaskRepo, datasetClient)
+	businessLayer := labelbusiness.NewLabelTaskBusiness(db, labelTaskRepo, datasetClient)
 
 	svc := &LabelManagerService{
 		lmcClient:     pblmc.NewLMCServiceClient(conn),
@@ -93,6 +97,7 @@ func NewLabelManagerService(
 		business:      businessLayer,
 		db:            db,
 		datasetClient: datasetClient,
+		taskRepo:      repox.NewLabelTaskRepo(),
 	}
 	svc.AddDownwardClientConn("label-manager-controller", conn)
 	svc.AddDownwardClientConn("dataset-manager", commonConn)
@@ -493,6 +498,178 @@ func (s *LabelManagerService) checkCreateLabelTaskPermissions(
 	return nil
 }
 
+// checkDeleteLabelTaskPermissions validates permissions for deleting label tasks.
+// Management mode is not allowed for deleting label tasks.
+func (s *LabelManagerService) checkDeleteLabelTaskPermissions(
+	ctx context.Context,
+	authCtx *labelmanagerapi.DeleteLabelTaskAuthContext,
+) error {
+	logger := trace.GetLogger(ctx)
+
+	// Management mode is not allowed for deleting label tasks
+	if authCtx.MgmtMode {
+		logger.Warnf("[label-service] management mode is not allowed for deleting label tasks")
+		return errors.NewRPCError(codes.PermissionDenied, "management mode is not supported for label task deletion")
+	}
+
+	// Check project/user permission (view permission only)
+	allowManage, err := auth.CheckManagementPermissions(
+		s.components.GetDB(),
+		authCtx.Header,
+		api.PermissionViewProjectMeta,
+		nil, // no additional permission needed
+		false,
+	)
+	if err != nil {
+		logger.Errorf("[label-service] check management permission failed: %v", err)
+		return errors.NewRPCError(codes.PermissionDenied, "auth service occurs error")
+	}
+	if !allowManage {
+		logger.Errorf("[label-service] permission denied for user %d, project %s",
+			authCtx.UserID, authCtx.ProjID.String())
+		return errors.NewRPCError(codes.PermissionDenied, "permission denied")
+	}
+
+	return nil
+}
+
+// extractQueryLabelTaskAuthContext extracts common authentication context from query requests.
+// Used by DeleteLabelTask, StartLabelTask, and StopLabelTask.
+func (s *LabelManagerService) extractQueryLabelTaskAuthContext(
+	header *pbcommon.Header,
+	taskID string,
+) (userID int64, projID, parsedTaskID types.UUID, mgmtMode bool) {
+	userID = header.GetUser().GetId()
+	projID = types.MustParseUUID(header.GetContext().GetProjectId())
+	parsedTaskID = types.MustParseUUID(taskID)
+	mgmtMode = header.GetContext().GetInManagementMode()
+	return userID, projID, parsedTaskID, mgmtMode
+}
+
+// extractDeleteLabelTaskAuthContext extracts the authentication context from delete request.
+func (s *LabelManagerService) extractDeleteLabelTaskAuthContext(
+	req *pb.QueryLabelTaskRequest,
+) *labelmanagerapi.DeleteLabelTaskAuthContext {
+	userID, projID, taskID, mgmtMode := s.extractQueryLabelTaskAuthContext(
+		req.GetHeader(),
+		req.GetLabelTaskId(),
+	)
+
+	return &labelmanagerapi.DeleteLabelTaskAuthContext{
+		Header:   req.GetHeader(),
+		UserID:   userID,
+		ProjID:   projID,
+		TaskID:   taskID,
+		MgmtMode: mgmtMode,
+	}
+}
+
+// extractStartLabelTaskAuthContext extracts the authentication context from start request.
+func (s *LabelManagerService) extractStartLabelTaskAuthContext(
+	req *pb.QueryLabelTaskRequest,
+) *labelmanagerapi.StartLabelTaskAuthContext {
+	userID, projID, taskID, mgmtMode := s.extractQueryLabelTaskAuthContext(
+		req.GetHeader(),
+		req.GetLabelTaskId(),
+	)
+
+	return &labelmanagerapi.StartLabelTaskAuthContext{
+		Header:   req.GetHeader(),
+		UserID:   userID,
+		ProjID:   projID,
+		TaskID:   taskID,
+		MgmtMode: mgmtMode,
+	}
+}
+
+// extractStopLabelTaskAuthContext extracts the authentication context from stop request.
+func (s *LabelManagerService) extractStopLabelTaskAuthContext(
+	req *pb.QueryLabelTaskRequest,
+) *labelmanagerapi.StopLabelTaskAuthContext {
+	userID, projID, taskID, mgmtMode := s.extractQueryLabelTaskAuthContext(
+		req.GetHeader(),
+		req.GetLabelTaskId(),
+	)
+
+	return &labelmanagerapi.StopLabelTaskAuthContext{
+		Header:   req.GetHeader(),
+		UserID:   userID,
+		ProjID:   projID,
+		TaskID:   taskID,
+		MgmtMode: mgmtMode,
+	}
+}
+
+// checkStartLabelTaskPermissions validates permissions for starting label tasks.
+// Management mode is not allowed for starting label tasks.
+func (s *LabelManagerService) checkStartLabelTaskPermissions(
+	ctx context.Context,
+	authCtx *labelmanagerapi.StartLabelTaskAuthContext,
+) error {
+	logger := trace.GetLogger(ctx)
+
+	// Management mode is not allowed for starting label tasks
+	if authCtx.MgmtMode {
+		logger.Warnf("[label-service] management mode is not allowed for starting label tasks")
+		return errors.NewRPCError(codes.PermissionDenied, "management mode is not supported for label task start")
+	}
+
+	// Check project/user permission (view permission only)
+	allowManage, err := auth.CheckManagementPermissions(
+		s.components.GetDB(),
+		authCtx.Header,
+		api.PermissionViewProjectMeta,
+		nil, // no additional permission needed
+		true,
+	)
+	if err != nil {
+		logger.Errorf("[label-service] check management permission failed: %v", err)
+		return errors.NewRPCError(codes.PermissionDenied, "auth service occurs error")
+	}
+	if !allowManage {
+		logger.Errorf("[label-service] permission denied for user %d, project %s",
+			authCtx.UserID, authCtx.ProjID.String())
+		return errors.NewRPCError(codes.PermissionDenied, "permission denied")
+	}
+
+	return nil
+}
+
+// checkStopLabelTaskPermissions validates permissions for stopping label tasks.
+// Management mode is allowed for stopping label tasks.
+func (s *LabelManagerService) checkStopLabelTaskPermissions(
+	ctx context.Context,
+	authCtx *labelmanagerapi.StopLabelTaskAuthContext,
+) error {
+	logger := trace.GetLogger(ctx)
+
+	// Determine permission code based on management mode
+	permissionCode := api.PermissionViewProjectMeta
+	if authCtx.MgmtMode {
+		permissionCode = api.PermissionViewUserTask
+	}
+
+	// Check project/user permission
+	allowManage, err := auth.CheckManagementPermissions(
+		s.components.GetDB(),
+		authCtx.Header,
+		permissionCode,
+		nil, // no additional permission needed
+		false,
+	)
+	if err != nil {
+		logger.Errorf("[label-service] check management permission failed: %v", err)
+		return errors.NewRPCError(codes.PermissionDenied, "auth service occurs error")
+	}
+	if !allowManage {
+		logger.Errorf("[label-service] permission denied for user %d, project %s",
+			authCtx.UserID, authCtx.ProjID.String())
+		return errors.NewRPCError(codes.PermissionDenied, "permission denied")
+	}
+
+	return nil
+}
+
 // checkQueueAccess validates that the queue exists and belongs to the specified project.
 func (s *LabelManagerService) checkQueueAccess(
 	ctx context.Context,
@@ -519,27 +696,160 @@ func (s *LabelManagerService) UpdateLabelTask(
 	return s.lmcClient.UpdateLabelTask(ctx, req)
 }
 
-// DeleteLabelTask forwards the delete request to the Controller.
+// DeleteLabelTask validates the request and forwards the delete request to the Controller.
 func (s *LabelManagerService) DeleteLabelTask(
 	ctx context.Context,
 	req *pb.QueryLabelTaskRequest,
 ) (*pbcommon.SuccessResponse, error) {
+	// 1. Validate header
+	if err := types.ValidateHeader(req.GetHeader(), true, true, false, true); err != nil {
+		return nil, err
+	}
+
+	// 2. Extract auth context
+	authCtx := s.extractDeleteLabelTaskAuthContext(req)
+
+	// 3. Check permissions (delete operation does NOT allow management privilege)
+	if err := s.checkDeleteLabelTaskPermissions(ctx, authCtx); err != nil {
+		return nil, err
+	}
+
+	// 4. Validate task ownership and project (no management privilege for delete)
+	task, err := labelbusiness.ValidateLabelTaskOwnershipAndProject(
+		ctx,
+		s.taskRepo,
+		s.components.GetDB(),
+		authCtx.TaskID,
+		authCtx.UserID,
+		authCtx.ProjID,
+		false, // delete operation does not allow management privilege
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	// 5. Pre-check state: only allow delete in Init, Stopped, or Failed state
+	if task.Status != int32(labelmanagerapi.LabelTaskStatusInit) &&
+		task.Status != int32(labelmanagerapi.LabelTaskStatusStopped) &&
+		task.Status != int32(labelmanagerapi.LabelTaskStatusFailed) {
+		zap.S().Warnf("Label task %s is in state %d, not allowed to delete", authCtx.TaskID, task.Status)
+		return nil, errors.NewRPCErrorf(
+			codes.LabelTaskStateConflict,
+			"label task is in state %d, not allowed to delete (only Init, Stopped, or Failed allowed)",
+			task.Status)
+	}
+
+	zap.S().Infow("Forwarding delete label task request to Controller",
+		"taskID", authCtx.TaskID,
+		"currentState", task.Status,
+		"servingTaskID", task.ServingTaskID)
+
+	// 6. Forward to Controller
 	return s.lmcClient.DeleteLabelTask(ctx, req)
 }
 
-// StartLabelTask forwards the start request to the Controller.
+// StartLabelTask validates the request and forwards the start request to the Controller.
 func (s *LabelManagerService) StartLabelTask(
 	ctx context.Context,
 	req *pb.QueryLabelTaskRequest,
 ) (*pbcommon.SuccessResponse, error) {
+	// 1. Validate header
+	if err := types.ValidateHeader(req.GetHeader(), true, true, false, true); err != nil {
+		return nil, err
+	}
+
+	// 2. Extract auth context
+	authCtx := s.extractStartLabelTaskAuthContext(req)
+
+	// 3. Check permissions (start operation does NOT allow management privilege)
+	if err := s.checkStartLabelTaskPermissions(ctx, authCtx); err != nil {
+		return nil, err
+	}
+
+	// 4. Validate task ownership and project (no management privilege for start)
+	task, err := labelbusiness.ValidateLabelTaskOwnershipAndProject(
+		ctx,
+		s.taskRepo,
+		s.components.GetDB(),
+		authCtx.TaskID,
+		authCtx.UserID,
+		authCtx.ProjID,
+		false, // start operation does not allow management privilege
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	// 5. Pre-check state: only allow Init or Stopped
+	if task.Status != int32(labelmanagerapi.LabelTaskStatusInit) &&
+		task.Status != int32(labelmanagerapi.LabelTaskStatusStopped) {
+		zap.S().Warnf("Label task %s is in state %d, not allowed to start",
+			authCtx.TaskID, task.Status)
+		return nil, errors.NewRPCErrorf(
+			codes.LabelTaskStateConflict,
+			"label task is in state %d, not allowed to start (only Init or Stopped allowed)",
+			task.Status)
+	}
+
+	zap.S().Infow("Forwarding start label task request to Controller",
+		"taskID", authCtx.TaskID,
+		"currentState", task.Status,
+		"servingTaskID", task.ServingTaskID)
+
+	// 6. Forward to Controller
 	return s.lmcClient.StartLabelTask(ctx, req)
 }
 
-// StopLabelTask forwards the stop request to the Controller.
+// StopLabelTask validates the request and forwards the stop request to the Controller.
 func (s *LabelManagerService) StopLabelTask(
 	ctx context.Context,
 	req *pb.QueryLabelTaskRequest,
 ) (*pbcommon.SuccessResponse, error) {
+	// 1. Validate header
+	if err := types.ValidateHeader(req.GetHeader(), true, true, false, true); err != nil {
+		return nil, err
+	}
+
+	// 2. Extract auth context
+	authCtx := s.extractStopLabelTaskAuthContext(req)
+
+	// 3. Check permissions (stop operation allows management privilege)
+	if err := s.checkStopLabelTaskPermissions(ctx, authCtx); err != nil {
+		return nil, err
+	}
+
+	// 4. Validate task ownership and project (with management privilege)
+	task, err := labelbusiness.ValidateLabelTaskOwnershipAndProject(
+		ctx,
+		s.taskRepo,
+		s.components.GetDB(),
+		authCtx.TaskID,
+		authCtx.UserID,
+		authCtx.ProjID,
+		authCtx.MgmtMode, // stop operation allows management privilege
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	// 5. Pre-check state: cannot stop if task is in Init, Stopping, or Failed state
+	// Note: Failover and scheduled tasks handle Stopping state, no need for idempotency
+	if task.Status == int32(labelmanagerapi.LabelTaskStatusInit) ||
+		task.Status == int32(labelmanagerapi.LabelTaskStatusStopping) ||
+		task.Status == int32(labelmanagerapi.LabelTaskStatusFailed) {
+		zap.S().Warnf("Label task %s is in state %d, not allowed to stop", authCtx.TaskID, task.Status)
+		return nil, errors.NewRPCErrorf(
+			codes.LabelTaskStateConflict,
+			"label task is in state %d, not allowed to stop (Init, Stopping, or Failed)",
+			task.Status)
+	}
+
+	zap.S().Infow("Forwarding stop label task request to Controller",
+		"taskID", authCtx.TaskID,
+		"currentState", task.Status,
+		"servingTaskID", task.ServingTaskID)
+
+	// 6. Forward to Controller
 	return s.lmcClient.StopLabelTask(ctx, req)
 }
 
