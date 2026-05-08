@@ -686,7 +686,7 @@ func TestModelBusiness_ListModels_IncludeRevisions(t *testing.T) {
 	`).Error
 
 	// 自动迁移
-	err = db.AutoMigrate(&domain.ModelEntity{}, &domain.ModelRevisionEntity{})
+	err = db.AutoMigrate(&domain.ModelEntity{}, &domain.RecommendationEntity{}, &domain.ModelRevisionEntity{})
 	require.NoError(t, err)
 
 	// 创建 repository 和 mapper
@@ -1132,7 +1132,7 @@ func TestModelBusiness_CheckModelAccessPermission(t *testing.T) {
 	require.NoError(t, err, "应该能够创建内存数据库")
 
 	// 自动迁移
-	err = db.AutoMigrate(&domain.ModelEntity{}, &domain.ModelRevisionEntity{})
+	err = db.AutoMigrate(&domain.ModelEntity{}, &domain.RecommendationEntity{}, &domain.ModelRevisionEntity{})
 	require.NoError(t, err, "应该能够执行数据库迁移")
 
 	// 创建 repository 和 mapper

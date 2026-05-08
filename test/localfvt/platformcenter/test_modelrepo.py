@@ -1335,7 +1335,7 @@ class TestModelRepo:
             model_id = "5d6367c2-17a8-4d2a-b9ce-dd070229e442"  # Qwen2.5-7B-Instruct (owner_type=4)
             
             request_body = {
-                "recommend": True
+                "recommend_score": 100,
             }
 
             status, _, body = client.put(
@@ -1426,7 +1426,7 @@ class TestModelRepo:
             model_id = "5d6367c2-17a8-4d2a-b9ce-dd070229e442"  # Qwen2.5-7B-Instruct (owner_type=4)
             
             request_body = {
-                "recommend": True
+                "recommend_score": 100,
             }
 
             status, _, body = client.put(
