@@ -440,6 +440,23 @@ func ConvertAPIModelToPB(apiModel *api.Model) *pb.Model {
 	}
 }
 
+// ConvertAPIRecommendedModelListItemToPB 推荐列表单项 API -> protobuf
+func ConvertAPIRecommendedModelListItemToPB(item *api.RecommendedModelListItem) *pb.RecommendedModelListItem {
+	if item == nil {
+		return nil
+	}
+	out := &pb.RecommendedModelListItem{
+		Model: ConvertAPIModelToPB(item.Model),
+	}
+	out.Slogan = item.Slogan
+	out.ImageId = item.ImageID
+	if item.RecommendedAt != nil {
+		out.RecommendedAt = timestamppb.New(*item.RecommendedAt)
+	}
+	out.Operator = item.Operator
+	return out
+}
+
 func usagesToStringSlice(usages []api.Usage) []string {
 	if len(usages) == 0 {
 		return []string{}

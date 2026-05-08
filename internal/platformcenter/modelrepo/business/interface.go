@@ -36,6 +36,18 @@ type ModelBusiness interface {
 	// SetModelRecommend 设置模型推荐状态
 	SetModelRecommend(ctx context.Context, req *api.SetModelRecommendRequest) error
 
+	// ListRecommendedModels 推荐模型列表（top / general / all）
+	ListRecommendedModels(
+		ctx context.Context,
+		req *api.ListRecommendedModelsRequest,
+	) (*api.ListRecommendedModelsResponse, error)
+
+	// BatchGetModelRecommendFlags 批量查询首推 / 一般推荐角标
+	BatchGetModelRecommendFlags(
+		ctx context.Context,
+		req *api.BatchGetModelRecommendFlagsRequest,
+	) (*api.BatchGetModelRecommendFlagsResponse, error)
+
 	// GetModelStatistics 获取模型统计信息（纯统计，不分页）
 	// 统计范围从header中的用户信息和权限相关字段确定，与ListModelsInStatistics使用相同的方法
 	GetModelStatistics(ctx context.Context) (*api.GetModelStatisticsResponse, error)

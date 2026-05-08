@@ -4,6 +4,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
@@ -629,8 +630,8 @@ func (s *ModelRepoService) SetModelRecommend(
 	orgID := orgUUID.String()
 	projectID := projectUUID.String()
 
-	trace.GetLogger(ctx).Infof("SetModelRecommend: userID=%d, orgID=%s, projectID=%s, modelID=%s, recommend=%v",
-		userID, orgID, projectID, req.ModelId, req.Recommend)
+	trace.GetLogger(ctx).Infof("SetModelRecommend: userID=%d, orgID=%s, projectID=%s, modelID=%s, recommend_score=%d",
+		userID, orgID, projectID, req.ModelId, req.RecommendScore)
 
 	// 注意：对于平台共享模型的推荐操作，不需要检查组织和项目状态
 	// 因为平台共享模型没有组织和项目ID，且只能在管理员模式下操作
@@ -652,7 +653,15 @@ func (s *ModelRepoService) SetModelRecommend(
 
 	apiReq := &api.SetModelRecommendRequest{
 		ModelIdentifier: api.ModelIdentifier{ModelID: req.ModelId},
-		Recommend:       req.Recommend,
+		RecommendScore:  req.RecommendScore,
+	}
+	if req.Slogan != nil {
+		s := req.GetSlogan()
+		apiReq.Slogan = &s
+	}
+	if req.ImageId != nil {
+		img := req.GetImageId()
+		apiReq.ImageID = &img
 	}
 	if err := s.modelBusiness.SetModelRecommend(ctx, apiReq); err != nil {
 		// 检查是否已经是RPC Error
@@ -663,6 +672,117 @@ func (s *ModelRepoService) SetModelRecommend(
 		return nil, errors.NewRPCErrorf(codes.ModelRepoModelUpdateFailed, "failed to set model recommend: %v", err)
 	}
 	return &common.SuccessResponse{}, nil
+}
+
+// ListRecommendedModels 推荐模型列表（top / general / all）
+func (s *ModelRepoService) ListRecommendedModels(
+	ctx context.Context,
+	req *pb.ListRecommendedModelsRequest,
+) (*pb.ListRecommendedModelsResponse, error) {
+	if req == nil {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "request cannot be empty")
+	}
+	if req.Header != nil {
+		ctx = types.WithHeader(ctx, req.Header)
+	} else {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "header is required")
+	}
+	header, ok := types.HeaderFromContext(ctx)
+	if !ok {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
+	}
+	userID, orgUUID, projectUUID, traceID := types.GetHeaderInfo(header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	inManagementMode := false
+	if header.Context != nil {
+		inManagementMode = header.Context.GetInManagementMode()
+	}
+	mode := strings.ToLower(strings.TrimSpace(req.Mode))
+	switch mode {
+	case "all":
+		if err := s.checkSetModelRecommendPermissions(ctx, userID, inManagementMode); err != nil {
+			return nil, err
+		}
+	case "top", "general":
+		if err := s.checkListModelsPermissions(userID, orgUUID, projectUUID, inManagementMode); err != nil {
+			return nil, err
+		}
+	default:
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "invalid mode %q", req.Mode)
+	}
+
+	apiResp, err := s.modelBusiness.ListRecommendedModels(ctx, &api.ListRecommendedModelsRequest{
+		Mode:   req.Mode,
+		Paging: req.Paging,
+	})
+	if err != nil {
+		if errors.IsRPCError(err) {
+			return nil, err
+		}
+		return nil, errors.NewRPCErrorf(codes.ModelRepoModelListFailed, "failed to list recommended models: %v", err)
+	}
+	pbItems := make([]*pb.RecommendedModelListItem, 0, len(apiResp.Items))
+	for _, it := range apiResp.Items {
+		pbItems = append(pbItems, ConvertAPIRecommendedModelListItemToPB(it))
+	}
+	out := &pb.ListRecommendedModelsResponse{Items: pbItems}
+	if mode == "all" && apiResp.Paging != nil {
+		out.Paging = convertAPIPagingInfoToPB(apiResp.Paging)
+	}
+	return out, nil
+}
+
+// BatchGetModelRecommendFlags 批量查询模型推荐角标
+func (s *ModelRepoService) BatchGetModelRecommendFlags(
+	ctx context.Context,
+	req *pb.BatchGetModelRecommendFlagsRequest,
+) (*pb.BatchGetModelRecommendFlagsResponse, error) {
+	if req == nil {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "request cannot be empty")
+	}
+	if req.Header != nil {
+		ctx = types.WithHeader(ctx, req.Header)
+	} else {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "header is required")
+	}
+	header, ok := types.HeaderFromContext(ctx)
+	if !ok {
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "failed to get header from context")
+	}
+	userID, orgUUID, projectUUID, traceID := types.GetHeaderInfo(header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+	inManagementMode := false
+	if header.Context != nil {
+		inManagementMode = header.Context.GetInManagementMode()
+	}
+	if err := s.checkListModelsPermissions(userID, orgUUID, projectUUID, inManagementMode); err != nil {
+		return nil, err
+	}
+	apiResp, err := s.modelBusiness.BatchGetModelRecommendFlags(ctx, &api.BatchGetModelRecommendFlagsRequest{
+		Type: req.Type,
+		IDs:  req.Ids,
+	})
+	if err != nil {
+		if errors.IsRPCError(err) {
+			return nil, err
+		}
+		return nil, errors.NewRPCErrorf(codes.InvalidArguments, "batch get recommend flags failed: %v", err)
+	}
+	items := make([]*pb.ModelRecommendFlagItem, 0, len(apiResp.Items))
+	for _, it := range apiResp.Items {
+		if it == nil {
+			continue
+		}
+		items = append(items, &pb.ModelRecommendFlagItem{
+			Id:        it.ID,
+			IsTop:     it.IsTop,
+			IsGeneral: it.IsGeneral,
+		})
+	}
+	return &pb.BatchGetModelRecommendFlagsResponse{
+		Type:  apiResp.Type,
+		Items: items,
+	}, nil
 }
 
 // GetModelStatistics 统计模型数量
