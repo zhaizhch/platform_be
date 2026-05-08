@@ -507,6 +507,7 @@ func buildRuntimeConfigFromRequest(req *pb.CreateFinetunesTaskRequest, result *e
 			result.RuntimeConfig.ResourceGroups = req.GetRuntimeConfig().GetResourceGroups()
 		}
 		result.RuntimeConfig.EnableAutoFaultTolerance = req.GetRuntimeConfig().GetEnableAutoFaultTolerance()
+		result.RuntimeConfig.FtMaxRetries = req.GetRuntimeConfig().GetFtMaxRetries()
 	}
 }
 
@@ -574,6 +575,7 @@ func BuildEntityFromTrainRequest(req *pb.CreateTrainingsTaskRequest) *entity.Tra
 			}
 		}
 		result.RuntimeConfig.EnableAutoFaultTolerance = req.GetRuntimeConfig().GetEnableAutoFaultTolerance()
+		result.RuntimeConfig.FtMaxRetries = req.GetRuntimeConfig().GetFtMaxRetries()
 	}
 
 	// 代码
@@ -714,6 +716,7 @@ func ConvertToPBTrainList(detailEntity *entity.TrainDetailEntity) (*pb.TrainList
 		Location:                 detailEntity.TrainResults.Location,
 		TrainFramework:           detailEntity.TrainFramework,
 		EnableAutoFaultTolerance: detailEntity.RuntimeConfig.EnableAutoFaultTolerance,
+		FtMaxRetries:             detailEntity.RuntimeConfig.FtMaxRetries,
 	}
 
 	// 处理时间字段
@@ -960,13 +963,15 @@ func handleRuntimeConfigField(entity *entity.TrainDetailEntity, detail *pb.Train
 	if entity.RuntimeConfig.QueueID.String() != "" || entity.RuntimeConfig.Priority != "" ||
 		entity.RuntimeConfig.Strategy != "" || len(entity.RuntimeConfig.Envs) > 0 ||
 		len(entity.RuntimeConfig.ResourceGroups) > 0 || entity.RuntimeConfig.Image != nil ||
-		entity.RuntimeConfig.EnableAutoFaultTolerance {
+		entity.RuntimeConfig.EnableAutoFaultTolerance ||
+		entity.RuntimeConfig.FtMaxRetries > 0 {
 		detail.RuntimeConfig = &pb.TrainingRuntimeConfig{
 			QueueId:                  entity.RuntimeConfig.QueueID.String(),
 			Priority:                 entity.RuntimeConfig.Priority,
 			Strategy:                 entity.RuntimeConfig.Strategy,
 			Envs:                     entity.RuntimeConfig.Envs,
 			EnableAutoFaultTolerance: entity.RuntimeConfig.EnableAutoFaultTolerance,
+			FtMaxRetries:             entity.RuntimeConfig.FtMaxRetries,
 		}
 
 		// 处理ResourceGroups

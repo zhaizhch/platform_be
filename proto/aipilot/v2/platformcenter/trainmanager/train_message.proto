@@ -292,6 +292,9 @@ message TrainingRuntimeConfig {
 
   // 是否开启自动容错（默认 false）；为 true 时在 Pod 模板写入容错引擎识别用 label
   bool enable_auto_fault_tolerance = 6;
+
+  // 自动容错：节点故障触发次数上限（产品侧称「重试」；按 job_id 维度 distinct node_fault record 计数；0=不限制）
+  int32 ft_max_retries = 7 [(validate.rules).int32 = {gte: 0}];
 }
 
 // ElasticPolicy 弹性策略结构体
@@ -558,5 +561,8 @@ message TrainListResponse {
 
   // 是否开启自动容错（与 runtime_config 中一致，便于列表展示）
   bool enable_auto_fault_tolerance = 24;
+
+  // 自动容错：节点故障「重试」上限（与 runtime_config 一致，0=不限制）
+  int32 ft_max_retries = 25;
 }
 

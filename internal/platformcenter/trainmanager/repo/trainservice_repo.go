@@ -203,7 +203,8 @@ func isTrainingRuntimeConfigZero(trc *entity.TrainingRuntimeConfig) bool {
 		trc.Strategy == "" &&
 		len(trc.ResourceGroups) == 0 &&
 		trc.Image == nil &&
-		!trc.EnableAutoFaultTolerance
+		!trc.EnableAutoFaultTolerance &&
+		trc.FtMaxRetries == 0
 }
 
 // isSchedulingConfigZero 检查SchedulingConfig是否为零值

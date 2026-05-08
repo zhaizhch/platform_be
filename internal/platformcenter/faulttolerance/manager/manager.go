@@ -11,16 +11,25 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/faulttolerance/model"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/faulttolerance/repo"
 	jmpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/jobmanager"
+
+	"go.uber.org/zap"
 )
 
 // staleFaultProcessingRecordAge 依据 updated_at 判断 PROCESSING 是否僵死（worker 每次写 error_msg 会刷新 updated_at）。
 const staleFaultProcessingRecordAge = 30 * time.Minute
+
+// FtMaxRetriesLookup resolves per-job automatic fault-tolerance retry cap from platform DB
+// (e.g. train.runtime_config.ft_max_retries).
+type FtMaxRetriesLookup interface {
+	MaxRetriesForJob(ctx context.Context, jobID string) (int, error)
+}
 
 // Manager coordinates fault record persistence and jobmanager interactions.
 type Manager struct {
 	repo       repo.NodeFaultRepoInterface
 	actionRepo repo.FaultToleranceActionRepoInterface
 	jmClient   jmpb.JobManagerServiceClient
+	ftCap      FtMaxRetriesLookup
 }
 
 // NewManager constructs a Manager.
@@ -28,8 +37,9 @@ func NewManager(
 	r repo.NodeFaultRepoInterface,
 	ar repo.FaultToleranceActionRepoInterface,
 	jm jmpb.JobManagerServiceClient,
+	ftCap FtMaxRetriesLookup,
 ) *Manager {
-	return &Manager{repo: r, actionRepo: ar, jmClient: jm}
+	return &Manager{repo: r, actionRepo: ar, jmClient: jm, ftCap: ftCap}
 }
 
 // ReportNodeFault 持久化一条新故障事件（调用方已保证上游去重）。
@@ -233,16 +243,85 @@ func buildLatestFaultActionByPod(podListDB []model.FaultToleranceAction) map[str
 	return latestByPod
 }
 
+// skipFaultToleranceForPodDueToRetryLimit 判断当前故障处理流程是否应跳过对某个 Pod 的强删，以避免超过任务配置的自动容错次数上限。
+//
+// 适用范围：仅 WorkloadType 为自由训练（TRAINING）或微调（TRAINING_FT）且 Manager 注入了 FtMaxRetriesLookup 时才会查库比对；
+// 其它类型库中 ft_max_retries<=0（表示不限制）时一律不跳过（返回 skip=false）。
+//
+// 比对规则：maxR 来自 train.runtime_config.ft_max_retries；n 为 fault_tolerance_action 表中该 job_id 下
+// 历史 distinct record_id 条数（排除当前 node_fault 记录 record.ID，避免把「正在处理的这一轮」算进已消耗次数）。
+// 当 n >= maxR 时认为已达上限：打错误日志并返回 skip=true（不向 action 表写入跳过记录）。
+//
+// maxRetriesByJob、distinctPriorRecordsByJob 由调用方在单次 ProcessFaultRecord 内复用，避免对同一 job 重复查库。
+//
+// 返回 skip=true 时已输出日志；若读上限或统计次数失败则返回 err（多为可重试错误）。
+func (m *Manager) skipFaultToleranceForPodDueToRetryLimit(
+	ctx context.Context,
+	record *model.NodeFaultRecord,
+	jobID, workloadType, ns, podName string,
+	maxRetriesByJob map[string]int,
+	distinctPriorRecordsByJob map[string]int64,
+) (skip bool, err error) {
+	maxR := 0
+	if faultToleranceRetryCapByWorkload(workloadType) && m.ftCap != nil && jobID != "" {
+		var ok bool
+		maxR, ok = maxRetriesByJob[jobID]
+		if !ok {
+			maxR, err = m.ftCap.MaxRetriesForJob(ctx, jobID)
+			if err != nil {
+				return false, WrapRetryable(fmt.Errorf(
+					"load ft_max_retries for job_id=%s (retry limit check): %w", jobID, err))
+			}
+			maxRetriesByJob[jobID] = maxR
+		}
+	}
+	// 未配置上限或非受控 workload：不强删拦截。
+	if maxR <= 0 {
+		return false, nil
+	}
+	n, ok := distinctPriorRecordsByJob[jobID]
+	if !ok {
+		n, err = m.actionRepo.CountDistinctRecordIDsForJob(ctx, jobID, &record.ID)
+		if err != nil {
+			return false, WrapRetryable(fmt.Errorf(
+				"count distinct fault records for job_id=%s (retry limit check): %w", jobID, err))
+		}
+		distinctPriorRecordsByJob[jobID] = n
+	}
+	// 历史故障轮数已达配置上限：本 Pod 不再参与强删。
+	if n >= int64(maxR) {
+		zap.S().Errorf(
+			"fault tolerance skipped (retry limit): prior distinct fault records for job=%s reached cap (%d >= %d) workload=%s pod=%s/%s record_id=%s node=%s",
+			jobID, n, int64(maxR), workloadType, ns, podName, record.ID.String(), record.NodeName,
+		)
+		return true, nil
+	}
+	return false, nil
+}
+
 func (m *Manager) forceDeleteFaultTolerancePods(
 	ctx context.Context,
 	record *model.NodeFaultRecord,
 	pods []*jmpb.FaultTolerancePod,
 	latestByPod map[string]*model.FaultToleranceAction,
 ) error {
+	maxRetriesByJob := make(map[string]int)
+	distinctPriorRecordsByJob := make(map[string]int64)
 	for _, p := range pods {
 		jobID := podLabel(p.GetLabels(), types.JobIDLabel)
+		workloadType := podLabel(p.GetLabels(), types.JobTypeLabel)
 		ns, podName := p.GetNamespace(), p.GetName()
 		if podName == "" {
+			continue
+		}
+
+		skip, err := m.skipFaultToleranceForPodDueToRetryLimit(
+			ctx, record, jobID, workloadType, ns, podName, maxRetriesByJob, distinctPriorRecordsByJob,
+		)
+		if err != nil {
+			return err
+		}
+		if skip {
 			continue
 		}
 
@@ -254,7 +333,7 @@ func (m *Manager) forceDeleteFaultTolerancePods(
 				BaseModel:    types.NewBaseModel(types.NewUUID()),
 				RecordID:     record.ID,
 				JobID:        jobID,
-				WorkloadType: podLabel(p.GetLabels(), types.JobTypeLabel),
+				WorkloadType: workloadType,
 				NodeName:     record.NodeName,
 				PodName:      podName,
 				Status:       model.FaultToleranceActionStatusProcessing,
@@ -302,4 +381,10 @@ func podLabel(labels map[string]string, key string) string {
 		return ""
 	}
 	return labels[key]
+}
+
+// faultToleranceRetryCapByWorkload 仅自由训练（TRAINING）与微调（TRAINING_FT）按库表 runtime_config 的上限做次数控制；其余 workload 恒为无限次。
+func faultToleranceRetryCapByWorkload(workloadType string) bool {
+	return workloadType == string(types.WorkloadTypeTraining) ||
+		workloadType == string(types.WorkloadTypeTrainingFT)
 }

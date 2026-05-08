@@ -353,6 +353,8 @@ type TrainingRuntimeConfig struct {
 	Image *api.ResourceIdentifier `json:"image,omitempty"`
 	// EnableAutoFaultTolerance 是否开启自动容错（存于 runtime_config JSON）
 	EnableAutoFaultTolerance bool `json:"enable_auto_fault_tolerance,omitempty"`
+	// FtMaxRetries 自动容错允许的节点故障触发次数上限（口径上称 max retries；0=不限制）
+	FtMaxRetries int32 `json:"ft_max_retries,omitempty"`
 }
 
 // Value 实现 driver.Valuer 接口，用于将 TrainingRuntimeConfig 序列化为 JSON 存储到数据库
@@ -364,7 +366,8 @@ func (t *TrainingRuntimeConfig) Value() (driver.Value, error) {
 		t.Strategy == "" &&
 		len(t.ResourceGroups) == 0 &&
 		t.Image == nil &&
-		!t.EnableAutoFaultTolerance {
+		!t.EnableAutoFaultTolerance &&
+		t.FtMaxRetries == 0 {
 		return nil, nil
 	}
 	return json.Marshal(t)

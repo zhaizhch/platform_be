@@ -3,6 +3,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
@@ -16,6 +17,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/faulttolerance/repo"
 	ftrunner "gitlab.bjuci.io/platform-be/internal/platformcenter/faulttolerance/runner"
 	jmsvc "gitlab.bjuci.io/platform-be/internal/platformcenter/jobmanager/service"
+	trainrepo "gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/repo"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	jmpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/jobmanager"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/faulttolerance"
@@ -24,6 +26,30 @@ import (
 	"google.golang.org/grpc"
 	"gorm.io/gorm"
 )
+
+// trainFtMaxRetriesFromDB implements ftmanager.FtMaxRetriesLookup using train_service.runtime_config.
+type trainFtMaxRetriesFromDB struct {
+	db *gorm.DB
+}
+
+func (l *trainFtMaxRetriesFromDB) MaxRetriesForJob(ctx context.Context, jobID string) (int, error) {
+	id, err := types.ParseUUID(jobID)
+	if err != nil {
+		return 0, nil
+	}
+	task, err := trainrepo.NewTrainServiceRepo().GetLite(ctx, l.db, id)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return 0, nil
+		}
+		return 0, err
+	}
+	n := int(task.RuntimeConfig.FtMaxRetries)
+	if n < 0 {
+		return 0, nil
+	}
+	return n, nil
+}
 
 // FaultToleranceService 容错模块对外 gRPC 服务。
 //
@@ -70,7 +96,12 @@ func NewFaultToleranceService(
 		jmClient = jmpb.NewJobManagerServiceClient(jmConn)
 	}
 	actionRepo := repo.NewFaultToleranceActionRepo(db)
-	mgr := ftmanager.NewManager(repo.NewNodeFaultRepo(db), actionRepo, jmClient)
+	mgr := ftmanager.NewManager(
+		repo.NewNodeFaultRepo(db),
+		actionRepo,
+		jmClient,
+		&trainFtMaxRetriesFromDB{db: db},
+	)
 	s := &FaultToleranceService{
 		mgr:      mgr,
 		jmClient: jmClient,

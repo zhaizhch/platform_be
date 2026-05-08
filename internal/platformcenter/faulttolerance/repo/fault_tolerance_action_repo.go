@@ -56,6 +56,11 @@ type FaultToleranceActionRepoInterface interface {
 
 	// List returns actions for a job with filters/pagination.
 	List(ctx context.Context, q *FaultToleranceActionQueryParams) ([]model.FaultToleranceAction, int64, error)
+
+	// CountDistinctRecordIDsForJob returns COUNT(DISTINCT record_id) for rows with the given job_id.
+	// When excludeRecordID is non-nil, rows with that record_id are excluded (so the current fault record
+	// does not consume the retry budget while it is still being processed).
+	CountDistinctRecordIDsForJob(ctx context.Context, jobID string, excludeRecordID *types.UUID) (int64, error)
 }
 
 // FaultToleranceActionRepo implements FaultToleranceActionRepoInterface using GORM.
@@ -246,4 +251,25 @@ func (r *FaultToleranceActionRepo) List(
 		return nil, 0, err
 	}
 	return out, total, nil
+}
+
+// CountDistinctRecordIDsForJob implements FaultToleranceActionRepoInterface.
+func (r *FaultToleranceActionRepo) CountDistinctRecordIDsForJob(
+	ctx context.Context,
+	jobID string,
+	excludeRecordID *types.UUID,
+) (int64, error) {
+	if jobID == "" {
+		return 0, nil
+	}
+	q := r.modelQuery(ctx).Where("job_id = ?", jobID)
+	if excludeRecordID != nil {
+		q = q.Where("record_id != ?", *excludeRecordID)
+	}
+	var n int64
+	if err := q.Distinct("record_id").Count(&n).Error; err != nil {
+		zap.S().Errorf("FaultToleranceActionRepo.CountDistinctRecordIDsForJob: query failed: %v", err)
+		return 0, err
+	}
+	return n, nil
 }

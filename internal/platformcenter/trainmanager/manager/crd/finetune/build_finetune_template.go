@@ -150,6 +150,10 @@ func buildWorkerReplicaSpec(job *kubeflowv1.PyTorchJob, req *pb.CreateFinetunesT
 	crd.BuildPriorityClassName(req.GetRuntimeConfig().GetPriority(),
 		&job.Spec.PyTorchReplicaSpecs[kubeflowv1.PyTorchJobReplicaTypeWorker].Template.Spec)
 
+	faulttolerance.ApplyEnableAutoFaultToleranceLabel(
+		&job.Spec.PyTorchReplicaSpecs[kubeflowv1.PyTorchJobReplicaTypeWorker].Template,
+		trainDetail.RuntimeConfig.EnableAutoFaultTolerance)
+
 	return nil
 }
 
