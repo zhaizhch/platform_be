@@ -217,23 +217,24 @@ func (m *ModelMapper) convertOptionalUUIDFields(
 
 	// Convert ClusterID
 	if entity.ClusterID != nil {
-		clusterIDStr := entity.ClusterID.String()
-		apiModel.ClusterID = &clusterIDStr
-		logger.Debugw("ModelMapper.convertOptionalUUIDFields: Set ClusterID", "cluster_id", clusterIDStr)
+		apiModel.ClusterID = types.UUIDOptionalStringPtr(entity.ClusterID)
+		logger.Debugw("ModelMapper.convertOptionalUUIDFields: Set ClusterID", "cluster_id", entity.ClusterID.String())
 	}
 
 	// Convert OrganizationID
 	if entity.OrganizationID != nil {
-		orgIDStr := entity.OrganizationID.String()
-		apiModel.OrganizationID = &orgIDStr
-		logger.Debugw("ModelMapper.convertOptionalUUIDFields: Set OrganizationID", "organization_id", orgIDStr)
+		apiModel.OrganizationID = types.UUIDOptionalStringPtr(entity.OrganizationID)
+		logger.Debugw(
+			"ModelMapper.convertOptionalUUIDFields: Set OrganizationID",
+			"organization_id",
+			entity.OrganizationID.String(),
+		)
 	}
 
 	// Convert ProjectID
 	if entity.ProjectID != nil {
-		projIDStr := entity.ProjectID.String()
-		apiModel.ProjectID = &projIDStr
-		logger.Debugw("ModelMapper.convertOptionalUUIDFields: Set ProjectID", "project_id", projIDStr)
+		apiModel.ProjectID = types.UUIDOptionalStringPtr(entity.ProjectID)
+		logger.Debugw("ModelMapper.convertOptionalUUIDFields: Set ProjectID", "project_id", entity.ProjectID.String())
 	}
 }
 
@@ -374,13 +375,14 @@ func (m *ModelMapper) ToAPIListItem(
 		return nil, nil
 	}
 
-	return &api.ModelListItem{
+	item := &api.ModelListItem{
 		ID:          entity.ID.String(),
 		Name:        entity.Name,
 		State:       api.ModelState(entity.State),
 		OwnerType:   api.OwnerType(entity.OwnerType),
 		Builtin:     entity.Builtin,
 		CreatorID:   entity.CreatorID,
+		OwnerID:     entity.OwnerID,
 		Type:        api.ModelType(entity.Type),
 		Usages:      domainUsagesToAPI(entity.Usages),
 		Language:    api.Language(entity.Language),
@@ -389,7 +391,10 @@ func (m *ModelMapper) ToAPIListItem(
 		UpdatedAt:   entity.UpdatedAt,
 		Category:    types.ModelCategory(entity.Category),
 		SystemTags:  []string(entity.SystemTags),
-	}, nil
+	}
+	item.OrganizationID = types.UUIDOptionalStringPtr(entity.OrganizationID)
+	item.ProjectID = types.UUIDOptionalStringPtr(entity.ProjectID)
+	return item, nil
 }
 
 // TaxonomyToAPI maps model taxonomy fields from Domain entity to API types (e.g. AvailableModelItem).

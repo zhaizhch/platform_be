@@ -220,6 +220,13 @@ message ModelListItem {
 
   ModelCategory category = 15 [(google.api.field_behavior) = OUTPUT_ONLY]; // 模型分类
   repeated string system_tags = 16 [(google.api.field_behavior) = OUTPUT_ONLY]; // 系统标签
+  // 列表在库中有归属时返回 ID，名称由服务端批量补全（与是否管理模式无关）
+  optional string organization_id = 17 [(validate.rules).string = {uuid: true, ignore_empty: true}]; // 组织ID
+  optional string project_id = 18 [(validate.rules).string = {uuid: true, ignore_empty: true}]; // 项目ID
+  string organization_name = 19 [(google.api.field_behavior) = OUTPUT_ONLY]; // 组织名称
+  string project_name = 20 [(google.api.field_behavior) = OUTPUT_ONLY]; // 项目名称
+  optional int64 owner_id = 21 [(validate.rules).int64.gt = 0, (google.api.field_behavior) = OPTIONAL]; // 拥有者用户ID（如私有模型）
+  string owner_name = 22 [(google.api.field_behavior) = OUTPUT_ONLY]; // 拥有者名称（User 归属时由服务端补全）
 }
 
 // 可用版本列表项（更简洁，仅用于可用模型列表接口）

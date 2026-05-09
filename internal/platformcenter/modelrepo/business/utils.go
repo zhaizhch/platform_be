@@ -601,8 +601,11 @@ func (b *modelBusiness) batchEnrichModelsWithAdditionalInfo(
 	return nil
 }
 
-// batchEnrichModelListItemsWithAdditionalInfo 批量补充轻量列表项需要的附加信息
-// 轻量列表只补充 creator_name，避免触发组织/项目名称查询与大对象组装。
+// batchEnrichModelListItemsWithAdditionalInfo 批量补充轻量列表：creator / owner 用户名 + org/project 名称。
+// 与 batchEnrichNamesWithExternalAPIs 一致：仅 OwnerType 为 User 且 owner_id 有效时填充 OwnerName。
+// 仅在存在非空 organization_id / project_id 时调用 BatchGetOrgUnitNames。
+//
+//nolint:gocyclo // 收集 ID 与回填名称分两阶段，分支多为显式边界判断。
 func (b *modelBusiness) batchEnrichModelListItemsWithAdditionalInfo(
 	ctx context.Context,
 	items []*api.ModelListItem,
@@ -613,9 +616,20 @@ func (b *modelBusiness) batchEnrichModelListItemsWithAdditionalInfo(
 
 	creatorIDs := make(map[int64]bool)
 	ownerIDs := make(map[int64]bool)
+	orgIDs := make(map[string]bool)
+	projectIDs := make(map[string]bool)
 	for _, item := range items {
 		if item.CreatorID != 0 {
 			creatorIDs[item.CreatorID] = true
+		}
+		if item.OwnerType == types.OwnerTypeUser && item.OwnerID != nil && *item.OwnerID != 0 {
+			ownerIDs[*item.OwnerID] = true
+		}
+		if item.OrganizationID != nil && *item.OrganizationID != "" {
+			orgIDs[*item.OrganizationID] = true
+		}
+		if item.ProjectID != nil && *item.ProjectID != "" {
+			projectIDs[*item.ProjectID] = true
 		}
 	}
 
@@ -624,10 +638,33 @@ func (b *modelBusiness) batchEnrichModelListItemsWithAdditionalInfo(
 		return fmt.Errorf("failed to batch get user names for list items: %w", err)
 	}
 
+	var orgNames, projectNames map[string]string
+	if len(orgIDs) > 0 || len(projectIDs) > 0 {
+		orgNames, projectNames, err = b.batchGetOrgUnitNames(ctx, orgIDs, projectIDs)
+		if err != nil {
+			return fmt.Errorf("failed to batch get org unit names for list items: %w", err)
+		}
+	}
+
 	for _, item := range items {
 		if item.CreatorID != 0 {
-			if name, exists := userNames[item.CreatorID]; exists {
+			if name, ok := userNames[item.CreatorID]; ok {
 				item.CreatorName = name
+			}
+		}
+		if item.OwnerType == types.OwnerTypeUser && item.OwnerID != nil && *item.OwnerID != 0 {
+			if name, ok := userNames[*item.OwnerID]; ok {
+				item.OwnerName = name
+			}
+		}
+		if item.OrganizationID != nil && *item.OrganizationID != "" {
+			if name, ok := orgNames[*item.OrganizationID]; ok {
+				item.OrganizationName = name
+			}
+		}
+		if item.ProjectID != nil && *item.ProjectID != "" {
+			if name, ok := projectNames[*item.ProjectID]; ok {
+				item.ProjectName = name
 			}
 		}
 	}
