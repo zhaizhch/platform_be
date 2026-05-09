@@ -35,6 +35,16 @@ func TestParseUUID(t *testing.T) {
 	}
 }
 
+func TestUUIDOptionalStringPtr(t *testing.T) {
+	ast := assert.New(t)
+	ast.Nil(UUIDOptionalStringPtr(nil))
+
+	u := MustParseUUID("6fd65bc3-2b07-4d3e-9510-02bef7fd4465")
+	p := UUIDOptionalStringPtr(&u)
+	ast.NotNil(p)
+	ast.Equal(u.String(), *p)
+}
+
 func TestNewUUIDList(t *testing.T) {
 	ast := assert.New(t)
 
