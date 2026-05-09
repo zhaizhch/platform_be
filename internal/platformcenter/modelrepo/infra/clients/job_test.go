@@ -21,6 +21,11 @@ type mockJobManagerServiceClient struct {
 	mock.Mock
 }
 
+// GetPodEvents implements [jobmanager.JobManagerServiceClient].
+func (m *mockJobManagerServiceClient) GetPodEvents(_ context.Context, _ *pbjob.GetPodEventsRequest, _ ...grpc.CallOption) (*pbjob.GetPodEventsResponse, error) {
+	panic("unimplemented")
+}
+
 // 确保 mockJobManagerServiceClient 实现了 JobManagerServiceClient 接口
 var _ pbjob.JobManagerServiceClient = (*mockJobManagerServiceClient)(nil)
 

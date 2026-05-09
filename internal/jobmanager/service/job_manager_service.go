@@ -30,6 +30,26 @@ type (
 	}
 )
 
+// GetPodEvents implements [jobmanager.JobManagerServiceServer].
+func (j *JobManagerService) GetPodEvents(
+	ctx context.Context,
+	req *pb.GetPodEventsRequest,
+) (*pb.GetPodEventsResponse, error) {
+	events, err := resource.Repo.GetPodEvents(ctx, req.Name)
+
+	if kerrors.IsNotFound(err) {
+		zap.S().Errorf("GetPodEvents %s failed: pod not found", req.Name)
+		return nil, errors.NewRPCErrorf(codes.PodNotFound, "GetPodEvents %s failed: pod not found", req.Name)
+	}
+
+	if err != nil {
+		zap.S().Errorf("GetPodEvents %s failed: %v", req.Name, err)
+		return nil, errors.NewRPCErrorf(codes.GetPodEventsFailed, "GetPodEvents %s failed: %v", req.Name, err)
+	}
+
+	return &pb.GetPodEventsResponse{Events: convert.PodEvents(events)}, nil
+}
+
 // NewJobManagerService 创建任务管理服务
 func NewJobManagerService(mq mq.PlatformMQ) *JobManagerService {
 	return &JobManagerService{

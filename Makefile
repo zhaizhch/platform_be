@@ -137,7 +137,7 @@ ut-nodeps: ## Run unit tests without PB generation & tidy
 pbgen: ## Generate protobuf files
 	@echo -e "${INFO}generating protobuf files...${EINFO}"
 	cd ${WORKROOT}/proto && ${BUF} dep update
-	${BUF} generate
+	${BUF} generate --include-imports
 	${BUF} generate buf.build/envoyproxy/protoc-gen-validate
 	@find ${WORKROOT}/output/pb2_py -type d -exec touch {}/__init__.py \;
 

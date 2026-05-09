@@ -74,9 +74,10 @@ type (
 			ctx context.Context,
 			dbObjs types.WrappedK8sObjects,
 		) (affectedResources int, err error)
-
 		// ListPods 列出任务关联的所有Pod
 		ListPods(jobID types.UUID) (pods []*core.Pod, err error)
+		// GetPodEvents 获取Pod事件
+		GetPodEvents(ctx context.Context, podName string) (events []core.Event, err error)
 		// GetPodLogs 获取Pod日志
 		GetPodLogs(ctx context.Context, podName string, option *core.PodLogOptions) (logs string, err error)
 		// GetPod 查询Pod
@@ -120,6 +121,25 @@ type (
 		resolvers map[types.JobK8sObjectType]crucialResourceResolver
 	}
 )
+
+// GetPodEvents implements [RepoInterface].
+func (r *repo) GetPodEvents(ctx context.Context, podName string) (events []core.Event, err error) {
+	_, err = r.repos[types.JobK8sObjectTypePod].Get(podName)
+	if err != nil {
+		return nil, err
+	}
+
+	list, err := r.resourceClients.GetKubeClient().CoreV1().Events(namespace).List(ctx, k8smeta.ListOptions{
+		FieldSelector: fmt.Sprintf(
+			"involvedObject.kind=Pod,involvedObject.name=%s",
+			podName,
+		),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return list.Items, nil
+}
 
 // GetPod implements RepoInterface.
 func (r *repo) GetPod(_ context.Context, podName string) (pod *core.Pod, err error) {

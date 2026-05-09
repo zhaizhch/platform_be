@@ -127,4 +127,11 @@ var (
 		codes.Internal,
 		http.StatusInternalServerError,
 	)
+	// GetPodEventsFailed means GetPodEvents failed
+	GetPodEventsFailed = Factory.RegisterCode(
+		"060126",
+		"GetPodEventsFailed",
+		codes.Internal,
+		http.StatusInternalServerError,
+	)
 )

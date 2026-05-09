@@ -32,6 +32,25 @@ type JobManagerService struct {
 	modelLister      modelLister
 }
 
+// GetPodEvents implements [jobmanager.JobManagerServiceServer].
+func (s *JobManagerService) GetPodEvents(
+	ctx context.Context,
+	req *pb.GetPodEventsRequest,
+) (*pb.GetPodEventsResponse, error) {
+	if err := jmutil.CheckViewPodAuth(ctx, req.Header, s.db); err != nil {
+		zap.S().Errorf("GetPodEvents %s failed: %v", req.Name, err)
+		return nil, err
+	}
+
+	resp, err := s.internalJMClient.GetPodEvents(ctx, req)
+	if err != nil {
+		zap.S().Errorf("GetPodEvents %s failed: %v", req.Name, err)
+		return nil, err
+	}
+	zap.S().Infof("GetPodEvents %s", req.Name)
+	return resp, nil
+}
+
 var _ pb.JobManagerServiceServer = new(JobManagerService)
 
 type modelLister interface {

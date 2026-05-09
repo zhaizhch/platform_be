@@ -132,3 +132,8 @@ func (c *FakeJMClient) CountActiveJobs(
 ) (*pb.CountActiveJobsResponse, error) {
 	return nil, nil
 }
+
+// GetPodEvents implements [jobmanager.JobManagerServiceClient].
+func (c *FakeJMClient) GetPodEvents(_ context.Context, _ *pb.GetPodEventsRequest, _ ...grpc.CallOption) (*pb.GetPodEventsResponse, error) {
+	return &pb.GetPodEventsResponse{}, nil
+}
