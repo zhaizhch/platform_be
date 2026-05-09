@@ -131,6 +131,7 @@ func newTestRevisionBusinessForDelete(
 
 	err = db.AutoMigrate(
 		&domain.ModelEntity{},
+		&domain.RecommendationEntity{},
 		&domain.ModelRevisionEntity{},
 		&domain.ModelRevisionSourceEntity{},
 	)

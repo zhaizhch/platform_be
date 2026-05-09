@@ -5,6 +5,7 @@ package aipilot.v2.platformcenter.modelrepo;
 
 import "validate/validate.proto";
 import "google/api/field_behavior.proto";
+import "google/protobuf/timestamp.proto";
 
 import "aipilot/v2/common/header.proto";
 import "aipilot/v2/common/paging.proto";
@@ -136,7 +137,49 @@ message UpdateModelRequest {
 message SetModelRecommendRequest {
   aipilot.v2.common.Header header = 1 [(validate.rules).message.required = true];
   string model_id = 11 [(validate.rules).string = {uuid: true}]; // 模型ID
-  bool recommend = 12; // 是否推荐
+  // 推荐得分：0 表示取消推荐并删除 recommendations 行；非 0 表示设置推荐强弱（排序用）
+  int32 recommend_score = 12;
+  optional string slogan = 13 [(validate.rules).string = {ignore_empty: true, max_len: 60}]; // 推荐理由，选填，最长 60 字符
+  optional string image_id = 14 [(validate.rules).string = {uuid: true, ignore_empty: true}]; // 配图素材 ID
+}
+
+// 推荐列表查询（top / general / all）
+message ListRecommendedModelsRequest {
+  aipilot.v2.common.Header header = 1 [(validate.rules).message.required = true];
+  // mode: top | general | all（all 仅平台管理员 + 管理模式）
+  string mode = 11 [(validate.rules).string = {in: ["top", "general", "all"]}];
+  aipilot.v2.common.PagingRequest paging = 12; // 仅 mode=all 时使用分页
+}
+
+message RecommendedModelListItem {
+  Model model = 1;
+  optional string slogan = 2;
+  optional string image_id = 3;
+  optional google.protobuf.Timestamp recommended_at = 4;
+  optional int64 operator = 5;
+}
+
+message ListRecommendedModelsResponse {
+  aipilot.v2.common.PagingInfo paging = 1; // 仅 mode=all 时有意义
+  repeated RecommendedModelListItem items = 2;
+}
+
+// 批量查询模型推荐角标（不返回得分）
+message BatchGetModelRecommendFlagsRequest {
+  aipilot.v2.common.Header header = 1 [(validate.rules).message.required = true];
+  string type = 11 [(validate.rules).string = {in: ["model"]}]; // 本期仅 model
+  repeated string ids = 12 [(validate.rules).repeated = {max_items: 100, items: {string: {uuid: true}}}];
+}
+
+message ModelRecommendFlagItem {
+  string id = 1 [(validate.rules).string = {uuid: true}];
+  bool is_top = 2;
+  bool is_general = 3;
+}
+
+message BatchGetModelRecommendFlagsResponse {
+  string type = 1;
+  repeated ModelRecommendFlagItem items = 2;
 }
 
 // 模型统计请求（纯统计数据，不分页）

@@ -28,6 +28,7 @@ func newTestFailoverBusiness(t *testing.T) (*FailoverBusiness, *gorm.DB) {
 	// 迁移模型 / 版本 / 源表结构
 	err = db.AutoMigrate(
 		&domain.ModelEntity{},
+		&domain.RecommendationEntity{},
 		&domain.ModelRevisionEntity{},
 		&domain.ModelRevisionSourceEntity{},
 	)

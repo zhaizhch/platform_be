@@ -26,7 +26,7 @@ func setupTestDB(t *testing.T) *gorm.DB {
 	require.NoError(t, err)
 
 	// 使用 AutoMigrate 自动创建表结构，GORM 会正确处理 UUID 类型
-	err = db.AutoMigrate(&domain.ModelEntity{}, &domain.ModelRevisionEntity{})
+	err = db.AutoMigrate(&domain.ModelEntity{}, &domain.RecommendationEntity{}, &domain.ModelRevisionEntity{})
 	require.NoError(t, err)
 
 	return db

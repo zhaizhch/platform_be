@@ -7,6 +7,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
+	"time"
+	"unicode/utf8"
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	commonerrors "gitlab.bjuci.io/platform-be/internal/common/errors"
@@ -1032,6 +1035,28 @@ func (b *modelBusiness) deleteModelInTransaction(
 		)
 	}
 
+	// 首推下限：删除最后一个平台推荐模型将导致首推为空时拒绝
+	if existingEntity.OwnerType == int32(types.OwnerTypePlatform) &&
+		existingEntity.OrganizationID == nil && existingEntity.ProjectID == nil &&
+		existingEntity.RecommendScore != 0 {
+		minRequired := constants.MinPlatformRecommendedModelLimit()
+		hasEnough, cntErr := b.modelRepo.HasAtLeastPlatformModelsWithRecommendScore(ctx, tx, &uuid, minRequired)
+		if cntErr != nil {
+			return commonerrors.NewRPCErrorf(
+				codes.ModelRepoFailOnDBOperations,
+				"failed to check recommended models threshold: %v",
+				cntErr,
+			)
+		}
+		if !hasEnough {
+			return commonerrors.NewRPCErrorf(
+				codes.ModelRepoTopRecommendGuardConflict,
+				"cannot delete model: at least %d top-recommended platform models must remain",
+				minRequired,
+			)
+		}
+	}
+
 	// 检查模型是否正在被任务使用（如果 skipInUseCheck 为 false）
 	if !skipInUseCheck {
 		logger := trace.GetLogger(ctx)
@@ -1903,7 +1928,7 @@ func (b *modelBusiness) queryAndMarkDeletingPhase(
 // 返回:
 //   - error: 设置失败时的错误信息
 //
-//nolint:gocyclo // 函数包含复杂的模型推荐设置逻辑，需要处理多种场景
+//nolint:gocyclo,funlen,nestif // 推荐设置事务内逻辑集中，暂不拆分函数
 func (b *modelBusiness) SetModelRecommend(ctx context.Context, req *api.SetModelRecommendRequest) error {
 	if req == nil {
 		return commonerrors.NewRPCErrorf(codes.InvalidArguments, "set model recommend request is nil")
@@ -1917,6 +1942,16 @@ func (b *modelBusiness) SetModelRecommend(ctx context.Context, req *api.SetModel
 	uuid, parseErr := types.ParseUUID(req.ModelID)
 	if parseErr != nil {
 		return commonerrors.NewRPCErrorf(codes.InvalidArguments, "invalid model id: %v", parseErr)
+	}
+
+	// 仅在设置推荐时解析 image_id，避免在事务中做字符串处理和 UUID 解析
+	var imgUUID *types.UUID
+	if req.RecommendScore > 0 && req.ImageID != nil && strings.TrimSpace(*req.ImageID) != "" {
+		parsed, perr := types.ParseUUID(strings.TrimSpace(*req.ImageID))
+		if perr != nil {
+			return commonerrors.NewRPCErrorf(codes.InvalidArguments, "invalid image_id: %v", perr)
+		}
+		imgUUID = &parsed
 	}
 
 	// 在事务中执行所有更新操作，确保原子性
@@ -1969,8 +2004,67 @@ func (b *modelBusiness) SetModelRecommend(ctx context.Context, req *api.SetModel
 
 		// 权限检查已在service层检查
 
-		// 更新推荐状态
-		existingEntity.Recommended = req.Recommend
+		if req.RecommendScore < 0 {
+			return commonerrors.NewRPCErrorf(codes.InvalidArguments, "recommend_score must be >= 0")
+		}
+
+		if req.RecommendScore != 0 {
+			if req.Slogan != nil && utf8.RuneCountInString(strings.TrimSpace(*req.Slogan)) > 60 {
+				return commonerrors.NewRPCErrorf(codes.InvalidArguments, "slogan exceeds max length 60 characters")
+			}
+		}
+
+		// 首推下限：取消推荐时不得清空最后一个平台推荐模型
+		if req.RecommendScore == 0 && existingEntity.RecommendScore != 0 {
+			minRequired := constants.MinPlatformRecommendedModelLimit()
+			hasEnough, cntErr := b.modelRepo.HasAtLeastPlatformModelsWithRecommendScore(ctx, tx, &uuid, minRequired)
+			if cntErr != nil {
+				return commonerrors.NewRPCErrorf(
+					codes.ModelRepoFailOnDBOperations,
+					"failed to check recommended models threshold: %v",
+					cntErr,
+				)
+			}
+			if !hasEnough {
+				return commonerrors.NewRPCErrorf(
+					codes.ModelRepoTopRecommendGuardConflict,
+					"cannot clear recommendation: at least %d top-recommended platform models must remain",
+					minRequired,
+				)
+			}
+		}
+
+		existingEntity.RecommendScore = req.RecommendScore
+
+		if req.RecommendScore == 0 {
+			if delErr := b.modelRepo.DeleteRecommendationsForModel(ctx, tx, uuid); delErr != nil {
+				return commonerrors.NewRPCErrorf(
+					codes.ModelRepoFailOnDBOperations,
+					"failed to delete recommendation row: %v",
+					delErr,
+				)
+			}
+		} else {
+			var sloganPtr *string
+			if req.Slogan != nil {
+				s := strings.TrimSpace(*req.Slogan)
+				if s != "" {
+					sloganPtr = &s
+				}
+			}
+			now := time.Now().UTC()
+			rec := &domain.RecommendationEntity{
+				RecommendType: domain.RecommendTypeModel,
+				EntityID:      uuid,
+				Slogan:        sloganPtr,
+				ImageID:       imgUUID,
+				Operator:      userID,
+				RecommendedAt: now,
+			}
+			if upsertErr := b.modelRepo.UpsertModelRecommendation(ctx, tx, rec); upsertErr != nil {
+				return commonerrors.NewRPCErrorf(codes.ModelRepoFailOnDBOperations, "failed to upsert recommendation: %v", upsertErr)
+			}
+		}
 
 		// 调用Repository层更新模型
 		_, updateErr := b.modelRepo.UpdateModel(ctx, tx, existingEntity)
@@ -1997,7 +2091,8 @@ func (b *modelBusiness) SetModelRecommend(ctx context.Context, req *api.SetModel
 		if commonerrors.IsError(txErr, codes.PermissionDenied) ||
 			commonerrors.IsError(txErr, codes.InvalidArguments) ||
 			commonerrors.IsError(txErr, codes.ModelRepoModelUpdateFailed) ||
-			commonerrors.IsError(txErr, codes.ModelRepoModelNotFound) {
+			commonerrors.IsError(txErr, codes.ModelRepoModelNotFound) ||
+			commonerrors.IsError(txErr, codes.ModelRepoTopRecommendGuardConflict) {
 			return txErr
 		}
 
@@ -2009,6 +2104,126 @@ func (b *modelBusiness) SetModelRecommend(ctx context.Context, req *api.SetModel
 	}
 
 	return nil
+}
+
+// ListRecommendedModels 推荐模型列表（平台共享模型池）。
+func (b *modelBusiness) ListRecommendedModels(
+	ctx context.Context,
+	req *api.ListRecommendedModelsRequest,
+) (*api.ListRecommendedModelsResponse, error) {
+	if req == nil {
+		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "request is nil")
+	}
+	mode := strings.TrimSpace(strings.ToLower(req.Mode))
+	if mode != "top" && mode != "general" && mode != "all" {
+		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "invalid mode %q", req.Mode)
+	}
+	topK := constants.TopRecommendModelLimit()
+	topN := constants.RecommendModelLimit()
+	if topN < topK {
+		topN = topK
+	}
+	pageNo, pageSize := int32(1), int32(20)
+	if req.Paging != nil {
+		if req.Paging.Page > 0 {
+			pageNo = req.Paging.Page
+		}
+		if req.Paging.PageSize > 0 {
+			pageSize = req.Paging.PageSize
+		}
+	}
+	rows, total, err := b.modelRepo.ListPlatformRecommendedModels(ctx, nil, mode, topK, topN, pageNo, pageSize)
+	if err != nil {
+		return nil, commonerrors.NewRPCErrorf(
+			codes.ModelRepoModelListFailed,
+			"failed to list recommended models: %v",
+			err,
+		)
+	}
+	items := make([]*api.RecommendedModelListItem, 0, len(rows))
+	for _, row := range rows {
+		if row == nil || row.Model == nil {
+			continue
+		}
+		apiModel, mapErr := b.modelMapper.ToAPI(ctx, row.Model)
+		if mapErr != nil {
+			return nil, mapErr
+		}
+		item := &api.RecommendedModelListItem{Model: apiModel}
+		if mode != "general" {
+			item.Slogan = row.Slogan
+			if row.ImageID != nil {
+				s := row.ImageID.String()
+				item.ImageID = &s
+			}
+			item.RecommendedAt = row.RecommendedAt
+			item.Operator = row.Operator
+		}
+		items = append(items, item)
+	}
+	out := &api.ListRecommendedModelsResponse{Items: items}
+	if mode == "all" {
+		out.Paging = &common.PagingInfo{
+			Page:     pageNo,
+			PageSize: pageSize,
+			Total:    total,
+		}
+	}
+	return out, nil
+}
+
+// BatchGetModelRecommendFlags 批量查询模型是否处于首推 / 一般推荐集合。
+func (b *modelBusiness) BatchGetModelRecommendFlags(
+	ctx context.Context,
+	req *api.BatchGetModelRecommendFlagsRequest,
+) (*api.BatchGetModelRecommendFlagsResponse, error) {
+	if req == nil {
+		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "request is nil")
+	}
+	if req.Type != "model" {
+		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "unsupported type %q", req.Type)
+	}
+	if len(req.IDs) == 0 {
+		return &api.BatchGetModelRecommendFlagsResponse{Type: req.Type, Items: []*api.ModelRecommendFlagItem{}}, nil
+	}
+	if len(req.IDs) > 100 {
+		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "ids exceeds maximum 100")
+	}
+	topK := constants.TopRecommendModelLimit()
+	topN := constants.RecommendModelLimit()
+	if topN < topK {
+		topN = topK
+	}
+	topSet, err := b.modelRepo.PlatformTopRecommendModelIDSet(ctx, nil, topK)
+	if err != nil {
+		return nil, commonerrors.NewRPCErrorf(
+			codes.ModelRepoModelListFailed,
+			"failed to load top recommend set: %v",
+			err,
+		)
+	}
+	genSet, err := b.modelRepo.PlatformGeneralRecommendModelIDSet(ctx, nil, topN)
+	if err != nil {
+		return nil, commonerrors.NewRPCErrorf(
+			codes.ModelRepoModelListFailed,
+			"failed to load general recommend set: %v",
+			err,
+		)
+	}
+	items := make([]*api.ModelRecommendFlagItem, 0, len(req.IDs))
+	for _, id := range req.IDs {
+		if _, perr := types.ParseUUID(id); perr != nil {
+			return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "invalid model id: %v", perr)
+		}
+		_, isTop := topSet[id]
+		_, inGeneral := genSet[id]
+		items = append(items, &api.ModelRecommendFlagItem{
+			ID:        id,
+			IsTop:     isTop,
+			IsGeneral: inGeneral || isTop,
+		})
+	}
+	return &api.BatchGetModelRecommendFlagsResponse{Type: req.Type, Items: items}, nil
 }
 
 // GetModelStatistics 获取模型统计信息

@@ -390,4 +390,11 @@ type ModelRepoFailoverCfg struct {
 	AllocatingStuckTimeout       time.Duration `mapstructure:"allocating_stuck_timeout"`
 	ImportCommittingStuckTimeout time.Duration `mapstructure:"import_committing_stuck_timeout"`
 	ModelNoRevisionGracePeriod   time.Duration `mapstructure:"model_no_revision_grace_period"`
+
+	// TopRecommendModelLimit 首推截取条数（topK），<=0 时业务层回退默认
+	TopRecommendModelLimit int `mapstructure:"top_recommend_model_limit"`
+	// RecommendModelLimit 一般推荐截取条数（topN），<=0 时业务层回退默认
+	RecommendModelLimit int `mapstructure:"recommend_model_limit"`
+	// MinPlatformRecommendedModelLimit 取消推荐/删除推荐模型时，平台最少保留的推荐模型数
+	MinPlatformRecommendedModelLimit int `mapstructure:"min_platform_recommended_model_limit"`
 }

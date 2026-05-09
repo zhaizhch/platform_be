@@ -341,7 +341,49 @@ type UpdateModelRequest struct {
 // SetModelRecommendRequest 设置模型推荐状态请求
 type SetModelRecommendRequest struct {
 	ModelIdentifier
-	Recommend bool `json:"recommend"`
+	RecommendScore int32   `json:"recommend_score"`    // 0=取消推荐；非 0=设置得分
+	Slogan         *string `json:"slogan,omitempty"`   // 可选，最长 60 字符
+	ImageID        *string `json:"image_id,omitempty"` // 可选，素材 UUID
+}
+
+// ListRecommendedModelsRequest 推荐列表请求
+type ListRecommendedModelsRequest struct {
+	Mode   string                  `json:"mode"`             // top | general | all
+	Paging *pbcommon.PagingRequest `json:"paging,omitempty"` // 仅 all
+}
+
+// ListRecommendedModelsResponse 推荐列表响应
+type ListRecommendedModelsResponse struct {
+	Paging *pbcommon.PagingInfo        `json:"paging,omitempty"`
+	Items  []*RecommendedModelListItem `json:"items"`
+}
+
+// RecommendedModelListItem 推荐列表单项
+type RecommendedModelListItem struct {
+	Model         *Model     `json:"model"`
+	Slogan        *string    `json:"slogan,omitempty"`
+	ImageID       *string    `json:"image_id,omitempty"`
+	RecommendedAt *time.Time `json:"recommended_at,omitempty"`
+	Operator      *int64     `json:"operator,omitempty"`
+}
+
+// BatchGetModelRecommendFlagsRequest 批量查询推荐角标
+type BatchGetModelRecommendFlagsRequest struct {
+	Type string   `json:"type"` // model
+	IDs  []string `json:"ids"`
+}
+
+// BatchGetModelRecommendFlagsResponse 批量查询推荐角标响应
+type BatchGetModelRecommendFlagsResponse struct {
+	Type  string                    `json:"type"`
+	Items []*ModelRecommendFlagItem `json:"items"`
+}
+
+// ModelRecommendFlagItem 单个模型的角标
+type ModelRecommendFlagItem struct {
+	ID        string `json:"id"`
+	IsTop     bool   `json:"is_top"`
+	IsGeneral bool   `json:"is_general"`
 }
 
 // ListModelsRequest 查询模型列表请求

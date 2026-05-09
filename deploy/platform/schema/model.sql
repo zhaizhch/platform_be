@@ -12,7 +12,7 @@ CREATE TABLE IF NOT EXISTS models (
     language VARCHAR(50) NOT NULL CHECK (language IN ('EN', 'CN', 'CN_EN', 'OTHERS')), -- Supported languages
     creator_id BIGINT NOT NULL, -- Model creator user ID
     builtin BOOLEAN DEFAULT FALSE, -- Whether it is a built-in model
-    recommended BOOLEAN DEFAULT FALSE, -- Whether it is recommended
+    recommend_score INTEGER NOT NULL DEFAULT 0, -- 0 = not in pool; non-zero = recommended, higher sorts first
     cluster_id UUID NOT NULL, -- Cluster ID
     organization_id UUID, -- Organization ID for multi-tenant isolation
     project_id UUID, -- Project ID for project-level resource isolation
@@ -31,6 +31,22 @@ CREATE TABLE IF NOT EXISTS models (
     source_model_id VARCHAR(255), -- External platform model ID for importing models from external platforms
     specs JSONB DEFAULT '{}', -- Model specification information
     extra_info JSONB DEFAULT '{}' -- Model extended metadata, stores additional information in JSON format
+);
+
+-- ========================================
+-- Recommendations Table (recommendations)
+-- Operational metadata for promoted entities (models in this release); score lives on entity table.
+-- ========================================
+
+CREATE TABLE IF NOT EXISTS recommendations (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    recommend_type VARCHAR(32) NOT NULL,
+    entity_id UUID NOT NULL,
+    slogan VARCHAR(60),
+    image_id UUID,
+    operator BIGINT NOT NULL,
+    recommended_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_recommendations_type_entity UNIQUE (recommend_type, entity_id)
 );
 
 -- ========================================
@@ -95,7 +111,7 @@ CREATE TABLE IF NOT EXISTS model_revisions (
 -- Optimize model discovery, filtering, and multi-tenant access patterns
 CREATE INDEX IF NOT EXISTS idx_models_deleted_at ON models(deleted_at); -- Essential for soft delete filtering
 CREATE INDEX IF NOT EXISTS idx_models_builtin ON models(builtin) WHERE deleted_at IS NULL;
-CREATE INDEX IF NOT EXISTS idx_models_recommended ON models(recommended) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_models_recommend_score ON models(recommend_score DESC) WHERE deleted_at IS NULL AND recommend_score <> 0;
 CREATE INDEX IF NOT EXISTS idx_models_cluster_id ON models(cluster_id) WHERE deleted_at IS NULL; -- Critical for cluster-based isolation
 CREATE INDEX IF NOT EXISTS idx_models_organization_id ON models(organization_id) WHERE deleted_at IS NULL; -- Essential for multi-tenant queries
 CREATE INDEX IF NOT EXISTS idx_models_project_id ON models(project_id) WHERE deleted_at IS NULL; -- Key for project-level access control

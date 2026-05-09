@@ -29,7 +29,7 @@ func TestListModels_Success(t *testing.T) {
 	assert.NoError(t, err)
 
 	// 创建测试表
-	err = db.AutoMigrate(&domain.ModelEntity{})
+	err = db.AutoMigrate(&domain.ModelEntity{}, &domain.RecommendationEntity{})
 	assert.NoError(t, err)
 
 	// 创建测试数据
@@ -137,7 +137,7 @@ func TestListModels_EmptyResult(t *testing.T) {
 	assert.NoError(t, err)
 
 	// 创建测试表
-	err = db.AutoMigrate(&domain.ModelEntity{})
+	err = db.AutoMigrate(&domain.ModelEntity{}, &domain.RecommendationEntity{})
 	assert.NoError(t, err)
 
 	// 查询不存在的模型ID
@@ -161,7 +161,7 @@ func TestListModels_EmptyInput(t *testing.T) {
 	assert.NoError(t, err)
 
 	// 创建测试表
-	err = db.AutoMigrate(&domain.ModelEntity{})
+	err = db.AutoMigrate(&domain.ModelEntity{}, &domain.RecommendationEntity{})
 	assert.NoError(t, err)
 
 	// 调用函数，传入空的模型ID列表
@@ -183,7 +183,7 @@ func TestListModels_FilterSoftDeleted(t *testing.T) {
 	assert.NoError(t, err)
 
 	// 创建测试表
-	err = db.AutoMigrate(&domain.ModelEntity{})
+	err = db.AutoMigrate(&domain.ModelEntity{}, &domain.RecommendationEntity{})
 	assert.NoError(t, err)
 
 	// 创建测试数据
@@ -270,7 +270,7 @@ func TestListModels_PartialMatch(t *testing.T) {
 	assert.NoError(t, err)
 
 	// 创建测试表
-	err = db.AutoMigrate(&domain.ModelEntity{})
+	err = db.AutoMigrate(&domain.ModelEntity{}, &domain.RecommendationEntity{})
 	assert.NoError(t, err)
 
 	// 创建测试数据
@@ -403,7 +403,7 @@ func TestListModels_SingleModel(t *testing.T) {
 	assert.NoError(t, err)
 
 	// 创建测试表
-	err = db.AutoMigrate(&domain.ModelEntity{})
+	err = db.AutoMigrate(&domain.ModelEntity{}, &domain.RecommendationEntity{})
 	assert.NoError(t, err)
 
 	// 创建测试数据

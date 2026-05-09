@@ -74,6 +74,10 @@ var (
 	ModelRepoModelNameAlreadyExists = Factory.RegisterCode(
 		"130110", "ModelRepoModelNameAlreadyExists", codes.AlreadyExists, http.StatusConflict)
 
+	// ModelRepoTopRecommendGuardConflict 违反「至少保留 1 个首推模型」约束
+	ModelRepoTopRecommendGuardConflict = Factory.RegisterCode(
+		"130111", "ModelRepoTopRecommendGuardConflict", codes.FailedPrecondition, http.StatusConflict)
+
 	// ========================================
 	// ModelRevision 实体相关错误码 (130120-130139)
 	// ========================================

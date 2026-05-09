@@ -57,6 +57,13 @@ func NewModelMapper() *ModelMapper {
 	}
 }
 
+func apiRecommendScoreFromRecommendedBool(recommended bool) int32 {
+	if recommended {
+		return 1
+	}
+	return 0
+}
+
 // ToEntity converts API layer Model to Domain layer ModelEntity
 // Parameters:
 //   - apiModel: API layer Model object, can be nil
@@ -73,19 +80,19 @@ func (m *ModelMapper) ToEntity(apiModel *api.Model) (*domain.ModelEntity, error)
 	// 直接赋值，Valuer接口会自动序列化为JSON
 
 	entity := &domain.ModelEntity{
-		Name:        apiModel.Name,
-		Category:    string(apiModel.Category),
-		Type:        string(apiModel.Type),
-		Usages:      apiUsagesToDomain(apiModel.Usages),
-		Language:    string(apiModel.Language),
-		CreatorID:   apiModel.CreatorID,
-		Builtin:     apiModel.Builtin,
-		Recommended: apiModel.Recommended,
-		OwnerID:     apiModel.OwnerID,
-		Frameworks:  domain.FrameworksJSONB(apiModel.Frameworks), // 直接转换，Valuer会自动序列化
-		Readme:      apiModel.Readme,
-		State:       string(apiModel.State),
-		Tags:        domain.TagsJSONB(apiModel.Tags), // 直接转换，Valuer会自动序列化
+		Name:           apiModel.Name,
+		Category:       string(apiModel.Category),
+		Type:           string(apiModel.Type),
+		Usages:         apiUsagesToDomain(apiModel.Usages),
+		Language:       string(apiModel.Language),
+		CreatorID:      apiModel.CreatorID,
+		Builtin:        apiModel.Builtin,
+		RecommendScore: apiRecommendScoreFromRecommendedBool(apiModel.Recommended),
+		OwnerID:        apiModel.OwnerID,
+		Frameworks:     domain.FrameworksJSONB(apiModel.Frameworks), // 直接转换，Valuer会自动序列化
+		Readme:         apiModel.Readme,
+		State:          string(apiModel.State),
+		Tags:           domain.TagsJSONB(apiModel.Tags), // 直接转换，Valuer会自动序列化
 	}
 
 	// Set BaseModel fields
@@ -315,7 +322,7 @@ func (m *ModelMapper) ToAPI(ctx context.Context, entity *domain.ModelEntity) (*a
 		Language:    api.Language(entity.Language),
 		CreatorID:   entity.CreatorID,
 		Builtin:     entity.Builtin,
-		Recommended: entity.Recommended,
+		Recommended: entity.RecommendScore != 0,
 		OwnerID:     entity.OwnerID,
 		OwnerType:   api.OwnerType(entity.OwnerType), // 设置OwnerType字段
 		Frameworks:  []string(entity.Frameworks),     // 直接转换，已在Scan时解析
@@ -377,7 +384,7 @@ func (m *ModelMapper) ToAPIListItem(
 		Type:        api.ModelType(entity.Type),
 		Usages:      domainUsagesToAPI(entity.Usages),
 		Language:    api.Language(entity.Language),
-		Recommended: entity.Recommended,
+		Recommended: entity.RecommendScore != 0,
 		CreatedAt:   entity.CreatedAt,
 		UpdatedAt:   entity.UpdatedAt,
 		Category:    types.ModelCategory(entity.Category),

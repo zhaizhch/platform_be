@@ -275,4 +275,33 @@ type ModelRepo interface {
 		ctx context.Context,
 		db *gorm.DB,
 	) ([]*domain.ModelEntity, error)
+
+	// DeleteRecommendationsForModel 删除模型对应的 recommendations 行（硬删除）
+	DeleteRecommendationsForModel(ctx context.Context, tx *gorm.DB, modelID types.UUID) error
+
+	// UpsertModelRecommendation 按 (recommend_type, entity_id) 插入或更新推荐运营记录
+	UpsertModelRecommendation(ctx context.Context, tx *gorm.DB, rec *domain.RecommendationEntity) error
+
+	// HasAtLeastPlatformModelsWithRecommendScore 判断平台共享且 recommend_score!=0 的模型数是否达到阈值（可排除某一 id）
+	HasAtLeastPlatformModelsWithRecommendScore(
+		ctx context.Context,
+		tx *gorm.DB,
+		excludeID *types.UUID,
+		minRequired int,
+	) (bool, error)
+
+	// ListPlatformRecommendedModels 平台共享模型的推荐列表（见设计 ListRecommendedModels）
+	ListPlatformRecommendedModels(
+		ctx context.Context,
+		tx *gorm.DB,
+		mode string,
+		topK, topN int,
+		pageNo, pageSize int32,
+	) ([]*domain.RecommendedModelRow, int64, error)
+
+	// PlatformTopRecommendModelIDSet 首推 TopK 的 model id 集合（得分序 + recommended_at 兜底）
+	PlatformTopRecommendModelIDSet(ctx context.Context, tx *gorm.DB, topK int) (map[string]struct{}, error)
+
+	// PlatformGeneralRecommendModelIDSet 一般推荐 TopN 的 model id 集合（仅按得分排序）
+	PlatformGeneralRecommendModelIDSet(ctx context.Context, tx *gorm.DB, topN int) (map[string]struct{}, error)
 }

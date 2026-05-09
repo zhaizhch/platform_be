@@ -183,7 +183,7 @@ enum Ownership {
 - **管理信息**：创建者ID、拥有者ID、所属组织/项目/集群
 - **所有权信息**：拥有者类型（ownertype），使用 Ownership 枚举值
 - **状态信息**：当前状态、创建/更新时间
-- **属性标识**：是否为内置模型、是否推荐
+- **属性标识**：是否为内置模型、是否推荐（由 `recommend_score != 0` 推导；列表/详情仍暴露布尔字段 `recommended`，不返回具体得分）
 - **来源信息**：来源平台、外部模型ID
 - **技术信息**：支持框架列表、规格参数
 - **文档信息**：描述、README
@@ -276,6 +276,7 @@ enum Ownership {
 | 手动上传模型ID | 0 | 100 | 仅Manual Upload时使用，可选 |
 | 版本标识符 | 0 | 100 | - |
 | 文件校验和 | 32 | 128 | MD5格式，固定32位 |
+| 推荐理由（`slogan`） | 0 | 60 | 可选，仅 `SetModelRecommend` |
 
 ### 业务规则验证
 
@@ -366,7 +367,7 @@ rpc ListModels(ListModelsRequest) returns (ListModelsResponse)
   - `paging.sort`：排序字段，支持 `created_at`、`updated_at`（可选，默认 `created_at`）
   - `paging.order`：排序顺序，支持 `ASC`、`DESC`（可选，默认 `DESC`）
   - **注意**：由于 `PagingRequest` 是嵌套消息，必须使用点号分隔格式（如 `paging.page_size`），不能使用扁平格式（如 `page_size`）
-- **过滤参数**：名称模糊匹配、类型、状态、拥有者类型、标签列表（tags）等
+- **过滤参数**：名称模糊匹配、类型、状态、拥有者类型、是否推荐（`recommended`）、标签列表（tags）等
   - `tags`：标签列表过滤，支持多值过滤，使用 `tags=tag1&tags=tag2` 格式，或使用 `tags=tag1` 进行单值过滤
 - **选项参数**：是否包含版本列表
 
@@ -456,12 +457,66 @@ POST /api/v2/models:batchDelete
 }
 ```
 
-#### 6. 设置推荐状态
+#### 6. 设置推荐（得分与运营字段）
 ```
 rpc SetModelRecommend(SetModelRecommendRequest) returns (aipilot.v2.common.SuccessResponse)
 ```
-**HTTP路由**：`PUT /api/v2/models/{model_id}/recommend`
-**功能**：设置或取消模型的推荐状态
+**HTTP 路由**：`PUT /api/v2/models/{model_id}/recommend`
+
+**功能**：对**平台共享模型**设置推荐得分与可选运营展示字段；`recommend_score = 0` 表示取消推荐并删除 `recommendations` 表中对应行。
+
+**权限**：平台管理员 + 管理模式（与下文「管理员模式」一致）；仅可操作平台共享模型。
+
+**请求体（JSON）**：
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| `recommend_score` | int32 | **必填语义**：`0` 取消推荐；非 `0` 表示推荐强弱（排序用，具体档位见部署配置 `top_recommend_model_limit` / `recommend_model_limit`） |
+| `slogan` | string | 可选，推荐理由，最长 60 字符 |
+| `image_id` | string | 可选，配图素材 UUID |
+
+**错误**：
+- 违反「至少保留 1 个平台首推模型」约束时返回 **409 Conflict**，错误码 `ModelRepoTopRecommendGuardConflict`（例如在最后一个首推模型上取消推荐或删除模型路径触发）。
+
+#### 6a. 推荐模型列表
+```
+rpc ListRecommendedModels(ListRecommendedModelsRequest) returns (ListRecommendedModelsResponse)
+```
+**HTTP 路由**：`GET /api/v2/models/recommended`
+
+**功能**：按模式返回平台共享池中的推荐视图（数据源为 `recommend_score` + `recommendations`）。
+
+**查询参数**：
+- `mode`：**必填**，`top` | `general` | `all`
+  - `top`：首推卡（条数上限由配置 `top_recommend_model_limit` 决定）
+  - `general`：广场推荐列表（上限由 `recommend_model_limit` 决定）
+  - `all`：运营侧「可推荐模型」全量列表，**仅平台管理员 + 管理模式**；支持分页
+- **分页**（仅 `mode=all`）：`paging.page`、`paging.page_size`、`paging.sort`、`paging.order`（与其它接口相同的点号格式）
+
+**权限**：
+- `mode=top` / `general`：与 `ListModels` 相同的平台级读权限（`checkListModelsPermissions`）
+- `mode=all`：与 `SetModelRecommend` 相同（`checkSetModelRecommendPermissions`）
+
+**响应说明**：
+- 每项为「模型 + 可选运营字段」：`model`、`slogan`、`image_id`、`recommended_at`、`operator`
+- **`mode=general` 时仅返回 `model`**（不包含 slogan / 配图 / 操作信息等运营字段）
+
+#### 6b. 批量查询推荐角标
+```
+rpc BatchGetModelRecommendFlags(BatchGetModelRecommendFlagsRequest) returns (BatchGetModelRecommendFlagsResponse)
+```
+**HTTP 路由**：`POST /api/v2/models:batchGetRecommendFlags`
+
+**功能**：为列表页等场景批量查询模型是否属于「首推集合」「一般推荐集合」；**不返回得分**。
+
+**权限**：与 `ListModels` 相同（`checkListModelsPermissions`）。
+
+**请求体（JSON）**：
+| 字段 | 说明 |
+|------|------|
+| `type` | 固定为 `"model"` |
+| `ids` | 模型 UUID 列表，最多 100 个 |
+
+**响应**：`items[]` 每项包含 `id`、`is_top`、`is_general`（首推模型同时视为一般推荐，`is_general` 可为 true）。
 
 #### 7. 模型统计（纯统计数据）
 ```
@@ -769,7 +824,7 @@ Service 层采用统一的权限检查架构，检查接口的基本访问控制
 
 **4. 管理员模式（Admin Mode）**
 - 检查用户是否为平台管理员
-- 适用于：只有平台管理员可以执行的接口（设置推荐状态等管理操作）
+- 适用于：只有平台管理员可以执行的接口（设置推荐、`ListRecommendedModels` 且 `mode=all` 等管理操作）
 
 **5. 管理模式（Management Mode）**
 - 管理模式时跳过 Service 层的快速关系检查（`checkUserMembership`）
@@ -867,6 +922,9 @@ func checkOrgUnitActive(
 | `UpdateModel` | 项目级模式 | 必需 | 必需 | 无 |
 | `BatchDeleteModels` | 项目级模式 | 必需 | 必需 | 无 |
 | `SetModelRecommend` | 管理员模式 | 无 | 无 | 平台管理员 |
+| `ListRecommendedModels`（`mode=top` / `general`） | 平台级模式 | 可选 | 可选 | 无 |
+| `ListRecommendedModels`（`mode=all`） | 管理员模式 | 无 | 无 | 平台管理员 |
+| `BatchGetModelRecommendFlags` | 平台级模式 | 可选 | 可选 | 无 |
 | `GetModelStatistics` | 平台级模式 | 可选 | 可选 | 无 |
 | `BatchGetModelUnitWithIDs` | 平台级模式 | 可选 | 可选 | 无 |
 
@@ -894,7 +952,7 @@ func checkOrgUnitActive(
 **权限检查函数分类**：
 
 1. **模型标准权限检查函数**（调用 `checkUserMembership`）：
-   - `checkListModelsPermissions` - 平台级模式（false, false），支持管理模式
+   - `checkListModelsPermissions` - 平台级模式（false, false），支持管理模式；亦用于 `ListRecommendedModels`（`mode=top` / `general`）、`BatchGetModelRecommendFlags`
    - `checkCreateModelPermissions` - 项目级模式（true, true），支持管理模式
    - `checkGetModelPermissions` - 平台级模式（false, false），支持管理模式
    - `checkUpdateModelPermissions` - 项目级模式（true, true），支持管理模式
@@ -914,7 +972,7 @@ func checkOrgUnitActive(
    - `checkBatchPreCheckRevisionInfoPermissions` - 平台级模式（false, false），支持管理模式
 
 3. **特殊权限检查函数**（独立实现）：
-   - `checkSetModelRecommendPermissions` - 管理员模式（平台管理员权限检查）
+   - `checkSetModelRecommendPermissions` - 管理员模式（平台管理员权限检查）；亦用于 `ListRecommendedModels`（`mode=all`）
    - `checkDeleteWithScopePermissions` - 服务密钥模式（Service key 权限检查）
    - `checkBatchGetModelRevisionQuotaUsagesPermissions` - 服务密钥模式（Service key 权限检查）
 
