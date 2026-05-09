@@ -987,6 +987,11 @@ func (r *modelRepoImpl) applyManagementModeScopeConditions(
 		args = append(args, projectArgs...)
 	}
 
+	// 管理模式下若没有任何可见范围，必须返回空结果，避免退化为无 scope 限制查询。
+	if len(conditions) == 0 {
+		return query.Where("1 = 0")
+	}
+
 	// 应用查询条件
 	return r.applyConditionsToQuery(ctx, query, conditions, args)
 }
