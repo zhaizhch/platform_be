@@ -876,6 +876,15 @@ class TestDatasetManager:
         print(f"根据tag筛选数据集成功: {res_body}")
         assert status == 200
         assert len(res_body.dataset_items) == 1
+
+        # 管理模式下根据tag筛选数据集
+        status, _, res_body = client.get(
+            f"/api/v2/datasets?tags=project:dataset_tests", headers=headers_7_admin
+        )
+        print(f"根据tag筛选数据集成功: {res_body}")
+        assert status == 200
+        assert len(res_body.dataset_items) == 1
+        
         
 
     @pytest.mark.smoke

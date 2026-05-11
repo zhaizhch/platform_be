@@ -4,9 +4,15 @@ package business
 
 import (
 	"context"
+	"encoding/base64"
 	stderrors "errors"
 	"fmt"
+	"io"
 	"math"
+	"net/http"
+	"net/url"
+	"strings"
+	"sync"
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
@@ -26,11 +32,20 @@ import (
 	"gorm.io/gorm"
 )
 
+// sessionCacheEntry represents a cached session with expiration time.
+type sessionCacheEntry struct {
+	sessionCookie string
+	expiresAt     time.Time
+}
+
 // labelTaskBusiness implements the LabelTaskBusiness interface.
 type labelTaskBusiness struct {
 	db            *gorm.DB
 	labelTaskRepo repo.LabelTaskRepoInterface
 	datasetClient pbdataset.DatasetManagerServiceClient
+
+	// sessionCache stores session cookies keyed by endpointURL+email
+	sessionCache sync.Map // map[string]*sessionCacheEntry
 }
 
 // NewLabelTaskBusiness creates a new LabelTaskBusiness instance.
@@ -43,6 +58,7 @@ func NewLabelTaskBusiness(
 		db:            db,
 		labelTaskRepo: labelTaskRepo,
 		datasetClient: datasetClient,
+		sessionCache:  sync.Map{},
 	}
 }
 
@@ -152,9 +168,358 @@ func (b *labelTaskBusiness) ListLabelTasks(
 	return response, nil
 }
 
-// AuthLabelStudio generates a session cookie and redirect URL for accessing LabelStudio.
-func (b *labelTaskBusiness) AuthLabelStudio(_ context.Context, _ types.UUID) (*pb.AuthLabelStudioResponse, error) {
-	return &pb.AuthLabelStudioResponse{}, nil
+// Login generates a session cookie and redirect URL for accessing LabelStudio.
+func (b *labelTaskBusiness) Login(
+	ctx context.Context,
+	id types.UUID,
+) (*pb.LoginResponse, error) {
+	logger := trace.GetLogger(ctx)
+
+	// Step 1: Query label task from database
+	task, err := b.labelTaskRepo.Get(ctx, b.db, id)
+	if err != nil {
+		if stderrors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, errors.NewRPCErrorf(codes.LabelTaskNotFound, "label task not found: %s", id.String())
+		}
+		logger.Errorf("failed to get label task: %v", err)
+		return nil, errors.NewRPCErrorf(codes.GetLabelTaskFailed, "failed to get label task: %v", err)
+	}
+
+	// Step 2: Check if task is in available state
+	if labelapi.LabelTaskStatus(task.Status) != labelapi.LabelTaskStatusAvailable {
+		return nil, errors.NewRPCErrorf(
+			codes.LabelTaskStateConflict,
+			"label task is not available for annotation, current status: %s",
+			labelapi.LabelTaskStatus(task.Status).String(),
+		)
+	}
+
+	// Step 3: Extract LabelStudio credentials from config
+	config := task.LabelServiceConfig
+	if config.EndpointURL == "" || config.LSPassword == "" || config.LSEmail == "" {
+		logger.Errorf("label studio configuration is incomplete for task %s", id.String())
+		return nil, errors.NewRPCErrorf(codes.LabelTaskExternalServiceError,
+			"label studio configuration is incomplete")
+	}
+
+	// Step 4: Decode password (stored as base64 in database)
+	passwordBytes, err := base64.StdEncoding.DecodeString(config.LSPassword)
+	if err != nil {
+		logger.Errorf("failed to decode LS password for task %s: %v", id.String(), err)
+		return nil, errors.NewRPCErrorf(codes.LabelTaskExternalServiceError, "failed to decode credentials")
+	}
+	password := string(passwordBytes)
+
+	// Step 5: Try to get session from cache first
+	// Cache key includes endpointURL, email, and decoded password to ensure different credentials have separate cache entries
+	cacheKey := fmt.Sprintf("%s:%s:%s", config.EndpointURL, config.LSEmail, password)
+	if cached, ok := b.getSessionFromCache(cacheKey); ok {
+		logger.Infof("Using cached session for task_id=%s, user_email=%s", id.String(), config.LSEmail)
+
+		// Step 6: Build redirect URL to LabelStudio project data page
+		redirectURL := fmt.Sprintf("%s/projects/%d/data", config.EndpointURL, config.LSInternalID)
+
+		logger.Infof("Login success (cached): task_id=%s, user_email=%s, redirect_url=%s",
+			id.String(), config.LSEmail, redirectURL)
+
+		return &pb.LoginResponse{
+			EndpointUrl:   config.EndpointURL,
+			SessionCookie: cached,
+			RedirectUrl:   redirectURL,
+			TaskId:        id.String(),
+		}, nil
+	}
+
+	// Step 7: Cache miss or expired, call LabelStudio login API to get session cookie
+	sessionCookie, cookieExpiry, err := b.loginToLabelStudio(ctx, config.EndpointURL, config.LSEmail, password)
+	if err != nil {
+		logger.Errorf("failed to login to label studio for task %s: %v", id.String(), err)
+		return nil, errors.NewRPCErrorf(
+			codes.LabelTaskExternalServiceError,
+			"failed to authenticate with label studio: %v", err)
+	}
+
+	// Step 8: Cache the new session with actual cookie expiry time
+	b.setSessionToCache(cacheKey, sessionCookie, cookieExpiry)
+
+	// Step 9: Build redirect URL to LabelStudio project data page
+	redirectURL := fmt.Sprintf("%s/projects/%d/data", config.EndpointURL, config.LSInternalID)
+
+	logger.Infof("Login success: task_id=%s, user_email=%s, redirect_url=%s",
+		id.String(), config.LSEmail, redirectURL)
+
+	return &pb.LoginResponse{
+		EndpointUrl:   config.EndpointURL,
+		SessionCookie: sessionCookie,
+		RedirectUrl:   redirectURL,
+		TaskId:        id.String(),
+	}, nil
+}
+
+// getSessionFromCache retrieves a session cookie from cache if it exists and hasn't expired.
+func (b *labelTaskBusiness) getSessionFromCache(key string) (string, bool) {
+	if entry, ok := b.sessionCache.Load(key); ok {
+		cached := entry.(*sessionCacheEntry)
+		if time.Now().Before(cached.expiresAt) {
+			return cached.sessionCookie, true
+		}
+		// Expired, remove from cache
+		b.sessionCache.Delete(key)
+	}
+	return "", false
+}
+
+// setSessionToCache stores a session cookie in cache with expiration time.
+// If cookieExpiry is zero, uses default TTL defined by DefaultSessionCacheTTLHours.
+func (b *labelTaskBusiness) setSessionToCache(key, sessionCookie string, cookieExpiry time.Time) {
+	var expiresAt time.Time
+
+	if !cookieExpiry.IsZero() {
+		// Use the actual cookie expiry time from LabelStudio
+		expiresAt = cookieExpiry
+	} else {
+		// Fallback to default TTL if no expiry time provided
+		expiresAt = time.Now().Add(time.Duration(labelapi.DefaultSessionCacheTTLHours) * time.Hour)
+	}
+
+	b.sessionCache.Store(key, &sessionCacheEntry{
+		sessionCookie: sessionCookie,
+		expiresAt:     expiresAt,
+	})
+}
+
+// loginToLabelStudio calls LabelStudio's login API to obtain a session cookie with retry logic.
+func (b *labelTaskBusiness) loginToLabelStudio(
+	ctx context.Context,
+	endpointURL,
+	email,
+	password string,
+) (string, time.Time, error) {
+	logger := trace.GetLogger(ctx)
+
+	var lastErr error
+
+	// Retry loop for login attempts
+	for attempt := 1; attempt <= labelapi.MaxLoginRetries; attempt++ {
+		if attempt > 1 {
+			// Wait before retry with exponential backoff
+			delay := time.Duration(labelapi.RetryDelayMilliseconds*attempt) * time.Millisecond
+			logger.Infof("Retrying LabelStudio login (attempt %d/%d) after %v delay",
+				attempt, labelapi.MaxLoginRetries, delay)
+			select {
+			case <-time.After(delay):
+				// Continue with retry
+			case <-ctx.Done():
+				return "", time.Time{}, fmt.Errorf("context cancelled during retry: %w", ctx.Err())
+			}
+		}
+
+		sessionCookie, cookieExpiry, err := b.doLoginAttempt(ctx, endpointURL, email, password)
+		if err == nil {
+			if attempt > 1 {
+				logger.Infof("Login succeeded on attempt %d", attempt)
+			}
+			return sessionCookie, cookieExpiry, nil
+		}
+
+		lastErr = err
+		logger.Warnf("Login attempt %d failed: %v", attempt, err)
+	}
+
+	return "", time.Time{}, fmt.Errorf("login failed after %d attempts: %w", labelapi.MaxLoginRetries, lastErr)
+}
+
+// doLoginAttempt performs a single login attempt to LabelStudio.
+func (b *labelTaskBusiness) doLoginAttempt(
+	ctx context.Context,
+	endpointURL,
+	email,
+	password string,
+) (string, time.Time, error) {
+	logger := trace.GetLogger(ctx)
+
+	// Step 1: GET /user/login/ to obtain CSRF token and initial cookies
+	csrfToken, cookies, err := b.fetchCSRFToken(ctx, endpointURL)
+	if err != nil {
+		return "", time.Time{}, err
+	}
+
+	logger.Debugf("extracted CSRF token: %s", csrfToken)
+
+	// Step 2: POST /user/login/ with credentials and CSRF token
+	sessionCookie, cookieExpiry, err := b.submitLoginCredentials(ctx, endpointURL, email, password, csrfToken, cookies)
+	if err != nil {
+		return "", time.Time{}, err
+	}
+
+	logger.Info("successfully obtained session cookie from LabelStudio")
+	return sessionCookie, cookieExpiry, nil
+}
+
+// fetchCSRFToken retrieves the CSRF token and initial cookies from the login page.
+func (b *labelTaskBusiness) fetchCSRFToken(ctx context.Context, endpointURL string) (string, []*http.Cookie, error) {
+	logger := trace.GetLogger(ctx)
+
+	// Create HTTP client with timeout
+	client := &http.Client{
+		Timeout: time.Duration(labelapi.HTTPTimeoutSeconds) * time.Second,
+	}
+
+	// GET /user/login/ to obtain CSRF token
+	loginPageURL := fmt.Sprintf("%s%s", endpointURL, labelapi.LoginPath)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, loginPageURL, http.NoBody)
+	if err != nil {
+		return "", nil, fmt.Errorf("failed to create GET request: %w", err)
+	}
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", nil, fmt.Errorf("failed to call LabelStudio login page: %w", err)
+	}
+	defer func() {
+		if err := resp.Body.Close(); err != nil {
+			logger.Warnf("failed to close response body: %v", err)
+		}
+	}()
+
+	if resp.StatusCode != http.StatusOK {
+		return "", nil, fmt.Errorf("unexpected status code from login page: %d", resp.StatusCode)
+	}
+
+	// Extract CSRF token from response body (read only necessary bytes to limit memory usage)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, labelapi.CSRFTokenBufferSize))
+	if err != nil {
+		return "", nil, fmt.Errorf("failed to read login page body: %w", err)
+	}
+
+	csrfToken := extractCSRFToken(string(body))
+	if csrfToken == "" {
+		// Provide more detailed error information for debugging
+		bodySize := len(body)
+		if bodySize >= int(labelapi.CSRFTokenBufferSize) {
+			return "", nil, fmt.Errorf(
+				"failed to extract CSRF token from login page (body truncated at %d bytes, may exceed buffer size)",
+				labelapi.CSRFTokenBufferSize)
+		}
+		return "", nil, fmt.Errorf(
+			"failed to extract CSRF token from login page (body size: %d bytes)",
+			bodySize)
+	}
+
+	// Collect cookies from response
+	cookies := resp.Cookies()
+	return csrfToken, cookies, nil
+}
+
+// submitLoginCredentials submits login credentials to LabelStudio and extracts session cookie.
+func (b *labelTaskBusiness) submitLoginCredentials(
+	ctx context.Context,
+	endpointURL,
+	email,
+	password,
+	csrfToken string,
+	cookies []*http.Cookie,
+) (string, time.Time, error) {
+	logger := trace.GetLogger(ctx)
+
+	// Create HTTP client with timeout
+	client := &http.Client{
+		Timeout: time.Duration(labelapi.HTTPTimeoutSeconds) * time.Second,
+	}
+
+	// Prepare login form data
+	loginPageURL := fmt.Sprintf("%s%s", endpointURL, labelapi.LoginPath)
+	loginData := url.Values{
+		labelapi.CSRFTokenFieldName:      {csrfToken},
+		labelapi.EmailFieldName:          {email},
+		labelapi.PasswordFieldName:       {password},
+		labelapi.PersistSessionFieldName: {"true"},
+	}
+
+	// Create POST request
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, loginPageURL, strings.NewReader(loginData.Encode()))
+	if err != nil {
+		return "", time.Time{}, fmt.Errorf("failed to create POST request: %w", err)
+	}
+
+	req.Header.Set(labelapi.HeaderContentType, labelapi.ContentTypeFormURLEncoded)
+	req.Header.Set(labelapi.HeaderXCSRFToken, csrfToken)
+
+	// Attach cookies from first request
+	for _, cookie := range cookies {
+		req.AddCookie(cookie)
+	}
+
+	// Submit login request
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", time.Time{}, fmt.Errorf("failed to call LabelStudio login API: %w", err)
+	}
+	defer func() {
+		if err := resp.Body.Close(); err != nil {
+			logger.Warnf("failed to close response body: %v", err)
+		}
+	}()
+
+	if resp.StatusCode != http.StatusOK {
+		return "", time.Time{}, fmt.Errorf("login failed with status code: %d", resp.StatusCode)
+	}
+
+	// Extract session cookie from response
+	return b.extractSessionCookie(resp.Cookies(), logger)
+}
+
+// extractSessionCookie extracts the session cookie and its expiry time from response cookies.
+func (b *labelTaskBusiness) extractSessionCookie(
+	cookies []*http.Cookie,
+	logger *zap.SugaredLogger,
+) (string, time.Time, error) {
+	var sessionCookie string
+	var cookieExpiry time.Time
+
+	for _, cookie := range cookies {
+		if cookie.Name == labelapi.SessionCookieName {
+			sessionCookie = cookie.String()
+			// Extract the actual expiry time from the cookie if available
+			if !cookie.Expires.IsZero() {
+				cookieExpiry = cookie.Expires
+				logger.Debugf("session cookie expires at: %v", cookieExpiry)
+			}
+			break
+		}
+	}
+
+	if sessionCookie == "" {
+		return "", time.Time{}, fmt.Errorf("session cookie not found in login response")
+	}
+
+	return sessionCookie, cookieExpiry, nil
+}
+
+// extractCSRFToken extracts CSRF token from HTML content.
+func extractCSRFToken(html string) string {
+	// Regex-like extraction for CSRF token
+	// Looking for: name="csrfmiddlewaretoken" value="TOKEN"
+	startMarker := `name="csrfmiddlewaretoken"`
+	valueMarker := `value="`
+
+	startIdx := strings.Index(html, startMarker)
+	if startIdx == -1 {
+		return ""
+	}
+
+	valueIdx := strings.Index(html[startIdx:], valueMarker)
+	if valueIdx == -1 {
+		return ""
+	}
+
+	tokenStart := startIdx + valueIdx + len(valueMarker)
+	tokenEnd := strings.Index(html[tokenStart:], `"`)
+	if tokenEnd == -1 {
+		return ""
+	}
+
+	return html[tokenStart : tokenStart+tokenEnd]
 }
 
 // convertToLabelTaskConfig converts internal config to proto config.

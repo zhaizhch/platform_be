@@ -134,6 +134,18 @@ func (r *DatasetRepository) applyFilters(query *gorm.DB, filter *api.DatasetFilt
 		query = query.Where("status IN ?", filter.Statuses)
 	}
 
+	// Apply tags filter if provided (using JSONB array containment with AND logic)
+	if len(filter.Tags) > 0 {
+		for _, tag := range filter.Tags {
+			// Use json.Marshal to safely build JSONB array, avoiding SQL injection
+			jsonbArray, err := json.Marshal([]string{tag})
+			if err != nil {
+				continue // Skip invalid tags
+			}
+			query = query.Where("tags @> ?", string(jsonbArray))
+		}
+	}
+
 	return query
 }
 

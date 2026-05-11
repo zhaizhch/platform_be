@@ -82,7 +82,7 @@ service LabelManagerService {
 
 
   // 认证LabelStudio - 获取跳转链接和认证Cookie
-  rpc AuthLabelStudio(AuthLabelStudioRequest) returns (AuthLabelStudioResponse) {
+  rpc Login(LoginRequest) returns (LoginResponse) {
     option (google.api.http) = {
       post: "/api/v2/datasets/labeltasks/{label_task_id}/auth"
       body: "*"
