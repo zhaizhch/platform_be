@@ -107,14 +107,6 @@ func buildReplicaSpec(
 		buildSecurityContext(&templateSpec.Template.Spec.Containers[0].SecurityContext)
 	}
 
-	// TODO: 需要根据机器模型判断是否需要添加GPU不可用反亲和性
-	// tpl := &templateSpec.Template
-	// if tpl.Spec.Affinity == nil {
-	// 	tpl.Spec.Affinity = &corev1.Affinity{}
-	// }
-	// faulttolerance.MergeUnavailableLabelHardAffinity(tpl.Spec.Affinity,
-	// 	types.PodSpecRequestsAccelerator(&tpl.Spec))
-
 	// 添加PriorityClassName
 	crd.BuildPriorityClassName(req.GetRuntimeConfig().GetPriority(), &templateSpec.Template.Spec)
 
