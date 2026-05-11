@@ -1172,7 +1172,16 @@ func TestListModels(t *testing.T) {
 	// 测试14: 排序测试
 	t.Run("Sorting", func(t *testing.T) {
 		// 按创建时间升序排序
-		models, total, err := repo.ListModels(ctx, nil, nil, nil, 1, 10, string(types.APISortKeyCreatedAt), types.SortOrderAsc)
+		models, total, err := repo.ListModels(
+			ctx,
+			nil,
+			nil,
+			nil,
+			1,
+			10,
+			string(types.APISortKeyCreatedAt),
+			types.SortOrderAsc,
+		)
 		if err != nil {
 			t.Fatalf("Failed to list models: %v", err)
 		}
@@ -1222,6 +1231,101 @@ func TestListModels(t *testing.T) {
 	})
 
 	t.Log("✓ ListModels test passed")
+}
+
+// TestListModels_EmptyManagementScope 管理模式且无任何可管理范围时，列表与统计必须为空（防止退化为无 scope 的全表查询）。
+func TestListModels_EmptyManagementScope(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("Failed to connect to database: %v", err)
+	}
+	if err := db.AutoMigrate(&domain.ModelEntity{}, &domain.RecommendationEntity{}); err != nil {
+		t.Fatalf("Failed to migrate database: %v", err)
+	}
+
+	orgID := types.NewUUID()
+	projectID := types.NewUUID()
+	userID := int64(42)
+
+	seed := []*domain.ModelEntity{
+		{
+			Name:           "mgmt-empty-user-model",
+			Category:       string(types.ModelCategoryNLP),
+			Type:           "LLM",
+			Usages:         domain.UsagesJSONB{string(types.UsageTextGeneration)},
+			Language:       "EN",
+			CreatorID:      userID,
+			OwnerID:        &userID,
+			OwnerType:      int32(types.OwnerTypeUser),
+			OrganizationID: &orgID,
+			ProjectID:      &projectID,
+			State:          string(types.ModelStateAvailable),
+			Readme:         "personal",
+		},
+		{
+			Name:           "mgmt-empty-platform-model",
+			Category:       string(types.ModelCategoryNLP),
+			Type:           "LLM",
+			Usages:         domain.UsagesJSONB{string(types.UsageTextGeneration)},
+			Language:       "EN",
+			CreatorID:      userID,
+			OwnerID:        nil,
+			OwnerType:      int32(types.OwnerTypePlatform),
+			OrganizationID: nil,
+			ProjectID:      nil,
+			State:          string(types.ModelStateAvailable),
+			Readme:         "platform shared",
+		},
+	}
+	for _, m := range seed {
+		if err := db.Create(m).Error; err != nil {
+			t.Fatalf("Failed to create test model: %v", err)
+		}
+	}
+
+	repo := &modelRepoImpl{db: db}
+	ctx := context.Background()
+
+	emptyMgmtScope := &types.ScopeConditions{
+		InManagementMode:  true,
+		IncludePlatform:   false,
+		VisibleOrgIDs:     []string{},
+		VisibleProjectIDs: []string{},
+		OwnerID:           nil,
+	}
+
+	models, total, listErr := repo.ListModels(ctx, nil, emptyMgmtScope, map[string]interface{}{}, 1, 10, "", "")
+	if listErr != nil {
+		t.Fatalf("ListModels: %v", listErr)
+	}
+	if total != 0 || len(models) != 0 {
+		t.Fatalf("expected empty list, got total=%d len=%d", total, len(models))
+	}
+
+	priv, privErr := repo.CountPrivateModelsInScope(ctx, nil, emptyMgmtScope, userID)
+	if privErr != nil {
+		t.Fatalf("CountPrivateModelsInScope: %v", privErr)
+	}
+	if priv != 0 {
+		t.Fatalf("expected private count 0, got %d", priv)
+	}
+
+	shared, sharedErr := repo.CountSharedModelsInScope(ctx, nil, emptyMgmtScope)
+	if sharedErr != nil {
+		t.Fatalf("CountSharedModelsInScope: %v", sharedErr)
+	}
+	if shared != 0 {
+		t.Fatalf("expected shared count 0, got %d", shared)
+	}
+
+	// 对照：无 scope 时应能看到库内全部行
+	allModels, allTotal, allErr := repo.ListModels(ctx, nil, nil, map[string]interface{}{}, 1, 10, "", "")
+	if allErr != nil {
+		t.Fatalf("ListModels without scope: %v", allErr)
+	}
+	if allTotal != int64(len(seed)) || len(allModels) != len(seed) {
+		t.Fatalf("without scope expected %d rows, got total=%d len=%d", len(seed), allTotal, len(allModels))
+	}
 }
 
 // containsIgnoreCase 检查字符串是否包含子字符串（忽略大小写）
