@@ -99,6 +99,7 @@ func (ms *ModelStorage) GetVolumeMount() k8score.VolumeMount {
 		Name:      ModelVolumeName,
 		MountPath: ms.MountPath,
 		SubPath:   ms.getSubPath(),
+		ReadOnly:  true,
 	}
 }
 

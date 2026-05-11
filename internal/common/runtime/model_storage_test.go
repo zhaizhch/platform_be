@@ -347,6 +347,7 @@ func TestModelStorage_GetVolumeMount(t *testing.T) {
 			assert.Equal(t, tt.expected.name, mount.Name)
 			assert.Equal(t, tt.expected.mountPath, mount.MountPath)
 			assert.Equal(t, tt.expected.subPath, mount.SubPath)
+			assert.True(t, mount.ReadOnly, "model volume must be read-only")
 		})
 	}
 }
