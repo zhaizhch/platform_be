@@ -207,7 +207,7 @@ func (s *ModelRepoService) CreateModelRevision(
 
 	// 第三步：基本权限检查
 	// CreateModelRevision 需要 orgUUID 和 projectUUID 都不为空
-	// 管理模式时跳过成员关系检查
+	// 管理模式（代管）下不允许创建版本（含 CreateModel 触发的首个版本）
 	if err := s.checkCreateModelRevisionPermissions(userID, orgUUID, projectUUID, inManagementMode); err != nil {
 		return nil, err
 	}
@@ -1175,11 +1175,18 @@ func (s *ModelRepoService) checkListModelRevisionsPermissions(
 // checkCreateModelRevisionPermissions 检查 CreateModelRevision 权限
 // CreateModelRevision 需要 orgUUID 和 projectUUID 都不为空
 // 该接口需要组织/项目活跃，因此 failOnNonActive 设置为 true
+// 管理模式下禁止创建版本，与 CreateModel 行为一致
 func (s *ModelRepoService) checkCreateModelRevisionPermissions(
 	userID int64,
 	orgUUID, projectUUID types.UUID,
 	inManagementMode bool,
 ) error {
+	if inManagementMode {
+		return errors.NewRPCErrorf(
+			codes.PermissionDenied,
+			"creating model revisions is not allowed in management mode",
+		)
+	}
 	return s.checkUserMembership(userID, orgUUID, projectUUID, inManagementMode, true)
 }
 

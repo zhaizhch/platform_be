@@ -297,7 +297,7 @@ func (s *ModelRepoService) CreateModel(
 
 	// 第三步：基本权限检查
 	// CreateModel 需要 orgUUID 和 projectUUID 都不为空，检查用户是否加入了相应的组织和项目
-	// 管理模式时跳过成员关系检查
+	// 管理模式（代管）下不允许创建模型，与普通成员场景一致返回无权限
 	if err := s.checkCreateModelPermissions(userID, orgUUID, projectUUID, inManagementMode); err != nil {
 		return nil, err
 	}
@@ -1244,11 +1244,18 @@ func (s *ModelRepoService) checkListModelsPermissions(
 // checkCreateModelPermissions 检查 CreateModel 权限
 // CreateModel 需要 orgUUID 和 projectUUID 都不为空，检查用户是否加入了相应的组织和项目
 // 该接口需要组织/项目活跃，因此 failOnNonActive 设置为 true
+// 管理模式下禁止创建模型，避免管理员绕过成员检查后落入配额逻辑并返回误导性的配额错误
 func (s *ModelRepoService) checkCreateModelPermissions(
 	userID int64,
 	orgUUID, projectUUID types.UUID,
 	inManagementMode bool,
 ) error {
+	if inManagementMode {
+		return errors.NewRPCErrorf(
+			codes.PermissionDenied,
+			"creating models is not allowed in management mode",
+		)
+	}
 	return s.checkUserMembership(userID, orgUUID, projectUUID, inManagementMode, true)
 }
 
