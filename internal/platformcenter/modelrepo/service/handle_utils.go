@@ -490,24 +490,40 @@ func ConvertAPIModelListItemToPB(item *api.ModelListItem) *pb.ModelListItem {
 		}
 	}
 
-	return &pb.ModelListItem{
-		Id:          item.ID,
-		Name:        item.Name,
-		State:       convertAPIModelStateToPB(item.State),
-		Ownertype:   convertAPIOwnerTypeToPB(item.OwnerType),
-		Builtin:     item.Builtin,
-		CreatorId:   item.CreatorID,
-		CreatorName: item.CreatorName,
-		Category:    pb.ModelCategory(pb.ModelCategory_value[string(item.Category)]),
-		Type:        convertAPIModelTypeToPB(item.Type),
-		Usages:      usagesToStringSlice(item.Usages),
-		Language:    convertAPILanguageToPB(item.Language),
-		Recommended: item.Recommended,
-		CreatedAt:   timestamppb.New(item.CreatedAt),
-		UpdatedAt:   timestamppb.New(item.UpdatedAt),
-		Revisions:   pbRevisions,
-		SystemTags:  item.SystemTags,
+	out := &pb.ModelListItem{
+		Id:               item.ID,
+		Name:             item.Name,
+		State:            convertAPIModelStateToPB(item.State),
+		Ownertype:        convertAPIOwnerTypeToPB(item.OwnerType),
+		Builtin:          item.Builtin,
+		CreatorId:        item.CreatorID,
+		CreatorName:      item.CreatorName,
+		OwnerName:        item.OwnerName,
+		Category:         pb.ModelCategory(pb.ModelCategory_value[string(item.Category)]),
+		Type:             convertAPIModelTypeToPB(item.Type),
+		Usages:           usagesToStringSlice(item.Usages),
+		Language:         convertAPILanguageToPB(item.Language),
+		Recommended:      item.Recommended,
+		CreatedAt:        timestamppb.New(item.CreatedAt),
+		UpdatedAt:        timestamppb.New(item.UpdatedAt),
+		Revisions:        pbRevisions,
+		SystemTags:       item.SystemTags,
+		OrganizationName: item.OrganizationName,
+		ProjectName:      item.ProjectName,
 	}
+	if item.OrganizationID != nil {
+		org := *item.OrganizationID
+		out.OrganizationId = &org
+	}
+	if item.ProjectID != nil {
+		pid := *item.ProjectID
+		out.ProjectId = &pid
+	}
+	if item.OwnerID != nil {
+		oid := *item.OwnerID
+		out.OwnerId = &oid
+	}
+	return out
 }
 
 // ConvertAPIAvailableModelItemToPB converts available model item to protobuf.

@@ -830,6 +830,9 @@ func (r *modelRepoImpl) ListModels(
 			"state",
 			"created_at",
 			"updated_at",
+			"organization_id",
+			"project_id",
+			"owner_id",
 		)
 	}
 

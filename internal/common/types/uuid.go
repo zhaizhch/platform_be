@@ -153,3 +153,13 @@ func (list UUIDList) Contain(id UUID) bool {
 	}
 	return false
 }
+
+// UUIDOptionalStringPtr builds optional API/protobuf UUID string fields (*string, omitempty).
+// Returns nil when id is nil. The pointed string is heap-allocated (safe to retain on return).
+func UUIDOptionalStringPtr(id *UUID) *string {
+	if id == nil {
+		return nil
+	}
+	s := id.String()
+	return &s
+}

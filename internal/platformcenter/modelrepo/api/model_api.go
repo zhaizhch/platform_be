@@ -144,22 +144,29 @@ type Model struct {
 // ModelListItem 模型列表项（轻量结构）
 // 用于列表接口，避免返回 readme/extra_info/specs 等大字段
 type ModelListItem struct {
-	ID          string                   `json:"id"`           // 模型唯一标识符
-	Name        string                   `json:"name"`         // 模型名称
-	State       ModelState               `json:"state"`        // 模型状态
-	OwnerType   OwnerType                `json:"ownertype"`    // 模型共享等级
-	Builtin     bool                     `json:"builtin"`      // 是否内置模型
-	CreatorID   int64                    `json:"creator_id"`   // 创建者用户ID
-	CreatorName string                   `json:"creator_name"` // 创建者用户名称
-	Category    types.ModelCategory      `json:"category"`     // 模型分类
-	Type        ModelType                `json:"type"`         // 模型类型
-	Usages      []Usage                  `json:"usages"`       // 模型用途列表（空表示未设置）
-	Language    Language                 `json:"language"`     // 支持语言
-	Recommended bool                     `json:"recommended"`  // 是否推荐模型
-	CreatedAt   time.Time                `json:"created_at"`   // 创建时间
-	UpdatedAt   time.Time                `json:"updated_at"`   // 更新时间
-	Revisions   []*ModelRevisionListItem `json:"revisions"`    // 版本列表（仅 include_revisions=true 时返回）
-	SystemTags  []string                 `json:"system_tags"`  // 系统标签列表
+	ID          string                   `json:"id"`                   // 模型唯一标识符
+	Name        string                   `json:"name"`                 // 模型名称
+	State       ModelState               `json:"state"`                // 模型状态
+	OwnerType   OwnerType                `json:"ownertype"`            // 模型共享等级
+	Builtin     bool                     `json:"builtin"`              // 是否内置模型
+	CreatorID   int64                    `json:"creator_id"`           // 创建者用户ID
+	CreatorName string                   `json:"creator_name"`         // 创建者用户名称
+	OwnerID     *int64                   `json:"owner_id,omitempty"`   // 拥有者用户ID（私有模型等）
+	OwnerName   string                   `json:"owner_name,omitempty"` // 拥有者名称（OwnerType 为 User 时批量补全）
+	Category    types.ModelCategory      `json:"category"`             // 模型分类
+	Type        ModelType                `json:"type"`                 // 模型类型
+	Usages      []Usage                  `json:"usages"`               // 模型用途列表（空表示未设置）
+	Language    Language                 `json:"language"`             // 支持语言
+	Recommended bool                     `json:"recommended"`          // 是否推荐模型
+	CreatedAt   time.Time                `json:"created_at"`           // 创建时间
+	UpdatedAt   time.Time                `json:"updated_at"`           // 更新时间
+	Revisions   []*ModelRevisionListItem `json:"revisions"`            // 版本列表（仅 include_revisions=true 时返回）
+	SystemTags  []string                 `json:"system_tags"`          // 系统标签列表
+	// 列表查询在库中有归属时由服务端填充（ID 来自行数据，名称为批量解析）
+	OrganizationID   *string `json:"organization_id,omitempty"`   // 组织ID
+	OrganizationName string  `json:"organization_name,omitempty"` // 组织名称
+	ProjectID        *string `json:"project_id,omitempty"`        // 项目ID
+	ProjectName      string  `json:"project_name,omitempty"`      // 项目名称
 }
 
 // ModelRevisionListItem 模型版本列表项（轻量结构）

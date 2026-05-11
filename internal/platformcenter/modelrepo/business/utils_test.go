@@ -1,6 +1,9 @@
+//go:build test
+
 package business
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -10,6 +13,8 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/config"
 	commonerrors "gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/common/util"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/constants"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
@@ -18,7 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// setupTestConfig 设置测试配置（避免依赖带 build tag 的测试文件）
+// setupTestConfigForUtils 设置测试配置
 func setupTestConfigForUtils(t *testing.T) {
 	t.Helper()
 	cfg := config.GetConfig()
@@ -673,6 +678,122 @@ func TestExtractErrorCode(t *testing.T) {
 			if got := extractErrorCode(tt.err); got != tt.expected {
 				t.Fatalf("extractErrorCode() = %q, want %q", got, tt.expected)
 			}
+		})
+	}
+}
+
+// TestModelBusiness_BatchEnrichModelListItemsWithAdditionalInfo 覆盖 utils.go 轻量列表批量补全（ListModels 实际路径）。
+// 依赖 model_business_test.go 中的 createTestModelBusiness / insertTestUsers（同 package + 同 test tag）。
+func TestModelBusiness_BatchEnrichModelListItemsWithAdditionalInfo(t *testing.T) {
+	ctx := context.Background()
+	orgUUID := "550e8400-e29b-41d4-a716-446655440010"
+	projUUID := "550e8400-e29b-41d4-a716-446655440011"
+
+	tests := []struct {
+		name            string
+		items           []*api.ModelListItem
+		orgNames        map[string]string
+		projectNames    map[string]string
+		pmErr           error
+		insertUserIDs   []int64
+		wantCreator     string
+		wantOwner       string
+		wantOrgName     string
+		wantProjectName string
+		wantErr         bool
+	}{
+		{
+			name: "User归属补全creator与owner",
+			items: []*api.ModelListItem{
+				{
+					CreatorID: 100,
+					OwnerID:   util.Int64Ptr(200),
+					OwnerType: types.OwnerTypeUser,
+				},
+			},
+			insertUserIDs: []int64{100, 200},
+			wantCreator:   "User-100",
+			wantOwner:     "User-200",
+		},
+		{
+			name: "组织与项目ID同时存在",
+			items: []*api.ModelListItem{
+				{
+					CreatorID:      300,
+					OwnerType:      types.OwnerTypeProject,
+					OrganizationID: util.StringPtr(orgUUID),
+					ProjectID:      util.StringPtr(projUUID),
+				},
+			},
+			orgNames:        map[string]string{orgUUID: "Org-A"},
+			projectNames:    map[string]string{projUUID: "Proj-B"},
+			insertUserIDs:   []int64{300},
+			wantCreator:     "User-300",
+			wantOrgName:     "Org-A",
+			wantProjectName: "Proj-B",
+		},
+		{
+			name: "仅组织ID一侧非空",
+			items: []*api.ModelListItem{
+				{
+					CreatorID:      400,
+					OwnerType:      types.OwnerTypeOrganization,
+					OrganizationID: util.StringPtr(orgUUID),
+				},
+			},
+			orgNames:      map[string]string{orgUUID: "Org-Only"},
+			insertUserIDs: []int64{400},
+			wantCreator:   "User-400",
+			wantOrgName:   "Org-Only",
+		},
+		{
+			name: "无org无project仅creator",
+			items: []*api.ModelListItem{
+				{
+					CreatorID: 500,
+					OwnerType: types.OwnerTypePlatform,
+				},
+			},
+			insertUserIDs: []int64{500},
+			wantCreator:   "User-500",
+		},
+		{
+			name: "BatchGetOrgUnitNames失败应返回错误",
+			items: []*api.ModelListItem{
+				{
+					CreatorID:      600,
+					OrganizationID: util.StringPtr(orgUUID),
+				},
+			},
+			orgNames:      map[string]string{orgUUID: "Org-X"},
+			insertUserIDs: []int64{600},
+			pmErr:         errors.New("project manager unavailable"),
+			wantErr:       true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			business := createTestModelBusiness(tt.orgNames, tt.projectNames, tt.pmErr)
+			insertTestUsers(business.db, tt.insertUserIDs)
+
+			err := business.batchEnrichModelListItemsWithAdditionalInfo(ctx, tt.items)
+			if tt.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			require.NotEmpty(t, tt.items, "items should not be empty")
+
+			it := tt.items[0]
+			if tt.wantCreator != "" {
+				assert.Equal(t, tt.wantCreator, it.CreatorName)
+			}
+			if tt.wantOwner != "" {
+				assert.Equal(t, tt.wantOwner, it.OwnerName)
+			}
+			assert.Equal(t, tt.wantOrgName, it.OrganizationName)
+			assert.Equal(t, tt.wantProjectName, it.ProjectName)
 		})
 	}
 }
