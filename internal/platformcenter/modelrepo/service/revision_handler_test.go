@@ -8,6 +8,7 @@ import (
 	apicommon "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
 	pkgerrors "gitlab.bjuci.io/platform-be/internal/common/errors"
+	"gitlab.bjuci.io/platform-be/internal/common/types"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -119,4 +120,19 @@ func TestModelRepoService_checkRemanualUploadPermissions(t *testing.T) {
 	// 完整的单元测试应该在集成测试中完成，或者需要 mock 相关依赖
 	// 这里只验证函数存在，详细的测试请参考 TestModelRepoService_checkUserMembership
 	_ = ctx // 避免未使用变量警告
+}
+
+// TestModelRepoService_checkCreateModelRevisionPermissions_DisallowManagementMode
+// 管理模式（代管）下禁止创建模型版本
+func TestModelRepoService_checkCreateModelRevisionPermissions_DisallowManagementMode(t *testing.T) {
+	svc := &ModelRepoService{}
+	orgUUID := types.MustParseUUID("00000000-0000-0000-0000-000000000001")
+	projectUUID := types.MustParseUUID("00000000-0000-0000-0000-000000000002")
+
+	err := svc.checkCreateModelRevisionPermissions(100, orgUUID, projectUUID, true)
+	require.Error(t, err)
+	var rpcErr *pkgerrors.RPCError
+	require.True(t, errors.As(err, &rpcErr))
+	assert.Equal(t, codes.PermissionDenied, rpcErr.ErrorCode)
+	assert.Contains(t, rpcErr.Error(), "creating model revisions is not allowed in management mode")
 }

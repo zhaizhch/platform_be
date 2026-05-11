@@ -1656,6 +1656,119 @@ class TestModelRepo:
 
     @pytest.mark.smoke
     @pytest.mark.regression
+    def test_management_mode_disallow_model_creation_matrix(self, ctx):
+        """管理模式下统一禁止创建私人模型：DOWNLOAD / MANUAL_UPLOAD / SAVE_AS"""
+        try:
+            print("Starting management-mode create-deny matrix test...")
+
+            # 启动服务
+            platform_server = ctx.grpc_server("PlatformCenter")
+            platform_server.start(timeout=60)
+
+            quota_server = ctx.grpc_server("QuotaManagerServer")
+            quota_server.start(timeout=60)
+
+            import time
+            time.sleep(2)
+
+            client = platform_server.client(endpoint="restful")
+
+            basic_auth_header = header.get_basic_auth_header("admin", "admin")
+            management_header = header.get_request_header(
+                organization="a1b2c3d4-e5f6-4890-abcd-ef1234567890",
+                project="b2c3d4e5-f6a7-4891-bcde-f23456789012",
+                in_management_mode=True,
+            )
+            full_header = {**basic_auth_header, **management_header}
+
+            def _assert_management_mode_denied(status, body, scene):
+                assert status == 403, (
+                    f"[{scene}] expected 403 PermissionDenied, got {status}, body={body}"
+                )
+                assert "management mode" in str(body).lower(), (
+                    f"[{scene}] expected error message mentioning management mode, got: {body}"
+                )
+
+            # 1) DOWNLOAD：CreateModel
+            download_model_name = f"mgmt-deny-download-{uuid.uuid4().hex[:8]}"
+            download_body = {
+                "model_info": {
+                    "name": download_model_name,
+                    "category": "NLP",
+                    "type": "LLM",
+                    "usages": ["text-generation"],
+                    "language": "CN_EN",
+                    "frameworks": ["pytorch", "transformers"],
+                    "description": "management mode deny download create model",
+                    "source_website": "HUGGINGFACE_MIRROR",
+                    "source_model_id": "Qwen/Qwen2.5-7B-Instruct",
+                    "specs": {
+                        "max_context_length": 4096,
+                        "model_family": "QWEN"
+                    }
+                },
+                "revision_info": {
+                    "name": "v1.0.0",
+                    "import_method": "DOWNLOAD",
+                    "source_version": "main",
+                }
+            }
+            status, _, body = client.post("/api/v2/models", body=download_body, headers=full_header)
+            _assert_management_mode_denied(status, body, "CreateModel DOWNLOAD")
+
+            # 2) MANUAL_UPLOAD：CreateModel
+            upload_model_name = f"mgmt-deny-upload-{uuid.uuid4().hex[:8]}"
+            upload_body = {
+                "model_info": {
+                    "name": upload_model_name,
+                    "category": "NLP",
+                    "type": "LLM",
+                    "usages": ["text-generation"],
+                    "language": "CN_EN",
+                    "frameworks": ["pytorch"],
+                    "description": "management mode deny manual upload create model",
+                    "specs": {
+                        "max_context_length": 4096,
+                        "model_family": "QWEN"
+                    }
+                },
+                "revision_info": {
+                    "name": "v1.0.0",
+                    "import_method": "MANUAL_UPLOAD",
+                    "upload_estimated_size": 1024,
+                    "upload_model_id": "mgmt-deny/manual-upload",
+                }
+            }
+            status, _, body = client.post("/api/v2/models", body=upload_body, headers=full_header)
+            _assert_management_mode_denied(status, body, "CreateModel MANUAL_UPLOAD")
+
+            # 3) SAVE_AS：CreateModelRevision
+            saveas_model_id = "660e8400-e29b-41d4-a716-446655440003"  # Test Model for Redownload
+            saveas_body = {
+                "modelId": saveas_model_id,
+                "revisionInfo": {
+                    "importMethod": "SAVE_AS",
+                    "name": f"mgmt_deny_saveas_{uuid.uuid4().hex[:6]}",
+                    "description": "management mode deny save_as create revision",
+                    "saveasStoragePath": "hostpath:///tmp/mgmt-deny-saveas",
+                },
+            }
+            status, _, body = client.post(
+                f"/api/v2/models/{saveas_model_id}/revisions",
+                body=saveas_body,
+                headers=full_header,
+            )
+            _assert_management_mode_denied(status, body, "CreateModelRevision SAVE_AS")
+
+            print("✓ Management mode create-deny matrix passed (DOWNLOAD/MANUAL_UPLOAD/SAVE_AS)")
+
+        except Exception as e:
+            print(f"Management-mode matrix test failed with exception: {e}")
+            traceback.print_exc()
+            raise
+
+    @pytest.mark.smoke
+    @pytest.mark.regression
     def test_share_model_revision_with_owner_type_validation(self, ctx):
         """测试分享模型版本功能，并验证ownerType设置正确"""
         platform_server = None

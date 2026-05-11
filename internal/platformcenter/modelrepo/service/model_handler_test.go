@@ -549,3 +549,18 @@ func TestModelRepoService_checkUserMembership(t *testing.T) {
 		})
 	}
 }
+
+// TestModelRepoService_checkCreateModelPermissions_DisallowManagementMode 管理模式（代管）下禁止创建模型
+func TestModelRepoService_checkCreateModelPermissions_DisallowManagementMode(t *testing.T) {
+	mockAuth := &mockAuthClient{}
+	svc := &ModelRepoService{authClient: mockAuth}
+	orgUUID := types.MustParseUUID("00000000-0000-0000-0000-000000000001")
+	projectUUID := types.MustParseUUID("00000000-0000-0000-0000-000000000002")
+
+	err := svc.checkCreateModelPermissions(100, orgUUID, projectUUID, true)
+	require.Error(t, err)
+	var rpcErr *pkgerrors.RPCError
+	require.True(t, errors.As(err, &rpcErr))
+	assert.Equal(t, codes.PermissionDenied, rpcErr.ErrorCode)
+	assert.Contains(t, rpcErr.Error(), "creating models is not allowed in management mode")
+}
