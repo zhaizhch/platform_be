@@ -390,3 +390,14 @@ class TestLabelTaskManager:
         print(f"查询标注任务列表成功，返回数量: {res_body}")
         assert status == 200, f"查询标注任务列表失败，HTTP status={status}, body={res_body}"
         assert len(getattr(res_body, 'list', [])) == 0, f"返回的任务数量不是0个: {res_body}"
+
+        # 查询queue_id为7a8b9c0d-1e2f-4345-a6b7-c8d9e0f1a2b3的标注任务
+        status, _, res_body = client.get(
+            "/api/v2/datasets/labeltasks?queue_id=7a8b9c0d-1e2f-4345-a6b7-c8d9e0f1a2b3",
+            headers=m_headers,
+        )
+        print(f"查询标注任务列表成功，返回数量: {res_body}")
+        assert status == 200, f"查询标注任务列表失败，HTTP status={status}, body={res_body}"
+        assert len(res_body.list) == 4, f"返回的任务数量不是1个: {res_body}"
+
+

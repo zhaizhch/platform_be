@@ -301,13 +301,16 @@ message ListLabelTasksRequest {
   // 标注任务状态
   repeated string status = 15;
 
-  // 队列名称列表
-  repeated string queue_name = 16 [(validate.rules).repeated = { ignore_empty: true}];
+  // 队列ID列表
+  repeated string queue_id = 16 [(validate.rules).repeated = { 
+    ignore_empty: true,
+    items: {string: {uuid: true}}
+  }];
 
   // 用户ID
   int64 user_id = 17 [(validate.rules).int64 = {gte: 0, ignore_empty: true}];
 
-    // 任务优先级列表（支持过滤多个优先级）
+  // 任务优先级列表（支持过滤多个优先级）
   repeated string priority = 18 [(validate.rules).repeated = {
     ignore_empty: true,
     items: {string: {in: ["low", "medium", "high"]}}
