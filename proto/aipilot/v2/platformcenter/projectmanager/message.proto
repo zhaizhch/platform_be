@@ -446,6 +446,25 @@ message UserProjectList{
   repeated UserOrganizationProjectList organization_project_list = 2;
 }
 
+// Lists the authenticated user's projects by membership time (user_peer_relations.created_at),
+// most recent first. Caller identity is taken only from header.user (no user_id or filters in body/query).
+message GetUserRecentJoinedProjectsRequest{
+  aipilot.v2.common.Header header = 1;
+  aipilot.v2.common.PagingRequest page = 2;
+}
+
+message UserRecentJoinedProject{
+  // Minimal project fields: id, name, status, parent_id (organization id)
+  OrgUnitInfo project_info = 1;
+  // When the user became a member of this project (user_peer_relations.created_at), RFC3339
+  string joined_at = 2;
+}
+
+message UserRecentJoinedProjectList{
+  aipilot.v2.common.PagingInfo page = 1;
+  repeated UserRecentJoinedProject recent_project_list = 2;
+}
+
 message FreezeUnFreezeQueueRequest{
   aipilot.v2.common.Header header= 1;
 

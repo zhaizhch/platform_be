@@ -182,4 +182,12 @@ service ProjectService {
       get : "/api/v2/projects/me" //uri
     };
   }
+
+  // GetUserRecentJoinedProjects returns the authenticated user's projects ordered by project membership
+  // creation time (user_peer_relations.created_at), most recent first. User id is taken from header.user only.
+  rpc GetUserRecentJoinedProjects(GetUserRecentJoinedProjectsRequest) returns (UserRecentJoinedProjectList) {
+    option (google.api.http) = {
+      get : "/api/v2/projects/me/recent"
+    };
+  }
 }

@@ -399,3 +399,38 @@ func (s *OrgMemberSuite) TestQueryMember() {
 		}
 	}
 }
+
+func (s *OrgMemberSuite) TestGetUserRecentJoinedProjects() {
+	db := s.DB()
+	pmDB := NewDBModel(db)
+
+	// InitTestData leaves project relations without status; query requires active.
+	s.NoError(db.Model(&api.UserPeerRelation{}).
+		Where("user_id = ? AND peer_type = ?", int64(1), types.ProjectLevel).
+		Update("status", commonapi.ACTIVE).Error)
+
+	older := time.Now().Add(-3 * time.Hour)
+	newer := time.Now().Add(-1 * time.Hour)
+	s.NoError(db.Model(&api.UserPeerRelation{}).
+		Where("user_id = ? AND peer_id = ?", int64(1), testProjects[0].ID).
+		Update("created_at", older).Error)
+	s.NoError(db.Model(&api.UserPeerRelation{}).
+		Where("user_id = ? AND peer_id = ?", int64(1), testProjects[1].ID).
+		Update("created_at", newer).Error)
+
+	rows, total, err := pmDB.GetUserRecentJoinedProjects(1, &api.UserRecentJoinedProjectsQuery{
+		Paging: types.Paging{Page: 1, PageSize: 10},
+	})
+	s.NoError(err)
+	s.Equal(int64(2), total)
+	s.Len(rows, 2)
+	s.Equal(testProjects[1].ID, rows[0].ID)
+	s.Equal(testProjects[0].ID, rows[1].ID)
+	s.True(rows[0].JoinedAt.After(rows[1].JoinedAt))
+
+	_, totalGuest, err := pmDB.GetUserRecentJoinedProjects(100, &api.UserRecentJoinedProjectsQuery{
+		Paging: types.Paging{Page: 1, PageSize: 10},
+	})
+	s.NoError(err)
+	s.Equal(int64(0), totalGuest)
+}

@@ -1244,6 +1244,25 @@ class TestProjectManager:
         organizationID)
         assert status == 400
 
+    @pytest.mark.smoke
+    def test_pm_recent_joined_projects(self, ctx, platform_auth_headers):
+        """Recent-joined projects API: user from token/header only; ordered list with joined_at; supports paging query params."""
+        client, _, _ = start_and_init(ctx, platform_auth_headers)
+        header_user8 = platform_auth_headers["testuser-8"]
+        # testuser-8 is user id 10 in deploy/platform/testdata/00-base.sql
+        # Nested PagingRequest field is "page" — use page.page / page.page_size (same as /api/v2/projects/me in this file).
+        status, _, res_body = client.get(
+            "/api/v2/projects/me/recent?page.page=1&page.page_size=10",
+            headers=header_user8,
+        )
+        assert status == 200
+        assert str(res_body.page.total) == "2"
+        items = getattr(res_body, "recent_project_list", None) or getattr(
+            res_body, "recentProjectList", None
+        )
+        assert items is not None
+        assert len(items) == 2
+        assert getattr(items[0], "joined_at", None) or getattr(items[0], "joinedAt", None)
 
     @pytest.mark.smoke
     def test_i18n(self, ctx, platform_auth_headers):

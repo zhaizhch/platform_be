@@ -297,6 +297,27 @@ func fillUserInfo(orgProjList []*pb.UserOrganizationProjectList, userInfo map[in
 	return
 }
 
+// buildUserRecentJoinedProjectList builds protobuf items from DB rows; joined_at is RFC3339.
+// project_info carries only id, name, status, and parent_id (organization).
+func buildUserRecentJoinedProjectList(
+	projects []*api.UserRecentJoinedProject,
+) []*pb.UserRecentJoinedProject {
+	items := make([]*pb.UserRecentJoinedProject, len(projects))
+	for i, up := range projects {
+		projectInfo := &pb.OrgUnitInfo{
+			Id:       up.ID.String(),
+			Name:     up.Name,
+			Status:   up.Status,
+			ParentId: up.OrganizationID.String(),
+		}
+		items[i] = &pb.UserRecentJoinedProject{
+			ProjectInfo: projectInfo,
+			JoinedAt:    up.JoinedAt.Format(time.RFC3339),
+		}
+	}
+	return items
+}
+
 func getAndFillProjectParentName(db *gorm.DB, orgUnits []*pb.OrgUnitInfo) {
 	parentIDs := make([]*internalapi.OrgUnit, 0, len(orgUnits))
 	for _, orgUnit := range orgUnits {

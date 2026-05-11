@@ -2,7 +2,9 @@ package dbmodel
 
 import (
 	"fmt"
+	"time"
 
+	apicommon "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/common/util"
 	"gitlab.bjuci.io/platform-be/internal/projectcommon/api"
@@ -13,7 +15,7 @@ import (
 func getAggStr(db *gorm.DB, colName string) string {
 	aggStr := fmt.Sprintf("STRING_AGG(%s::text, ',')", colName)
 	if db.Dialector.Name() == "sqlite" {
-		aggStr = fmt.Sprintf("GROUP_CONCAT(%s ',')", colName)
+		aggStr = fmt.Sprintf("GROUP_CONCAT(%s, ',')", colName)
 	}
 	return aggStr
 }
@@ -218,6 +220,62 @@ func (dbm *pmDBModel) GetUserLocatedProjects(
 	}
 
 	return userProjects, nil
+}
+
+type userRecentJoinedProjectRow struct {
+	api.Project
+	JoinedAt time.Time `gorm:"column:joined_at"`
+}
+
+// GetUserRecentJoinedProjects lists projects the user is a member of, newest membership first.
+// Uses only user_peer_relations INNER JOIN projects (no role table); joined_at is user_peer_relations.created_at.
+func (dbm *pmDBModel) GetUserRecentJoinedProjects(
+	userID int64,
+	queryParam *api.UserRecentJoinedProjectsQuery,
+) ([]*api.UserRecentJoinedProject, int64, error) {
+	recentJoinedBase := func() *gorm.DB {
+		return dbm.db.Table("user_peer_relations").
+			Joins("INNER JOIN projects ON projects.id = user_peer_relations.peer_id AND projects.deleted_at IS NULL").
+			Where("user_peer_relations.user_id = ?", userID).
+			Where("user_peer_relations.peer_type = ?", types.ProjectLevel).
+			Where("user_peer_relations.deleted_at IS NULL").
+			Where("user_peer_relations.status = ?", apicommon.ACTIVE)
+	}
+
+	var total int64
+	if err := recentJoinedBase().Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	if total == 0 {
+		return nil, 0, nil
+	}
+
+	paging := queryParam.Paging
+	tx := recentJoinedBase().
+		Select("projects.*, user_peer_relations.created_at AS joined_at").
+		Order("user_peer_relations.created_at DESC")
+	if paging.PageSize >= 0 && paging.Page >= 0 {
+		tx = tx.Offset(paging.Offset()).Limit(paging.LimitOrDefault(20))
+	}
+
+	var rows []*userRecentJoinedProjectRow
+	if err := tx.Scan(&rows).Error; err != nil {
+		return nil, 0, err
+	}
+	if len(rows) == 0 {
+		return nil, total, nil
+	}
+
+	out := make([]*api.UserRecentJoinedProject, len(rows))
+	for i, r := range rows {
+		out[i] = &api.UserRecentJoinedProject{
+			UserProject: api.UserProject{
+				Project: r.Project,
+			},
+			JoinedAt: r.JoinedAt,
+		}
+	}
+	return out, total, nil
 }
 
 type userQueueRaw struct {

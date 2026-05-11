@@ -461,6 +461,37 @@ func (s *PlatformPMService) GetUserProjectListGroupByOrganizations(
 	}, nil
 }
 
+// GetUserRecentJoinedProjects returns the current user's projects ordered by time they joined the project
+// (user_peer_relations.created_at), most recent first.
+func (s *PlatformPMService) GetUserRecentJoinedProjects(
+	ctx context.Context,
+	request *pb.GetUserRecentJoinedProjectsRequest,
+) (reply *pb.UserRecentJoinedProjectList, err error) {
+	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
+	ctx = trace.SetTraceInfo(ctx, traceID, userID)
+
+	queryParam := &api.UserRecentJoinedProjectsQuery{
+		Paging: types.NewPagingFromRequest(request.Page),
+	}
+
+	rows, total, err := s.pmDBModel.GetUserRecentJoinedProjects(userID, queryParam)
+	if err != nil {
+		ctxD := internalapi.GenCtxData(ctx, request.Header, s.pmDBModel.GetDB())
+		ctxD.Logger.Errorf("failed on query user %d recent joined projects: %v", userID, err)
+		return nil, errorsrpc.NewRPCError(codes.FailOnDBOperations,
+			internalapi.GetDBOpFailI18nMsg(ctxD, err))
+	}
+
+	return &pb.UserRecentJoinedProjectList{
+		Page: &common.PagingInfo{
+			PageSize: queryParam.PageSize,
+			Page:     queryParam.Page,
+			Total:    total,
+		},
+		RecentProjectList: buildUserRecentJoinedProjectList(rows),
+	}, nil
+}
+
 func (s *PlatformPMService) getAndFillUsersQuota(
 	ctxD *internalapi.CtxData,
 	header *common.Header,

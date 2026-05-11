@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"testing"
+	"time"
 
 	apicommon "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/client"
@@ -1110,4 +1111,52 @@ func (s *RestSvcTestSuite) TestGetQueueMembers() {
 			s.Equal(test.expectResultNum, gotReply.Page.Total)
 		}
 	}
+}
+
+func (s *RestSvcTestSuite) seedUserProjectMembershipForRecentJoined() {
+	s.CreateTestProject()
+	db := s.DB()
+	tOlder := time.Now().Add(-2 * time.Hour)
+	tNewer := time.Now().Add(-30 * time.Minute)
+
+	for i, projID := range []types.UUID{s.projectIDs[0], s.projectIDs[1]} {
+		pr := &api.UserPeerRelation{
+			UserID:   1,
+			PeerType: types.ProjectLevel,
+			PeerID:   projID,
+			Status:   apicommon.ACTIVE,
+		}
+		s.Require().NoError(db.Create(pr).Error)
+		if i == 0 {
+			s.Require().NoError(db.Model(pr).Update("created_at", tOlder).Error)
+		} else {
+			s.Require().NoError(db.Model(pr).Update("created_at", tNewer).Error)
+		}
+		role := &api.UserRelationRoles{
+			UserPeerRelationID: pr.ID,
+			RoleID:             apicommon.RoleIDMap[apicommon.ProjectRoleAdmin],
+		}
+		s.Require().NoError(db.Create(role).Error)
+	}
+}
+
+func (s *RestSvcTestSuite) TestGetUserRecentJoinedProjects() {
+	s.seedUserProjectMembershipForRecentJoined()
+
+	hdr := getHeaderOfUser(1, "admin")
+	hdr.Context.InManagementMode = false
+
+	reply, err := s.pmSrv.GetUserRecentJoinedProjects(context.Background(), &pb.GetUserRecentJoinedProjectsRequest{
+		Header: hdr,
+		Page: &common.PagingRequest{
+			Page:     1,
+			PageSize: 10,
+		},
+	})
+	s.Equal(nil, err)
+	s.Equal(int64(2), reply.Page.Total)
+	s.Len(reply.RecentProjectList, 2)
+	s.Equal(s.projectIDs[1].String(), reply.RecentProjectList[0].ProjectInfo.Id)
+	s.Equal(s.projectIDs[0].String(), reply.RecentProjectList[1].ProjectInfo.Id)
+	s.NotEmpty(reply.RecentProjectList[0].JoinedAt)
 }

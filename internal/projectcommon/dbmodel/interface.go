@@ -41,6 +41,12 @@ type ProjectManagementDBModel interface {
 		queryParam *api.UserInOrgUnitQuery,
 		returnRoles bool,
 	) ([]*api.UserProject, error)
+	// GetUserRecentJoinedProjects lists projects for the user ordered by user_peer_relations.created_at desc.
+	// Query uses only user_peer_relations joined to projects
+	GetUserRecentJoinedProjects(
+		userID int64,
+		queryParam *api.UserRecentJoinedProjectsQuery,
+	) ([]*api.UserRecentJoinedProject, int64, error)
 	// GetUserLocatedQueues get user located queues
 	GetUserLocatedQueues(
 		userID int64,
