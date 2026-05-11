@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"gitlab.bjuci.io/platform-be/internal/common/config"
+	"gitlab.bjuci.io/platform-be/internal/common/faulttolerance"
 	"gitlab.bjuci.io/platform-be/internal/common/offlinejob/crd"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
@@ -73,6 +74,11 @@ func buildMasterReplicaSpec(job *kubeflowv1.PyTorchJob, req *pb.CreateFinetunesT
 				Template.Spec.Containers[0].SecurityContext)
 	}
 
+	faulttolerance.ApplyRestartPolicyForFaultTolerance(
+		job.Spec.PyTorchReplicaSpecs[kubeflowv1.PyTorchJobReplicaTypeMaster],
+		trainDetail.RuntimeConfig.EnableAutoFaultTolerance,
+		true,
+	)
 	// 添加PriorityClassName
 	crd.BuildPriorityClassName(req.GetRuntimeConfig().GetPriority(),
 		&job.Spec.PyTorchReplicaSpecs[kubeflowv1.PyTorchJobReplicaTypeMaster].Template.Spec)
@@ -135,6 +141,11 @@ func buildWorkerReplicaSpec(job *kubeflowv1.PyTorchJob, req *pb.CreateFinetunesT
 				Template.Spec.Containers[0].SecurityContext)
 	}
 
+	faulttolerance.ApplyRestartPolicyForFaultTolerance(
+		job.Spec.PyTorchReplicaSpecs[kubeflowv1.PyTorchJobReplicaTypeWorker],
+		trainDetail.RuntimeConfig.EnableAutoFaultTolerance,
+		true,
+	)
 	// 添加PriorityClassName
 	crd.BuildPriorityClassName(req.GetRuntimeConfig().GetPriority(),
 		&job.Spec.PyTorchReplicaSpecs[kubeflowv1.PyTorchJobReplicaTypeWorker].Template.Spec)

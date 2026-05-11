@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"gitlab.bjuci.io/platform-be/internal/common/config"
+	"gitlab.bjuci.io/platform-be/internal/common/faulttolerance"
 	"gitlab.bjuci.io/platform-be/internal/common/offlinejob/crd"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/api/entity"
 	crdinternal "gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/manager/crd"
@@ -75,14 +76,6 @@ func buildReplicaSpec(
 		buildSecurityContext(&templateSpec.Template.Spec.Containers[0].SecurityContext)
 	}
 
-	// TODO: 需要根据机器模型判断是否需要添加GPU不可用反亲和性
-	// tpl := &templateSpec.Template
-	// if tpl.Spec.Affinity == nil {
-	// 	tpl.Spec.Affinity = &corev1.Affinity{}
-	// }
-	// faulttolerance.MergeUnavailableLabelHardAffinity(tpl.Spec.Affinity,
-	// 	types.PodSpecRequestsAccelerator(&tpl.Spec))
-
 	// 添加PriorityClassName
 	crd.BuildPriorityClassName(req.GetRuntimeConfig().GetPriority(), &templateSpec.Template.Spec)
 
@@ -97,6 +90,11 @@ func buildReplicaSpec(
 	crd.AddCloudStorageCR(&templateSpec.Template,
 		req.GetTrainCode().GetCodeSource(), trainDetail.TrainID.String())
 
+	faulttolerance.ApplyRestartPolicyForFaultTolerance(
+		templateSpec,
+		trainDetail.RuntimeConfig.EnableAutoFaultTolerance,
+		true,
+	)
 	return nil
 }
 
