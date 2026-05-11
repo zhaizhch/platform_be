@@ -1,6 +1,6 @@
 // Package service implements the LabelManager gRPC service for the APIServer side.
 // It serves as the single entry point for all label task operations:
-//   - Read RPCs (GetLabelTask, ListLabelTasks, AuthLabelStudio) are handled locally
+//   - Read RPCs (GetLabelTask, ListLabelTasks, Login) are handled locally
 //     by calling the business layer.
 //   - Write RPCs (Create/Update/Delete/Start/Stop) are authenticated and validated here,
 //     then forwarded to the LMC (Label Manager Controller) via gRPC.
@@ -378,12 +378,24 @@ func (s *LabelManagerService) getAccessibleProjectsInOrg(
 	return intersection, nil
 }
 
-// AuthLabelStudio returns the LabelStudio authentication credentials for a task.
-func (s *LabelManagerService) AuthLabelStudio(
-	_ context.Context,
-	_ *pb.AuthLabelStudioRequest,
-) (*pb.AuthLabelStudioResponse, error) {
-	return &pb.AuthLabelStudioResponse{}, nil
+// Login returns the LabelStudio authentication credentials for a task.
+func (s *LabelManagerService) Login(
+	ctx context.Context,
+	req *pb.LoginRequest,
+) (*pb.LoginResponse, error) {
+	// Validate header
+	if err := types.ValidateHeader(req.GetHeader(), true, true, false, true); err != nil {
+		return nil, err
+	}
+
+	// Parse label task ID
+	taskID, err := types.ParseUUID(req.GetLabelTaskId())
+	if err != nil {
+		return nil, errors.NewRPCError(codes.InvalidParams, "invalid label task id")
+	}
+
+	// Call business layer to handle authentication
+	return s.business.Login(ctx, taskID)
 }
 
 // --- Write RPCs (forward to Controller) ---

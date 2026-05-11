@@ -79,3 +79,57 @@ const (
 	// ArchARM64 represents the normalized arm64 architecture key.
 	ArchARM64 = "arm64"
 )
+
+// Label Studio authentication constants.
+const (
+	// CSRFTokenFieldName is the field name for CSRF token in login form.
+	CSRFTokenFieldName = "csrfmiddlewaretoken"
+
+	// EmailFieldName is the field name for email in login form.
+	EmailFieldName = "email"
+
+	// PasswordFieldName is the field name for password in login form.
+	PasswordFieldName = "password"
+
+	// PersistSessionFieldName is the field name for persist_session in login form.
+	PersistSessionFieldName = "persist_session"
+
+	// SessionCookieName is the cookie name for session ID.
+	SessionCookieName = "sessionid"
+)
+
+// Label Studio HTTP client configuration constants.
+const (
+	// HTTPTimeoutSeconds is the timeout for HTTP requests to Label Studio (in seconds).
+	HTTPTimeoutSeconds = 30
+
+	// MaxLoginRetries is the maximum number of retry attempts for Label Studio login.
+	MaxLoginRetries = 3
+
+	// RetryDelayMilliseconds is the delay between retry attempts (in milliseconds).
+	RetryDelayMilliseconds = 500
+
+	// CSRFTokenBufferSize is the buffer size for reading HTML body to extract CSRF token (in bytes).
+	// This limits memory usage when parsing large HTML pages.
+	// Login pages are typically small (< 100KB), but we use 256KB to handle complex pages with embedded scripts/styles.
+	CSRFTokenBufferSize = 256 * 1024 // 256KB
+
+	// DefaultSessionCacheTTLHours is the default TTL for session cache in hours when cookie expiry is not available.
+	DefaultSessionCacheTTLHours = 24
+)
+
+// Label Studio HTTP request headers and paths constants.
+const (
+	// LoginPath is the URL path for Label Studio login endpoint.
+	LoginPath = "/user/login/"
+
+	// HeaderContentType is the Content-Type header name.
+	HeaderContentType = "Content-Type"
+
+	// HeaderXCSRFToken is the X-CSRFToken header name.
+	// #nosec G101 -- This is an HTTP header key, not a credential
+	HeaderXCSRFToken = "X-CSRFToken"
+
+	// ContentTypeFormURLEncoded is the content type value for form URL encoded data.
+	ContentTypeFormURLEncoded = "application/x-www-form-urlencoded"
+)

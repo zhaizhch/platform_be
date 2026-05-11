@@ -19,6 +19,6 @@ type LabelTaskBusiness interface {
 	// ListLabelTasks returns a paginated list of label tasks matching the given filters.
 	ListLabelTasks(ctx context.Context, params *api.LabelTaskQueryParams) (*pb.ListLabelTasksResponse, error)
 
-	// AuthLabelStudio generates a session cookie and redirect URL for accessing LabelStudio.
-	AuthLabelStudio(ctx context.Context, id types.UUID) (*pb.AuthLabelStudioResponse, error)
+	// Login generates a session cookie and redirect URL for accessing LabelStudio.
+	Login(ctx context.Context, id types.UUID) (*pb.LoginResponse, error)
 }

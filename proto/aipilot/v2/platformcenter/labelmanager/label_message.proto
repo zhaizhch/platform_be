@@ -392,8 +392,8 @@ message LabelTaskListItem {
   string priority = 22;
 }
 
-// AuthLabelStudioRequest 认证LabelStudio请求
-message AuthLabelStudioRequest {
+// LoginRequest 认证LabelStudio请求
+message LoginRequest {
   // 请求头信息
   aipilot.v2.common.Header header = 1;
 
@@ -402,8 +402,8 @@ message AuthLabelStudioRequest {
 
 }
 
-// AuthLabelStudioResponse 认证LabelStudio响应
-message AuthLabelStudioResponse {
+// LoginResponse 认证LabelStudio响应
+message LoginResponse {
   // LabelStudio访问URL
   string endpoint_url = 1;
 
@@ -413,4 +413,6 @@ message AuthLabelStudioResponse {
   // 跳转URL（完整URL）
   string redirect_url = 3;
 
+  // 标注任务ID
+  string task_id = 4;
 }

@@ -191,6 +191,8 @@ type LabelServiceConfig struct {
 	LSInternalID int64 `json:"ls_internal_id,omitempty"`
 	// EndpointURL is the LabelStudio service URL.
 	EndpointURL string `json:"endpoint_url,omitempty"`
+	// LSEmail is the LabelStudio email.
+	LSEmail string `json:"ls_email,omitempty"`
 	// LSPassword is the base64-encoded LabelStudio password.
 	LSPassword string `json:"ls_password,omitempty"`
 	// LSApiKey is the base64-encoded LabelStudio API key.
@@ -245,7 +247,7 @@ type BatchInfo struct {
 // --- JSONB Scanner/Valuer implementations ---
 
 // Value implements driver.Valuer for LabelServiceConfig.
-func (c LabelServiceConfig) Value() (driver.Value, error) {
+func (c *LabelServiceConfig) Value() (driver.Value, error) {
 	b, err := json.Marshal(c)
 	return string(b), err
 }
