@@ -305,8 +305,8 @@ type LabelTaskQueryParams struct {
 	// Optional filters
 	DatasetID        types.UUID
 	DatasetVersionID types.UUID
-	QueueNames       []string
-	Priorities       []string // Priority filter list (e.g. ["low", "medium", "high"])
+	QueueIDs         []types.UUID // Queue ID list for filtering
+	Priorities       []string     // Priority filter list (e.g. ["low", "medium", "high"])
 	UserID           int64
 	Name             string   // fuzzy match
 	LabelModes       []string // e.g. ["manual", "ocr"]

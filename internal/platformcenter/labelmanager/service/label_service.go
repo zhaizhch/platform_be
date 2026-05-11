@@ -305,8 +305,16 @@ func (s *LabelManagerService) buildListLabelTaskParams(
 			params.DatasetVersionID = versionID
 		}
 	}
-	if len(req.QueueName) > 0 {
-		params.QueueNames = req.QueueName
+	// Convert queue_id strings to UUID list
+	if len(req.QueueId) > 0 {
+		queueIDs := make([]types.UUID, 0, len(req.QueueId))
+		for _, queueIDStr := range req.QueueId {
+			queueID, err := types.ParseUUID(queueIDStr)
+			if err == nil {
+				queueIDs = append(queueIDs, queueID)
+			}
+		}
+		params.QueueIDs = queueIDs
 	}
 	if len(req.Priority) > 0 {
 		params.Priorities = req.Priority

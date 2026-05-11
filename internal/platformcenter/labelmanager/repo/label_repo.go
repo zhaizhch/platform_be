@@ -216,14 +216,9 @@ func (r *labelTaskRepo) List(
 		query = query.Where("dataset_version_id = ?", params.DatasetVersionID)
 	}
 
-	if len(params.QueueNames) > 0 {
-		queueSubQuery := db.Model(&struct {
-			ID types.UUID `gorm:"column:id"`
-		}{}).
-			Table("queues").
-			Select("id").
-			Where("name IN ?", params.QueueNames)
-		query = query.Where("queue_id IN (?)", queueSubQuery)
+	// Filter by queue IDs directly (no need for subquery)
+	if len(params.QueueIDs) > 0 {
+		query = query.Where("queue_id IN ?", params.QueueIDs)
 	}
 
 	if params.UserID != 0 {
