@@ -11,6 +11,7 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/constants"
 	"gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/modelrepo"
 )
@@ -297,7 +298,7 @@ func (s *ModelRepoService) CreateModel(
 
 	// 第三步：基本权限检查
 	// CreateModel 需要 orgUUID 和 projectUUID 都不为空，检查用户是否加入了相应的组织和项目
-	// 管理模式（代管）下不允许创建模型，与普通成员场景一致返回无权限
+	// 管理模式下不允许创建模型，与普通成员场景一致返回无权限
 	if err := s.checkCreateModelPermissions(userID, orgUUID, projectUUID, inManagementMode); err != nil {
 		return nil, err
 	}
@@ -674,7 +675,7 @@ func (s *ModelRepoService) SetModelRecommend(
 	return &common.SuccessResponse{}, nil
 }
 
-// ListRecommendedModels 推荐模型列表（top / general / all）
+// ListRecommendedModels 推荐模型列表（constants.RecommendModeTop / constants.RecommendModeGeneral / constants.RecommendModeAll）
 func (s *ModelRepoService) ListRecommendedModels(
 	ctx context.Context,
 	req *pb.ListRecommendedModelsRequest,
@@ -699,11 +700,11 @@ func (s *ModelRepoService) ListRecommendedModels(
 	}
 	mode := strings.ToLower(strings.TrimSpace(req.Mode))
 	switch mode {
-	case "all":
+	case constants.RecommendModeAll:
 		if err := s.checkSetModelRecommendPermissions(ctx, userID, inManagementMode); err != nil {
 			return nil, err
 		}
-	case "top", "general":
+	case constants.RecommendModeTop, constants.RecommendModeGeneral:
 		if err := s.checkListModelsPermissions(userID, orgUUID, projectUUID, inManagementMode); err != nil {
 			return nil, err
 		}
@@ -712,8 +713,23 @@ func (s *ModelRepoService) ListRecommendedModels(
 	}
 
 	apiResp, err := s.modelBusiness.ListRecommendedModels(ctx, &api.ListRecommendedModelsRequest{
-		Mode:   req.Mode,
-		Paging: req.Paging,
+		Mode:        req.Mode,
+		Paging:      req.Paging,
+		Names:       req.Names,
+		Types:       ConvertModelTypesToAPI(req.Types),
+		States:      req.States,
+		Builtin:     req.Builtin,
+		Recommended: req.Recommended,
+		ClusterID:   req.ClusterId,
+		OwnerID:     req.OwnerId,
+		CreatorID:   req.CreatorId,
+		Frameworks:  req.Frameworks,
+		OwnerTypes:  convertOwnerTypesToAPI(req.Ownertypes),
+		Languages:   convertPBLanguagesToAPI(req.Languages),
+		Usages:      convertPBUsagesToAPI(req.Usages),
+		Tags:        req.Tags,
+		Categories:  convertPBCategoriesToAPI(req.Categories),
+		SystemTags:  req.SystemTags,
 	})
 	if err != nil {
 		if errors.IsRPCError(err) {
@@ -726,7 +742,7 @@ func (s *ModelRepoService) ListRecommendedModels(
 		pbItems = append(pbItems, ConvertAPIRecommendedModelListItemToPB(it))
 	}
 	out := &pb.ListRecommendedModelsResponse{Items: pbItems}
-	if mode == "all" && apiResp.Paging != nil {
+	if mode == constants.RecommendModeAll && apiResp.Paging != nil {
 		out.Paging = convertAPIPagingInfoToPB(apiResp.Paging)
 	}
 	return out, nil

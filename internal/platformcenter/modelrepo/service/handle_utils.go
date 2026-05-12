@@ -454,6 +454,7 @@ func ConvertAPIRecommendedModelListItemToPB(item *api.RecommendedModelListItem) 
 		out.RecommendedAt = timestamppb.New(*item.RecommendedAt)
 	}
 	out.Operator = item.Operator
+	out.RecommendScore = item.RecommendScore
 	return out
 }
 

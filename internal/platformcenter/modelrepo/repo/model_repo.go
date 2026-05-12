@@ -297,6 +297,7 @@ type ModelRepo interface {
 		mode string,
 		topK, topN int,
 		pageNo, pageSize int32,
+		filterConditions map[string]interface{},
 	) ([]*domain.RecommendedModelRow, int64, error)
 
 	// PlatformTopRecommendModelIDSet 首推 TopK 的 model id 集合（得分序 + recommended_at 兜底）

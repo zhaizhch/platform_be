@@ -149,6 +149,22 @@ message ListRecommendedModelsRequest {
   // mode: top | general | all（all 仅平台管理员 + 管理模式）
   string mode = 11 [(validate.rules).string = {in: ["top", "general", "all"]}];
   aipilot.v2.common.PagingRequest paging = 12; // 仅 mode=all 时使用分页
+  // 仅 mode=general/all 生效；top 忽略以下筛选
+  repeated string names = 13 [(validate.rules).repeated = {max_items: 50, items: {string: {min_len: 1, max_len: 100, pattern: "^[\\p{Han}a-zA-Z0-9._-]+$"}}}];
+  repeated ModelType types = 14 [(validate.rules).repeated = {max_items: 10, items: {enum: {defined_only: true}}}];
+  repeated string states = 15 [(validate.rules).repeated = {max_items: 10, items: {string: {in: ["CREATED", "ALLOCATING", "ALLOCATED", "IMPORTING", "IMPORTED", "AVAILABLE", "UNAVAILABLE", "DELETING"]}}}];
+  optional bool builtin = 16;
+  optional bool recommended = 17;
+  optional string cluster_id = 18 [(validate.rules).string = {uuid: true, ignore_empty: true}];
+  optional int64 owner_id = 19 [(validate.rules).int64.gt = 0];
+  optional int64 creator_id = 20 [(validate.rules).int64.gt = 0];
+  repeated string frameworks = 21 [(validate.rules).repeated = {max_items: 20, items: {string: {min_len: 1, max_len: 50, pattern: "^[a-zA-Z0-9._-]+$"}}}];
+  repeated aipilot.v2.common.Ownership ownertypes = 22 [(validate.rules).repeated = {max_items: 10, items: {enum: {defined_only: true}}}];
+  repeated Language languages = 23 [(validate.rules).repeated = {max_items: 10, items: {enum: {defined_only: true}}}];
+  repeated string usages = 24 [(validate.rules).repeated = {max_items: 20, items: {string: {min_len: 1, max_len: 64}}}];
+  repeated string tags = 25 [(validate.rules).repeated = {max_items: 20, items: {string: {max_len: 100}}}];
+  repeated ModelCategory categories = 26 [(validate.rules).repeated = {max_items: 10, items: {enum: {defined_only: true}}}];
+  repeated string system_tags = 27 [(validate.rules).repeated = {max_items: 20, items: {string: {max_len: 100}}}];
 }
 
 message RecommendedModelListItem {
@@ -157,6 +173,7 @@ message RecommendedModelListItem {
   optional string image_id = 3;
   optional google.protobuf.Timestamp recommended_at = 4;
   optional int64 operator = 5;
+  optional int32 recommend_score = 6; // 仅 mode=all 返回
 }
 
 message ListRecommendedModelsResponse {
