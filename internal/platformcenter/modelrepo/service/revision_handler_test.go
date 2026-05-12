@@ -123,7 +123,7 @@ func TestModelRepoService_checkRemanualUploadPermissions(t *testing.T) {
 }
 
 // TestModelRepoService_checkCreateModelRevisionPermissions_DisallowManagementMode
-// 管理模式（代管）下禁止创建模型版本
+// 管理模式下禁止创建模型版本
 func TestModelRepoService_checkCreateModelRevisionPermissions_DisallowManagementMode(t *testing.T) {
 	svc := &ModelRepoService{}
 	orgUUID := types.MustParseUUID("00000000-0000-0000-0000-000000000001")

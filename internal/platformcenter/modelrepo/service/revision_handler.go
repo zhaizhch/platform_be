@@ -207,7 +207,7 @@ func (s *ModelRepoService) CreateModelRevision(
 
 	// 第三步：基本权限检查
 	// CreateModelRevision 需要 orgUUID 和 projectUUID 都不为空
-	// 管理模式（代管）下不允许创建版本（含 CreateModel 触发的首个版本）
+	// 管理模式下不允许创建版本（含 CreateModel 触发的首个版本）
 	if err := s.checkCreateModelRevisionPermissions(userID, orgUUID, projectUUID, inManagementMode); err != nil {
 		return nil, err
 	}
