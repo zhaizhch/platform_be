@@ -48,15 +48,15 @@ type TrainHandler struct {
 	factory        *runtime.FactoryWithAdapter
 
 	// 添加需要调用的其他服务的gRPC客户端
-	qmClient      pbqm.QuotaManagerServiceClient
-	quotaClient   pbquota.QuotaManagerServiceClient
-	datasetClient pbdataset.DatasetManagerServiceClient
-	imageClient   pbimage.ImageServiceClient
-	modelClient   pbmodel.ModelServiceClient
-	runtimeClient pbruntime.RuntimeServiceClient
-	jmClient      pbjm.JobManagerServiceClient
-	authClient    pbauth.AuthServiceClient
-	storageClient pbstorage.CloudStorageServiceClient
+	qmClient           pbqm.QuotaManagerServiceClient
+	quotaClient        pbquota.QuotaManagerServiceClient
+	datasetClient      pbdataset.DatasetManagerServiceClient
+	imageClient        pbimage.ImageServiceClient
+	modelClient        pbmodel.ModelServiceClient
+	runtimeClient      pbruntime.RuntimeServiceClient
+	jmClient           pbjm.JobManagerServiceClient
+	authClient         pbauth.AuthServiceClient
+	cloudStorageClient pbstorage.CloudStorageServiceClient
 }
 
 // NewTrainHandler 创建一个新的训练任务处理器实例
@@ -69,19 +69,19 @@ func NewTrainHandler(
 ) (*TrainHandler, error) {
 	// 直接使用传入的gRPC客户端
 	handler := &TrainHandler{
-		taskMgr:        taskMgr,
-		metricsHandler: metricsHandler,
-		db:             db,
-		factory:        factory,
-		datasetClient:  grpcClients.DatasetClient,
-		imageClient:    grpcClients.ImageClient,
-		modelClient:    grpcClients.ModelClient,
-		runtimeClient:  grpcClients.RuntimeClient,
-		jmClient:       grpcClients.JobManagerClient,
-		quotaClient:    grpcClients.QuotaClient,
-		authClient:     grpcClients.AuthClient,
-		storageClient:  grpcClients.StorageClient,
-		qmClient:       grpcClients.QmClient,
+		taskMgr:            taskMgr,
+		metricsHandler:     metricsHandler,
+		db:                 db,
+		factory:            factory,
+		datasetClient:      grpcClients.DatasetClient,
+		imageClient:        grpcClients.ImageClient,
+		modelClient:        grpcClients.ModelClient,
+		runtimeClient:      grpcClients.RuntimeClient,
+		jmClient:           grpcClients.JobManagerClient,
+		quotaClient:        grpcClients.QuotaClient,
+		authClient:         grpcClients.AuthClient,
+		cloudStorageClient: grpcClients.CloudStorageClient,
+		qmClient:           grpcClients.QmClient,
 	}
 
 	return handler, nil
@@ -704,7 +704,7 @@ func (h *TrainHandler) CreateTrainTask(
 	logger.Infof("[train-service] generate secret successfully: %v", trainEntity.TrainResults.TaskKeyInfo)
 	// 3.1.2 生成存储token
 	if req.GetTrainCode().GetCodeSource() == types.CodeSourceList[1] {
-		resp, err := h.storageClient.GetToken(ctx,
+		resp, err := h.cloudStorageClient.GetToken(ctx,
 			&pbstorage.GetTokenRequest{
 				Header: req.GetHeader(),
 			})

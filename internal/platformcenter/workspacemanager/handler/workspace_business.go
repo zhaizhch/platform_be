@@ -13,14 +13,12 @@ import (
 
 	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
-	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
 	"gitlab.bjuci.io/platform-be/internal/common/hierarchy"
 	"gitlab.bjuci.io/platform-be/internal/common/offlinejob"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	"gitlab.bjuci.io/platform-be/internal/common/util"
-	quotaapi "gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
 	traininternal "gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/workspacemanager/api/entity"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/workspacemanager/workspaceutil"
@@ -43,7 +41,7 @@ func buildPermissionCheckContext(
 ) (context.Context, int64, string, *zap.SugaredLogger, error) {
 	// 校验请求头部
 	if validateHeader {
-		if err := types.ValidateHeader(header, true, true, false, true); err != nil {
+		if err := types.ValidateHeader(header, true, true, false, false); err != nil {
 			return ctx, 0, "", nil, errors.NewRPCErrorf(codes.InvalidParams, "invalid header params")
 		}
 	}
@@ -372,6 +370,8 @@ func buildServingConfig(
 	if userEnvs == nil {
 		userEnvs = make(map[string]string)
 	}
+	// 增加默认的环境变量
+	userEnvs = buildDefaultUserEnvs(userEnvs, config)
 
 	// 构建数据集引用（如果用户配置了数据集）
 	var datasetRefs []*pbserving.DatasetVersionRef
@@ -416,11 +416,6 @@ func buildCustomBackendConfig(
 		return nil
 	}
 
-	// 获取请求头
-	header := req.GetHeader()
-	// 获取通用配置
-	commonConfig := config.GetConfig().Common
-
 	// 构建自定义后端配置，
 	customBackend := &pbserving.CustomBackendConfig{
 		RuntimeImage:      imageConfig.GetId(),
@@ -430,33 +425,44 @@ func buildCustomBackendConfig(
 		StartupTimeoutSec: workspaceutil.CustomBackendStartupTimeoutSec,
 		AuthMode:          workspaceutil.CustomBackendAuthMode,
 		HasUi:             workspaceutil.CustomBackendHasUI,
+		RunAsRoot:         true,
 		CommandMode: &pbserving.CustomBackendConfig_Entrypoint{
 			Entrypoint: &pbserving.Entrypoint{
 				Command: []string{workspaceutil.EntrypointCommand},
 				Args: workspaceutil.BuildEntrypointArgs(
 					workloadID.String(),
-					req.GetConfig().GetStorageConfig().GetWorkDirectory(),
+					req.GetConfig().GetServicePort(),
 				),
 			},
 		},
 		ShareDevMounts: []*pbserving.ShareDevMount{
+			// 添加个人实例下存储目录挂载点
 			{
 				Scope: workspaceutil.ShareDevMountScope,
 				// SubPath 为相对 scope 逻辑根的路径，不得以前导 / 开头（Serving CreateServingTaskRequest PGV）
-				SubPath: strings.TrimPrefix(filepath.Join(
-					commonConfig.SharefsRoot,
-					hierarchy.DEVELOPMENT,
-					hierarchy.GenerateDirectoryPath(quotaapi.StorageQuotaTypeDevelopment,
-						header.GetContext().GetOrganizationId(),
-						header.GetContext().GetProjectId(),
-						header.User.GetId()),
-					string(
-						types.WorkloadTypeWorkspace,
-					),
-					workloadID.String(),
-					hierarchy.JobResultPath,
-				), string(filepath.Separator)),
+				SubPath: filepath.Join(strings.ToLower(string(types.WorkloadTypeWorkspace)),
+					workloadID.String(), hierarchy.JobResultPath),
 				MountPath: workspaceutil.ShareDevMountPath,
+			},
+			// 添加个人项目下共享存储目录挂载点
+			{
+				Scope:     workspaceutil.ShareDevMountScope,
+				SubPath:   "",
+				MountPath: req.GetConfig().GetStorageConfig().GetWorkDirectory(),
+			},
+			// 添加conda环境挂载点
+			{
+				Scope: workspaceutil.ShareDevMountScope,
+				SubPath: filepath.Join(strings.ToLower(string(types.WorkloadTypeWorkspace)),
+					workloadID.String(), workspaceutil.CondaEnvMountPath),
+				MountPath: workspaceutil.CondaEnvMountPath,
+			},
+			// 添加conda环境挂载点
+			{
+				Scope: workspaceutil.ShareDevMountScope,
+				SubPath: filepath.Join(strings.ToLower(string(types.WorkloadTypeWorkspace)),
+					workloadID.String(), workspaceutil.CondaPkgsMountPath),
+				MountPath: workspaceutil.CondaPkgsMountPath,
 			},
 		},
 	}
@@ -836,6 +842,10 @@ func BuildListWorkspacesParams(
 	userID int64,
 	projectList []types.UUID,
 ) api.WorkspaceServiceQueryParams {
+	// 显式获取并记录 in_management_mode 的值
+	inManagementMode := req.GetHeader().GetContext().GetInManagementMode()
+	zap.S().Debugf("[BuildListWorkspacesParams] inManagementMode from request: %v", inManagementMode)
+
 	params := api.WorkspaceServiceQueryParams{
 		BaseQueryParams: api.BaseQueryParams{
 			Paging: types.Paging{
@@ -846,7 +856,7 @@ func BuildListWorkspacesParams(
 			},
 			Name:        req.GetName(),
 			UserID:      userID,
-			IsAdmin:     req.GetHeader().GetContext().GetInManagementMode(),
+			IsAdmin:     inManagementMode, // 使用显式获取的值
 			ProjectList: projectList,
 		},
 	}
@@ -1303,4 +1313,46 @@ func (h *WorkspaceHandler) doGetCookieRequest(ctx context.Context,
 	resultCookie := strings.Join(setCookieHeaders, "; ")
 
 	return resultCookie, nil
+}
+
+// buildDefaultUserEnvs 构建默认的用户环境变量
+// 包括：
+// 1. 个人存储路径（ShareDevMountPath）
+// 2. 模型路径（如果配置了模型）
+// 3. 数据集路径（如果配置了数据集）
+func buildDefaultUserEnvs(
+	userEnvs map[string]string,
+	config *pb.WorkspaceConfig,
+) map[string]string {
+	if userEnvs == nil {
+		userEnvs = make(map[string]string)
+	}
+
+	// 1. 设置个人存储路径环境变量
+	// 1.1 个人存储挂载路径为 ShareDevMountPath，例如 /home/workspaces/
+	userEnvs[workspaceutil.EnvWorkspacePersonalStoragePath] = workspaceutil.ShareDevMountPath
+
+	// 1.2 个人共享存储挂载路径为 ShareDevMountPath，例如 /home/share
+	userEnvs[workspaceutil.EnvWorkspaceSharedStoragePath] = config.GetStorageConfig().GetWorkDirectory()
+
+	// 2. 如果配置了模型，设置模型路径环境变量
+	modelConfigs := config.GetModelConfig()
+	if len(modelConfigs) > 0 {
+		// 取第一个模型配置，使用其 ID 作为 subpath
+		// 模型挂载路径格式：/workspace/model
+		modelPath := filepath.Join(types.ModelWorkspacePath, "")
+		userEnvs[workspaceutil.EnvWorkspaceModelPath] = modelPath
+	}
+
+	// 3. 如果配置了数据集，设置数据集路径环境变量
+	datasetsConfig := config.GetDatasetsConfig()
+	if len(datasetsConfig) > 0 {
+		// 取第一个数据集配置，使用其 ID 作为 subpath
+		firstDataset := datasetsConfig[0]
+		// 数据集挂载路径格式：/workspace/datasets/<dataset_id>
+		datasetPath := filepath.Join(types.DatasetsWorkspacePath, firstDataset.GetId())
+		userEnvs[workspaceutil.EnvWorkspaceDatasetPath] = datasetPath
+	}
+
+	return userEnvs
 }

@@ -45,14 +45,14 @@ type BatchHandler struct {
 	factory      *runtime.FactoryWithAdapter
 
 	// 添加需要调用的其他服务的gRPC客户端
-	qmClient      pbqm.QuotaManagerServiceClient
-	quotaClient   pbquota.QuotaManagerServiceClient
-	datasetClient pbdataset.DatasetManagerServiceClient
-	imageClient   pbimage.ImageServiceClient
-	modelClient   pbmodel.ModelServiceClient
-	runtimeClient pbruntime.RuntimeServiceClient
-	jmClient      pbjm.JobManagerServiceClient
-	storageClient pbstorage.CloudStorageServiceClient
+	qmClient           pbqm.QuotaManagerServiceClient
+	quotaClient        pbquota.QuotaManagerServiceClient
+	datasetClient      pbdataset.DatasetManagerServiceClient
+	imageClient        pbimage.ImageServiceClient
+	modelClient        pbmodel.ModelServiceClient
+	runtimeClient      pbruntime.RuntimeServiceClient
+	jmClient           pbjm.JobManagerServiceClient
+	cloudStorageClient pbstorage.CloudStorageServiceClient
 }
 
 // GetBatchJobsManager 返回批处理任务管理器接口
@@ -76,14 +76,14 @@ func NewBatchHandler(batchManager manager.BatchJobsManagerInterface,
 		db:           db,
 		factory:      factory,
 		// 直接赋值所有客户端
-		datasetClient: grpcClients.DatasetClient,
-		imageClient:   grpcClients.ImageClient,
-		modelClient:   grpcClients.ModelClient,
-		runtimeClient: grpcClients.RuntimeClient,
-		jmClient:      grpcClients.JobManagerClient,
-		quotaClient:   grpcClients.QuotaClient,
-		storageClient: grpcClients.StorageClient,
-		qmClient:      grpcClients.QmClient,
+		datasetClient:      grpcClients.DatasetClient,
+		imageClient:        grpcClients.ImageClient,
+		modelClient:        grpcClients.ModelClient,
+		runtimeClient:      grpcClients.RuntimeClient,
+		jmClient:           grpcClients.JobManagerClient,
+		quotaClient:        grpcClients.QuotaClient,
+		cloudStorageClient: grpcClients.CloudStorageClient,
+		qmClient:           grpcClients.QmClient,
 	}
 
 	return handler, nil
@@ -588,7 +588,7 @@ func (h *BatchHandler) CreateBatchJob(
 		batchJobEntity.JobID.String())
 	// 3.1.2 生成存储token
 	if req.GetTrainCodeConfig().GetCodeSource() == types.CodeSourceList[1] {
-		resp, err := h.storageClient.GetToken(ctx,
+		resp, err := h.cloudStorageClient.GetToken(ctx,
 			&pbstorage.GetTokenRequest{
 				Header: req.GetHeader(),
 			})

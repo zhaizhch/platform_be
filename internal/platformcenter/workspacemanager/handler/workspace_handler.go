@@ -5,13 +5,19 @@ import (
 	"context"
 	stderrors "errors"
 	"net/url"
+	"path/filepath"
+	"strings"
 
 	"gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/codes"
+	"gitlab.bjuci.io/platform-be/internal/common/config"
 	"gitlab.bjuci.io/platform-be/internal/common/errors"
+	"gitlab.bjuci.io/platform-be/internal/common/hierarchy"
+	"gitlab.bjuci.io/platform-be/internal/common/offlinejob/crd"
 	"gitlab.bjuci.io/platform-be/internal/common/runtime"
 	"gitlab.bjuci.io/platform-be/internal/common/trace"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	quotaapi "gitlab.bjuci.io/platform-be/internal/platformcenter/quotamanager/api"
 	traininternalapi "gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/workspacemanager/api/entity"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/workspacemanager/manager"
@@ -19,7 +25,7 @@ import (
 	project "gitlab.bjuci.io/platform-be/internal/projectcommon/internalapi"
 	commonpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbauth "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/authmanager"
-	pbstorage "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/cloudstoragemanager"
+	pbcloudstorage "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/cloudstoragemanager"
 	pbdataset "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
 	pbimage "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/imagemanager"
 	pbmodel "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/modelrepo"
@@ -28,7 +34,9 @@ import (
 	pbserving "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/serving"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/workspacemanager"
 	pbqm "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
+	pbstorage "gitlab.bjuci.io/platform-be/proto/aipilot/v2/storagemanager"
 
+	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
 
@@ -39,15 +47,16 @@ type WorkspaceHandler struct {
 	factory      *runtime.FactoryWithAdapter
 
 	// 添加需要调用的其他服务的gRPC客户端
-	qmClient      pbqm.QuotaManagerServiceClient
-	quotaClient   pbquota.QuotaManagerServiceClient
-	datasetClient pbdataset.DatasetManagerServiceClient
-	imageClient   pbimage.ImageServiceClient
-	modelClient   pbmodel.ModelServiceClient
-	runtimeClient pbruntime.RuntimeServiceClient
-	authClient    pbauth.AuthServiceClient
-	storageClient pbstorage.CloudStorageServiceClient
-	servingClient pbserving.OnlineInferenceServiceClient
+	qmClient           pbqm.QuotaManagerServiceClient
+	quotaClient        pbquota.QuotaManagerServiceClient
+	datasetClient      pbdataset.DatasetManagerServiceClient
+	imageClient        pbimage.ImageServiceClient
+	modelClient        pbmodel.ModelServiceClient
+	runtimeClient      pbruntime.RuntimeServiceClient
+	authClient         pbauth.AuthServiceClient
+	cloudStorageClient pbcloudstorage.CloudStorageServiceClient
+	servingClient      pbserving.OnlineInferenceServiceClient
+	storageClient      pbstorage.StorageManagerServiceClient
 }
 
 // NewWorkspaceHandler 创建一个新的开发环境处理器实例
@@ -62,15 +71,16 @@ func NewWorkspaceHandler(
 		factory:      factory,
 		db:           db,
 		// 直接赋值所有客户端
-		datasetClient: grpcClients.DatasetClient,
-		imageClient:   grpcClients.ImageClient,
-		modelClient:   grpcClients.ModelClient,
-		runtimeClient: grpcClients.RuntimeClient,
-		quotaClient:   grpcClients.QuotaClient,
-		authClient:    grpcClients.AuthClient,
-		storageClient: grpcClients.StorageClient,
-		qmClient:      grpcClients.QmClient,
-		servingClient: grpcClients.ServingClient,
+		datasetClient:      grpcClients.DatasetClient,
+		imageClient:        grpcClients.ImageClient,
+		modelClient:        grpcClients.ModelClient,
+		runtimeClient:      grpcClients.RuntimeClient,
+		quotaClient:        grpcClients.QuotaClient,
+		authClient:         grpcClients.AuthClient,
+		cloudStorageClient: grpcClients.CloudStorageClient,
+		qmClient:           grpcClients.QmClient,
+		servingClient:      grpcClients.ServingClient,
+		storageClient:      grpcClients.StorageClient,
 	}
 
 	return handler, nil
@@ -280,7 +290,27 @@ func (h *WorkspaceHandler) DeleteWorkspace(
 		}
 	}
 
-	// 9. 软删除workspace记录
+	// 9. 删除workspace涉及的存储
+	commonConfig := config.GetConfig().Common
+	path := filepath.Join(crd.Sep, commonConfig.SharefsRoot, hierarchy.DEVELOPMENT,
+		hierarchy.GenerateDirectoryPath(quotaapi.StorageQuotaTypeDevelopment,
+			req.GetHeader().GetContext().GetOrganizationId(),
+			req.GetHeader().GetContext().GetProjectId(),
+			req.GetHeader().GetUser().GetId()),
+		strings.ToLower(string(types.WorkloadTypeWorkspace)),
+		workspaceID.String())
+	logger.Infof("[workspace-service] delete workspace storage path: %s", path)
+	deletePathRequest := &pbstorage.RemoveDirectoryAsyncRequest{
+		Header: req.GetHeader(),
+		Path:   path,
+	}
+	_, err = h.storageClient.RemoveDirectoryAsync(ctx, deletePathRequest)
+	if err != nil {
+		logger.Errorf("[workspace-service] delete workspace storage failed: %v", err)
+		return nil, errors.NewRPCError(codes.WorkspaceExternalServiceError, "delete workspace storage failed")
+	}
+
+	// 10. 软删除workspace记录
 	if err := h.workspaceMgr.DeleteWorkspace(ctx, workspaceEntity); err != nil {
 		logger.Errorf("[workspace-service] update workspace status failed: %v", err)
 		return nil, h.dealManagerError(err)
@@ -524,6 +554,7 @@ func (h *WorkspaceHandler) ListWorkspaces(
 		req.Header,
 	)
 	if err != nil {
+		zap.S().Errorf("[workspace-service] list workspaces failed: %v", err)
 		return &pb.ListWorkspacesResponse{
 			Paging: &commonpb.PagingInfo{
 				Page:     req.Paging.GetPage(),
@@ -536,15 +567,16 @@ func (h *WorkspaceHandler) ListWorkspaces(
 	ctx = checkResult.Context
 	logger := checkResult.Logger
 	projectIDList := checkResult.ProjectIDList
-	logger.Infof(
-		"[workspace-service] %d begin to ListWorkspaces : %s ",
+	// 记录 header 中的 in_management_mode 值
+	logger.Infof("[workspace-service] ListWorkspaces request - inManagementMode: %v, userID: %d, traceID: %s",
+		req.GetHeader().GetContext().GetInManagementMode(),
 		req.GetHeader().GetUser().GetId(),
-		req.Header.GetTrace().Id,
-	)
+		req.Header.GetTrace().Id)
 
 	// 2. 构建查询参数
 	params := BuildListWorkspacesParams(req, checkResult.UserID, projectIDList)
-	logger.Debugf("[workspace-service] list workspaces query params: %v", params)
+	logger.Infof("[workspace-service] list workspaces query params: isAdmin=%v, userID=%d, projectCount=%d",
+		params.BaseQueryParams.IsAdmin, params.BaseQueryParams.UserID, len(params.BaseQueryParams.ProjectList))
 
 	// 3. 查询开发环境列表
 	workspaces, total, err := h.workspaceMgr.ListWorkspaces(ctx, &params)
@@ -552,7 +584,6 @@ func (h *WorkspaceHandler) ListWorkspaces(
 		workspaces = []*entity.WorkspaceJobsEntity{}
 		total = 0
 	}
-	logger.Debugf("[workspace-service] list workspaces origin data: %v", workspaces)
 	// 如果没有数据，直接返回
 	if len(workspaces) == 0 {
 		logger.Infof("list workspaces return empty: %s", req.Header.GetTrace().Id)
@@ -826,7 +857,7 @@ func (h *WorkspaceHandler) LoginWorkspace(
 	}
 
 	// 11. 构造返回
-	redirectURL := externalURL + workspaceutil.JupyterLabSuffix
+	redirectURL := externalURL + workspaceutil.JupyterLabSuffix + workspaceutil.ShareDevMountPath
 	logger.Infof("[workspace-service] web login workspace success: %s", workspaceID.String())
 	return &pb.LoginWorkspaceResponse{
 		RedirectUrl: redirectURL,

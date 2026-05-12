@@ -21,7 +21,7 @@ import (
 	project "gitlab.bjuci.io/platform-be/internal/projectcommon/internalapi"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pbauth "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/authmanager"
-	pbstorage "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/cloudstoragemanager"
+	pbcloudstorage "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/cloudstoragemanager"
 	pbdataset "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/datasetmanager"
 	pbimage "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/imagemanager"
 	pbjob "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/jobmanager"
@@ -30,6 +30,7 @@ import (
 	pbruntime "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/runtimemanager"
 	pbserving "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/serving"
 	pbqm "gitlab.bjuci.io/platform-be/proto/aipilot/v2/quotamanager"
+	pbstorage "gitlab.bjuci.io/platform-be/proto/aipilot/v2/storagemanager"
 
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
@@ -642,16 +643,17 @@ func CheckAllowOperate(params *api.CheckAuthParams) bool {
 
 // GRPCClients 统一的gRPC客户端集合
 type GRPCClients struct {
-	DatasetClient    pbdataset.DatasetManagerServiceClient
-	ImageClient      pbimage.ImageServiceClient
-	ModelClient      pbmodel.ModelServiceClient
-	RuntimeClient    pbruntime.RuntimeServiceClient
-	JobManagerClient pbjob.JobManagerServiceClient
-	QuotaClient      pbquota.QuotaManagerServiceClient
-	AuthClient       pbauth.AuthServiceClient
-	StorageClient    pbstorage.CloudStorageServiceClient
-	QmClient         pbqm.QuotaManagerServiceClient
-	ServingClient    pbserving.OnlineInferenceServiceClient
+	DatasetClient      pbdataset.DatasetManagerServiceClient
+	ImageClient        pbimage.ImageServiceClient
+	ModelClient        pbmodel.ModelServiceClient
+	RuntimeClient      pbruntime.RuntimeServiceClient
+	JobManagerClient   pbjob.JobManagerServiceClient
+	QuotaClient        pbquota.QuotaManagerServiceClient
+	AuthClient         pbauth.AuthServiceClient
+	CloudStorageClient pbcloudstorage.CloudStorageServiceClient
+	QmClient           pbqm.QuotaManagerServiceClient
+	ServingClient      pbserving.OnlineInferenceServiceClient
+	StorageClient      pbstorage.StorageManagerServiceClient
 }
 
 // InitGRPCClients 初始化所有gRPC客户端（公共函数）
@@ -674,15 +676,15 @@ func InitGRPCClients(
 	}
 
 	clients := &GRPCClients{
-		DatasetClient:    pbdataset.NewDatasetManagerServiceClient(commonConn),
-		ImageClient:      pbimage.NewImageServiceClient(commonConn),
-		ModelClient:      pbmodel.NewModelServiceClient(commonConn),
-		RuntimeClient:    pbruntime.NewRuntimeServiceClient(commonConn),
-		JobManagerClient: pbjob.NewJobManagerServiceClient(commonConn),
-		QuotaClient:      pbquota.NewQuotaManagerServiceClient(commonConn),
-		AuthClient:       pbauth.NewAuthServiceClient(commonConn),
-		StorageClient:    pbstorage.NewCloudStorageServiceClient(commonConn),
-		ServingClient:    pbserving.NewOnlineInferenceServiceClient(inferConn),
+		DatasetClient:      pbdataset.NewDatasetManagerServiceClient(commonConn),
+		ImageClient:        pbimage.NewImageServiceClient(commonConn),
+		ModelClient:        pbmodel.NewModelServiceClient(commonConn),
+		RuntimeClient:      pbruntime.NewRuntimeServiceClient(commonConn),
+		JobManagerClient:   pbjob.NewJobManagerServiceClient(commonConn),
+		AuthClient:         pbauth.NewAuthServiceClient(commonConn),
+		CloudStorageClient: pbcloudstorage.NewCloudStorageServiceClient(commonConn),
+		ServingClient:      pbserving.NewOnlineInferenceServiceClient(inferConn),
+		QuotaClient:        pbquota.NewQuotaManagerServiceClient(commonConn),
 	}
 
 	// 初始化quota manager gRPC客户端（独立连接）
@@ -695,6 +697,7 @@ func InitGRPCClients(
 		return nil, errors.NewRPCErrorf(codes.CreateServiceError, "quota service connection failed")
 	}
 	clients.QmClient = pbqm.NewQuotaManagerServiceClient(quotaConn)
+	clients.StorageClient = pbstorage.NewStorageManagerServiceClient(quotaConn)
 
 	return clients, nil
 }

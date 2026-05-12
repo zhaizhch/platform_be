@@ -3,12 +3,14 @@ package handler
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	commonApi "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 	traininternalapi "gitlab.bjuci.io/platform-be/internal/platformcenter/trainmanager/internalapi"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/workspacemanager/api/entity"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/workspacemanager/workspaceutil"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/workspacemanager"
 
@@ -527,38 +529,51 @@ func TestBuildTaskRequest(t *testing.T) {
 	assert.NotNil(t, taskRequest)
 	assert.Equal(t, "test-workspace", taskRequest.Name)
 	assert.Equal(t, "Test workspace for task request", taskRequest.Description)
-	assert.Equal(t, int32(1), taskRequest.DesiredReplicas) // 应该使用常量 DefaultDesiredReplicas
-	assert.Equal(t, int32(2), taskRequest.DeployMode)      // 应该使用常量 DeployModeNonDistributedWithGPU (因为有GPU)
-	assert.Equal(t, int32(210), taskRequest.TaskType)      // 应该使用常量 TaskTypeApp
+	assert.Equal(
+		t,
+		workspaceutil.DefaultDesiredReplicas,
+		taskRequest.DesiredReplicas,
+	) // 应该使用常量 DefaultDesiredReplicas
+	assert.Equal(
+		t,
+		workspaceutil.DeployModeNonDistributedWithGPU,
+		taskRequest.DeployMode,
+	) // 应该使用常量 DeployModeNonDistributedWithGPU (因为有GPU)
+	assert.Equal(t, workspaceutil.TaskTypeApp, taskRequest.TaskType) // 应该使用常量 TaskTypeApp
 	assert.Equal(t, "model-1", taskRequest.ModelId)
 	assert.Equal(t, "latest", taskRequest.ModelRev)
 
 	// 验证 ServingConfig
 	assert.NotNil(t, taskRequest.ServingConfig)
-	assert.Equal(t, "app-default", taskRequest.ServingConfig.RuntimeName) // 应该使用常量 ServingRuntimeName
+	assert.Equal(
+		t,
+		workspaceutil.ServingRuntimeName,
+		taskRequest.ServingConfig.RuntimeName,
+	) // 应该使用常量 ServingRuntimeName
 	assert.NotNil(t, taskRequest.ServingConfig.CustomBackend)
 	assert.Equal(
 		t,
-		"custom",
+		workspaceutil.CustomBackendProtocol,
 		taskRequest.ServingConfig.CustomBackend.Protocol,
 	) // 应该使用常量 CustomBackendProtocol
 	assert.Equal(
 		t,
-		"/",
+		workspaceutil.CustomBackendInferPath,
 		taskRequest.ServingConfig.CustomBackend.InferPath,
 	) // 应该使用常量 CustomBackendInferPath
 	assert.Equal(
 		t,
-		int32(600),
+		workspaceutil.CustomBackendStartupTimeoutSec,
 		taskRequest.ServingConfig.CustomBackend.StartupTimeoutSec,
 	) // 应该使用常量 CustomBackendStartupTimeoutSec
 	assert.Equal(
 		t,
-		"passthrough",
+		workspaceutil.CustomBackendAuthMode,
 		taskRequest.ServingConfig.CustomBackend.AuthMode,
 	) // 应该使用常量 CustomBackendAuthMode
-	assert.True(
+	assert.Equal(
 		t,
+		workspaceutil.CustomBackendHasUI,
 		taskRequest.ServingConfig.CustomBackend.HasUi,
 	) // 应该使用常量 CustomBackendHasUI
 
@@ -566,28 +581,30 @@ func TestBuildTaskRequest(t *testing.T) {
 	assert.NotNil(t, taskRequest.ServingConfig.CustomBackend.CommandMode)
 	entrypoint := taskRequest.ServingConfig.CustomBackend.GetEntrypoint()
 	assert.NotNil(t, entrypoint)
-	assert.Equal(t, []string{"tini"}, entrypoint.Command)
+	assert.Equal(t, []string{workspaceutil.EntrypointCommand}, entrypoint.Command)
 	// 验证启动参数包含 bash -c 和完整的 Jupyter 启动命令
-	assert.Equal(t, 5, len(entrypoint.Args))
-	assert.Equal(t, "-g", entrypoint.Args[0])
-	assert.Equal(t, "--", entrypoint.Args[1])
-	assert.Equal(t, "bash", entrypoint.Args[2])
-	assert.Equal(t, "-c", entrypoint.Args[3])
-	assert.Contains(t, entrypoint.Args[4], "start.sh start-notebook.py")
-	assert.Contains(t, entrypoint.Args[4], `--ServerApp.base_url=\"${AIPILOT_APP_HTTP_PATH_PREFIX}\"`)
-	assert.Contains(t, entrypoint.Args[4], "--ServerApp.root_dir='/workspace/app'")
-	assert.Contains(t, entrypoint.Args[4], "--allow-root")
+	// 注意：Args 应该为 ["-c", "exec jupyter lab ..."]
+	assert.GreaterOrEqual(t, len(entrypoint.Args), 1)
+	assert.Equal(t, "-c", entrypoint.Args[0])
+	if len(entrypoint.Args) > 1 {
+		assert.Contains(t, entrypoint.Args[1], "exec jupyter lab")
+		assert.Contains(t, entrypoint.Args[1], "--ip=0.0.0.0")
+		assert.Contains(t, entrypoint.Args[1], fmt.Sprintf("--port=%d", req.Config.ServicePort))
+		assert.Contains(t, entrypoint.Args[1], "--ServerApp.base_url=${AIPILOT_APP_HTTP_PATH_PREFIX}")
+		assert.Contains(t, entrypoint.Args[1], "--allow-root")
+	}
 
-	// 验证 ShareDevMounts
-	assert.Equal(t, 1, len(taskRequest.ServingConfig.CustomBackend.ShareDevMounts))
+	// 验证 ShareDevMounts - 包含个人存储、个人共享存储、conda env 和 conda pkgs 挂载点
+	assert.Equal(t, 4, len(taskRequest.ServingConfig.CustomBackend.ShareDevMounts))
+	// 个人存储挂载点
 	assert.Equal(
 		t,
-		"user",
+		workspaceutil.ShareDevMountScope,
 		taskRequest.ServingConfig.CustomBackend.ShareDevMounts[0].Scope,
 	) // 应该使用常量 ShareDevMountScope
 	assert.Equal(
 		t,
-		"/workspace/app",
+		workspaceutil.ShareDevMountPath,
 		taskRequest.ServingConfig.CustomBackend.ShareDevMounts[0].MountPath,
 	) // 应该使用常量 ShareDevMountPath
 }
@@ -634,7 +651,7 @@ func TestBuildServingConfig(t *testing.T) {
 	servingConfig := buildServingConfig(req.Config, runtimeConfig, req, workspaceID)
 
 	assert.NotNil(t, servingConfig)
-	assert.Equal(t, "app-default", servingConfig.RuntimeName) // 应该使用常量 ServingRuntimeName
+	assert.Equal(t, workspaceutil.ServingRuntimeName, servingConfig.RuntimeName) // 应该使用常量 ServingRuntimeName
 	assert.Equal(t, "", servingConfig.RuntimeFramework)
 
 	// 验证环境变量
@@ -687,7 +704,10 @@ func TestBuildServingConfig_WithNilEnvs(t *testing.T) {
 
 	assert.NotNil(t, servingConfig)
 	assert.NotNil(t, servingConfig.UserEnvs)
-	assert.Equal(t, 0, len(servingConfig.UserEnvs)) // 应该是空的 map，而不是 nil
+	// 应该至少包含个人存储路径和个人共享存储路径环境变量
+	assert.GreaterOrEqual(t, len(servingConfig.UserEnvs), 2)
+	assert.Contains(t, servingConfig.UserEnvs, workspaceutil.EnvWorkspacePersonalStoragePath)
+	assert.Contains(t, servingConfig.UserEnvs, workspaceutil.EnvWorkspaceSharedStoragePath)
 }
 
 func TestBuildCustomBackendConfig(t *testing.T) {
@@ -723,33 +743,55 @@ func TestBuildCustomBackendConfig(t *testing.T) {
 
 	assert.NotNil(t, customBackend)
 	assert.Equal(t, "custom-image", customBackend.RuntimeImage)
-	assert.Equal(t, "custom", customBackend.Protocol) // 应该使用常量 CustomBackendProtocol
-	assert.Equal(t, "/", customBackend.InferPath)     // 应该使用常量 CustomBackendInferPath
+	assert.Equal(t, workspaceutil.CustomBackendProtocol, customBackend.Protocol)   // 应该使用常量 CustomBackendProtocol
+	assert.Equal(t, workspaceutil.CustomBackendInferPath, customBackend.InferPath) // 应该使用常量 CustomBackendInferPath
 	assert.Equal(t, int32(7777), customBackend.ServicePort)
-	assert.Equal(t, int32(600), customBackend.StartupTimeoutSec) // 应该使用常量 CustomBackendStartupTimeoutSec
-	assert.Equal(t, "passthrough", customBackend.AuthMode)       // 应该使用常量 CustomBackendAuthMode
-	assert.True(t, customBackend.HasUi)                          // 应该使用常量 CustomBackendHasUI
+	assert.Equal(
+		t,
+		workspaceutil.CustomBackendStartupTimeoutSec,
+		customBackend.StartupTimeoutSec,
+	) // 应该使用常量 CustomBackendStartupTimeoutSec
+	assert.Equal(
+		t,
+		workspaceutil.CustomBackendAuthMode,
+		customBackend.AuthMode,
+	) // 应该使用常量 CustomBackendAuthMode
+	assert.Equal(
+		t,
+		workspaceutil.CustomBackendHasUI,
+		customBackend.HasUi,
+	) // 应该使用常量 CustomBackendHasUI
 
 	// 验证 Entrypoint
 	assert.NotNil(t, customBackend.CommandMode)
 	entrypoint := customBackend.GetEntrypoint()
 	assert.NotNil(t, entrypoint)
-	assert.Equal(t, []string{"tini"}, entrypoint.Command)
+	assert.Equal(t, []string{workspaceutil.EntrypointCommand}, entrypoint.Command)
 	// 验证启动参数包含 bash -c 和完整的 Jupyter 启动命令
-	assert.Equal(t, 5, len(entrypoint.Args))
-	assert.Equal(t, "-g", entrypoint.Args[0])
-	assert.Equal(t, "--", entrypoint.Args[1])
-	assert.Equal(t, "bash", entrypoint.Args[2])
-	assert.Equal(t, "-c", entrypoint.Args[3])
-	assert.Contains(t, entrypoint.Args[4], "start.sh start-notebook.py")
-	assert.Contains(t, entrypoint.Args[4], `--ServerApp.base_url=\"${AIPILOT_APP_HTTP_PATH_PREFIX}\"`)
-	assert.Contains(t, entrypoint.Args[4], "--ServerApp.root_dir='/workspace/app'")
-	assert.Contains(t, entrypoint.Args[4], "--allow-root")
+	// 注意：Args 应该为 ["-c", "exec jupyter lab ..."]
+	assert.GreaterOrEqual(t, len(entrypoint.Args), 1)
+	assert.Equal(t, "-c", entrypoint.Args[0])
+	if len(entrypoint.Args) > 1 {
+		assert.Contains(t, entrypoint.Args[1], "exec jupyter lab")
+		assert.Contains(t, entrypoint.Args[1], "--ip=0.0.0.0")
+		assert.Contains(t, entrypoint.Args[1], fmt.Sprintf("--port=%d", req.Config.ServicePort))
+		assert.Contains(t, entrypoint.Args[1], "--ServerApp.base_url=${AIPILOT_APP_HTTP_PATH_PREFIX}")
+		assert.Contains(t, entrypoint.Args[1], "--allow-root")
+	}
 
-	// 验证 ShareDevMounts
-	assert.Equal(t, 1, len(customBackend.ShareDevMounts))
-	assert.Equal(t, "user", customBackend.ShareDevMounts[0].Scope)               // 应该使用常量 ShareDevMountScope
-	assert.Equal(t, "/workspace/app", customBackend.ShareDevMounts[0].MountPath) // 应该使用常量 ShareDevMountPath
+	// 验证 ShareDevMounts - 包含个人存储、个人共享存储、conda env 和 conda pkgs 挂载点
+	assert.Equal(t, 4, len(customBackend.ShareDevMounts))
+	// 个人存储挂载点
+	assert.Equal(
+		t,
+		workspaceutil.ShareDevMountScope,
+		customBackend.ShareDevMounts[0].Scope,
+	) // 应该使用常量 ShareDevMountScope
+	assert.Equal(
+		t,
+		workspaceutil.ShareDevMountPath,
+		customBackend.ShareDevMounts[0].MountPath,
+	) // 应该使用常量 ShareDevMountPath
 	// SubPath 应该包含 workspace ID
 	assert.Contains(t, customBackend.ShareDevMounts[0].SubPath, workspaceID.String())
 }

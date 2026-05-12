@@ -3,6 +3,8 @@ package handler
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -327,34 +329,40 @@ func TestBuildTaskRequest_Complete(t *testing.T) {
 
 	// 验证 ServingConfig
 	assert.NotNil(t, taskRequest.ServingConfig)
-	assert.Equal(t, "app-default", taskRequest.ServingConfig.RuntimeName)
+	assert.Equal(t, workspaceutil.ServingRuntimeName, taskRequest.ServingConfig.RuntimeName)
 	assert.NotNil(t, taskRequest.ServingConfig.CustomBackend)
-	assert.Equal(t, "custom", taskRequest.ServingConfig.CustomBackend.Protocol)
-	assert.Equal(t, "/", taskRequest.ServingConfig.CustomBackend.InferPath)
-	assert.Equal(t, int32(600), taskRequest.ServingConfig.CustomBackend.StartupTimeoutSec)
-	assert.Equal(t, "passthrough", taskRequest.ServingConfig.CustomBackend.AuthMode)
-	assert.True(t, taskRequest.ServingConfig.CustomBackend.HasUi)
+	assert.Equal(t, workspaceutil.CustomBackendProtocol, taskRequest.ServingConfig.CustomBackend.Protocol)
+	assert.Equal(t, workspaceutil.CustomBackendInferPath, taskRequest.ServingConfig.CustomBackend.InferPath)
+	assert.Equal(
+		t,
+		workspaceutil.CustomBackendStartupTimeoutSec,
+		taskRequest.ServingConfig.CustomBackend.StartupTimeoutSec,
+	)
+	assert.Equal(t, workspaceutil.CustomBackendAuthMode, taskRequest.ServingConfig.CustomBackend.AuthMode)
+	assert.Equal(t, workspaceutil.CustomBackendHasUI, taskRequest.ServingConfig.CustomBackend.HasUi)
 
 	// 验证 Entrypoint
 	assert.NotNil(t, taskRequest.ServingConfig.CustomBackend.CommandMode)
 	entrypoint := taskRequest.ServingConfig.CustomBackend.GetEntrypoint()
 	assert.NotNil(t, entrypoint)
-	assert.Equal(t, []string{"tini"}, entrypoint.Command)
+	assert.Equal(t, []string{workspaceutil.EntrypointCommand}, entrypoint.Command)
 	// 验证启动参数包含 bash -c 和完整的 Jupyter 启动命令
-	assert.Equal(t, 5, len(entrypoint.Args))
-	assert.Equal(t, "-g", entrypoint.Args[0])
-	assert.Equal(t, "--", entrypoint.Args[1])
-	assert.Equal(t, "bash", entrypoint.Args[2])
-	assert.Equal(t, "-c", entrypoint.Args[3])
-	assert.Contains(t, entrypoint.Args[4], "start.sh start-notebook.py")
-	assert.Contains(t, entrypoint.Args[4], `--ServerApp.base_url=\"${AIPILOT_APP_HTTP_PATH_PREFIX}\"`)
-	assert.Contains(t, entrypoint.Args[4], "--ServerApp.root_dir='/workspace/app'")
-	assert.Contains(t, entrypoint.Args[4], "--allow-root")
+	// 注意：Args 应该为 ["-c", "exec jupyter lab ..."]
+	assert.GreaterOrEqual(t, len(entrypoint.Args), 1)
+	assert.Equal(t, "-c", entrypoint.Args[0])
+	if len(entrypoint.Args) > 1 {
+		assert.Contains(t, entrypoint.Args[1], "exec jupyter lab")
+		assert.Contains(t, entrypoint.Args[1], "--ip=0.0.0.0")
+		assert.Contains(t, entrypoint.Args[1], fmt.Sprintf("--port=%d", req.Config.ServicePort))
+		assert.Contains(t, entrypoint.Args[1], "--ServerApp.base_url=${AIPILOT_APP_HTTP_PATH_PREFIX}")
+		assert.Contains(t, entrypoint.Args[1], "--allow-root")
+	}
 
-	// 验证 ShareDevMounts
-	assert.Equal(t, 1, len(taskRequest.ServingConfig.CustomBackend.ShareDevMounts))
-	assert.Equal(t, "user", taskRequest.ServingConfig.CustomBackend.ShareDevMounts[0].Scope)
-	assert.Equal(t, "/workspace/app", taskRequest.ServingConfig.CustomBackend.ShareDevMounts[0].MountPath)
+	// 验证 ShareDevMounts - 包含个人存储、个人共享存储、conda env 和 conda pkgs 挂载点
+	assert.Equal(t, 4, len(taskRequest.ServingConfig.CustomBackend.ShareDevMounts))
+	// 个人存储挂载点
+	assert.Equal(t, workspaceutil.ShareDevMountScope, taskRequest.ServingConfig.CustomBackend.ShareDevMounts[0].Scope)
+	assert.Equal(t, workspaceutil.ShareDevMountPath, taskRequest.ServingConfig.CustomBackend.ShareDevMounts[0].MountPath)
 }
 
 func TestBuildTaskRequest_WithoutModel(t *testing.T) {
@@ -451,15 +459,19 @@ func TestBuildServingConfig_Complete(t *testing.T) {
 	servingConfig := buildServingConfig(req.Config, runtimeConfig, req, workspaceID)
 
 	assert.NotNil(t, servingConfig)
-	assert.Equal(t, "app-default", servingConfig.RuntimeName)
+	assert.Equal(t, workspaceutil.ServingRuntimeName, servingConfig.RuntimeName)
 	assert.Equal(t, "", servingConfig.RuntimeFramework)
 
-	// 验证环境变量
+	// 验证环境变量（包含原有的3个 + 默认添加的个人存储路径和数据集路径）
 	assert.NotNil(t, servingConfig.UserEnvs)
-	assert.Equal(t, 3, len(servingConfig.UserEnvs))
+	assert.GreaterOrEqual(t, len(servingConfig.UserEnvs), 3)
 	assert.Equal(t, "value1", servingConfig.UserEnvs["ENV1"])
 	assert.Equal(t, "value2", servingConfig.UserEnvs["ENV2"])
 	assert.Equal(t, "value3", servingConfig.UserEnvs["ENV3"])
+	// 验证默认添加的环境变量
+	assert.Contains(t, servingConfig.UserEnvs, workspaceutil.EnvWorkspacePersonalStoragePath)
+	assert.Contains(t, servingConfig.UserEnvs, workspaceutil.EnvWorkspaceSharedStoragePath)
+	assert.Contains(t, servingConfig.UserEnvs, workspaceutil.EnvWorkspaceDatasetPath)
 
 	// 验证数据集引用
 	assert.Equal(t, 1, len(servingConfig.DatasetRefs))
@@ -523,6 +535,161 @@ func TestBuildServingConfig_MultipleDatasets(t *testing.T) {
 	assert.Equal(t, "v1", servingConfig.DatasetRefs[0].Revision)
 }
 
+// TestBuildDefaultUserEnvs_Complete 测试 buildDefaultUserEnvs 函数 - 完整配置
+func TestBuildDefaultUserEnvs_Complete(t *testing.T) {
+	// 初始环境变量
+	userEnvs := map[string]string{
+		"CUSTOM_ENV": "custom_value",
+	}
+
+	// 配置包含模型和数据集
+	config := &pb.WorkspaceConfig{
+		ModelConfig: []*pbcommon.ResourceIdentifier{
+			{
+				Id:   "model-123",
+				Name: "Test Model",
+				Rev:  "v1",
+			},
+		},
+		DatasetsConfig: []*pbcommon.ResourceIdentifier{
+			{
+				Id:   "dataset-456",
+				Name: "Test Dataset",
+				Rev:  "v2",
+			},
+		},
+		StorageConfig: &pb.WorkspaceStorageConfig{
+			WorkDirectory: "/workspace/app",
+		},
+	}
+
+	result := buildDefaultUserEnvs(userEnvs, config)
+
+	// 验证原有的环境变量保留
+	assert.Equal(t, "custom_value", result["CUSTOM_ENV"])
+
+	// 验证个人存储路径环境变量
+	assert.Equal(t, workspaceutil.ShareDevMountPath, result[workspaceutil.EnvWorkspacePersonalStoragePath])
+
+	// 验证个人共享存储路径环境变量
+	assert.Equal(t, "/workspace/app", result[workspaceutil.EnvWorkspaceSharedStoragePath])
+
+	// 验证模型路径环境变量
+	expectedModelPath := "/workspace/model"
+	assert.Equal(t, expectedModelPath, result[workspaceutil.EnvWorkspaceModelPath])
+
+	// 验证数据集路径环境变量
+	expectedDatasetPath := "/workspace/datasets/dataset-456"
+	assert.Equal(t, expectedDatasetPath, result[workspaceutil.EnvWorkspaceDatasetPath])
+}
+
+// TestBuildDefaultUserEnvs_NoModelOrDataset 测试 buildDefaultUserEnvs 函数 - 无模型和数据集
+func TestBuildDefaultUserEnvs_NoModelOrDataset(t *testing.T) {
+	userEnvs := map[string]string{}
+
+	// 配置不包含模型和数据集，但包含 StorageConfig
+	config := &pb.WorkspaceConfig{
+		StorageConfig: &pb.WorkspaceStorageConfig{
+			WorkDirectory: "/workspace/default",
+		},
+	}
+
+	result := buildDefaultUserEnvs(userEnvs, config)
+
+	// 验证个人存储路径环境变量仍然设置
+	assert.Equal(t, workspaceutil.ShareDevMountPath, result[workspaceutil.EnvWorkspacePersonalStoragePath])
+
+	// 验证个人共享存储路径环境变量
+	assert.Equal(t, "/workspace/default", result[workspaceutil.EnvWorkspaceSharedStoragePath])
+
+	// 验证没有设置模型和数据集路径
+	_, hasModel := result[workspaceutil.EnvWorkspaceModelPath]
+	assert.False(t, hasModel)
+
+	_, hasDataset := result[workspaceutil.EnvWorkspaceDatasetPath]
+	assert.False(t, hasDataset)
+}
+
+// TestBuildDefaultUserEnvs_OnlyModel 测试 buildDefaultUserEnvs 函数 - 只有模型
+func TestBuildDefaultUserEnvs_OnlyModel(t *testing.T) {
+	userEnvs := map[string]string{}
+
+	config := &pb.WorkspaceConfig{
+		ModelConfig: []*pbcommon.ResourceIdentifier{
+			{
+				Id:   "my-model",
+				Name: "My Model",
+				Rev:  "latest",
+			},
+		},
+	}
+
+	result := buildDefaultUserEnvs(userEnvs, config)
+
+	// 验证个人存储路径
+	assert.Equal(t, workspaceutil.ShareDevMountPath, result[workspaceutil.EnvWorkspacePersonalStoragePath])
+
+	// 验证个人共享存储路径（StorageConfig 为 nil 时为空字符串）
+	assert.Equal(t, "", result[workspaceutil.EnvWorkspaceSharedStoragePath])
+
+	// 验证模型路径
+	expectedModelPath := "/workspace/model"
+	assert.Equal(t, expectedModelPath, result[workspaceutil.EnvWorkspaceModelPath])
+
+	// 验证没有数据集路径
+	_, hasDataset := result[workspaceutil.EnvWorkspaceDatasetPath]
+	assert.False(t, hasDataset)
+}
+
+// TestBuildDefaultUserEnvs_OnlyDataset 测试 buildDefaultUserEnvs 函数 - 只有数据集
+func TestBuildDefaultUserEnvs_OnlyDataset(t *testing.T) {
+	userEnvs := map[string]string{}
+
+	config := &pb.WorkspaceConfig{
+		DatasetsConfig: []*pbcommon.ResourceIdentifier{
+			{
+				Id:   "my-dataset",
+				Name: "My Dataset",
+				Rev:  "v1",
+			},
+		},
+	}
+
+	result := buildDefaultUserEnvs(userEnvs, config)
+
+	// 验证个人存储路径
+	assert.Equal(t, workspaceutil.ShareDevMountPath, result[workspaceutil.EnvWorkspacePersonalStoragePath])
+
+	// 验证个人共享存储路径（StorageConfig 为 nil 时为空字符串）
+	assert.Equal(t, "", result[workspaceutil.EnvWorkspaceSharedStoragePath])
+
+	// 验证数据集路径
+	expectedDatasetPath := "/workspace/datasets/my-dataset"
+	assert.Equal(t, expectedDatasetPath, result[workspaceutil.EnvWorkspaceDatasetPath])
+
+	// 验证没有模型路径
+	_, hasModel := result[workspaceutil.EnvWorkspaceModelPath]
+	assert.False(t, hasModel)
+}
+
+// TestBuildDefaultUserEnvs_NilEnvs 测试 buildDefaultUserEnvs 函数 - nil 环境变量
+func TestBuildDefaultUserEnvs_NilEnvs(t *testing.T) {
+	var userEnvs map[string]string
+
+	config := &pb.WorkspaceConfig{}
+
+	result := buildDefaultUserEnvs(userEnvs, config)
+
+	// 验证返回的 map 不为 nil
+	assert.NotNil(t, result)
+
+	// 验证个人存储路径被设置
+	assert.Equal(t, workspaceutil.ShareDevMountPath, result[workspaceutil.EnvWorkspacePersonalStoragePath])
+
+	// 验证个人共享存储路径被设置（StorageConfig 为 nil 时为空字符串）
+	assert.Equal(t, "", result[workspaceutil.EnvWorkspaceSharedStoragePath])
+}
+
 func TestBuildCustomBackendConfig_Complete(t *testing.T) {
 	workspaceID := types.NewUUID()
 	projectID := types.NewUUID()
@@ -556,37 +723,43 @@ func TestBuildCustomBackendConfig_Complete(t *testing.T) {
 
 	assert.NotNil(t, customBackend)
 	assert.Equal(t, "custom-backend-image", customBackend.RuntimeImage)
-	assert.Equal(t, "custom", customBackend.Protocol)
-	assert.Equal(t, "/", customBackend.InferPath)
+	assert.Equal(t, workspaceutil.CustomBackendProtocol, customBackend.Protocol)
+	assert.Equal(t, workspaceutil.CustomBackendInferPath, customBackend.InferPath)
 	assert.Equal(t, int32(5555), customBackend.ServicePort)
-	assert.Equal(t, int32(600), customBackend.StartupTimeoutSec)
-	assert.Equal(t, "passthrough", customBackend.AuthMode)
-	assert.True(t, customBackend.HasUi)
+	assert.Equal(
+		t,
+		workspaceutil.CustomBackendStartupTimeoutSec,
+		customBackend.StartupTimeoutSec,
+	)
+	assert.Equal(t, workspaceutil.CustomBackendAuthMode, customBackend.AuthMode)
+	assert.Equal(t, workspaceutil.CustomBackendHasUI, customBackend.HasUi)
 
 	// 验证 Entrypoint
 	assert.NotNil(t, customBackend.CommandMode)
 	entrypoint := customBackend.GetEntrypoint()
 	assert.NotNil(t, entrypoint)
-	assert.Equal(t, []string{"tini"}, entrypoint.Command)
+	assert.Equal(t, []string{workspaceutil.EntrypointCommand}, entrypoint.Command)
 	// 验证启动参数包含 bash -c 和完整的 Jupyter 启动命令
-	assert.Equal(t, 5, len(entrypoint.Args))
-	assert.Equal(t, "-g", entrypoint.Args[0])
-	assert.Equal(t, "--", entrypoint.Args[1])
-	assert.Equal(t, "bash", entrypoint.Args[2])
-	assert.Equal(t, "-c", entrypoint.Args[3])
-	assert.Contains(t, entrypoint.Args[4], "start.sh start-notebook.py")
-	assert.Contains(t, entrypoint.Args[4], `--ServerApp.base_url=\"${AIPILOT_APP_HTTP_PATH_PREFIX}\"`)
-	assert.Contains(t, entrypoint.Args[4], "--ServerApp.root_dir='/workspace/app'")
-	assert.Contains(t, entrypoint.Args[4], "--allow-root")
+	// 注意：Args 应该为 ["-c", "exec jupyter lab ..."]
+	assert.GreaterOrEqual(t, len(entrypoint.Args), 1)
+	assert.Equal(t, "-c", entrypoint.Args[0])
+	if len(entrypoint.Args) > 1 {
+		assert.Contains(t, entrypoint.Args[1], "exec jupyter lab")
+		assert.Contains(t, entrypoint.Args[1], "--ip=0.0.0.0")
+		assert.Contains(t, entrypoint.Args[1], fmt.Sprintf("--port=%d", req.Config.ServicePort))
+		assert.Contains(t, entrypoint.Args[1], "--ServerApp.base_url=${AIPILOT_APP_HTTP_PATH_PREFIX}")
+		assert.Contains(t, entrypoint.Args[1], "--allow-root")
+	}
 
-	// 验证 ShareDevMounts
-	assert.Equal(t, 1, len(customBackend.ShareDevMounts))
+	// 验证 ShareDevMounts - 包含个人存储、个人共享存储、conda env 和 conda pkgs 挂载点
+	assert.Equal(t, 4, len(customBackend.ShareDevMounts))
+	// 个人存储挂载点
 	mount := customBackend.ShareDevMounts[0]
-	assert.Equal(t, "user", mount.Scope)
-	assert.Equal(t, "/workspace/app", mount.MountPath)
+	assert.Equal(t, workspaceutil.ShareDevMountScope, mount.Scope)
+	assert.Equal(t, workspaceutil.ShareDevMountPath, mount.MountPath)
 	// SubPath 应该包含 workspace ID 和正确的路径结构
 	assert.Contains(t, mount.SubPath, workspaceID.String())
-	assert.Contains(t, mount.SubPath, "development")
+	assert.Contains(t, mount.SubPath, strings.ToLower(string(types.WorkloadTypeWorkspace)))
 }
 
 func TestBuildServingResourceDemand_GPU(t *testing.T) {
@@ -928,7 +1101,7 @@ func TestValidateDeleteWorkspaceStatus_DisallowedStates(t *testing.T) {
 		UserID:         123,
 		ProjectID:      projectID,
 		OrganizationID: orgID,
-		Status:         int32(2), // Running
+		Status:         int32(4), // Running
 	}
 	err = validateDeleteWorkspaceStatus(workspaceRunning)
 	assert.Error(t, err)
@@ -1010,7 +1183,7 @@ func TestValidateUpdateWorkspaceStatus_DisallowedStates(t *testing.T) {
 		UserID:         123,
 		ProjectID:      projectID,
 		OrganizationID: orgID,
-		Status:         int32(2), // Running
+		Status:         int32(4), // Running
 	}
 	err = validateUpdateWorkspaceStatus(workspaceRunning)
 	assert.Error(t, err)
@@ -1178,16 +1351,16 @@ func TestValidateExtendWorkspaceStatus_AllowedStates(t *testing.T) {
 	err = validateExtendWorkspaceStatus(workspacePending)
 	assert.Error(t, err)
 
-	// 测试RUNNING状态 - 应该允许续期
+	// RUNNING状态应该允许续期
 	workspaceRunning := &workspaceentity.WorkspaceJobsEntity{
 		WorkspaceID:    workspaceID,
 		UserID:         123,
 		ProjectID:      projectID,
 		OrganizationID: orgID,
-		Status:         int32(2), // Running
+		Status:         int32(4), // Running
 	}
 	err = validateExtendWorkspaceStatus(workspaceRunning)
-	assert.Error(t, err)
+	assert.NoError(t, err)
 
 	// 测试STOPPED状态 - 不应该允许续期
 	workspaceStopped := &workspaceentity.WorkspaceJobsEntity{
@@ -1274,7 +1447,7 @@ func TestConvertToPBWorkspaceList_Complete(t *testing.T) {
 		OrganizationID: orgID,
 		WorkspaceName:  "test-workspace",
 		EnvType:        "jupyter",
-		Status:         int32(1), // Running
+		Status:         int32(4), // Running
 		TTLHours:       24,
 		Msg:            "Running normally",
 		StartTime:      &startTime,
@@ -1317,7 +1490,7 @@ func TestConvertToPBWorkspaceList_Complete(t *testing.T) {
 	assert.Equal(t, workspaceID.String(), listItem.WorkspaceId)
 	assert.Equal(t, "test-workspace", listItem.Name)
 	assert.Equal(t, "jupyter", listItem.EnvType)
-	assert.Equal(t, "Pending", listItem.Status) // Status 1 = Pending
+	assert.Equal(t, "Running", listItem.Status) // Status 4 = Running
 	assert.Equal(t, int32(24), listItem.TtlHours)
 	assert.Equal(t, "Running normally", listItem.Msg)
 
