@@ -377,6 +377,9 @@ message WorkspaceListItem {
 
   // 是否开启自动容错（与 runtime_config 中一致）
   bool enable_auto_fault_tolerance = 25;
+
+  // 保存镜像排除的路径
+  repeated string exclude_paths = 26;
 }
 
 // GetWorkspaceStatsRequest 获取开发环境统计信息请求

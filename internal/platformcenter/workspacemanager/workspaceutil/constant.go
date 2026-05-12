@@ -13,8 +13,8 @@ const (
 	CustomBackendHasUI                   = true          // 是否有UI界面
 
 	// ShareDevMountScope 共享开发挂载配置常量
-	ShareDevMountScope = "user"             // 挂载范围
-	ShareDevMountPath  = "/home/workspace/" // 挂载路径
+	ShareDevMountScope = "user"        // 挂载范围
+	ShareDevMountPath  = "/workspace/" // 挂载路径
 	// CondaEnvMountPath conda 环境变量
 	CondaEnvMountPath = "/opt/conda/envs"
 	// CondaPkgsMountPath conda 环境变量
