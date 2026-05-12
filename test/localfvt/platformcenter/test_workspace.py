@@ -332,6 +332,9 @@ class TestWorkspaceManager:
         traincenter = ctx.grpc_server("TrainCenter")
         traincenter.start()
 
+        quotamanager = ctx.grpc_server("QuotaManagerServer")
+        quotamanager.start()
+
         client = traincenter.client(endpoint="restful")
 
         # 准备请求头
