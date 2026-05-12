@@ -312,7 +312,7 @@ func buildTaskRequest(req *pb.CreateWorkspaceRequest,
 	// 构建任务请求
 	taskRequest := &pbserving.CreateServingTaskRequest{
 		Header:          header,
-		Name:            detail.GetWorkspaceName(),
+		Name:            workspaceID.String(),
 		Description:     detail.GetDescription(),
 		DesiredReplicas: workspaceutil.DefaultDesiredReplicas, // 开发环境默认为单副本
 		DeployMode:      deployMode,                           // DeployMode: 1 表示非分布式模式 (CPU/GPU), 2 表示非分布式模式 (GPU)
@@ -345,7 +345,7 @@ func buildUpdateTaskRequest(
 	updateTaskRequest := &pbserving.UpdateServingTaskRequest{
 		Header:          createTaskRequest.GetHeader(),
 		Id:              workspaceID.String(), // 设置要更新的 serving task ID
-		Name:            createTaskRequest.GetName(),
+		Name:            req.GetWorkspaceId(),
 		Description:     &createTaskRequest.Description, // 转为 optional
 		DesiredReplicas: createTaskRequest.GetDesiredReplicas(),
 		DeployMode:      createTaskRequest.GetDeployMode(),
@@ -935,6 +935,11 @@ func ConvertToPBWorkspaceList(
 
 	// 添加可能存在的job_id,在extra_config中
 	listItem.JobId = extractJobIDFromExtraConfig(workspaceEntity.ExtraConfig, workspaceutil.ExtraConfigJobID)
+	// 设置需要排除的路径列表
+	listItem.ExcludePaths = []string{
+		workspaceutil.ShareDevMountPath,
+		workspaceEntity.StorageConfig.WorkDirectory,
+	}
 
 	// 处理启动时间
 	if workspaceEntity.StartTime != nil {

@@ -319,7 +319,10 @@ func TestBuildTaskRequest_Complete(t *testing.T) {
 	taskRequest := buildTaskRequest(req, workspaceID)
 
 	assert.NotNil(t, taskRequest)
-	assert.Equal(t, "test-workspace-task", taskRequest.Name)
+	// Name 现在是 UUID 格式，不再是 workspace 名称
+	assert.NotEmpty(t, taskRequest.Name)
+	_, err := types.ParseUUID(taskRequest.Name)
+	assert.NoError(t, err, "Name 应该是有效的 UUID 格式")
 	assert.Equal(t, "Test workspace for task request building", taskRequest.Description)
 	assert.Equal(t, int32(1), taskRequest.DesiredReplicas)
 	assert.Equal(t, int32(2), taskRequest.DeployMode)
@@ -411,7 +414,10 @@ func TestBuildTaskRequest_WithoutModel(t *testing.T) {
 	taskRequest := buildTaskRequest(req, workspaceID)
 
 	assert.NotNil(t, taskRequest)
-	assert.Equal(t, "workspace-no-model", taskRequest.Name)
+	// Name 现在是 UUID 格式，不再是 workspace 名称
+	assert.NotEmpty(t, taskRequest.Name)
+	_, err := types.ParseUUID(taskRequest.Name)
+	assert.NoError(t, err, "Name 应该是有效的 UUID 格式")
 	assert.Empty(t, taskRequest.ModelId)  // 应该为空
 	assert.Empty(t, taskRequest.ModelRev) // 应该为空
 }
@@ -1874,7 +1880,8 @@ func TestBuildUpdateTaskRequest_Complete(t *testing.T) {
 	taskRequest := buildUpdateTaskRequest(req, workspaceID)
 
 	assert.NotNil(t, taskRequest)
-	assert.Equal(t, "updated-workspace", taskRequest.Name)
+	// Name 现在是 workspace ID，不再是 UUID
+	assert.Equal(t, req.GetWorkspaceId(), taskRequest.Name)
 	assert.Equal(t, "Updated description", *taskRequest.Description)
 	// UpdateServingTaskRequest 没有 TaskType 字段，所以不测试它
 }

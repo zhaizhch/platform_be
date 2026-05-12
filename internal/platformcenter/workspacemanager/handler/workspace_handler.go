@@ -134,7 +134,8 @@ func (h *WorkspaceHandler) CreateWorkspace(
 	servingTaskResp, err := h.servingClient.CreateServingTask(ctx, servingTaskReq)
 	if err != nil {
 		logger.Errorf("[workspace-service] create serving task failed: %v", err)
-		return nil, errors.NewRPCError(codes.WorkspaceExternalServiceError, "create serving task failed")
+		return nil, errors.NewRPCErrorf(codes.WorkspaceExternalServiceError,
+			"create serving task failed: %v", err)
 	}
 
 	// 4.3 保存servingTaskID 每次创建新的app时，都保存最新的servingTaskID
@@ -143,13 +144,20 @@ func (h *WorkspaceHandler) CreateWorkspace(
 	// 5. 保存到数据库
 	if err := h.workspaceMgr.AddWorkspace(ctx, workspaceEntity); err != nil {
 		logger.Errorf("[workspace-service] add workspace failed: %v", err)
-
+		// 如果失败，则调用ServingManager进行app删除，只删除一次就好，后续可以failover
+		_, err := h.servingClient.DeleteServingTask(ctx, &pbserving.InferenceResourceOpRequest{
+			Header: req.GetHeader(),
+			Id:     workspaceEntity.ServingTaskID.String(),
+		})
+		if err != nil {
+			logger.Errorf("[workspace-service] delete serving task failed: %v", err)
+		}
 		return nil, h.dealManagerError(err)
 	}
 
 	logger.Infof("[workspace-service] workspace created successfully with ID: %s", workspaceID.String())
 
-	// 5. 返回成功响应
+	// 6. 返回成功响应
 	return &commonpb.SuccessResponse{
 		Id: workspaceID.String(),
 	}, nil
@@ -187,7 +195,8 @@ func (h *WorkspaceHandler) StartWorkspace(
 	resp, err := h.servingClient.StartServingTask(ctx, startReq)
 	if err != nil {
 		logger.Errorf("[workspace-service] start serving task failed: %v", err)
-		return nil, errors.NewRPCError(codes.WorkspaceExternalServiceError, "start serving task failed")
+		return nil, errors.NewRPCErrorf(codes.WorkspaceExternalServiceError,
+			"start serving task failed: %v", err)
 	}
 
 	logger.Infof("[workspace-service] start serving task successfully with ID: %v", resp)
@@ -236,7 +245,8 @@ func (h *WorkspaceHandler) StopWorkspace(
 	_, err = h.servingClient.StopServingTask(ctx, stopReq)
 	if err != nil {
 		logger.Errorf("[workspace-service] stop serving task failed: %v", err)
-		return nil, errors.NewRPCError(codes.WorkspaceExternalServiceError, "stop serving task failed")
+		return nil, errors.NewRPCErrorf(codes.WorkspaceExternalServiceError,
+			"stop serving task failed: %v", err)
 	}
 
 	logger.Infof("[workspace-service] workspace stopped successfully with ID: %s", workspaceID.String())
@@ -286,7 +296,8 @@ func (h *WorkspaceHandler) DeleteWorkspace(
 		// 只要不是返回404，则返回错误
 		if !errors.IsError(err, codes.ServingTaskNotFound) {
 			logger.Errorf("[workspace-service] delete serving task failed: %v", err)
-			return nil, errors.NewRPCError(codes.WorkspaceExternalServiceError, "delete serving task failed")
+			return nil, errors.NewRPCErrorf(codes.WorkspaceExternalServiceError,
+				"delete serving task failed: %v", err)
 		}
 	}
 
@@ -307,7 +318,8 @@ func (h *WorkspaceHandler) DeleteWorkspace(
 	_, err = h.storageClient.RemoveDirectoryAsync(ctx, deletePathRequest)
 	if err != nil {
 		logger.Errorf("[workspace-service] delete workspace storage failed: %v", err)
-		return nil, errors.NewRPCError(codes.WorkspaceExternalServiceError, "delete workspace storage failed")
+		return nil, errors.NewRPCErrorf(codes.WorkspaceExternalServiceError,
+			"delete workspace storage failed: %v", err)
 	}
 
 	// 10. 软删除workspace记录
@@ -368,7 +380,8 @@ func (h *WorkspaceHandler) UpdateWorkspace(
 	_, err = h.servingClient.UpdateServingTask(ctx, servingTaskReq)
 	if err != nil {
 		logger.Errorf("[workspace-service] update serving task failed: %v", err)
-		return nil, errors.NewRPCError(codes.WorkspaceExternalServiceError, "update serving task failed")
+		return nil, errors.NewRPCErrorf(codes.WorkspaceExternalServiceError,
+			"update serving task failed: %v", err)
 	}
 
 	// 10. 更新数据库中的workspace记录
@@ -823,7 +836,8 @@ func (h *WorkspaceHandler) LoginWorkspace(
 	detailResp, err := h.servingClient.GetServingTask(ctx, detailReq)
 	if err != nil {
 		logger.Errorf("[workspace-service] get serving task detail failed: %v", err)
-		return nil, errors.NewRPCError(codes.WorkspaceExternalServiceError, "get serving task detail failed")
+		return nil, errors.NewRPCErrorf(codes.WorkspaceExternalServiceError,
+			"get serving task detail failed: %v", err)
 	}
 
 	// 9.解析各种url
@@ -853,7 +867,8 @@ func (h *WorkspaceHandler) LoginWorkspace(
 	cookie, err := h.getCookieFromLoginURL(ctx, loginURL, host)
 	if err != nil {
 		logger.Errorf("[workspace-service] get cookie from login URL failed: %v", err)
-		return nil, errors.NewRPCError(codes.WorkspaceExternalServiceError, "get cookie from login URL failed")
+		return nil, errors.NewRPCErrorf(codes.WorkspaceExternalServiceError,
+			"get cookie from login URL failed: %v", err)
 	}
 
 	// 11. 构造返回
