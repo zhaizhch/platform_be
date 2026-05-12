@@ -1556,9 +1556,98 @@ class TestModelRepo:
             assert status == 200, f"Expected 200 for all recommended list, got {status}, body={all_body}"
             assert hasattr(all_body, "items"), f"Expected items in all response, body={all_body}"
             assert hasattr(all_body, "paging"), f"Expected paging in mode=all response, body={all_body}"
+            assert len(all_body.items) > 0, "All recommended list should not be empty"
             if hasattr(all_body.paging, "page_size") and all_body.paging.page_size is not None:
                 page_size = int(str(all_body.paging.page_size))
                 assert page_size == 5, f"Expected page_size=5, got {page_size}"
+            # mode=all 需要返回 recommend_score
+            for item in all_body.items:
+                assert hasattr(item, "recommend_score"), (
+                    f"Expected recommend_score in mode=all items, got item={item}"
+                )
+
+            # 场景2.1：all 模式筛选（creator_id + names + categories）
+            import re
+            from urllib.parse import quote
+            sample_item = all_body.items[0]
+            assert hasattr(sample_item, "model") and sample_item.model is not None, (
+                f"Expected model in all item, got item={sample_item}"
+            )
+            sample_name = str(sample_item.model.name)
+            sample_category = str(sample_item.model.category)
+            sample_creator_id = int(str(sample_item.model.creator_id))
+            # names 参数受后端正则约束，仅允许中文/字母数字/._-；
+            # 实际模型名可能包含空格或斜杠，这里提取一个合法子串用于模糊匹配。
+            name_parts = re.findall(r"[\u4e00-\u9fffA-Za-z0-9._-]+", sample_name)
+            safe_name = ""
+            for part in name_parts:
+                if part:
+                    safe_name = part
+                    break
+            assert safe_name, f"Failed to build valid names filter from model name: {sample_name}"
+            filtered_all_path = (
+                "/api/v2/models/recommended"
+                f"?mode=all&paging.page=1&paging.page_size=20"
+                f"&names={quote(safe_name)}"
+                f"&creator_id={sample_creator_id}"
+                f"&categories={sample_category}"
+            )
+            status, _, filtered_all_body = client.get(
+                filtered_all_path,
+                headers=full_admin_header
+            )
+            print(f"Filtered all recommended status: {status}, path={filtered_all_path}")
+            assert status == 200, (
+                f"Expected 200 for filtered mode=all recommended list, got {status}, body={filtered_all_body}"
+            )
+            assert len(filtered_all_body.items) > 0, (
+                f"Expected non-empty filtered all list, body={filtered_all_body}"
+            )
+            for item in filtered_all_body.items:
+                assert hasattr(item, "model") and item.model is not None
+                assert int(str(item.model.creator_id)) == sample_creator_id, (
+                    f"Expected creator_id={sample_creator_id}, got {item.model.creator_id}"
+                )
+                assert safe_name.lower() in str(item.model.name).lower(), (
+                    f"Expected name like {safe_name}, got {item.model.name}"
+                )
+                assert str(item.model.category) == sample_category, (
+                    f"Expected category={sample_category}, got {item.model.category}"
+                )
+                assert hasattr(item, "recommend_score"), (
+                    f"Expected recommend_score in filtered mode=all item, got item={item}"
+                )
+
+            # 场景2.2：general 模式筛选（creator_id + names + categories）
+            filtered_general_path = (
+                "/api/v2/models/recommended"
+                f"?mode=general"
+                f"&names={quote(safe_name)}"
+                f"&creator_id={sample_creator_id}"
+                f"&categories={sample_category}"
+            )
+            status, _, filtered_general_body = client.get(
+                filtered_general_path,
+                headers=full_admin_header
+            )
+            print(f"Filtered general recommended status: {status}, path={filtered_general_path}")
+            assert status == 200, (
+                f"Expected 200 for filtered mode=general recommended list, got {status}, body={filtered_general_body}"
+            )
+            assert len(filtered_general_body.items) > 0, (
+                f"Expected non-empty filtered general list, body={filtered_general_body}"
+            )
+            for item in filtered_general_body.items:
+                assert hasattr(item, "model") and item.model is not None
+                assert int(str(item.model.creator_id)) == sample_creator_id, (
+                    f"Expected creator_id={sample_creator_id}, got {item.model.creator_id}"
+                )
+                assert safe_name.lower() in str(item.model.name).lower(), (
+                    f"Expected name like {safe_name}, got {item.model.name}"
+                )
+                assert str(item.model.category) == sample_category, (
+                    f"Expected category={sample_category}, got {item.model.category}"
+                )
 
             # 场景3：批量查询推荐角标
             request_body = {

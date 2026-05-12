@@ -355,8 +355,24 @@ type SetModelRecommendRequest struct {
 
 // ListRecommendedModelsRequest 推荐列表请求
 type ListRecommendedModelsRequest struct {
-	Mode   string                  `json:"mode"`             // top | general | all
-	Paging *pbcommon.PagingRequest `json:"paging,omitempty"` // 仅 all
+	Mode   string                  `json:"mode"`             // constants.RecommendModeTop | constants.RecommendModeGeneral | constants.RecommendModeAll
+	Paging *pbcommon.PagingRequest `json:"paging,omitempty"` // 仅 constants.RecommendModeAll
+	// 以下筛选字段，仅 constants.RecommendModeGeneral/constants.RecommendModeAll 生效；constants.RecommendModeTop 忽略筛选
+	Names       []string              `json:"names,omitempty"`
+	Types       []ModelType           `json:"types,omitempty"`
+	States      []string              `json:"states,omitempty"`
+	Builtin     *bool                 `json:"builtin,omitempty"`
+	Recommended *bool                 `json:"recommended,omitempty"`
+	ClusterID   *string               `json:"cluster_id,omitempty"`
+	OwnerID     *int64                `json:"owner_id,omitempty"`
+	CreatorID   *int64                `json:"creator_id,omitempty"`
+	Frameworks  []string              `json:"frameworks,omitempty"`
+	OwnerTypes  []OwnerType           `json:"ownertypes,omitempty"`
+	Languages   []Language            `json:"languages,omitempty"`
+	Usages      []Usage               `json:"usages,omitempty"`
+	Tags        []string              `json:"tags,omitempty"`
+	Categories  []types.ModelCategory `json:"categories,omitempty"`
+	SystemTags  []string              `json:"system_tags,omitempty"`
 }
 
 // ListRecommendedModelsResponse 推荐列表响应
@@ -367,11 +383,12 @@ type ListRecommendedModelsResponse struct {
 
 // RecommendedModelListItem 推荐列表单项
 type RecommendedModelListItem struct {
-	Model         *Model     `json:"model"`
-	Slogan        *string    `json:"slogan,omitempty"`
-	ImageID       *string    `json:"image_id,omitempty"`
-	RecommendedAt *time.Time `json:"recommended_at,omitempty"`
-	Operator      *int64     `json:"operator,omitempty"`
+	Model          *Model     `json:"model"`
+	Slogan         *string    `json:"slogan,omitempty"`
+	ImageID        *string    `json:"image_id,omitempty"`
+	RecommendedAt  *time.Time `json:"recommended_at,omitempty"`
+	Operator       *int64     `json:"operator,omitempty"`
+	RecommendScore *int32     `json:"recommend_score,omitempty"` // 仅 constants.RecommendModeAll 返回
 }
 
 // BatchGetModelRecommendFlagsRequest 批量查询推荐角标

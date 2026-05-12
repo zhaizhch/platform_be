@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/constants"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
 
 	"gorm.io/gorm"
@@ -109,6 +110,7 @@ func (r *modelRepoImpl) listPlatformRecommendedModelIDs(
 	withRecTieBreak bool,
 	limit, offset int,
 	nonZeroScoreOnly bool,
+	filterConditions map[string]interface{},
 ) ([]types.UUID, error) {
 	q := db.WithContext(ctx).Table("models AS m").
 		Select("m.id").
@@ -118,6 +120,9 @@ func (r *modelRepoImpl) listPlatformRecommendedModelIDs(
 		Where("m.project_id IS NULL")
 	if nonZeroScoreOnly {
 		q = q.Where("m.recommend_score <> 0")
+	}
+	if len(filterConditions) > 0 {
+		q = r.applyQueryConditions(ctx, q, filterConditions)
 	}
 	if withRecTieBreak {
 		q = q.Joins(`LEFT JOIN recommendations AS r ON r.entity_id = m.id AND r.recommend_type = ?`, domain.RecommendTypeModel).
@@ -182,13 +187,16 @@ func loadRecommendationsForModels(
 	return m, nil
 }
 
-// ListPlatformRecommendedModels 实现设计文档中的三种 mode。
+// ListPlatformRecommendedModels 实现设计文档中的三种 mode（constants.RecommendModeTop / constants.RecommendModeGeneral / constants.RecommendModeAll）。
+//
+//nolint:funlen // 函数较长，但逻辑清晰
 func (r *modelRepoImpl) ListPlatformRecommendedModels(
 	ctx context.Context,
 	tx *gorm.DB,
 	mode string,
 	topK, topN int,
 	pageNo, pageSize int32,
+	filterConditions map[string]interface{},
 ) ([]*domain.RecommendedModelRow, int64, error) {
 	db := tx
 	if db == nil {
@@ -201,21 +209,24 @@ func (r *modelRepoImpl) ListPlatformRecommendedModels(
 		err         error
 	)
 	switch mode {
-	case "top":
+	case constants.RecommendModeTop:
 		includeMeta = true
-		ids, err = r.listPlatformRecommendedModelIDs(ctx, db, true, topK, 0, true)
+		ids, err = r.listPlatformRecommendedModelIDs(ctx, db, true, topK, 0, true, nil)
 		total = int64(len(ids))
-	case "general":
+	case constants.RecommendModeGeneral:
 		includeMeta = false
-		ids, err = r.listPlatformRecommendedModelIDs(ctx, db, false, topN, 0, true)
+		ids, err = r.listPlatformRecommendedModelIDs(ctx, db, false, topN, 0, true, filterConditions)
 		total = int64(len(ids))
-	case "all":
+	case constants.RecommendModeAll:
 		includeMeta = true
-		base := db.WithContext(ctx).Model(&domain.ModelEntity{}).
+		base := db.WithContext(ctx).Table("models AS m").
 			Where("deleted_at IS NULL").
 			Where("owner_type = ?", int32(types.OwnerTypePlatform)).
 			Where("organization_id IS NULL").
 			Where("project_id IS NULL")
+		if len(filterConditions) > 0 {
+			base = r.applyQueryConditions(ctx, base, filterConditions)
+		}
 		if err := base.Count(&total).Error; err != nil {
 			return nil, 0, err
 		}
@@ -227,7 +238,7 @@ func (r *modelRepoImpl) ListPlatformRecommendedModels(
 			ps = 20
 		}
 		off := int((pn - 1) * ps)
-		ids, err = r.listPlatformRecommendedModelIDs(ctx, db, true, int(ps), off, false)
+		ids, err = r.listPlatformRecommendedModelIDs(ctx, db, true, int(ps), off, false, filterConditions)
 	default:
 		return nil, 0, fmt.Errorf("%w: unknown recommended list mode %q", domain.ErrInvalidParameter, mode)
 	}
@@ -293,7 +304,7 @@ func (r *modelRepoImpl) platformRecommendModelIDSet(
 	if db == nil {
 		db = r.db
 	}
-	ids, err := r.listPlatformRecommendedModelIDs(ctx, db, withRecTieBreak, limit, 0, true)
+	ids, err := r.listPlatformRecommendedModelIDs(ctx, db, withRecTieBreak, limit, 0, true, nil)
 	if err != nil {
 		return nil, err
 	}

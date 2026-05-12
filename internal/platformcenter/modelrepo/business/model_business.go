@@ -2115,7 +2115,7 @@ func (b *modelBusiness) ListRecommendedModels(
 		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "request is nil")
 	}
 	mode := strings.TrimSpace(strings.ToLower(req.Mode))
-	if mode != "top" && mode != "general" && mode != "all" {
+	if !constants.IsValidRecommendMode(mode) {
 		return nil, commonerrors.NewRPCErrorf(codes.InvalidArguments, "invalid mode %q", req.Mode)
 	}
 	topK := constants.TopRecommendModelLimit()
@@ -2132,7 +2132,20 @@ func (b *modelBusiness) ListRecommendedModels(
 			pageSize = req.Paging.PageSize
 		}
 	}
-	rows, total, err := b.modelRepo.ListPlatformRecommendedModels(ctx, nil, mode, topK, topN, pageNo, pageSize)
+	var filterConditions map[string]interface{}
+	if mode == constants.RecommendModeGeneral || mode == constants.RecommendModeAll {
+		filterConditions = b.buildRecommendedFilterConditions(ctx, req)
+	}
+	rows, total, err := b.modelRepo.ListPlatformRecommendedModels(
+		ctx,
+		nil,
+		mode,
+		topK,
+		topN,
+		pageNo,
+		pageSize,
+		filterConditions,
+	)
 	if err != nil {
 		return nil, commonerrors.NewRPCErrorf(
 			codes.ModelRepoModelListFailed,
@@ -2150,7 +2163,7 @@ func (b *modelBusiness) ListRecommendedModels(
 			return nil, mapErr
 		}
 		item := &api.RecommendedModelListItem{Model: apiModel}
-		if mode != "general" {
+		if mode != constants.RecommendModeGeneral {
 			item.Slogan = row.Slogan
 			if row.ImageID != nil {
 				s := row.ImageID.String()
@@ -2159,10 +2172,14 @@ func (b *modelBusiness) ListRecommendedModels(
 			item.RecommendedAt = row.RecommendedAt
 			item.Operator = row.Operator
 		}
+		if mode == constants.RecommendModeAll {
+			score := row.Model.RecommendScore
+			item.RecommendScore = &score
+		}
 		items = append(items, item)
 	}
 	out := &api.ListRecommendedModelsResponse{Items: items}
-	if mode == "all" {
+	if mode == constants.RecommendModeAll {
 		out.Paging = &common.PagingInfo{
 			Page:     pageNo,
 			PageSize: pageSize,
@@ -2170,6 +2187,34 @@ func (b *modelBusiness) ListRecommendedModels(
 		}
 	}
 	return out, nil
+}
+
+func (b *modelBusiness) buildRecommendedFilterConditions(
+	ctx context.Context,
+	req *api.ListRecommendedModelsRequest,
+) map[string]interface{} {
+	if req == nil {
+		return map[string]interface{}{}
+	}
+	// 复用 ListModels 过滤构建逻辑（不支持 organization_id/project_id）。
+	bridgeReq := &api.ListModelsRequest{
+		Names:       req.Names,
+		Types:       req.Types,
+		States:      req.States,
+		Builtin:     req.Builtin,
+		Recommended: req.Recommended,
+		ClusterID:   req.ClusterID,
+		OwnerID:     req.OwnerID,
+		CreatorID:   req.CreatorID,
+		Frameworks:  req.Frameworks,
+		OwnerTypes:  req.OwnerTypes,
+		Languages:   req.Languages,
+		Usages:      req.Usages,
+		Tags:        req.Tags,
+		Categories:  req.Categories,
+		SystemTags:  req.SystemTags,
+	}
+	return b.buildFilterConditions(ctx, bridgeReq)
 }
 
 // BatchGetModelRecommendFlags 批量查询模型是否处于首推 / 一般推荐集合。

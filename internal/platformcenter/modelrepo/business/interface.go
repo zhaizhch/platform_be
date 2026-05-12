@@ -36,7 +36,7 @@ type ModelBusiness interface {
 	// SetModelRecommend 设置模型推荐状态
 	SetModelRecommend(ctx context.Context, req *api.SetModelRecommendRequest) error
 
-	// ListRecommendedModels 推荐模型列表（top / general / all）
+	// ListRecommendedModels 推荐模型列表（constants.RecommendModeTop / constants.RecommendModeGeneral / constants.RecommendModeAll）
 	ListRecommendedModels(
 		ctx context.Context,
 		req *api.ListRecommendedModelsRequest,

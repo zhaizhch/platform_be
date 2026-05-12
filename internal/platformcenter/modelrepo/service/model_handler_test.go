@@ -550,7 +550,7 @@ func TestModelRepoService_checkUserMembership(t *testing.T) {
 	}
 }
 
-// TestModelRepoService_checkCreateModelPermissions_DisallowManagementMode 管理模式（代管）下禁止创建模型
+// TestModelRepoService_checkCreateModelPermissions_DisallowManagementMode 管理模式下禁止创建模型
 func TestModelRepoService_checkCreateModelPermissions_DisallowManagementMode(t *testing.T) {
 	mockAuth := &mockAuthClient{}
 	svc := &ModelRepoService{authClient: mockAuth}
