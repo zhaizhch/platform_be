@@ -2,8 +2,10 @@ package service
 
 import (
 	"testing"
+	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/api"
 	pbcommon "gitlab.bjuci.io/platform-be/proto/aipilot/v2/common"
 
 	"github.com/stretchr/testify/assert"
@@ -57,4 +59,32 @@ func TestConvertPBPagingRequestToPB_EmptyRequest(t *testing.T) {
 
 	assert.NotNil(t, result, "should not return nil")
 	assert.Equal(t, req, result, "should return the same pointer")
+}
+
+func TestConvertAPIRecommendedModelListItemToPB_WithRecommendScore(t *testing.T) {
+	now := time.Now()
+	score := int32(88)
+	item := &api.RecommendedModelListItem{
+		Model: &api.Model{
+			ID:          "550e8400-e29b-41d4-a716-446655440001",
+			Name:        "rec-model",
+			Category:    types.ModelCategoryNLP,
+			Type:        types.ModelTypeLLM,
+			Usages:      []api.Usage{types.UsageTextGeneration},
+			Language:    types.LanguageCNEN,
+			CreatorID:   10001,
+			Builtin:     true,
+			Recommended: true,
+			State:       types.ModelStateAvailable,
+			CreatedAt:   now,
+			UpdatedAt:   now,
+		},
+		RecommendedAt:  &now,
+		RecommendScore: &score,
+	}
+
+	out := ConvertAPIRecommendedModelListItemToPB(item)
+	assert.NotNil(t, out)
+	assert.NotNil(t, out.Model)
+	assert.Equal(t, int32(88), out.GetRecommendScore())
 }

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/types"
+	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/constants"
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/modelrepo/domain"
 
 	_ "github.com/ncruces/go-sqlite3/embed"
@@ -1325,6 +1326,141 @@ func TestListModels_EmptyManagementScope(t *testing.T) {
 	}
 	if allTotal != int64(len(seed)) || len(allModels) != len(seed) {
 		t.Fatalf("without scope expected %d rows, got total=%d len=%d", len(seed), allTotal, len(allModels))
+	}
+}
+
+// TestListPlatformRecommendedModels_FilterAndPagination 验证推荐列表在 general/all 下先筛选再截断/分页。
+func TestListPlatformRecommendedModels_FilterAndPagination(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("Failed to connect to database: %v", err)
+	}
+	if err := db.AutoMigrate(&domain.ModelEntity{}, &domain.RecommendationEntity{}); err != nil {
+		t.Fatalf("Failed to migrate database: %v", err)
+	}
+
+	creator1 := int64(1001)
+	creator2 := int64(1002)
+	models := []*domain.ModelEntity{
+		{
+			Name:           "other-top-model",
+			Category:       string(types.ModelCategoryNLP),
+			Type:           string(types.ModelTypeLLM),
+			Usages:         domain.UsagesJSONB{string(types.UsageTextGeneration)},
+			Language:       string(types.LanguageEN),
+			CreatorID:      creator2,
+			OwnerType:      int32(types.OwnerTypePlatform),
+			OrganizationID: nil,
+			ProjectID:      nil,
+			RecommendScore: 100,
+			State:          string(types.ModelStateAvailable),
+			Readme:         "readme-1",
+		},
+		{
+			Name:           "match-model-a",
+			Category:       string(types.ModelCategoryNLP),
+			Type:           string(types.ModelTypeLLM),
+			Usages:         domain.UsagesJSONB{string(types.UsageTextGeneration)},
+			Language:       string(types.LanguageEN),
+			CreatorID:      creator1,
+			OwnerType:      int32(types.OwnerTypePlatform),
+			OrganizationID: nil,
+			ProjectID:      nil,
+			RecommendScore: 90,
+			State:          string(types.ModelStateAvailable),
+			Readme:         "readme-2",
+		},
+		{
+			Name:           "match-model-b",
+			Category:       string(types.ModelCategoryCV),
+			Type:           string(types.ModelTypeLLM),
+			Usages:         domain.UsagesJSONB{string(types.UsageTextGeneration)},
+			Language:       string(types.LanguageEN),
+			CreatorID:      creator1,
+			OwnerType:      int32(types.OwnerTypePlatform),
+			OrganizationID: nil,
+			ProjectID:      nil,
+			RecommendScore: 80,
+			State:          string(types.ModelStateAvailable),
+			Readme:         "readme-3",
+		},
+	}
+	for _, m := range models {
+		if err := db.Create(m).Error; err != nil {
+			t.Fatalf("Failed to create test model: %v", err)
+		}
+	}
+
+	repo := &modelRepoImpl{db: db}
+	ctx := context.Background()
+	baseFilter := map[string]interface{}{
+		"creator_id": creator1,
+		"names":      []string{"match-model"},
+	}
+
+	// general: 应先按 creator_id/name 过滤，再进行 topN 截断（topN=1）
+	generalRows, _, err := repo.ListPlatformRecommendedModels(
+		ctx,
+		nil,
+		constants.RecommendModeGeneral,
+		3,
+		1,
+		1,
+		20,
+		baseFilter,
+	)
+	if err != nil {
+		t.Fatalf("ListPlatformRecommendedModels(general) failed: %v", err)
+	}
+	if len(generalRows) != 1 {
+		t.Fatalf("expected 1 row for general mode, got %d", len(generalRows))
+	}
+	if generalRows[0].Model == nil || generalRows[0].Model.Name != "match-model-a" {
+		t.Fatalf("expected match-model-a after filter+topN, got %+v", generalRows[0].Model)
+	}
+
+	// all: 应先过滤后分页，total 也应是过滤后的总数（2）
+	allRows, total, err := repo.ListPlatformRecommendedModels(
+		ctx,
+		nil,
+		constants.RecommendModeAll,
+		3,
+		30,
+		1,
+		1,
+		baseFilter,
+	)
+	if err != nil {
+		t.Fatalf("ListPlatformRecommendedModels(all) failed: %v", err)
+	}
+	if total != 2 {
+		t.Fatalf("expected filtered total=2 in all mode, got %d", total)
+	}
+	if len(allRows) != 1 || allRows[0].Model == nil || allRows[0].Model.Name != "match-model-a" {
+		t.Fatalf("expected first page row match-model-a, got %+v", allRows)
+	}
+
+	// all + category: 复用 ListModels 的 category 过滤语义
+	categoryFilter := map[string]interface{}{
+		"creator_id": creator1,
+		"names":      []string{"match-model"},
+		"categories": []string{string(types.ModelCategoryNLP)},
+	}
+	categoryRows, categoryTotal, err := repo.ListPlatformRecommendedModels(
+		ctx,
+		nil,
+		constants.RecommendModeAll,
+		3,
+		30,
+		1,
+		10,
+		categoryFilter,
+	)
+	if err != nil {
+		t.Fatalf("ListPlatformRecommendedModels(all+category) failed: %v", err)
+	}
+	if categoryTotal != 1 || len(categoryRows) != 1 || categoryRows[0].Model == nil || categoryRows[0].Model.Name != "match-model-a" {
+		t.Fatalf("expected only match-model-a after category filter, total=%d rows=%d", categoryTotal, len(categoryRows))
 	}
 }
 
