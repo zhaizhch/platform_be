@@ -365,7 +365,11 @@ func TestBuildTaskRequest_Complete(t *testing.T) {
 	assert.Equal(t, 4, len(taskRequest.ServingConfig.CustomBackend.ShareDevMounts))
 	// 个人存储挂载点
 	assert.Equal(t, workspaceutil.ShareDevMountScope, taskRequest.ServingConfig.CustomBackend.ShareDevMounts[0].Scope)
-	assert.Equal(t, workspaceutil.ShareDevMountPath, taskRequest.ServingConfig.CustomBackend.ShareDevMounts[0].MountPath)
+	assert.Equal(
+		t,
+		workspaceutil.ShareDevMountPath,
+		taskRequest.ServingConfig.CustomBackend.ShareDevMounts[0].MountPath,
+	)
 }
 
 func TestBuildTaskRequest_WithoutModel(t *testing.T) {
@@ -2447,4 +2451,369 @@ func TestValidateWebLoginWorkspaceStatus_DisallowedStates(t *testing.T) {
 	err = validateWebLoginWorkspaceStatus(workspaceStopped)
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "not allowed to web login")
+}
+
+// ==================== filterSystemEnvs Tests ====================
+
+// TestFilterSystemEnvs_EmptyMap 测试空 map
+func TestFilterSystemEnvs_EmptyMap(t *testing.T) {
+	envs := make(map[string]string)
+	filtered := filterSystemEnvs(envs)
+	assert.NotNil(t, filtered)
+	assert.Equal(t, 0, len(filtered))
+}
+
+// TestFilterSystemEnvs_NilMap 测试 nil map
+func TestFilterSystemEnvs_NilMap(t *testing.T) {
+	var envs map[string]string
+	filtered := filterSystemEnvs(envs)
+	assert.NotNil(t, filtered)
+	assert.Equal(t, 0, len(filtered))
+}
+
+// TestFilterSystemEnvs_NoSystemEnvs 测试没有系统环境变量的情况
+func TestFilterSystemEnvs_NoSystemEnvs(t *testing.T) {
+	envs := map[string]string{
+		"USER_VAR1":  "value1",
+		"USER_VAR2":  "value2",
+		"CUSTOM_ENV": "custom_value",
+	}
+	filtered := filterSystemEnvs(envs)
+	assert.Equal(t, 3, len(filtered))
+	assert.Equal(t, "value1", filtered["USER_VAR1"])
+	assert.Equal(t, "value2", filtered["USER_VAR2"])
+	assert.Equal(t, "custom_value", filtered["CUSTOM_ENV"])
+}
+
+// TestFilterSystemEnvs_OnlySystemEnvs 测试只有系统环境变量的情况
+func TestFilterSystemEnvs_OnlySystemEnvs(t *testing.T) {
+	envs := map[string]string{
+		workspaceutil.EnvWorkspacePersonalStoragePath: "/home/workspaces/",
+		workspaceutil.EnvWorkspaceModelPath:           "/workspace/model/",
+		workspaceutil.EnvWorkspaceDatasetPath:         "/workspace/datasets/dataset-1",
+		workspaceutil.EnvWorkspaceSharedStoragePath:   "/workspace/test",
+	}
+	filtered := filterSystemEnvs(envs)
+	assert.Equal(t, 0, len(filtered))
+}
+
+// TestFilterSystemEnvs_MixedEnvs 测试混合用户和系统环境变量
+func TestFilterSystemEnvs_MixedEnvs(t *testing.T) {
+	envs := map[string]string{
+		"USER_VAR1": "value1",
+		workspaceutil.EnvWorkspacePersonalStoragePath: "/home/workspaces/",
+		"USER_VAR2":                                 "value2",
+		workspaceutil.EnvWorkspaceModelPath:         "/workspace/model/",
+		"PYTHONPATH":                                "/usr/lib/python3",
+		workspaceutil.EnvWorkspaceDatasetPath:       "/workspace/datasets/dataset-1",
+		workspaceutil.EnvWorkspaceSharedStoragePath: "/workspace/test",
+	}
+	filtered := filterSystemEnvs(envs)
+	// 应该只保留用户自定义的环境变量
+	assert.Equal(t, 3, len(filtered))
+	assert.Equal(t, "value1", filtered["USER_VAR1"])
+	assert.Equal(t, "value2", filtered["USER_VAR2"])
+	assert.Equal(t, "/usr/lib/python3", filtered["PYTHONPATH"])
+	// 系统环境变量应该被过滤掉
+	_, hasPersonalStorage := filtered[workspaceutil.EnvWorkspacePersonalStoragePath]
+	_, hasModelPath := filtered[workspaceutil.EnvWorkspaceModelPath]
+	_, hasDatasetPath := filtered[workspaceutil.EnvWorkspaceDatasetPath]
+	_, hasSharedStorage := filtered[workspaceutil.EnvWorkspaceSharedStoragePath]
+	assert.False(t, hasPersonalStorage)
+	assert.False(t, hasModelPath)
+	assert.False(t, hasDatasetPath)
+	assert.False(t, hasSharedStorage)
+}
+
+// TestBuildWorkspaceEntityFromUpdateRequest_FilterSystemEnvs 测试编辑时过滤系统环境变量
+func TestBuildWorkspaceEntityFromUpdateRequest_FilterSystemEnvs(t *testing.T) {
+	mockWorkspaceMgr := new(MockWorkspaceManager)
+	handler := &WorkspaceHandler{
+		workspaceMgr: mockWorkspaceMgr,
+	}
+
+	workspaceID := types.NewUUID()
+	userID := int64(100)
+	projectID := types.NewUUID()
+	orgID := types.NewUUID()
+	queueID := types.NewUUID()
+
+	// 创建原始实体
+	originalEntity := &workspaceentity.WorkspaceJobsEntity{
+		WorkspaceID:    workspaceID,
+		UserID:         userID,
+		ProjectID:      projectID,
+		OrganizationID: orgID,
+		ServingTaskID:  types.NewUUID(),
+		Version:        1,
+	}
+
+	// 构建更新请求，包含用户自定义和系统预置的环境变量
+	req := &pb.UpdateWorkspaceRequest{
+		Header: &pbcommon.Header{
+			Context: &pbcommon.Context{
+				ProjectId:      projectID.String(),
+				OrganizationId: orgID.String(),
+			},
+		},
+		WorkspaceId: workspaceID.String(),
+		Config: &pb.WorkspaceConfig{
+			WorkspaceName: "updated-workspace",
+			Description:   "Updated description",
+			EnvType:       "jupyter",
+			TtlHours:      48,
+			ImageConfig: &pbcommon.ResourceIdentifier{
+				Id:   "image-1",
+				Name: "Image 1",
+				Rev:  "v1.0",
+			},
+			RuntimeConfig: &pb.WorkspaceRuntimeConfig{
+				QueueId:  queueID.String(),
+				Priority: "high",
+				Envs: map[string]string{
+					"USER_VAR1": "value1",
+					workspaceutil.EnvWorkspacePersonalStoragePath: "/home/workspaces/", // 系统变量，应该被过滤
+					"USER_VAR2":                                 "value2",
+					workspaceutil.EnvWorkspaceModelPath:         "/workspace/model/", // 系统变量，应该被过滤
+					"PYTHONPATH":                                "/usr/lib/python3",
+					workspaceutil.EnvWorkspaceDatasetPath:       "/workspace/datasets/dataset-1", // 系统变量，应该被过滤
+					workspaceutil.EnvWorkspaceSharedStoragePath: "/workspace/test",               // 系统变量，应该被过滤
+				},
+			},
+			ResourceConfig: &pb.WorkspaceResourceConfig{
+				ResourceGroups: &pbcommon.ComputingQuotaItem{
+					ComputingResourceSpec: &pbcommon.ComputingResourceSpec{
+						MachineModel:     "A100",
+						AcceleratorCount: 2,
+					},
+					Replica:  1,
+					Priority: "high",
+				},
+			},
+			StorageConfig: &pb.WorkspaceStorageConfig{
+				WorkDirectory: "/workspace/test",
+			},
+		},
+	}
+
+	entity := handler.buildWorkspaceEntityFromUpdateRequest(req, workspaceID, userID, originalEntity)
+
+	// 验证实体不为空
+	assert.NotNil(t, entity)
+
+	// 验证系统环境变量已被过滤
+	filteredEnvs := entity.RuntimeConfig.Envs
+	assert.Equal(t, 3, len(filteredEnvs), "应该只保留3个用户自定义的环境变量")
+
+	// 验证用户自定义的环境变量仍然存在
+	assert.Equal(t, "value1", filteredEnvs["USER_VAR1"])
+	assert.Equal(t, "value2", filteredEnvs["USER_VAR2"])
+	assert.Equal(t, "/usr/lib/python3", filteredEnvs["PYTHONPATH"])
+
+	// 验证系统环境变量已被过滤掉
+	_, hasPersonalStorage := filteredEnvs[workspaceutil.EnvWorkspacePersonalStoragePath]
+	_, hasModelPath := filteredEnvs[workspaceutil.EnvWorkspaceModelPath]
+	_, hasDatasetPath := filteredEnvs[workspaceutil.EnvWorkspaceDatasetPath]
+	_, hasSharedStorage := filteredEnvs[workspaceutil.EnvWorkspaceSharedStoragePath]
+	assert.False(t, hasPersonalStorage, "WORKSPACE_PERSONAL_STORAGE_PATH 应该被过滤")
+	assert.False(t, hasModelPath, "WORKSPACE_MODEL_PATH 应该被过滤")
+	assert.False(t, hasDatasetPath, "WORKSPACE_DATASET_PATH 应该被过滤")
+	assert.False(t, hasSharedStorage, "WORKSPACE_SHARED_STORAGE_PATH 应该被过滤")
+
+	// 验证保留了原始实体的关键字段
+	assert.Equal(t, originalEntity.ServingTaskID, entity.ServingTaskID)
+	assert.Equal(t, originalEntity.Version, entity.Version)
+}
+
+// TestConvertRuntimeConfigToPB_FilterSystemEnvs 测试转换为PB时过滤系统环境变量
+func TestConvertRuntimeConfigToPB_FilterSystemEnvs(t *testing.T) {
+	// 创建包含用户自定义和系统预置环境变量的运行时配置
+	runtimeConfig := &workspaceentity.WorkspaceRuntimeConfig{
+		Envs: map[string]string{
+			"USER_VAR1": "value1",
+			workspaceutil.EnvWorkspacePersonalStoragePath: "/home/workspaces/", // 系统变量，应该被过滤
+			"USER_VAR2":                                 "value2",
+			workspaceutil.EnvWorkspaceModelPath:         "/workspace/model/", // 系统变量，应该被过滤
+			"PYTHONPATH":                                "/usr/lib/python3",
+			workspaceutil.EnvWorkspaceDatasetPath:       "/workspace/datasets/dataset-1", // 系统变量，应该被过滤
+			workspaceutil.EnvWorkspaceSharedStoragePath: "/workspace/test",               // 系统变量，应该被过滤
+		},
+		Priority:                 "high",
+		EnableAutoFaultTolerance: true,
+		QueueID:                  types.NewUUID(),
+	}
+
+	pbConfig := convertRuntimeConfigToPB(runtimeConfig)
+
+	// 验证PB配置不为空
+	assert.NotNil(t, pbConfig)
+
+	// 验证系统环境变量已被过滤
+	filteredEnvs := pbConfig.GetEnvs()
+	assert.Equal(t, 3, len(filteredEnvs), "应该只保留3个用户自定义的环境变量")
+
+	// 验证用户自定义的环境变量仍然存在
+	assert.Equal(t, "value1", filteredEnvs["USER_VAR1"])
+	assert.Equal(t, "value2", filteredEnvs["USER_VAR2"])
+	assert.Equal(t, "/usr/lib/python3", filteredEnvs["PYTHONPATH"])
+
+	// 验证系统环境变量已被过滤掉
+	_, hasPersonalStorage := filteredEnvs[workspaceutil.EnvWorkspacePersonalStoragePath]
+	_, hasModelPath := filteredEnvs[workspaceutil.EnvWorkspaceModelPath]
+	_, hasDatasetPath := filteredEnvs[workspaceutil.EnvWorkspaceDatasetPath]
+	_, hasSharedStorage := filteredEnvs[workspaceutil.EnvWorkspaceSharedStoragePath]
+	assert.False(t, hasPersonalStorage, "WORKSPACE_PERSONAL_STORAGE_PATH 应该被过滤")
+	assert.False(t, hasModelPath, "WORKSPACE_MODEL_PATH 应该被过滤")
+	assert.False(t, hasDatasetPath, "WORKSPACE_DATASET_PATH 应该被过滤")
+	assert.False(t, hasSharedStorage, "WORKSPACE_SHARED_STORAGE_PATH 应该被过滤")
+
+	// 验证其他字段正常
+	assert.Equal(t, "high", pbConfig.Priority)
+	assert.True(t, pbConfig.EnableAutoFaultTolerance)
+	assert.NotEmpty(t, pbConfig.QueueId)
+}
+
+// TestEphemeralStorageLimitGib_FieldHandling 测试临时存储字段的处理
+func TestEphemeralStorageLimitGib_FieldHandling(t *testing.T) {
+	mockWorkspaceMgr := new(MockWorkspaceManager)
+	handler := &WorkspaceHandler{
+		workspaceMgr: mockWorkspaceMgr,
+	}
+
+	workspaceID := types.NewUUID()
+	userID := int64(100)
+	projectID := types.NewUUID()
+	orgID := types.NewUUID()
+	queueID := types.NewUUID()
+
+	// 测试1: 创建时包含 ephemeral_storage_limit_gib 字段
+	req := &pb.CreateWorkspaceRequest{
+		Header: &pbcommon.Header{
+			Context: &pbcommon.Context{
+				ProjectId:      projectID.String(),
+				OrganizationId: orgID.String(),
+			},
+		},
+		Config: &pb.WorkspaceConfig{
+			WorkspaceName: "test-workspace",
+			EnvType:       "jupyter",
+			TtlHours:      48,
+			RuntimeConfig: &pb.WorkspaceRuntimeConfig{
+				QueueId: queueID.String(),
+			},
+			ResourceConfig: &pb.WorkspaceResourceConfig{
+				ResourceGroups: &pbcommon.ComputingQuotaItem{
+					ComputingResourceSpec: &pbcommon.ComputingResourceSpec{
+						MachineModel:     "A100",
+						AcceleratorCount: 2,
+					},
+					Replica:  1,
+					Priority: "high",
+				},
+				EphemeralStorageLimitGib: 5, // 设置临时存储为 5 GiB
+			},
+			StorageConfig: &pb.WorkspaceStorageConfig{
+				WorkDirectory: "/workspace/test",
+			},
+		},
+	}
+
+	entity := handler.buildWorkspaceEntityFromRequest(req, workspaceID, userID)
+
+	// 验证实体中的字段值
+	assert.NotNil(t, entity)
+	assert.Equal(t, int32(5), entity.ResourceConfig.EphemeralStorageLimitGib, "实体中应该包含 ephemeral_storage_limit_gib 字段")
+
+	// 测试2: 验证序列化到 JSONB
+	jsonValue, err := entity.ResourceConfig.Value()
+	assert.NoError(t, err)
+	assert.NotNil(t, jsonValue)
+
+	// 反序列化验证
+	jsonBytes := jsonValue.([]byte)
+	var unmarshaled map[string]interface{}
+	err = json.Unmarshal(jsonBytes, &unmarshaled)
+	assert.NoError(t, err)
+	assert.Equal(t, float64(5), unmarshaled["ephemeral_storage_limit_gib"], "JSON 中应该包含 ephemeral_storage_limit_gib 字段")
+
+	// 测试3: 验证从数据库读取（Scan）
+	newWrapper := workspaceentity.ComputingQuotaItemWrapper{}
+	err = newWrapper.Scan(jsonBytes)
+	assert.NoError(t, err)
+	assert.Equal(t, int32(5), newWrapper.EphemeralStorageLimitGib, "从数据库读取后应该保留 ephemeral_storage_limit_gib 字段")
+
+	// 测试4: 转换为 PB 详情时包含该字段
+	pbDetail, _, _ := ConvertToPBWorkspaceDetail(entity)
+	assert.NotNil(t, pbDetail)
+	assert.NotNil(t, pbDetail.ResourceConfig)
+	assert.Equal(
+		t,
+		int32(5),
+		pbDetail.ResourceConfig.EphemeralStorageLimitGib,
+		"PB 详情中应该包含 ephemeral_storage_limit_gib 字段",
+	)
+}
+
+// TestEphemeralStorageLimitGib_ZeroValue 测试零值情况
+func TestEphemeralStorageLimitGib_ZeroValue(t *testing.T) {
+	mockWorkspaceMgr := new(MockWorkspaceManager)
+	handler := &WorkspaceHandler{
+		workspaceMgr: mockWorkspaceMgr,
+	}
+
+	workspaceID := types.NewUUID()
+	userID := int64(100)
+	projectID := types.NewUUID()
+	orgID := types.NewUUID()
+	queueID := types.NewUUID()
+
+	// 创建请求时不设置 ephemeral_storage_limit_gib（默认为 0）
+	req := &pb.CreateWorkspaceRequest{
+		Header: &pbcommon.Header{
+			Context: &pbcommon.Context{
+				ProjectId:      projectID.String(),
+				OrganizationId: orgID.String(),
+			},
+		},
+		Config: &pb.WorkspaceConfig{
+			WorkspaceName: "test-workspace",
+			EnvType:       "jupyter",
+			TtlHours:      48,
+			RuntimeConfig: &pb.WorkspaceRuntimeConfig{
+				QueueId: queueID.String(),
+			},
+			ResourceConfig: &pb.WorkspaceResourceConfig{
+				ResourceGroups: &pbcommon.ComputingQuotaItem{
+					ComputingResourceSpec: &pbcommon.ComputingResourceSpec{
+						MachineModel:     "CPU",
+						AcceleratorCount: 0,
+					},
+					Replica: 1,
+				},
+				// 不设置 EphemeralStorageLimitGib，默认为 0
+			},
+			StorageConfig: &pb.WorkspaceStorageConfig{
+				WorkDirectory: "/workspace/test",
+			},
+		},
+	}
+
+	entity := handler.buildWorkspaceEntityFromRequest(req, workspaceID, userID)
+
+	// 验证零值情况
+	assert.NotNil(t, entity)
+	assert.Equal(t, int32(0), entity.ResourceConfig.EphemeralStorageLimitGib, "未设置时应该为 0")
+
+	// 验证序列化（omitempty 应该跳过 0 值）
+	jsonValue, err := entity.ResourceConfig.Value()
+	assert.NoError(t, err)
+	assert.NotNil(t, jsonValue)
+
+	jsonBytes := jsonValue.([]byte)
+	var unmarshaled map[string]interface{}
+	err = json.Unmarshal(jsonBytes, &unmarshaled)
+	assert.NoError(t, err)
+	// omitempty 会跳过 0 值字段
+	_, hasField := unmarshaled["ephemeral_storage_limit_gib"]
+	assert.False(t, hasField, "零值时不应该序列化到 JSON 中")
 }

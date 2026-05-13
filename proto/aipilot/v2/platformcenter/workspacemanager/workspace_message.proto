@@ -74,6 +74,9 @@ message UpdateWorkspaceRequest {
 message WorkspaceResourceConfig {
   // 使用map存储不同类型的资源节点
   aipilot.v2.common.ComputingQuotaItem resource_groups = 1;
+  
+  // 临时存储大小，单位：GiB
+  int32 ephemeral_storage_limit_gib = 2 [(validate.rules).int32 = {ignore_empty: true, gt: 0, lte: 10}];
 }
 
 // WorkspaceRuntimeConfig 运行时配置
