@@ -4,6 +4,7 @@ package crd
 import (
 	"fmt"
 	"maps"
+	"math"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -56,7 +57,7 @@ func BuildPyTorchElasticPolicy(jobName, rendezvousID string, totalReplicas int32
 	}
 	minR := totalReplicas
 	maxR := totalReplicas
-	maxRestart := int32(3000)
+	maxRestart := int32(math.MaxInt32)
 	// 与 Kubeflow training-operator 中 PyTorchJob 默认通信端口一致（v1.PyTorchJobDefaultPort）。
 	rdzvPort := int32(v1.PyTorchJobDefaultPort)
 	be := v1.BackendC10D
