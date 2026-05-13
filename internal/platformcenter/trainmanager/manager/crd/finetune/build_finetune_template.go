@@ -224,5 +224,16 @@ func BuildPyTorchJobTemplate(req *pb.CreateFinetunesTaskRequest,
 		return nil, fmt.Errorf("failed to set RunPolicy: %w", err)
 	}
 
+	// 开启自动容错时由平台写入默认 elasticPolicy（前端无需传参）
+	if trainDetail.RuntimeConfig.EnableAutoFaultTolerance {
+		hasMaster := req.GetRuntimeConfig().GetResourceGroups()[string(kubeflowv1.PyTorchJobReplicaTypeMaster)] != nil
+		job.Spec.ElasticPolicy = crd.BuildPyTorchElasticPolicy(
+			job.Name,
+			trainDetail.TrainID.String(),
+			totalReplicas,
+			hasMaster,
+		)
+	}
+
 	return &job, nil
 }
