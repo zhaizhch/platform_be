@@ -4,6 +4,7 @@ package crd
 import (
 	"fmt"
 	"maps"
+	"math"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -45,6 +46,36 @@ func BuildRunPolicy(runPolicy *v1.RunPolicy, queueID, priority string) error {
 	runPolicy.CleanPodPolicy = v1.CleanPodPolicyPointer(v1.CleanPodPolicyRunning)
 
 	return nil
+}
+
+// BuildPyTorchElasticPolicy 构建 PyTorchJob.spec.elasticPolicy 默认值（Torch elastic / 容错）。
+// rendezvousID 使用训练任务唯一 ID（train_id），对应 rdzvId。
+// hasMaster：存在 Master 副本时 rdzvHost 为 {jobName}-master-0；否则为 {jobName}-worker-0。
+func BuildPyTorchElasticPolicy(jobName, rendezvousID string, totalReplicas int32, hasMaster bool) *v1.ElasticPolicy {
+	if totalReplicas <= 0 || jobName == "" || rendezvousID == "" {
+		return nil
+	}
+	minR := totalReplicas
+	maxR := totalReplicas
+	maxRestart := int32(math.MaxInt32)
+	// 与 Kubeflow training-operator 中 PyTorchJob 默认通信端口一致（v1.PyTorchJobDefaultPort）。
+	rdzvPort := int32(v1.PyTorchJobDefaultPort)
+	be := v1.BackendC10D
+	rdzvSuffix := "worker-0"
+	if hasMaster {
+		rdzvSuffix = "master-0"
+	}
+	host := fmt.Sprintf("%s-%s", jobName, rdzvSuffix)
+	id := rendezvousID
+	return &v1.ElasticPolicy{
+		MinReplicas: &minR,
+		MaxReplicas: &maxR,
+		MaxRestarts: &maxRestart,
+		RDZVBackend: &be,
+		RDZVPort:    &rdzvPort,
+		RDZVHost:    &host,
+		RDZVID:      &id,
+	}
 }
 
 // BuildMetadata builds metadata for batch jobs
