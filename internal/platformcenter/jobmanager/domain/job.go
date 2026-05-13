@@ -131,6 +131,8 @@ const (
 	WorkloadTypeAppWorkspace WorkloadType = "APP_WORKSPACE" // #nosec G101 -- workload type enum string, not a credential
 	// WorkloadTypeAppLabelStudio 标注工坊类 APP（Serving 200）
 	WorkloadTypeAppLabelStudio WorkloadType = "APP_LABELSTUDIO"
+	// WorkloadTypeImageSave 镜像保存负载
+	WorkloadTypeImageSave WorkloadType = "IMAGE_SAVE"
 )
 
 // Columns 定义db中任务各属性对应的列名
