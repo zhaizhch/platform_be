@@ -50,6 +50,8 @@ func (WorkspaceJobsEntity) TableName() string {
 // ComputingQuotaItemWrapper 是 commonpb.ComputingQuotaItem 的包装类型，实现 SQL 扫描接口
 type ComputingQuotaItemWrapper struct {
 	*commonpb.ComputingQuotaItem
+	// EphemeralStorageLimitGib 临时存储大小，单位：GiB
+	EphemeralStorageLimitGib int32 `json:"ephemeral_storage_limit_gib,omitempty"`
 }
 
 // Value 实现 driver.Valuer 接口，用于将 ComputingQuotaItem 序列化为 JSON 存储到数据库
@@ -57,13 +59,23 @@ func (c *ComputingQuotaItemWrapper) Value() (driver.Value, error) {
 	if c == nil || c.ComputingQuotaItem == nil {
 		return nil, nil
 	}
-	return json.Marshal(c.ComputingQuotaItem)
+	// 创建一个包含额外字段的临时结构用于序列化
+	type wrapperWithExtra struct {
+		*commonpb.ComputingQuotaItem
+		EphemeralStorageLimitGib int32 `json:"ephemeral_storage_limit_gib,omitempty"`
+	}
+	temp := &wrapperWithExtra{
+		ComputingQuotaItem:       c.ComputingQuotaItem,
+		EphemeralStorageLimitGib: c.EphemeralStorageLimitGib,
+	}
+	return json.Marshal(temp)
 }
 
 // Scan 实现 sql.Scanner 接口，用于从数据库中读取 JSON 并反序列化为 ComputingQuotaItem
 func (c *ComputingQuotaItemWrapper) Scan(value interface{}) error {
 	if value == nil {
 		c.ComputingQuotaItem = nil
+		c.EphemeralStorageLimitGib = 0
 		return nil
 	}
 
@@ -80,11 +92,25 @@ func (c *ComputingQuotaItemWrapper) Scan(value interface{}) error {
 	// 如果字节数组为空，设置为 nil
 	if len(bytes) == 0 {
 		c.ComputingQuotaItem = nil
+		c.EphemeralStorageLimitGib = 0
 		return nil
 	}
 
-	c.ComputingQuotaItem = &commonpb.ComputingQuotaItem{}
-	return json.Unmarshal(bytes, c.ComputingQuotaItem)
+	// 创建一个包含额外字段的临时结构用于反序列化
+	type wrapperWithExtra struct {
+		*commonpb.ComputingQuotaItem
+		EphemeralStorageLimitGib int32 `json:"ephemeral_storage_limit_gib,omitempty"`
+	}
+	temp := &wrapperWithExtra{
+		ComputingQuotaItem: &commonpb.ComputingQuotaItem{},
+	}
+	if err := json.Unmarshal(bytes, temp); err != nil {
+		return err
+	}
+
+	c.ComputingQuotaItem = temp.ComputingQuotaItem
+	c.EphemeralStorageLimitGib = temp.EphemeralStorageLimitGib
+	return nil
 }
 
 // WorkspaceStorageConfig 开发环境存储配置结构体

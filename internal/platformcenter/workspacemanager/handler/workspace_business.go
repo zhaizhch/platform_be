@@ -198,6 +198,12 @@ func (h *WorkspaceHandler) buildWorkspaceEntityFromRequest(
 		ServicePort: globalConfig.GetServicePort(),
 	}
 
+	// 构建资源配置
+	resourceConfig := entity.ComputingQuotaItemWrapper{
+		ComputingQuotaItem:       globalConfig.GetResourceConfig().GetResourceGroups(),
+		EphemeralStorageLimitGib: globalConfig.GetResourceConfig().GetEphemeralStorageLimitGib(),
+	}
+
 	// 构建运行结果（初始为空）
 	runResult := entity.RunResult{}
 
@@ -213,15 +219,13 @@ func (h *WorkspaceHandler) buildWorkspaceEntityFromRequest(
 		ModelConfig:    convertResourceIdentifiersToAPI(globalConfig.GetModelConfig()),
 		ImageConfig:    convertSingleResourceIdentifierToAPI(globalConfig.GetImageConfig()),
 		RuntimeConfig:  runtimeConfig,
-		ResourceConfig: entity.ComputingQuotaItemWrapper{
-			ComputingQuotaItem: globalConfig.GetResourceConfig().GetResourceGroups(),
-		},
-		NetworkConfig: networkConfig,
-		StorageConfig: storageConfig,
-		RunResult:     runResult,
-		TTLHours:      globalConfig.GetTtlHours(),
-		Status:        int32(types.Init), // 初始状态为Init
-		Version:       1,
+		ResourceConfig: resourceConfig,
+		NetworkConfig:  networkConfig,
+		StorageConfig:  storageConfig,
+		RunResult:      runResult,
+		TTLHours:       globalConfig.GetTtlHours(),
+		Status:         int32(types.Init), // 初始状态为Init
+		Version:        1,
 	}
 
 	return result
@@ -239,6 +243,13 @@ func (h *WorkspaceHandler) buildWorkspaceEntityFromUpdateRequest(
 	createReq := &pb.CreateWorkspaceRequest{
 		Header: req.GetHeader(),
 		Config: req.GetConfig(),
+	}
+
+	// 过滤掉系统预置的环境变量，不允许用户编辑
+	if createReq.Config != nil && createReq.Config.RuntimeConfig != nil {
+		userEnvs := createReq.Config.RuntimeConfig.GetEnvs()
+		filteredEnvs := filterSystemEnvs(userEnvs)
+		createReq.Config.RuntimeConfig.Envs = filteredEnvs
 	}
 
 	// 复用 buildWorkspaceEntityFromRequest 方法
@@ -418,14 +429,15 @@ func buildCustomBackendConfig(
 
 	// 构建自定义后端配置，
 	customBackend := &pbserving.CustomBackendConfig{
-		RuntimeImage:      imageConfig.GetId(),
-		Protocol:          workspaceutil.CustomBackendProtocol,
-		InferPath:         workspaceutil.CustomBackendInferPath,
-		ServicePort:       req.GetConfig().GetServicePort(),
-		StartupTimeoutSec: workspaceutil.CustomBackendStartupTimeoutSec,
-		AuthMode:          workspaceutil.CustomBackendAuthMode,
-		HasUi:             workspaceutil.CustomBackendHasUI,
-		RunAsRoot:         true,
+		RuntimeImage:             imageConfig.GetId(),
+		Protocol:                 workspaceutil.CustomBackendProtocol,
+		InferPath:                workspaceutil.CustomBackendInferPath,
+		ServicePort:              req.GetConfig().GetServicePort(),
+		StartupTimeoutSec:        workspaceutil.CustomBackendStartupTimeoutSec,
+		AuthMode:                 workspaceutil.CustomBackendAuthMode,
+		HasUi:                    workspaceutil.CustomBackendHasUI,
+		RunAsRoot:                true,
+		EphemeralStorageLimitGib: req.GetConfig().GetResourceConfig().GetEphemeralStorageLimitGib(),
 		CommandMode: &pbserving.CustomBackendConfig_Entrypoint{
 			Entrypoint: &pbserving.Entrypoint{
 				Command: []string{workspaceutil.EntrypointCommand},
@@ -1079,7 +1091,8 @@ func ConvertToPBWorkspaceDetail(
 	// 处理资源配置
 	if workspaceEntity.ResourceConfig.ComputingQuotaItem != nil {
 		workspaceDetail.ResourceConfig = &pb.WorkspaceResourceConfig{
-			ResourceGroups: workspaceEntity.ResourceConfig.ComputingQuotaItem,
+			ResourceGroups:           workspaceEntity.ResourceConfig.ComputingQuotaItem,
+			EphemeralStorageLimitGib: workspaceEntity.ResourceConfig.EphemeralStorageLimitGib,
 		}
 	}
 
@@ -1129,8 +1142,12 @@ func convertRuntimeConfigToPB(runtimeConfig *entity.WorkspaceRuntimeConfig) *pb.
 	if runtimeConfig == nil {
 		return &pb.WorkspaceRuntimeConfig{}
 	}
+
+	// 过滤掉系统预置的环境变量，不返回给用户
+	filteredEnvs := filterSystemEnvs(runtimeConfig.Envs)
+
 	result := &pb.WorkspaceRuntimeConfig{
-		Envs:                     runtimeConfig.Envs,
+		Envs:                     filteredEnvs,
 		Priority:                 runtimeConfig.Priority,
 		EnableAutoFaultTolerance: runtimeConfig.EnableAutoFaultTolerance,
 	}
@@ -1318,6 +1335,32 @@ func (h *WorkspaceHandler) doGetCookieRequest(ctx context.Context,
 	resultCookie := strings.Join(setCookieHeaders, "; ")
 
 	return resultCookie, nil
+}
+
+// filterSystemEnvs 过滤掉系统预置的环境变量
+// 这些环境变量是系统自动添加的，不应该允许用户编辑
+func filterSystemEnvs(envs map[string]string) map[string]string {
+	if envs == nil {
+		return make(map[string]string)
+	}
+
+	// 定义系统预置的环境变量列表
+	systemEnvKeys := map[string]bool{
+		workspaceutil.EnvWorkspacePersonalStoragePath: true,
+		workspaceutil.EnvWorkspaceModelPath:           true,
+		workspaceutil.EnvWorkspaceDatasetPath:         true,
+		workspaceutil.EnvWorkspaceSharedStoragePath:   true,
+	}
+
+	// 过滤掉系统环境变量
+	filteredEnvs := make(map[string]string)
+	for key, value := range envs {
+		if !systemEnvKeys[key] {
+			filteredEnvs[key] = value
+		}
+	}
+
+	return filteredEnvs
 }
 
 // buildDefaultUserEnvs 构建默认的用户环境变量
