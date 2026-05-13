@@ -68,11 +68,6 @@ type UserInOrgUnitQuery struct {
 	OrgUnitID   types.UUID
 }
 
-// UserRecentJoinedProjectsQuery lists projects the user belongs to, ordered by membership time.
-type UserRecentJoinedProjectsQuery struct {
-	types.Paging
-}
-
 // QueryMemberRelationParam the query params for member relation query
 type QueryMemberRelationParam struct {
 	types.Paging

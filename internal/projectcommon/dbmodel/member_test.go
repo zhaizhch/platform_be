@@ -418,9 +418,7 @@ func (s *OrgMemberSuite) TestGetUserRecentJoinedProjects() {
 		Where("user_id = ? AND peer_id = ?", int64(1), testProjects[1].ID).
 		Update("created_at", newer).Error)
 
-	rows, total, err := pmDB.GetUserRecentJoinedProjects(1, &api.UserRecentJoinedProjectsQuery{
-		Paging: types.Paging{Page: 1, PageSize: 10},
-	})
+	rows, total, err := pmDB.GetUserRecentJoinedProjects(1, types.Paging{Page: 1, PageSize: 10})
 	s.NoError(err)
 	s.Equal(int64(2), total)
 	s.Len(rows, 2)
@@ -428,9 +426,7 @@ func (s *OrgMemberSuite) TestGetUserRecentJoinedProjects() {
 	s.Equal(testProjects[0].ID, rows[1].ID)
 	s.True(rows[0].JoinedAt.After(rows[1].JoinedAt))
 
-	_, totalGuest, err := pmDB.GetUserRecentJoinedProjects(100, &api.UserRecentJoinedProjectsQuery{
-		Paging: types.Paging{Page: 1, PageSize: 10},
-	})
+	_, totalGuest, err := pmDB.GetUserRecentJoinedProjects(100, types.Paging{Page: 1, PageSize: 10})
 	s.NoError(err)
 	s.Equal(int64(0), totalGuest)
 }

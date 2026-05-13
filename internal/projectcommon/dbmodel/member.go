@@ -2,7 +2,6 @@ package dbmodel
 
 import (
 	"fmt"
-	"time"
 
 	apicommon "gitlab.bjuci.io/platform-be/internal/api"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -222,16 +221,11 @@ func (dbm *pmDBModel) GetUserLocatedProjects(
 	return userProjects, nil
 }
 
-type userRecentJoinedProjectRow struct {
-	api.Project
-	JoinedAt time.Time `gorm:"column:joined_at"`
-}
-
 // GetUserRecentJoinedProjects lists projects the user is a member of, newest membership first.
 // Uses only user_peer_relations INNER JOIN projects (no role table); joined_at is user_peer_relations.created_at.
 func (dbm *pmDBModel) GetUserRecentJoinedProjects(
 	userID int64,
-	queryParam *api.UserRecentJoinedProjectsQuery,
+	paging types.Paging,
 ) ([]*api.UserRecentJoinedProject, int64, error) {
 	recentJoinedBase := func() *gorm.DB {
 		return dbm.db.Table("user_peer_relations").
@@ -250,7 +244,6 @@ func (dbm *pmDBModel) GetUserRecentJoinedProjects(
 		return nil, 0, nil
 	}
 
-	paging := queryParam.Paging
 	tx := recentJoinedBase().
 		Select("projects.*, user_peer_relations.created_at AS joined_at").
 		Order("user_peer_relations.created_at DESC")
@@ -258,7 +251,7 @@ func (dbm *pmDBModel) GetUserRecentJoinedProjects(
 		tx = tx.Offset(paging.Offset()).Limit(paging.LimitOrDefault(20))
 	}
 
-	var rows []*userRecentJoinedProjectRow
+	var rows []*api.UserRecentJoinedProject
 	if err := tx.Scan(&rows).Error; err != nil {
 		return nil, 0, err
 	}
@@ -266,16 +259,7 @@ func (dbm *pmDBModel) GetUserRecentJoinedProjects(
 		return nil, total, nil
 	}
 
-	out := make([]*api.UserRecentJoinedProject, len(rows))
-	for i, r := range rows {
-		out[i] = &api.UserRecentJoinedProject{
-			UserProject: api.UserProject{
-				Project: r.Project,
-			},
-			JoinedAt: r.JoinedAt,
-		}
-	}
-	return out, total, nil
+	return rows, total, nil
 }
 
 type userQueueRaw struct {

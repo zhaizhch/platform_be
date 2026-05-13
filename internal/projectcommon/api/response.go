@@ -85,8 +85,8 @@ type UserProject struct {
 
 // UserRecentJoinedProject is a project the user belongs to with membership join time.
 type UserRecentJoinedProject struct {
-	UserProject
-	JoinedAt time.Time
+	Project
+	JoinedAt time.Time `gorm:"column:joined_at"`
 }
 
 // UserOrganization organization info and user's role ids

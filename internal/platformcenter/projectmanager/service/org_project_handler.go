@@ -470,11 +470,8 @@ func (s *PlatformPMService) GetUserRecentJoinedProjects(
 	userID, _, _, traceID := types.GetHeaderInfo(request.Header)
 	ctx = trace.SetTraceInfo(ctx, traceID, userID)
 
-	queryParam := &api.UserRecentJoinedProjectsQuery{
-		Paging: types.NewPagingFromRequest(request.Page),
-	}
-
-	rows, total, err := s.pmDBModel.GetUserRecentJoinedProjects(userID, queryParam)
+	paging := types.NewPagingFromRequest(request.Page)
+	rows, total, err := s.pmDBModel.GetUserRecentJoinedProjects(userID, paging)
 	if err != nil {
 		ctxD := internalapi.GenCtxData(ctx, request.Header, s.pmDBModel.GetDB())
 		ctxD.Logger.Errorf("failed on query user %d recent joined projects: %v", userID, err)
@@ -484,8 +481,8 @@ func (s *PlatformPMService) GetUserRecentJoinedProjects(
 
 	return &pb.UserRecentJoinedProjectList{
 		Page: &common.PagingInfo{
-			PageSize: queryParam.PageSize,
-			Page:     queryParam.Page,
+			PageSize: paging.PageSize,
+			Page:     paging.Page,
 			Total:    total,
 		},
 		RecentProjectList: buildUserRecentJoinedProjectList(rows),

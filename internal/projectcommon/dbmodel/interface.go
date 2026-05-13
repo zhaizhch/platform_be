@@ -45,7 +45,7 @@ type ProjectManagementDBModel interface {
 	// Query uses only user_peer_relations joined to projects
 	GetUserRecentJoinedProjects(
 		userID int64,
-		queryParam *api.UserRecentJoinedProjectsQuery,
+		paging types.Paging,
 	) ([]*api.UserRecentJoinedProject, int64, error)
 	// GetUserLocatedQueues get user located queues
 	GetUserLocatedQueues(
