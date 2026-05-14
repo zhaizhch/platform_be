@@ -50,21 +50,21 @@ type NodeFaultRecord struct {
 	types.BaseModel
 	// NodeName 发生故障的底层 K8s Node 名称（业务索引字段）
 	// 联合索引 (node_name, fault_type) 供按节点与类型筛选、排序
-	NodeName string `gorm:"not null;index:idx_nf,priority:1"       json:"node_name"`
+	NodeName string `gorm:"not null;index:idx_nf,priority:1"                                    json:"node_name"`
 	// FaultType 故障种类（与 gRPC 传入 string 保持一致，VARCHAR 存储）
 	FaultType string `gorm:"column:fault_type;type:varchar(64);not null;index:idx_nf,priority:2" json:"fault_type"`
 	// FaultLevel 故障严重等级（与 gRPC 传入 string 保持一致，VARCHAR 存储）
-	FaultLevel string `gorm:"column:fault_level;type:varchar(64);not null" json:"fault_level"`
+	FaultLevel string `gorm:"column:fault_level;type:varchar(64);not null"                        json:"fault_level"`
 	// RemediationScope 处置范围 GPU_ONLY / NODE_WIDE（上报方填写，varchar 存库）
-	RemediationScope string `gorm:"column:remediation_scope;type:varchar(32);not null" json:"remediation_scope"`
+	RemediationScope string `gorm:"column:remediation_scope;type:varchar(32);not null"                  json:"remediation_scope"`
 	// AlertTimestamp 监控模块上报的原始纳秒级时间戳
-	AlertTimestamp int64 `gorm:"column:alert_timestamp;not null"        json:"alert_timestamp"`
+	AlertTimestamp int64 `gorm:"column:alert_timestamp;not null"                                     json:"alert_timestamp"`
 	// DetailMessage 原始告警日志片段或错误堆栈
-	DetailMessage string `gorm:"column:detail_message;type:text"        json:"detail_message,omitempty"`
+	DetailMessage string `gorm:"column:detail_message;type:text"                                     json:"detail_message,omitempty"`
 	// Status 异步流水线处理状态（PENDING / SUCCESS / FAILED）
-	Status FaultRecordStatus `gorm:"column:status;not null;default:PENDING" json:"status"`
+	Status FaultRecordStatus `gorm:"column:status;not null;default:PENDING"                              json:"status"`
 	// ErrorMsg 容错恢复流水线某异步环节出现代码异常时的错误痕迹
-	ErrorMsg string `gorm:"column:error_msg;type:text"             json:"error_msg,omitempty"`
+	ErrorMsg string `gorm:"column:error_msg;type:text"                                          json:"error_msg,omitempty"`
 }
 
 // TableName 指定该模型对应的数据库表名

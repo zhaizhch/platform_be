@@ -197,10 +197,7 @@ func (s *FaultToleranceService) ListNodeFaultRecords(
 	}, nil
 }
 
-// ==============================
-// RPC: ListJobFaultToleranceActions
-// ==============================
-
+// ListJobFaultToleranceActions handles the ListJobFaultToleranceActions RPC.
 func (s *FaultToleranceService) ListJobFaultToleranceActions(
 	ctx context.Context,
 	req *pb.ListJobFaultToleranceActionsRequest,

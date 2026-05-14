@@ -10,6 +10,7 @@ import (
 	pb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/platformcenter/faulttolerance"
 )
 
+// ProtoActionStatusToModel maps fault tolerance action status from proto to model.
 func ProtoActionStatusToModel(v pb.FaultToleranceActionStatus) model.FaultToleranceActionStatus {
 	switch v {
 	case pb.FaultToleranceActionStatus_FAULT_TOLERANCE_ACTION_STATUS_PROCESSING:
@@ -21,6 +22,7 @@ func ProtoActionStatusToModel(v pb.FaultToleranceActionStatus) model.FaultTolera
 	}
 }
 
+// ModelActionStatusToProto maps fault tolerance action status from model to proto.
 func ModelActionStatusToProto(v model.FaultToleranceActionStatus) pb.FaultToleranceActionStatus {
 	switch v {
 	case model.FaultToleranceActionStatusProcessing:
@@ -32,7 +34,10 @@ func ModelActionStatusToProto(v model.FaultToleranceActionStatus) pb.FaultTolera
 	}
 }
 
-func BuildListJobActionsParams(req *pb.ListJobFaultToleranceActionsRequest) (*repo.FaultToleranceActionQueryParams, error) {
+// BuildListJobActionsParams maps ListJobFaultToleranceActions RPC request to repo query params.
+func BuildListJobActionsParams(
+	req *pb.ListJobFaultToleranceActionsRequest,
+) (*repo.FaultToleranceActionQueryParams, error) {
 	params := &repo.FaultToleranceActionQueryParams{
 		WithTotal:               true,
 		WithFaultRecordSnapshot: true,
@@ -60,6 +65,7 @@ func BuildListJobActionsParams(req *pb.ListJobFaultToleranceActionsRequest) (*re
 	return params, nil
 }
 
+// ModelActionToProto converts a fault tolerance action model to a proto list item.
 func ModelActionToProto(a *model.FaultToleranceAction) *pb.JobFaultToleranceActionItem {
 	if a == nil {
 		return nil

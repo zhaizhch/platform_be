@@ -39,21 +39,28 @@ type FaultToleranceActionQueryParams struct {
 	WithFaultRecordSnapshot bool
 }
 
+// FaultToleranceActionRepoInterface defines persistence for fault tolerance actions.
 type FaultToleranceActionRepoInterface interface {
 	Create(ctx context.Context, action *model.FaultToleranceAction) error
 	UpdateByID(ctx context.Context, id types.UUID, fields map[string]interface{}) (int64, error)
 
 	// FindLatestByRecordAndPod 返回该故障记录下针对某 Pod 名称的最新一条动作（按 created_at 降序），无则 (nil, nil)。
-	FindLatestByRecordAndPod(ctx context.Context, recordID types.UUID, podName string) (*model.FaultToleranceAction, error)
+	FindLatestByRecordAndPod(
+		ctx context.Context,
+		recordID types.UUID,
+		podName string,
+	) (*model.FaultToleranceAction, error)
 
 	// List returns actions for a job with filters/pagination.
 	List(ctx context.Context, q *FaultToleranceActionQueryParams) ([]model.FaultToleranceAction, int64, error)
 }
 
+// FaultToleranceActionRepo implements FaultToleranceActionRepoInterface using GORM.
 type FaultToleranceActionRepo struct {
 	db *gorm.DB
 }
 
+// NewFaultToleranceActionRepo constructs a FaultToleranceActionRepo.
 func NewFaultToleranceActionRepo(db *gorm.DB) *FaultToleranceActionRepo {
 	return &FaultToleranceActionRepo{db: db}
 }
@@ -62,6 +69,7 @@ func (r *FaultToleranceActionRepo) modelQuery(ctx context.Context) *gorm.DB {
 	return r.db.WithContext(ctx).Model(&model.FaultToleranceAction{})
 }
 
+// Create inserts a new fault tolerance action row.
 func (r *FaultToleranceActionRepo) Create(ctx context.Context, action *model.FaultToleranceAction) error {
 	if action == nil {
 		return nil
@@ -73,7 +81,12 @@ func (r *FaultToleranceActionRepo) Create(ctx context.Context, action *model.Fau
 	return nil
 }
 
-func (r *FaultToleranceActionRepo) UpdateByID(ctx context.Context, id types.UUID, fields map[string]interface{}) (int64, error) {
+// UpdateByID updates columns for the action row identified by id.
+func (r *FaultToleranceActionRepo) UpdateByID(
+	ctx context.Context,
+	id types.UUID,
+	fields map[string]interface{},
+) (int64, error) {
 	if len(fields) == 0 {
 		return 0, nil
 	}
@@ -85,6 +98,7 @@ func (r *FaultToleranceActionRepo) UpdateByID(ctx context.Context, id types.UUID
 	return res.RowsAffected, nil
 }
 
+// FindLatestByRecordAndPod returns the newest action for the given record and pod name.
 func (r *FaultToleranceActionRepo) FindLatestByRecordAndPod(
 	ctx context.Context,
 	recordID types.UUID,
@@ -157,7 +171,11 @@ type faultActionListRow struct {
 	SnapshotAlertTimestamp   int64  `gorm:"column:record_alert_timestamp"`
 }
 
-func (r *FaultToleranceActionRepo) List(ctx context.Context, p *FaultToleranceActionQueryParams) ([]model.FaultToleranceAction, int64, error) {
+// List queries fault tolerance actions matching the given params.
+func (r *FaultToleranceActionRepo) List(
+	ctx context.Context,
+	p *FaultToleranceActionQueryParams,
+) ([]model.FaultToleranceAction, int64, error) {
 	base := r.applyFilters(r.modelQuery(ctx), p)
 
 	var total int64
@@ -213,4 +231,3 @@ func (r *FaultToleranceActionRepo) List(ctx context.Context, p *FaultToleranceAc
 	}
 	return out, total, nil
 }
-

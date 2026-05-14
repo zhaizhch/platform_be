@@ -62,6 +62,7 @@ func (m *Manager) ListNodeFaultRecords(
 	return m.repo.Query(ctx, params)
 }
 
+// ListJobFaultToleranceActions returns fault tolerance actions for a job with filters and paging.
 func (m *Manager) ListJobFaultToleranceActions(
 	ctx context.Context,
 	params *repo.FaultToleranceActionQueryParams,

@@ -27,13 +27,13 @@ type FaultToleranceAction struct {
 	RecordID types.UUID `gorm:"column:record_id;not null" json:"record_id"`
 
 	JobID        string `gorm:"column:job_id;type:varchar(64);not null;index:idx_ft_actions_job_created_at,priority:1" json:"job_id"`
-	WorkloadType string `gorm:"column:workload_type;type:varchar(64);not null" json:"workload_type"`
+	WorkloadType string `gorm:"column:workload_type;type:varchar(64);not null"                                         json:"workload_type"`
 
 	NodeName string `gorm:"column:node_name;type:varchar(255);not null;index:idx_ft_actions_job_node,priority:2" json:"node_name"`
-	PodName  string `gorm:"column:pod_name;type:varchar(255);not null" json:"pod_name"`
+	PodName  string `gorm:"column:pod_name;type:varchar(255);not null"                                           json:"pod_name"`
 
 	Status   FaultToleranceActionStatus `gorm:"column:status;type:varchar(16);not null;default:PROCESSING" json:"status"`
-	ErrorMsg string                     `gorm:"column:error_msg;type:text" json:"error_msg,omitempty"`
+	ErrorMsg string                     `gorm:"column:error_msg;type:text"                                 json:"error_msg,omitempty"`
 
 	// RecordFaultType / RecordFaultLevel / RecordDetailMessage / RecordRemediationScope / RecordAlertTimestamp 来自关联 node_fault_records，
 	// 仅用于列表等读路径填充，不对应 fault_tolerance_actions 表列。
@@ -44,6 +44,7 @@ type FaultToleranceAction struct {
 	RecordAlertTimestamp   int64  `gorm:"-" json:"-"`
 }
 
+// TableName returns the GORM table name for FaultToleranceAction.
 func (FaultToleranceAction) TableName() string {
 	return "fault_tolerance_actions"
 }
