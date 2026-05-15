@@ -132,15 +132,51 @@ func (m *Manager) ProcessFaultRecord(ctx context.Context, recordID string) error
 		return WrapRetryable(fmt.Errorf("list pods: %w", err))
 	}
 
+	podListDB, err := m.actionRepo.ListByRecordID(ctx, record.ID)
+	if err != nil {
+		return WrapRetryable(fmt.Errorf("list fault tolerance actions for record: %w", err))
+	}
+
+	jmPodNames := make(map[string]struct{}, len(podResp.GetPods()))
+	for _, p := range podResp.GetPods() {
+		if name := p.GetName(); name != "" {
+			jmPodNames[name] = struct{}{}
+		}
+	}
+
+	// DB 中有、JM 当前节点列表中已无：认为 Pod 已不在节点上，将仍处 PROCESSING 的动作标为终态（成功收口，无需再删）。
+	for i := range podListDB {
+		a := &podListDB[i]
+		if a.Status != model.FaultToleranceActionStatusProcessing {
+			continue
+		}
+		if _, stillOnNode := jmPodNames[a.PodName]; stillOnNode {
+			continue
+		}
+		if _, err := m.actionRepo.UpdateByID(ctx, a.ID, map[string]interface{}{
+			"status":    model.FaultToleranceActionStatusCompleted,
+			"error_msg": "",
+		}); err != nil {
+			return WrapRetryable(fmt.Errorf("mark action terminal (pod %q absent from JM list): %w", a.PodName, err))
+		}
+		a.Status = model.FaultToleranceActionStatusCompleted
+	}
+
+	// podListDB 已按 created_at 升序；同一 pod 取最后一次出现即为「最新」动作，与 FindLatestByRecordAndPod 一致。
+	latestByPod := make(map[string]*model.FaultToleranceAction, len(podListDB))
+	for i := range podListDB {
+		a := &podListDB[i]
+		latestByPod[a.PodName] = a
+	}
+
 	for _, p := range podResp.GetPods() {
 		jobID := podLabel(p.GetLabels(), types.JobIDLabel)
 		ns, podName := p.GetNamespace(), p.GetName()
-
-		// 如果是重试的话，这里可能已经在数据库中存在了
-		existing, err := m.actionRepo.FindLatestByRecordAndPod(ctx, record.ID, podName)
-		if err != nil {
-			return WrapRetryable(fmt.Errorf("lookup fault tolerance action for pod %s/%s: %w", ns, podName, err))
+		if podName == "" {
+			continue
 		}
+
+		existing := latestByPod[podName]
 
 		var act *model.FaultToleranceAction
 		if existing == nil {
@@ -156,6 +192,9 @@ func (m *Manager) ProcessFaultRecord(ctx context.Context, recordID string) error
 			if err := m.actionRepo.Create(ctx, act); err != nil {
 				return WrapRetryable(fmt.Errorf("create fault tolerance action for pod %s/%s: %w", ns, podName, err))
 			}
+			latestByPod[podName] = act
+		} else {
+			act = existing
 		}
 
 		if _, err := m.jmClient.ForceDeletePod(ctx, &jmpb.ForceDeletePodRequest{

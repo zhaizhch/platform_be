@@ -51,6 +51,9 @@ type FaultToleranceActionRepoInterface interface {
 		podName string,
 	) (*model.FaultToleranceAction, error)
 
+	// ListByRecordID 返回某条 node 故障记录下全部动作行（按 created_at 升序）。
+	ListByRecordID(ctx context.Context, recordID types.UUID) ([]model.FaultToleranceAction, error)
+
 	// List returns actions for a job with filters/pagination.
 	List(ctx context.Context, q *FaultToleranceActionQueryParams) ([]model.FaultToleranceAction, int64, error)
 }
@@ -118,6 +121,22 @@ func (r *FaultToleranceActionRepo) FindLatestByRecordAndPod(
 		return nil, err
 	}
 	return &out, nil
+}
+
+// ListByRecordID returns all fault tolerance actions for a node fault record.
+func (r *FaultToleranceActionRepo) ListByRecordID(
+	ctx context.Context,
+	recordID types.UUID,
+) ([]model.FaultToleranceAction, error) {
+	var out []model.FaultToleranceAction
+	if err := r.modelQuery(ctx).
+		Where("record_id = ?", recordID).
+		Order("created_at ASC").
+		Find(&out).Error; err != nil {
+		zap.S().Errorf("FaultToleranceActionRepo.ListByRecordID: query failed: %v", err)
+		return nil, err
+	}
+	return out, nil
 }
 
 const (
