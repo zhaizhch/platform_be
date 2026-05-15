@@ -2,6 +2,8 @@
 package model
 
 import (
+	"time"
+
 	"gitlab.bjuci.io/platform-be/internal/common/types"
 )
 
@@ -32,6 +34,8 @@ type FaultRecordStatus string
 const (
 	// FaultRecordStatusPending 待处理状态：已接收故障事件，异步恢复流水线尚未完成
 	FaultRecordStatusPending FaultRecordStatus = "PENDING"
+	// FaultRecordStatusProcessing 已被某实例通过 SKIP LOCKED 认领，异步流水线执行中（多副本互斥）
+	FaultRecordStatusProcessing FaultRecordStatus = "PROCESSING"
 	// FaultRecordStatusSuccess 处理成功：容错恢复流水线已成功执行完毕
 	FaultRecordStatusSuccess FaultRecordStatus = "SUCCESS"
 	// FaultRecordStatusFailed 处理失败：容错恢复流水线遭遇不可恢复错误
@@ -61,8 +65,10 @@ type NodeFaultRecord struct {
 	AlertTimestamp int64 `gorm:"column:alert_timestamp;not null"                                     json:"alert_timestamp"`
 	// DetailMessage 原始告警日志片段或错误堆栈
 	DetailMessage string `gorm:"column:detail_message;type:text"                                     json:"detail_message,omitempty"`
-	// Status 异步流水线处理状态（PENDING / SUCCESS / FAILED）
+	// Status 异步流水线处理状态（PENDING / PROCESSING / SUCCESS / FAILED）
 	Status FaultRecordStatus `gorm:"column:status;not null;default:PENDING"                              json:"status"`
+	// ProcessingClaimedAt 认领为 PROCESSING 的时间（审计）；僵死回收依据 updated_at，而非仅依赖本字段
+	ProcessingClaimedAt *time.Time `gorm:"column:processing_claimed_at" json:"processing_claimed_at,omitempty"`
 	// ErrorMsg 容错恢复流水线某异步环节出现代码异常时的错误痕迹
 	ErrorMsg string `gorm:"column:error_msg;type:text"                                          json:"error_msg,omitempty"`
 }

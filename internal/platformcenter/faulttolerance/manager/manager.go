@@ -4,6 +4,7 @@ package manager
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"gitlab.bjuci.io/platform-be/internal/common/grpcheader"
 	"gitlab.bjuci.io/platform-be/internal/common/types"
@@ -11,6 +12,9 @@ import (
 	"gitlab.bjuci.io/platform-be/internal/platformcenter/faulttolerance/repo"
 	jmpb "gitlab.bjuci.io/platform-be/proto/aipilot/v2/jobmanager"
 )
+
+// staleFaultProcessingRecordAge 依据 updated_at 判断 PROCESSING 是否僵死（worker 每次写 error_msg 会刷新 updated_at）。
+const staleFaultProcessingRecordAge = 30 * time.Minute
 
 // Manager coordinates fault record persistence and jobmanager interactions.
 type Manager struct {
@@ -70,20 +74,30 @@ func (m *Manager) ListJobFaultToleranceActions(
 	return m.actionRepo.List(ctx, params)
 }
 
-// ListUnfinishedFaultRecords returns PENDING records for the async engine.
-// 仅扫描 PENDING；SUCCESS/FAILED（含手工落库或其它路径）不会在轮询中重试 JobManager 流水线。
-func (m *Manager) ListUnfinishedFaultRecords(ctx context.Context, limit int) ([]model.NodeFaultRecord, error) {
+// ClaimFaultRecordsForEngine reclaims stuck PROCESSING rows then SKIP LOCKED-claims PENDING into PROCESSING for the async engine.
+func (m *Manager) ClaimFaultRecordsForEngine(ctx context.Context, limit int) ([]model.NodeFaultRecord, error) {
 	if limit <= 0 {
 		limit = 200
 	}
-	records, _, err := m.repo.Query(ctx, &repo.QueryParams{
-		Statuses: []model.FaultRecordStatus{
-			model.FaultRecordStatusPending,
-		},
-		OrderBy: repo.QueryOrderByCreatedAtAsc,
-		Limit:   limit,
-	})
-	return records, err
+	staleBefore := time.Now().Add(-staleFaultProcessingRecordAge)
+	if err := m.repo.ReclaimStaleProcessingFaultRecords(ctx, limit, staleBefore); err != nil {
+		return nil, err
+	}
+	return m.repo.ClaimPendingFaultRecordsForProcessing(ctx, limit)
+}
+
+// MarkFaultRecordTerminalFailure marks a record FAILED after the engine gives up on a non-retryable error.
+func (m *Manager) MarkFaultRecordTerminalFailure(ctx context.Context, recordID string, errMsg string) error {
+	id, err := types.ParseUUID(recordID)
+	if err != nil {
+		return fmt.Errorf("invalid record id %q: %w", recordID, err)
+	}
+	_, err = m.repo.UpdateByID(ctx, id, map[string]interface{}{
+		"status":                model.FaultRecordStatusFailed,
+		"error_msg":             errMsg,
+		"processing_claimed_at": nil,
+	}, nil)
+	return err
 }
 
 func (m *Manager) persistRecordRetryHint(ctx context.Context, id types.UUID, msg string) error {
@@ -99,7 +113,7 @@ func (m *Manager) persistRecordRetryHint(ctx context.Context, id types.UUID, msg
 // ProcessFaultRecord executes the fault tolerance remediation pipeline for one record id string.
 //
 // 流水线包含 JobManager / K8s 调用，不能与数据库长事务绑定；此处按顺序提交多次 INSERT/UPDATE。
-// JobManager 的 gRPC 错误一律按可重试处理（记录保持 PENDING，写 error_msg 提示），由引擎限速重试。
+// JobManager 的 gRPC 错误一律按可重试处理（记录保持 PROCESSING，写 error_msg 提示），由引擎限速重试。
 func (m *Manager) ProcessFaultRecord(ctx context.Context, recordID string) error {
 	id, err := types.ParseUUID(recordID)
 	if err != nil {
@@ -226,8 +240,9 @@ func (m *Manager) ProcessFaultRecord(ctx context.Context, recordID string) error
 	}
 
 	if _, err := m.repo.UpdateByID(ctx, record.ID, map[string]interface{}{
-		"status":    model.FaultRecordStatusSuccess,
-		"error_msg": "",
+		"status":                model.FaultRecordStatusSuccess,
+		"error_msg":             "",
+		"processing_claimed_at": nil,
 	}, nil); err != nil {
 		return WrapRetryable(fmt.Errorf("update record success: %w", err))
 	}

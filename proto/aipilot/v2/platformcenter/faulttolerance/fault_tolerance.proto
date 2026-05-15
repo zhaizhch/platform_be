@@ -54,6 +54,7 @@ enum FaultRecordStatus {
     FAULT_RECORD_STATUS_PENDING = 1;    // 异步恢复流水线尚未结束
     FAULT_RECORD_STATUS_SUCCESS = 2;    // 流水线执行成功
     FAULT_RECORD_STATUS_FAILED = 3;     // 流水线失败
+    FAULT_RECORD_STATUS_PROCESSING = 4; // 已被后台认领执行中（多副本下语义可见）
 }
 
 // FaultRemediationScope 容错处置范围：须由上报方显式填写；服务端不因 fault_type 推断 GPU/整机语义。

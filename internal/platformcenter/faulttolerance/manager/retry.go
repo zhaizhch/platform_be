@@ -8,7 +8,7 @@ import (
 // errFaultProcessRetryable 标记 ProcessFaultRecord 失败后异步引擎是否应限速重试。
 var errFaultProcessRetryable = errors.New("fault process retryable")
 
-// WrapRetryable 将错误标记为可由 faulttolerance engine 限速重试（记录保持 PENDING）。
+// WrapRetryable 将错误标记为可由 faulttolerance engine 限速重试（记录保持 PROCESSING，写 error_msg）。
 func WrapRetryable(err error) error {
 	if err == nil {
 		return nil

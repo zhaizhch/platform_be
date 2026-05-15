@@ -78,7 +78,7 @@ func (e *Engine) pollAndEnqueue(ctx context.Context) {
 	if limit <= 0 {
 		limit = 200
 	}
-	records, err := e.mgr.ListUnfinishedFaultRecords(ctx, limit)
+	records, err := e.mgr.ClaimFaultRecordsForEngine(ctx, limit)
 	if err != nil {
 		zap.S().Warnf("faulttolerance engine: list unfinished records failed: %v", err)
 		return
@@ -128,6 +128,9 @@ func (e *Engine) processNext(ctx context.Context) bool {
 			e.queue.AddRateLimited(item)
 		} else {
 			zap.S().Errorf("faulttolerance engine: handle record=%s failed (terminal): %v", item, err)
+			if mErr := e.mgr.MarkFaultRecordTerminalFailure(ctx, item, err.Error()); mErr != nil {
+				zap.S().Warnf("faulttolerance engine: mark terminal failure record=%s: %v", item, mErr)
+			}
 			e.queue.Forget(item)
 		}
 		return true

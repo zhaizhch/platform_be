@@ -74,9 +74,6 @@ func (r *FaultToleranceActionRepo) modelQuery(ctx context.Context) *gorm.DB {
 
 // Create inserts a new fault tolerance action row.
 func (r *FaultToleranceActionRepo) Create(ctx context.Context, action *model.FaultToleranceAction) error {
-	if action == nil {
-		return nil
-	}
 	if err := r.db.WithContext(ctx).Create(action).Error; err != nil {
 		zap.S().Errorf("FaultToleranceActionRepo.Create: insert failed: %v", err)
 		return err

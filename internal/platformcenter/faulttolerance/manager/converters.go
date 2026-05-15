@@ -176,6 +176,8 @@ func ProtoStatusToModel(v pb.FaultRecordStatus) model.FaultRecordStatus {
 		return model.FaultRecordStatusSuccess
 	case pb.FaultRecordStatus_FAULT_RECORD_STATUS_FAILED:
 		return model.FaultRecordStatusFailed
+	case pb.FaultRecordStatus_FAULT_RECORD_STATUS_PROCESSING:
+		return model.FaultRecordStatusProcessing
 	default:
 		return ""
 	}
@@ -190,6 +192,8 @@ func ModelStatusToProto(v model.FaultRecordStatus) pb.FaultRecordStatus {
 		return pb.FaultRecordStatus_FAULT_RECORD_STATUS_SUCCESS
 	case model.FaultRecordStatusFailed:
 		return pb.FaultRecordStatus_FAULT_RECORD_STATUS_FAILED
+	case model.FaultRecordStatusProcessing:
+		return pb.FaultRecordStatus_FAULT_RECORD_STATUS_PROCESSING
 	default:
 		return pb.FaultRecordStatus_FAULT_RECORD_STATUS_UNSPECIFIED
 	}

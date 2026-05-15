@@ -10,6 +10,7 @@ import (
 
 	"go.uber.org/zap"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // 编译期类型断言：确保 NodeFaultRepo 实现了 NodeFaultRepoInterface 接口
@@ -82,6 +83,12 @@ type NodeFaultRepoInterface interface {
 		fields map[string]interface{},
 		opts *UpdateByIDOptions,
 	) (int64, error)
+
+	// ReclaimStaleProcessingFaultRecords 将长时间未更新的 PROCESSING 记录退回 PENDING，使用 SKIP LOCKED 避免副本间阻塞。
+	ReclaimStaleProcessingFaultRecords(ctx context.Context, limit int, staleBefore time.Time) error
+
+	// ClaimPendingFaultRecordsForProcessing 在事务内 FOR UPDATE SKIP LOCKED 抢占 PENDING 行并置为 PROCESSING。
+	ClaimPendingFaultRecordsForProcessing(ctx context.Context, limit int) ([]model.NodeFaultRecord, error)
 }
 
 // UpdateByIDOptions UpdateByID 的可选约束条件。
@@ -205,6 +212,83 @@ func (r *NodeFaultRepo) Query(ctx context.Context, q *QueryParams) ([]model.Node
 		return nil, 0, err
 	}
 	return records, total, nil
+}
+
+// ReclaimStaleProcessingFaultRecords implements NodeFaultRepoInterface.
+func (r *NodeFaultRepo) ReclaimStaleProcessingFaultRecords(
+	ctx context.Context,
+	limit int,
+	staleBefore time.Time,
+) error {
+	if limit <= 0 {
+		limit = 200
+	}
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		q := tx.Model(&model.NodeFaultRecord{}).
+			Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
+			Where(
+				"deleted_at IS NULL AND status = ? AND updated_at < ?",
+				model.FaultRecordStatusProcessing,
+				staleBefore,
+			).
+			Order("updated_at ASC").
+			Limit(limit)
+		var ids []types.UUID
+		if err := q.Pluck("id", &ids).Error; err != nil {
+			zap.S().Errorf("NodeFaultRepo.ReclaimStaleProcessingFaultRecords: pluck failed: %v", err)
+			return err
+		}
+		if len(ids) == 0 {
+			return nil
+		}
+		if err := tx.Model(&model.NodeFaultRecord{}).Where("id IN ?", ids).Updates(map[string]interface{}{
+			"status":                model.FaultRecordStatusPending,
+			"processing_claimed_at": nil,
+		}).Error; err != nil {
+			zap.S().Errorf("NodeFaultRepo.ReclaimStaleProcessingFaultRecords: update failed: %v", err)
+			return err
+		}
+		return nil
+	})
+}
+
+// ClaimPendingFaultRecordsForProcessing implements NodeFaultRepoInterface.
+func (r *NodeFaultRepo) ClaimPendingFaultRecordsForProcessing(
+	ctx context.Context,
+	limit int,
+) ([]model.NodeFaultRecord, error) {
+	if limit <= 0 {
+		limit = 200
+	}
+	var records []model.NodeFaultRecord
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		q := tx.Model(&model.NodeFaultRecord{}).
+			Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
+			Where("deleted_at IS NULL AND status = ?", model.FaultRecordStatusPending).
+			Order("created_at ASC").
+			Limit(limit)
+		var ids []types.UUID
+		if err := q.Pluck("id", &ids).Error; err != nil {
+			zap.S().Errorf("NodeFaultRepo.ClaimPendingFaultRecordsForProcessing: pluck failed: %v", err)
+			return err
+		}
+		if len(ids) == 0 {
+			return nil
+		}
+		if err := tx.Model(&model.NodeFaultRecord{}).Where("id IN ?", ids).Updates(map[string]interface{}{
+			"status":                model.FaultRecordStatusProcessing,
+			"processing_claimed_at": gorm.Expr("CURRENT_TIMESTAMP"),
+		}).Error; err != nil {
+			zap.S().Errorf("NodeFaultRepo.ClaimPendingFaultRecordsForProcessing: update failed: %v", err)
+			return err
+		}
+		if err := tx.Where("id IN ?", ids).Find(&records).Error; err != nil {
+			zap.S().Errorf("NodeFaultRepo.ClaimPendingFaultRecordsForProcessing: find failed: %v", err)
+			return err
+		}
+		return nil
+	})
+	return records, err
 }
 
 // UpdateByID updates a record by primary key and returns affected rows.
