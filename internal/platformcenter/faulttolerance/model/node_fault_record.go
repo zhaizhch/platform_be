@@ -68,7 +68,7 @@ type NodeFaultRecord struct {
 	// Status 异步流水线处理状态（PENDING / PROCESSING / SUCCESS / FAILED）
 	Status FaultRecordStatus `gorm:"column:status;not null;default:PENDING"                              json:"status"`
 	// ProcessingClaimedAt 认领为 PROCESSING 的时间（审计）；僵死回收依据 updated_at，而非仅依赖本字段
-	ProcessingClaimedAt *time.Time `gorm:"column:processing_claimed_at" json:"processing_claimed_at,omitempty"`
+	ProcessingClaimedAt *time.Time `gorm:"column:processing_claimed_at"                                        json:"processing_claimed_at,omitempty"`
 	// ErrorMsg 容错恢复流水线某异步环节出现代码异常时的错误痕迹
 	ErrorMsg string `gorm:"column:error_msg;type:text"                                          json:"error_msg,omitempty"`
 }

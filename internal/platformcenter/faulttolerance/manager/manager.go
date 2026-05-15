@@ -76,9 +76,6 @@ func (m *Manager) ListJobFaultToleranceActions(
 
 // ClaimFaultRecordsForEngine reclaims stuck PROCESSING rows then SKIP LOCKED-claims PENDING into PROCESSING for the async engine.
 func (m *Manager) ClaimFaultRecordsForEngine(ctx context.Context, limit int) ([]model.NodeFaultRecord, error) {
-	if limit <= 0 {
-		limit = 200
-	}
 	staleBefore := time.Now().Add(-staleFaultProcessingRecordAge)
 	if err := m.repo.ReclaimStaleProcessingFaultRecords(ctx, limit, staleBefore); err != nil {
 		return nil, err
@@ -120,18 +117,61 @@ func (m *Manager) ProcessFaultRecord(ctx context.Context, recordID string) error
 		return fmt.Errorf("invalid record id %q: %w", recordID, err)
 	}
 
+	record, err := m.loadFaultRecordForProcess(ctx, id)
+	if err != nil {
+		return err
+	}
+
+	podResp, err := m.listFaultTolerancePodsOnNode(ctx, record)
+	if err != nil {
+		return err
+	}
+
+	podListDB, err := m.actionRepo.ListByRecordID(ctx, record.ID)
+	if err != nil {
+		return WrapRetryable(fmt.Errorf("list fault tolerance actions for record: %w", err))
+	}
+
+	jmPodNames := jmFaultPodNameSet(podResp.GetPods())
+
+	if err := m.reconcileAbsentFaultActions(ctx, podListDB, jmPodNames); err != nil {
+		return err
+	}
+
+	latestByPod := buildLatestFaultActionByPod(podListDB)
+
+	if err := m.forceDeleteFaultTolerancePods(ctx, record, podResp.GetPods(), latestByPod); err != nil {
+		return err
+	}
+
+	if _, err := m.repo.UpdateByID(ctx, record.ID, map[string]interface{}{
+		"status":                model.FaultRecordStatusSuccess,
+		"error_msg":             "",
+		"processing_claimed_at": nil,
+	}, nil); err != nil {
+		return WrapRetryable(fmt.Errorf("update record success: %w", err))
+	}
+	return nil
+}
+
+func (m *Manager) loadFaultRecordForProcess(ctx context.Context, id types.UUID) (*model.NodeFaultRecord, error) {
 	records, _, err := m.repo.Query(ctx, &repo.QueryParams{
 		ID:    &id,
 		Limit: 1,
 	})
 	if err != nil {
-		return WrapRetryable(fmt.Errorf("get record: %w", err))
+		return nil, WrapRetryable(fmt.Errorf("get record: %w", err))
 	}
 	if len(records) == 0 {
-		return fmt.Errorf("get record: record %s not found", id.String())
+		return nil, fmt.Errorf("get record: record %s not found", id.String())
 	}
-	record := &records[0]
+	return &records[0], nil
+}
 
+func (m *Manager) listFaultTolerancePodsOnNode(
+	ctx context.Context,
+	record *model.NodeFaultRecord,
+) (*jmpb.ListFaultTolerancePodsOnNodeResponse, error) {
 	onlyGPU := model.RemediationScopeTargetsGPUOnly(record.RemediationScope)
 	podResp, err := m.jmClient.ListFaultTolerancePodsOnNode(ctx, &jmpb.ListFaultTolerancePodsOnNodeRequest{
 		Header:   grpcheader.InternalRequestHeader(true),
@@ -141,24 +181,29 @@ func (m *Manager) ProcessFaultRecord(ctx context.Context, recordID string) error
 	if err != nil {
 		msg := fmt.Sprintf("list pods on node %q failed: %v", record.NodeName, err)
 		if err2 := m.persistRecordRetryHint(ctx, record.ID, msg); err2 != nil {
-			return err2
+			return nil, err2
 		}
-		return WrapRetryable(fmt.Errorf("list pods: %w", err))
+		return nil, WrapRetryable(fmt.Errorf("list pods: %w", err))
 	}
+	return podResp, nil
+}
 
-	podListDB, err := m.actionRepo.ListByRecordID(ctx, record.ID)
-	if err != nil {
-		return WrapRetryable(fmt.Errorf("list fault tolerance actions for record: %w", err))
-	}
-
-	jmPodNames := make(map[string]struct{}, len(podResp.GetPods()))
-	for _, p := range podResp.GetPods() {
+func jmFaultPodNameSet(pods []*jmpb.FaultTolerancePod) map[string]struct{} {
+	out := make(map[string]struct{}, len(pods))
+	for _, p := range pods {
 		if name := p.GetName(); name != "" {
-			jmPodNames[name] = struct{}{}
+			out[name] = struct{}{}
 		}
 	}
+	return out
+}
 
-	// DB 中有、JM 当前节点列表中已无：认为 Pod 已不在节点上，将仍处 PROCESSING 的动作标为终态（成功收口，无需再删）。
+// reconcileAbsentFaultActions：DB 中有、JM 当前节点列表中已无 → 认为 Pod 已不在节点上，将仍处 PROCESSING 的动作标为终态。
+func (m *Manager) reconcileAbsentFaultActions(
+	ctx context.Context,
+	podListDB []model.FaultToleranceAction,
+	jmPodNames map[string]struct{},
+) error {
 	for i := range podListDB {
 		a := &podListDB[i]
 		if a.Status != model.FaultToleranceActionStatusProcessing {
@@ -175,15 +220,26 @@ func (m *Manager) ProcessFaultRecord(ctx context.Context, recordID string) error
 		}
 		a.Status = model.FaultToleranceActionStatusCompleted
 	}
+	return nil
+}
 
-	// podListDB 已按 created_at 升序；同一 pod 取最后一次出现即为「最新」动作，与 FindLatestByRecordAndPod 一致。
+// buildLatestFaultActionByPod：podListDB 已按 created_at 升序；同一 pod 取最后一次出现即为「最新」动作。
+func buildLatestFaultActionByPod(podListDB []model.FaultToleranceAction) map[string]*model.FaultToleranceAction {
 	latestByPod := make(map[string]*model.FaultToleranceAction, len(podListDB))
 	for i := range podListDB {
 		a := &podListDB[i]
 		latestByPod[a.PodName] = a
 	}
+	return latestByPod
+}
 
-	for _, p := range podResp.GetPods() {
+func (m *Manager) forceDeleteFaultTolerancePods(
+	ctx context.Context,
+	record *model.NodeFaultRecord,
+	pods []*jmpb.FaultTolerancePod,
+	latestByPod map[string]*model.FaultToleranceAction,
+) error {
+	for _, p := range pods {
 		jobID := podLabel(p.GetLabels(), types.JobIDLabel)
 		ns, podName := p.GetNamespace(), p.GetName()
 		if podName == "" {
@@ -237,14 +293,6 @@ func (m *Manager) ProcessFaultRecord(ctx context.Context, recordID string) error
 		}); err != nil {
 			return WrapRetryable(fmt.Errorf("mark action success for pod %s/%s: %w", ns, podName, err))
 		}
-	}
-
-	if _, err := m.repo.UpdateByID(ctx, record.ID, map[string]interface{}{
-		"status":                model.FaultRecordStatusSuccess,
-		"error_msg":             "",
-		"processing_claimed_at": nil,
-	}, nil); err != nil {
-		return WrapRetryable(fmt.Errorf("update record success: %w", err))
 	}
 	return nil
 }
