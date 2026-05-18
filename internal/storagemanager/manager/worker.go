@@ -148,7 +148,7 @@ func (m *Manager) execute(task *dbmodel.StorageTask) error {
 	case dbmodel.OpCreate:
 		return m.fs.CreateDirectory(task.Path)
 	case dbmodel.OpDelete:
-		return m.fs.RemoveDirectory(task.Path)
+		return m.fs.RemoveDirectoryAsync(task.Path)
 	default:
 		// Should never happen: the op is validated on enqueue and the
 		// schema is constrained, but guard against bit-rot regardless.

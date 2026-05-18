@@ -12,6 +12,9 @@ type FileSystem interface {
 	CreateDirectory(path string) error
 	// RemoveDirectory remove directory
 	RemoveDirectory(path string) error
+	// RemoveDirectoryAsync removes a directory as used by the storage-manager async worker.
+	// Local implementations may run elevated (e.g. sudo) to delete root-owned content; other callers should use RemoveDirectory.
+	RemoveDirectoryAsync(path string) error
 	// SetDirectoryQuota set directory quota
 	SetDirectoryQuota(path string, quota *api.QuotaSetting) error
 	// UpdateDirectoryQuota update directory quota

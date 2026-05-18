@@ -34,6 +34,11 @@ func (mc *Mock) RemoveDirectory(path string) error { //nolint // mock function
 	return nil
 }
 
+// RemoveDirectoryAsync same as RemoveDirectory for tests (no real sudo).
+func (mc *Mock) RemoveDirectoryAsync(path string) error { //nolint // mock function
+	return mc.RemoveDirectory(path)
+}
+
 // SetDirectoryQuota add quota
 func (mc *Mock) SetDirectoryQuota(path string, quota *api.QuotaSetting) error { //nolint // mock function
 	return nil

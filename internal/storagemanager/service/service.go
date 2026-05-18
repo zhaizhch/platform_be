@@ -71,9 +71,6 @@ func (s *Service) CreateDirectoryAsync(ctx context.Context,
 func (s *Service) RemoveDirectoryAsync(ctx context.Context,
 	req *pb.RemoveDirectoryAsyncRequest,
 ) (*pb.RemoveDirectoryAsyncResponse, error) {
-	if req.GetPath() == "" {
-		return nil, commonerrors.NewRPCError(codes.StorageInvalidArguments, "path is required")
-	}
 	taskID, err := s.mgr.EnqueueDelete(ctx, req.GetPath(), requesterFromHeader(req.GetHeader()))
 	if err != nil {
 		zap.S().Errorw("enqueue remove directory task failed",
